@@ -450,8 +450,13 @@ async fn bus_unreachable_counts_startup_even_before_the_first_attempt_finishes()
 
 struct WatchedFake {
     publisher: Arc<Fake>,
-    replacements: watch::Receiver<u64>,
-    state: Arc<Mutex<watch::Receiver<NatsConnectionState>>>,
+    maintenance: watch::Receiver<u64>,
+    state: Arc<Mutex<watch::Receiver<ConnectionState>>>,
+    clock_start: tokio::time::Instant,
+}
+
+fn paused_unix_ms(start: tokio::time::Instant) -> u64 {
+    1_000_000 + start.elapsed().as_millis() as u64
 }
 
 #[async_trait]
@@ -460,11 +465,12 @@ impl EventPublisher for WatchedFake {
         &mut self,
         signals: Arc<Signals>,
     ) -> Result<Option<ConnectionMonitor>, PublishError> {
-        let state = Arc::clone(&self.state);
+        let clock_start = self.clock_start;
         Ok(Some(Box::pin(watch_connection(
             signals,
-            self.replacements.clone(),
-            move || state.lock().unwrap().clone(),
+            self.state.lock().unwrap().clone(),
+            self.maintenance.clone(),
+            move || paused_unix_ms(clock_start),
         ))))
     }
 
@@ -475,8 +481,9 @@ impl EventPublisher for WatchedFake {
 
 #[tokio::test(start_paused = true)]
 async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
-    use NatsConnectionState::{Closed, Connected, Disconnected};
+    use ConnectionState::{Connected, Reconnecting};
 
+    let clock_start = tokio::time::Instant::now();
     let (store, _dir) = store();
     let fake = Arc::new(Fake::default());
     let signals = Arc::new(Signals::new());
@@ -484,15 +491,15 @@ async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
     signals.store_head_checked(0);
     signals.observed(100);
     let (state_tx, state_rx) = watch::channel(Connected);
-    let state = Arc::new(Mutex::new(state_rx));
-    let (replace, replacements) = watch::channel(0);
+    let (maintenance_tx, maintenance) = watch::channel(0);
     let task = tokio::spawn(run_publisher(
         store,
         signals.clone(),
         WatchedFake {
             publisher: fake.clone(),
-            replacements,
-            state: state.clone(),
+            maintenance,
+            state: Arc::new(Mutex::new(state_rx)),
+            clock_start,
         },
     ));
     settle().await;
@@ -502,7 +509,9 @@ async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
         HealthStatus::Ok
     );
 
-    state_tx.send_replace(Disconnected);
+    state_tx.send_replace(Reconnecting {
+        since_unix_ms: paused_unix_ms(clock_start),
+    });
     settle().await;
     tokio::time::advance(Duration::from_secs(59)).await;
     assert_eq!(
@@ -521,7 +530,9 @@ async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
         crate::health::report(&signals, 100).status,
         HealthStatus::Ok
     );
-    state_tx.send_replace(Closed);
+    state_tx.send_replace(Reconnecting {
+        since_unix_ms: paused_unix_ms(clock_start),
+    });
     settle().await;
     tokio::time::advance(RECHECK).await;
     assert_eq!(
@@ -529,16 +540,17 @@ async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
         HealthStatus::Degraded
     );
 
-    let (replacement_tx, replacement_rx) = watch::channel(Connected);
-    *state.lock().unwrap() = replacement_rx;
-    replace.send_replace(1);
+    // A replacement changes the state on the same watch.
+    state_tx.send_replace(Connected);
+    maintenance_tx.send_replace(1);
     settle().await;
     assert_eq!(
         crate::health::report(&signals, 100).status,
         HealthStatus::Ok
     );
 
-    drop(replacement_tx);
+    // The state channel can stay open after credential maintenance ends.
+    drop(maintenance_tx);
     settle().await;
     tokio::time::advance(RECHECK).await;
     assert_eq!(
@@ -554,6 +566,65 @@ async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
         signals.bus_publish_failures(),
         0,
         "idle disconnects were not publish attempts"
+    );
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn bus_unreachable_uses_the_outage_start_from_the_rebuilt_client() {
+    use ConnectionState::{Connected, Reconnecting};
+
+    let clock_start = tokio::time::Instant::now();
+    let (store, _dir) = store();
+    let signals = Arc::new(Signals::new());
+    signals.store_opened();
+    signals.store_head_checked(0);
+    let fake = Arc::new(Fake::default());
+    let (_initial_tx, initial_rx) = watch::channel(Connected);
+    let state = Arc::new(Mutex::new(initial_rx));
+    let (_maintenance_tx, maintenance) = watch::channel(0);
+    let task = tokio::spawn(run_publisher(
+        store.clone(),
+        signals.clone(),
+        WatchedFake {
+            publisher: fake.clone(),
+            maintenance,
+            state: state.clone(),
+            clock_start,
+        },
+    ));
+    settle().await;
+    assert_eq!(fake.versions(), [0]);
+
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let since_unix_ms = paused_unix_ms(clock_start);
+    tokio::time::advance(Duration::from_secs(30)).await;
+    // A publish fails before the old watch reports the outage. The replacement
+    // watch already knows when it began and is still reconnecting.
+    let (_rebuilt_tx, rebuilt_rx) = watch::channel(Reconnecting { since_unix_ms });
+    *state.lock().unwrap() = rebuilt_rx;
+    fake.failures_left.store(1, Ordering::Relaxed);
+    grade(&store, 100);
+    settle().await;
+    assert_eq!(fake.versions(), [0, 100]);
+
+    tokio::time::advance(TRANSIENT_RETRY).await;
+    settle().await;
+    assert_eq!(fake.versions(), [0, 100, 100]);
+    let report = || crate::health::report(&signals, 100);
+    assert_eq!(
+        report().metrics.unwrap()["process_bus_unreachable_age_ms"],
+        31_000
+    );
+    tokio::time::advance(Duration::from_millis(28_999)).await;
+    assert_eq!(report().status, HealthStatus::Ok);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    let health = report();
+    assert_eq!(health.status, HealthStatus::Degraded);
+    assert!(health.detail.unwrap().starts_with("bus_unreachable:"));
+    assert_eq!(
+        health.metrics.unwrap()["process_bus_unreachable_age_ms"],
+        60_000
     );
     task.abort();
 }

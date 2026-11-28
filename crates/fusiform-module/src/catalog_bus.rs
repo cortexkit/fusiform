@@ -3,8 +3,7 @@
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use cortexkit_bus_client::{BusClient, BusClientOptions, Error as BusError};
-use cortexkit_bus_nats::NatsConnectionState;
+use cortexkit_bus_client::{BusClient, BusClientOptions, ConnectionState, Error as BusError};
 use fusiform_store::CatalogStore;
 use subc_client_rs::{ConsumerOptions, SubcConsumer};
 use subc_protocol::error_codes::TARGET_UNAVAILABLE;
@@ -55,11 +54,11 @@ impl EventPublisher for CatalogBus {
         );
         self.client = Some(Arc::clone(&client));
         self.consumer = Some(consumer);
-        let replacements = client.connection_changes();
         Ok(Some(Box::pin(watch_connection(
             signals,
-            replacements,
-            move || client.connection().connection_state(),
+            client.connection_state(),
+            client.connection_changes(),
+            unix_ms,
         ))))
     }
 
@@ -84,35 +83,41 @@ impl EventPublisher for CatalogBus {
 
 async fn watch_connection(
     signals: Arc<Signals>,
-    mut replacements: watch::Receiver<u64>,
-    mut snapshot: impl FnMut() -> watch::Receiver<NatsConnectionState>,
+    mut states: watch::Receiver<ConnectionState>,
+    mut maintenance: watch::Receiver<u64>,
+    now_unix_ms: impl Fn() -> u64,
 ) {
-    while replacements.has_changed().is_ok() {
-        let mut states = snapshot();
-        let observe = async {
+    // The state watch follows replacements, but its sender can outlive the
+    // maintenance task. Rebuild the client when maintenance ends.
+    tokio::select! {
+        biased;
+        () = async { while maintenance.changed().await.is_ok() {} } => {}
+        () = async {
             while states.has_changed().is_ok() {
-                if *states.borrow_and_update() == NatsConnectionState::Connected {
-                    signals.bus_connected();
-                } else {
-                    signals.bus_disconnected();
+                match *states.borrow_and_update() {
+                    ConnectionState::Connected => signals.bus_connected(),
+                    ConnectionState::Reconnecting { since_unix_ms } => {
+                        // Convert once on observation; health advances the age
+                        // with the monotonic clock from then on.
+                        let age_ms = now_unix_ms().saturating_sub(since_unix_ms);
+                        signals.bus_reconnecting(Duration::from_millis(age_ms));
+                    }
+                    _ => signals.bus_disconnected(),
                 }
                 if states.changed().await.is_err() {
                     break;
                 }
             }
-            signals.bus_disconnected();
-        };
-        // Prefer a replacement that is already ready over the retired state.
-        // If only the NATS watch closes, the bus client can still replace it.
-        let replacement = tokio::select! {
-            biased;
-            result = replacements.changed() => result,
-            () = observe => replacements.changed().await,
-        };
-        if replacement.is_err() {
-            break;
-        }
+        } => {}
     }
+    signals.bus_disconnected();
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 /// Publish only a newly read high-water mark, with bounded retries and a poll

@@ -251,9 +251,9 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "cortexkit-bus-client"
-version = "0.1.20"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3dbdeb7a423ebdbd54ea53e85a337148f586a14c4081b80d12579b5958e30696"
+checksum = "6363ea706844a1f66a55a6f4e1c41cd66115f6cf41b525cc3075474b3902720b"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -587,7 +587,6 @@ dependencies = [
  "async-trait",
  "blake3",
  "cortexkit-bus-client",
- "cortexkit-bus-nats",
  "cortexkit-store-types",
  "fusiform-core",
  "fusiform-curate",

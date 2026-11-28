@@ -362,12 +362,17 @@ impl Signals {
     }
 
     pub(crate) fn bus_disconnected(&self) {
-        let _ = self.bus_unreachable_since.compare_exchange(
-            BUS_CONNECTED,
-            self.process_elapsed_ns(Instant::now()),
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        );
+        self.bus_reconnecting(Duration::ZERO);
+    }
+
+    pub(crate) fn bus_reconnecting(&self, reported_age: Duration) {
+        let since = self
+            .process_elapsed_ns(Instant::now())
+            .saturating_sub(u64::try_from(reported_age.as_nanos()).unwrap_or(u64::MAX));
+        // A replacement may know the outage started earlier, but only a
+        // connected state can clear an outage we've already been counting.
+        self.bus_unreachable_since
+            .fetch_min(since, Ordering::Relaxed);
     }
 
     pub(crate) fn bus_unreachable_age(&self, now: Instant) -> Option<Duration> {

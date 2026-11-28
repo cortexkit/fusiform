@@ -111,9 +111,10 @@ in a temporary database and uses the same serving path as a signed release.
   fusiform's identity from the launch environment. `cortexkit-bus-client`
   obtains the server address and credential from ck-bus through that connection;
   fusiform reads no credential file. A failed connection or publish drops the
-  bus client and reconnects on the next attempt. The task also watches the live
-  NATS connection, including replacements, even when no publish is due. This
-  is an outbound client, not another tool provider; it adds no served route.
+  bus client and reconnects on the next attempt. The task watches the bus
+  client's connection state even when no publish is due, and keeps the outage
+  start across reconnections until it sees a connected state. This is an
+  outbound client, not another tool provider; it adds no served route.
 - Readers treat `catalog_changed` as a wake to pull the catalog, not as catalog
   data, and retain a slow polling backstop. Bus absence affects refresh latency
   but does not block startup or reads. Health reports `bus_unreachable` after
