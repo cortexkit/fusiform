@@ -8,21 +8,60 @@ use fusiform_release::{decode_release_public_key, VerifyingKey};
 use reqwest::Url;
 use serde::Deserialize;
 
+// Production signed catalog store and its pinned release-verification key.
+const PRODUCTION_STORE_URL: &str = "https://models.cortexkit.io/";
+const PRODUCTION_KEY_ID: &str = "models-1";
+const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U";
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub source: Source,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Source {
-    #[default]
-    ModelsDev,
-    Store {
-        url: String,
-        keys: Vec<PinnedKey>,
-    },
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    #[serde(rename = "mode", deserialize_with = "store_mode")]
+    _mode: StoreMode,
+    pub url: String,
+    pub keys: Vec<PinnedKey>,
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self::new(
+            PRODUCTION_STORE_URL.into(),
+            vec![PinnedKey::new(
+                PRODUCTION_KEY_ID.into(),
+                PRODUCTION_PUBLIC_KEY.into(),
+            )],
+        )
+    }
+}
+
+impl Source {
+    pub fn new(url: String, keys: Vec<PinnedKey>) -> Self {
+        Self {
+            _mode: StoreMode,
+            url,
+            keys,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct StoreMode;
+
+fn store_mode<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<StoreMode, D::Error> {
+    use serde::de::Error;
+    match String::deserialize(deserializer)?.as_str() {
+        "store" => Ok(StoreMode),
+        "models_dev" => Err(D::Error::custom(
+            "models_dev mode has been removed; delete this file to use the production signed store",
+        )),
+        other => Err(D::Error::unknown_variant(other, &["store"])),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,9 +142,7 @@ impl Settings {
             &json_without_comments(contents.as_bytes()).map_err(contextual)?,
         )
         .map_err(|err| contextual(err.to_string()))?;
-        if let Source::Store { url, keys } = &parsed.source {
-            validate_store(url, keys).map_err(contextual)?;
-        }
+        validate_store(&parsed.source.url, &parsed.source.keys).map_err(contextual)?;
         Ok(parsed)
     }
 }
@@ -150,23 +187,54 @@ fn json_without_comments(input: &[u8]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
+    const SETUP_FILE: &str = r#"{"source":{"mode":"store","url":"https://models.cortexkit.io/","keys":[{"kid":"models-1","public_key":"YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U"}]}}"#;
+
+    fn selected_store(settings: Settings) -> (Url, ReleaseKeys) {
+        validate_store(&settings.source.url, &settings.source.keys).unwrap()
+    }
+
     #[test]
-    fn store_settings_only_missing_file_defaults() {
+    fn store_settings_missing_file_selects_production() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, keys) =
+            selected_store(Settings::load_from(&dir.path().join("fusiform.jsonc")).unwrap());
+        assert_eq!(url.as_str(), "https://models.cortexkit.io/");
+        let expected =
+            decode_release_public_key("YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U").unwrap();
+        assert_eq!(keys, BTreeMap::from([("models-1".into(), expected)]));
+    }
+
+    #[test]
+    fn store_settings_existing_setup_file_is_a_noop() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fusiform.jsonc");
-        assert!(matches!(
-            Settings::load_from(&path).unwrap().source,
-            Source::ModelsDev
-        ));
+        fs::write(&path, SETUP_FILE).unwrap();
+        let installed = selected_store(Settings::load_from(&path).unwrap());
+        assert_eq!(installed, selected_store(Settings::default()));
+    }
+
+    #[test]
+    fn store_settings_refuse_models_dev_with_delete_instructions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fusiform.jsonc");
         fs::write(
             &path,
             r#"{/* explicit */ "source": {"mode":"models_dev"}} // done"#,
         )
         .unwrap();
-        assert!(matches!(
-            Settings::load_from(&path).unwrap().source,
-            Source::ModelsDev
-        ));
+        let error = Settings::load_from(&path).unwrap_err();
+        assert!(
+            error.contains("models_dev")
+                && error.contains("delete")
+                && error.contains("fusiform.jsonc"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn store_settings_validate_file_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fusiform.jsonc");
         fs::write(
             &path,
             r#"{"source":{"mode":"store","url":"https://example.test/store","keys":[]}}"#,

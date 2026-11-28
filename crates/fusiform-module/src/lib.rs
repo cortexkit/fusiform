@@ -19,11 +19,9 @@ pub mod curated_models;
 pub mod curation;
 pub mod enrollment;
 pub mod fact_overrides;
-pub mod fetch;
 pub mod health;
 pub mod input_audio;
 pub mod login_methods;
-pub mod loop_;
 pub mod model_lineage;
 mod normalization;
 pub mod output_audio;
@@ -87,6 +85,7 @@ pub async fn serve_catalog_request(
     let bulk = route::needs_catalog_permit(&body);
     let work = move || match route::serve_tool_call(&store, &body).and_then(|mut response| {
         if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
+            status.legacy_store_moved_to = signals.legacy_store_moved_to();
             if built_in_snapshot {
                 status.source = "built_in_snapshot".into();
             }
@@ -121,7 +120,6 @@ pub async fn serve_catalog_request(
             status.bus_published_version = signals.bus_published_version();
             status.bus_publish_failures = signals.bus_publish_failures();
             status.bus_last_error = signals.bus_last_error();
-            status.normalization_findings = signals.normalization_findings();
         }
         Ok(response)
     }) {
@@ -206,34 +204,17 @@ pub fn manifest() -> ModuleManifest {
     // are the record of decisions this seat was corrected into; a migration that
     // compiled while dropping them would look complete and would not be.
 
-    // One declared behaviour: the catalog poll loop.
-    //
-    // `Some(vec![...])` rather than `None` because the list was examined
-    // rather than skipped — the wire distinguishes un-adopted from
-    // examined-and-none, and fusiform has exactly one thing to declare.
-    //
-    // `Literal` rather than `Derived` because the interval genuinely IS a
-    // compile-time constant here: `POLL_INTERVAL` is not read from config
-    // and not adjusted at runtime, so a literal is the truth rather than a
-    // convenient stand-in. The store-driven part of the loop is which ETAG
-    // it sends, not when it wakes.
-    //
-    // `Observe` is the whole point of this module — a poll that changed the
-    // upstream would be a defect, not a feature.
+    // The daemon observes the signed release head at a fixed cadence.
     let self_signals = Some(vec![subc_protocol::manifest::SelfSignalDeclaration {
         name: "catalog_poll".to_string(),
         kind: subc_protocol::manifest::SelfSignalKind::Poller,
         effect: subc_protocol::manifest::SelfSignalEffect::Observe,
         anchored_to: subc_protocol::manifest::SignalAnchor::FixedInterval,
         cadence: Some(subc_protocol::manifest::SignalCadence::Literal {
-            interval_ms: crate::loop_::POLL_INTERVAL_MS as u64,
+            interval_ms: crate::store_poll::POLL_INTERVAL_MS as u64,
         }),
-        domain: Some("models.dev".to_string()),
-        note: Some(
-            "Conditional GET against the upstream catalog; a 304 writes no \
-                 eras and a changed body writes only the facts that moved."
-                .to_string(),
-        ),
+        domain: Some("published-store".to_string()),
+        note: Some("Checks the signed store head and applies newer verified releases.".to_string()),
     }]);
 
     // Populated only from a value the packaging path injected, never from

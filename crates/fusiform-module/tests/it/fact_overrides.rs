@@ -106,6 +106,10 @@ fn store_publishing(output: Value) -> (CatalogStore, tempfile::TempDir) {
 }
 
 fn store_document(document: &[u8]) -> (CatalogStore, tempfile::TempDir) {
+    fixture(document, true)
+}
+
+fn fixture(document: &[u8], load_curation: bool) -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = CatalogStore::open(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -116,6 +120,9 @@ fn store_document(document: &[u8]) -> (CatalogStore, tempfile::TempDir) {
         },
     })
     .unwrap();
+    if load_curation {
+        fusiform_module::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
+    }
     ingest(&store, document, 1_000);
     (store, dir)
 }
@@ -178,7 +185,7 @@ fn reasoning_billed_as_output_on_current_and_dated_reads() {
         "unpriced":{"id":"unpriced", "type":"chat", "name":"Unpriced", "api":{},
             "capabilities":{"reasoning":{"supported":true}}, "cost":{"text":{"output":{"price":10}}}}
     }}});
-    let (store, _dir) = store_document(&serde_json::to_vec(&upstream).unwrap());
+    let (store, _dir) = fixture(&serde_json::to_vec(&upstream).unwrap(), false);
     // The models.dev v2 parser cannot emit the historical missing-rate marker for reasoning.
     let unpriced = json!({"state":"unpriced", "reason":"missing_rate"});
     store
@@ -221,7 +228,6 @@ fn reasoning_billed_as_output_on_current_and_dated_reads() {
             .values()
             .all(|facts| !facts.contains_key("capability.reasoning")));
     };
-    check(&get(&store, args.clone()));
 
     let mut rows = fusiform_module::fact_overrides::overrides().clone();
     let wildcard_key = ("openai".into(), "*".into(), "rate.reasoning".into());
@@ -232,6 +238,7 @@ fn reasoning_billed_as_output_on_current_and_dated_reads() {
     let rows = [(wildcard_key, rule)].into_iter().collect();
     fusiform_module::fact_overrides::apply_to_store(&store, &rows, boundary).unwrap();
 
+    check(&get(&store, args.clone()));
     let mut dated = args;
     dated["at_ms"] = json!(boundary);
     check(&get(&store, dated.clone()));
@@ -275,7 +282,7 @@ fn flash_document(output: i64) -> Vec<u8> {
 }
 
 fn flash_store() -> (CatalogStore, tempfile::TempDir) {
-    let (store, dir) = store_publishing(json!(32_768));
+    let (store, dir) = fixture(&upstream(json!(32_768)), false);
     ingest(&store, &flash_document(60), 2_000);
     (store, dir)
 }
@@ -387,7 +394,7 @@ fn retired_flash_text_override_stays_historical_after_upstream_correction() {
     }
     ingest(&store, &flash_document(60), corrected_at + 100);
     for (args, expected_image_disclosures) in [
-        (json!({"provider_id":"google", "model_id":FLASH_MODEL}), 0),
+        (json!({"provider_id":"google", "model_id":FLASH_MODEL}), 1),
         (
             json!({"provider_id":"google", "model_id":FLASH_MODEL, "at_ms":corrected_at + 100}),
             1,
@@ -534,7 +541,7 @@ fn dated_overrides_diff_claims_not_provenance_and_tombstone_removals() {
         60_000_000_000i64
     );
     assert_eq!(disclosed(&response, FLASH).len(), 1);
-    // Current reads never switch to a stored claim, even after its removal.
+    // Current and dated reads both see the stored withdrawal of the text claim.
     let current = get(
         &store,
         json!({"provider_id":"google", "model_id":FLASH_MODEL}),
@@ -543,7 +550,10 @@ fn dated_overrides_diff_claims_not_provenance_and_tombstone_removals() {
         current.models[FLASH]["rate.output"]["units"],
         60_000_000_000i64
     );
-    assert!(disclosed_fact(&current, FLASH, "rate.output_image").is_empty());
+    assert_eq!(
+        disclosed_fact(&current, FLASH, "rate.output_image").len(),
+        1
+    );
     assert!(disclosed_fact(&current, FLASH, "rate.output").is_empty());
 }
 
@@ -948,7 +958,7 @@ fn anthropic_store_with_capability(
         .unwrap(),
     );
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1527,19 +1537,19 @@ const AZURE_GPT_55: &str = "azure/gpt-5.5";
 /// one OpenAI row whose vendor documents no default, a reseller row sharing
 /// gpt-5.5's canonical id under the same model id, and the Antigravity alias
 /// of Opus 5.5 (its google provider comes from Gemini 3.8 Flash).
-fn reasoning_default_store() -> (CatalogStore, tempfile::TempDir) {
+fn reasoning_default_store(load_curation: bool) -> (CatalogStore, tempfile::TempDir) {
     let upstream = seed_subset(&[
         ("openai", &["gpt-5.5", "gpt-6.2-sol"]),
         ("azure", &["gpt-5.5"]),
         ("anthropic", &["claude-opus-5-5"]),
         ("google", &["gemini-3.8-flash"]),
     ]);
-    store_document(&serde_json::to_vec(&upstream).unwrap())
+    fixture(&serde_json::to_vec(&upstream).unwrap(), load_curation)
 }
 
 #[test]
 fn a_current_read_serves_the_documented_reasoning_default() {
-    let (store, _dir) = reasoning_default_store();
+    let (store, _dir) = reasoning_default_store(true);
     for (label, response) in [
         (
             "named",
@@ -1616,7 +1626,7 @@ fn a_current_read_serves_the_documented_reasoning_default() {
 
 #[test]
 fn the_reasoning_default_reaches_neither_resellers_nor_aliases() {
-    let (store, _dir) = reasoning_default_store();
+    let (store, _dir) = reasoning_default_store(true);
     for (provider, model_id) in [
         ("azure", "gpt-5.5"),
         ("google", "antigravity-claude-opus-5-5"),
@@ -1645,7 +1655,7 @@ fn the_reasoning_default_reaches_neither_resellers_nor_aliases() {
 
 #[test]
 fn an_at_ms_read_serves_the_reasoning_default_only_from_its_recorded_establishment() {
-    let (store, _dir) = reasoning_default_store();
+    let (store, _dir) = reasoning_default_store(false);
     // Before any boot records the claim, no dated read serves it.
     for at in [1_000, REASONING_DEFAULT_ESTABLISHED] {
         let response = get(

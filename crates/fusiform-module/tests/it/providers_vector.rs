@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::{BoundaryKind, Timestamp};
-use fusiform_store::CatalogStore;
 use serde::{Deserialize, Serialize};
 
 const SEED: &str = include_str!("../../data/models-dev-seed.json");
@@ -121,7 +120,7 @@ fn seed() -> BTreeMap<String, ProviderRow> {
 
 fn served_models() -> ServedModels {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,

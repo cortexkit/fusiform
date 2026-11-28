@@ -27,45 +27,15 @@ use std::time::Duration;
 
 use subc_protocol::session::{HealthReport, HealthStatus};
 
-use fusiform_core::FailureClass;
-
 use crate::signals::Signals;
 
-/// How old fusiform's knowledge may get before it reports degraded.
-///
-/// Four cadence intervals at the fixed 30-minute poll. One missed poll is
-/// noise — a transient DNS failure, an upstream deploy — and reporting on it
-/// makes the signal worthless. Four consecutive misses is a pattern.
-pub const STALE_AFTER_MS: i64 = 4 * 30 * 60 * 1_000;
-
-/// Consecutive failures before the failure streak alone means degraded.
-///
-/// Independent of the staleness clock because they catch different things: a
-/// slow upstream fails polls without the catalog necessarily being wrong yet,
-/// and this notices the pattern before the clock does.
-pub const FAILURE_STREAK_DEGRADED: u64 = 4;
-
-/// How long the poll loop may be silent before it is presumed dead.
-///
-/// Two cadences plus margin. The bound has to clear the worst LEGITIMATE gap
-/// between attempts, which is one interval plus a fetch running to its full
-/// 90-second timeout — about 31.5 minutes. Two cadences is 60, and the extra 10
-/// covers scheduler slop without approaching `STALE_AFTER_MS`.
-///
-/// Deliberately BELOW the staleness threshold, so a stopped loop surfaces as
-/// itself rather than later as its symptom. An operator told "the catalog is
-/// two hours old" goes looking at the upstream; an operator told "the loop is
-/// not running" restarts the module.
-pub const LOOP_SILENT_AFTER_MS: i64 = 70 * 60 * 1_000;
+// A short failure streak is tolerated while the last verified head is fresh.
+const FAILURE_STREAK_DEGRADED: u64 = 4;
 
 // A signed-store poll can verify many releases in one attempt, so allow ten
 // minutes of catch-up work in addition to two regular polling intervals.
 const STORE_LOOP_SILENT_AFTER_MS: i64 = 2 * crate::store_poll::POLL_INTERVAL_MS + 10 * 60_000;
 const STORE_HEAD_STALE_AFTER_MS: i64 = 4 * crate::store_poll::POLL_INTERVAL_MS;
-
-/// Tolerate one transient persistence failure, but alert on a streak.
-/// In-flight polls have not reached a verdict and do not affect this threshold.
-pub const UNRECORDED_TICKS_DEGRADED: u64 = 2;
 
 // Allow a ck-bus restart to finish without briefly degrading the module.
 const BUS_UNREACHABLE_AFTER: Duration = Duration::from_secs(60);
@@ -160,234 +130,52 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
         };
     }
 
-    if signals.store_url().is_some() {
-        let checked_age = signals.store_head_check_age_ms(now_ms);
-        let failures = signals.store_poll_failures();
-        // A long catch-up can be active before the head is verified. Measure
-        // silence since the most recent attempt, verified release or head.
-        let activity_age = signals
-            .attempt_age_ms(now_ms)
-            .into_iter()
-            .chain(checked_age)
-            .chain(signals.store_replay_progress_age_ms(now_ms))
-            .min();
-        let (status, detail) = match activity_age {
-            Some(age) if age > STORE_LOOP_SILENT_AFTER_MS => (
+    let checked_age = signals.store_head_check_age_ms(now_ms);
+    let failures = signals.store_poll_failures();
+    // A long catch-up can be active before the head is verified. Measure
+    // silence since the most recent attempt, verified release or head.
+    let activity_age = signals
+        .attempt_age_ms(now_ms)
+        .into_iter()
+        .chain(checked_age)
+        .chain(signals.store_replay_progress_age_ms(now_ms))
+        .min();
+    let (status, detail) = match activity_age {
+        Some(age) if age > STORE_LOOP_SILENT_AFTER_MS => (
+            HealthStatus::Degraded,
+            format!(
+                "the published store poll loop has had no activity in {} minutes \
+                 (cadence is {} minute); check for a stuck catch-up or restart the module",
+                age / 60_000,
+                crate::store_poll::POLL_INTERVAL_MS / 60_000,
+            ),
+        ),
+        _ => match checked_age {
+            Some(age) if age > STORE_HEAD_STALE_AFTER_MS => (
                 HealthStatus::Degraded,
                 format!(
-                    "the published store poll loop has had no activity in {} minutes \
-                     (cadence is {} minute); check for a stuck catch-up or restart the module",
-                    age / 60_000,
-                    crate::store_poll::POLL_INTERVAL_MS / 60_000,
-                ),
-            ),
-            _ => match checked_age {
-                Some(age) if age > STORE_HEAD_STALE_AFTER_MS => (
-                    HealthStatus::Degraded,
-                    format!(
-                        "published head was last verified {} minutes ago",
-                        age / 60_000
-                    ),
-                ),
-                Some(_) if failures >= FAILURE_STREAK_DEGRADED => (
-                    HealthStatus::Degraded,
-                    format!("{failures} consecutive published store poll failures"),
-                ),
-                Some(age) => (
-                    HealthStatus::Ok,
-                    format!("published head verified {} minutes ago", age / 60_000),
-                ),
-                None => (
-                    HealthStatus::Degraded,
-                    "waiting for verified store head".to_string(),
-                ),
-            },
-        };
-        return HealthReport {
-            status,
-            detail: Some(detail),
-            metrics: Some(metrics(signals, now_ms)),
-        };
-    }
-
-    let age = signals.observation_age_ms(now_ms);
-    let failures = signals.consecutive_failures();
-
-    // A current persistence outage is more actionable than the staleness it
-    // causes. Lifetime counters cannot tell whether the store has recovered.
-    let unpersisted = signals.consecutive_unpersisted_polls();
-    if unpersisted >= UNRECORDED_TICKS_DEGRADED {
-        return HealthReport {
-            status: HealthStatus::Degraded,
-            detail: Some(format!(
-                "{unpersisted} consecutive polls reached no verdict in the store; \
-                 check the disk, the lease, and the module's stderr"
-            )),
-            metrics: Some(metrics(signals, now_ms)),
-        };
-    }
-
-    // A loop that has STOPPED is checked before staleness, because it is the
-    // cause of the staleness that follows and an operator sent to look at the
-    // upstream would find nothing wrong with it.
-    //
-    // This gap exists because health is stateless — called fresh on every probe
-    // with no memory of the last one — so the attempt COUNTER can never say it
-    // stopped advancing. Only an instant can. Before this, a dead loop reported
-    // Ok for two hours while an alive-but-failing loop reported Degraded in
-    // thirty minutes: the worse condition was the quieter one, because failures
-    // announce themselves and absence does not.
-    //
-    // The two are worth distinguishing beyond tidiness. A failing upstream may
-    // recover on its own; a loop that is not running never will.
-    if let Some(attempt_age) = signals.attempt_age_ms(now_ms) {
-        if attempt_age > LOOP_SILENT_AFTER_MS {
-            return HealthReport {
-                status: HealthStatus::Degraded,
-                detail: Some(format!(
-                    "the poll loop has not attempted a fetch in {} minutes \
-                     (cadence is {}); it is not running and will not recover on \
-                     its own — restart the module",
-                    attempt_age / 60_000,
-                    crate::loop_::POLL_INTERVAL_MS / 60_000
-                )),
-                metrics: Some(metrics(signals, now_ms)),
-            };
-        }
-    }
-
-    // Never having observed is not an error. A module that just started has an
-    // empty history and a seed; calling that unhealthy would make every fresh
-    // install page someone, and the correct response is to wait one cadence.
-    let (status, detail) = match age {
-        None if failures >= FAILURE_STREAK_DEGRADED => (
-            HealthStatus::Degraded,
-            Some(format!(
-                "no successful observation yet; {failures} consecutive fetch failures ({})",
-                describe_failure(signals)
-            )),
-        ),
-        // A startup read FAILED, so the empty clock means unknown rather than
-        // absent — and the two render identically without this arm.
-        //
-        // "No observation yet; started recently" is true and reassuring for a
-        // fresh install, and false and equally reassuring when the adoption
-        // read failed. Health then reports Ok on a module that cannot
-        // establish whether its catalog is hours stale, for up to one cadence,
-        // and the only other signal is a stderr line in a shared sink measured
-        // at 12.4M lines.
-        //
-        // Degraded rather than Ok-with-an-honest-detail: the question this
-        // surface exists to answer is whether the catalog is fresh, and the
-        // answer right now is that it cannot be established. An instrument
-        // that cannot see its subject must not report the subject as fine.
-        //
-        // It self-heals in one poll, which is why it is Degraded rather than
-        // Failing: the loop writes its own values shortly and nothing is
-        // actually broken in serving.
-        None if signals.adoption_did_fail() => (
-            HealthStatus::Degraded,
-            Some(
-                "the startup read of the store failed, so the catalog's age is \
-                 UNKNOWN rather than absent: this may be a fresh install or a \
-                 catalog hours stale, and this module cannot currently tell. \
-                 Resolves at the next poll; check the module's stderr for the \
-                 read error"
-                    .to_string(),
-            ),
-        ),
-        None => (
-            HealthStatus::Ok,
-            Some("no observation yet; started recently".to_string()),
-        ),
-        // Stale, and the message names the CAUSE rather than only the symptom.
-        //
-        // This arm is checked before the failure-streak arm, so without the
-        // class an operator gets "catalog is 120 minutes old" for the case where
-        // the real answer -- the upstream has been refusing every poll -- is
-        // already recorded one field away. The staleness is the consequence; the
-        // failure class is the thing to act on, and only one of them tells you
-        // whether to look at the network, the upstream's status page, or a
-        // schema change.
-        //
-        // Same defect as the loop's "tick failed" log line, in the surface an
-        // operator reads first.
-        Some(age) if age > STALE_AFTER_MS => (
-            HealthStatus::Degraded,
-            // Gated on the STREAK, not on the class.
-            //
-            // The class is durable now — adopted from the store so a healed
-            // failure keeps its cause — which means a class being present no
-            // longer implies polls are failing. Reading it as a gate would
-            // attribute today's staleness to a failure that healed yesterday
-            // and send an operator to an upstream that is fine.
-            //
-            // The streak answers the question this arm is asking: is something
-            // failing RIGHT NOW. The class then says what kind.
-            Some(match (failures > 0).then(|| signals.last_failure_class()).flatten() {
-                Some(_) => format!(
-                    "catalog is {} minutes old and not refreshing ({}); serving \
-                     correct history of a world that may have moved",
-                    age / 60_000,
-                    describe_failure(signals)
-                ),
-                // Stale with no recorded failure: the polls are not failing, so
-                // this is not an upstream problem. Said explicitly, because the
-                // absence of a cause is itself the diagnostic -- it points at
-                // the loop or the store rather than the network.
-                None => format!(
-                    "catalog is {} minutes old with no recent poll failure; the \
-                     upstream is not refusing, so check the loop and the store",
+                    "published head was last verified {} minutes ago",
                     age / 60_000
                 ),
-            }),
-        ),
-        Some(_) if failures >= FAILURE_STREAK_DEGRADED => (
-            HealthStatus::Degraded,
-            Some(format!(
-                "{failures} consecutive fetch failures ({}); catalog is still current but not refreshing",
-                describe_failure(signals)
-            )),
-        ),
-        Some(age) => (
-            HealthStatus::Ok,
-            Some(format!("catalog observed {} minutes ago", age / 60_000)),
-        ),
+            ),
+            Some(_) if failures >= FAILURE_STREAK_DEGRADED => (
+                HealthStatus::Degraded,
+                format!("{failures} consecutive published store poll failures"),
+            ),
+            Some(age) => (
+                HealthStatus::Ok,
+                format!("published head verified {} minutes ago", age / 60_000),
+            ),
+            None => (
+                HealthStatus::Degraded,
+                "waiting for verified store head".to_string(),
+            ),
+        },
     };
-
     HealthReport {
         status,
-        detail,
+        detail: Some(detail),
         metrics: Some(metrics(signals, now_ms)),
-    }
-}
-
-/// The raw signals, so an operator can see what the status was derived from.
-///
-/// Emitted alongside every report rather than only on failure: a status without
-/// its inputs is an assertion, and the first thing anyone debugging a wrong
-/// status needs is the numbers it was computed from.
-/// Name what is failing, for the health detail line.
-///
-/// A count says a module is failing; it does not say whether the upstream is
-/// unreachable, answering with an error status, or serving a body that will not
-/// parse. Those have different fixes and different owners, and an operator
-/// reading "4 consecutive failures" has to open the store to learn which.
-fn describe_failure(signals: &Signals) -> &'static str {
-    match signals.last_failure_class() {
-        Some(FailureClass::Network) => "upstream unreachable",
-        Some(FailureClass::HttpStatus) => "upstream returned an error status",
-        Some(FailureClass::Parse) => "upstream body did not parse",
-        // Deliberately not phrased as a fusiform failure. The document is
-        // well formed and fusiform read it correctly; it was refused because
-        // believing it would have deleted most of the catalog. An operator
-        // needs to look at the upstream, not at this module.
-        Some(FailureClass::Implausible) => "upstream document dropped too much of the catalog",
-        Some(FailureClass::Transient) => "a local write was deferred until the next poll",
-        // The streak is nonzero but no class is recorded, which this build
-        // cannot produce. Reported as unknown rather than guessed: a wrong
-        // cause sends an operator somewhere specific and wrong.
-        None => "cause not recorded",
     }
 }
 
@@ -416,7 +204,7 @@ fn metrics(signals: &Signals, now_ms: i64) -> serde_json::Value {
     let (attempts, recorded) = signals.attempt_ledger();
     let (failures_ever, last_failure_age) = signals.failure_history(now_ms);
     let (model_count, models_priced) = signals.model_counts();
-    let mut metrics = serde_json::json!({
+    serde_json::json!({
         // Both halves of the conservation identity, so an operator can see the
         // divergence rather than take health's word for it. Named for what
         // they count: ticks that started, and ticks that committed to SQLite.
@@ -478,14 +266,10 @@ fn metrics(signals: &Signals, now_ms: i64) -> serde_json::Value {
         // observation clock at startup. It is not, and the scope test caught
         // that within a minute of the sentence being written.
         "process_attempt_age_ms": signals.attempt_age_ms(now_ms),
-    });
-    if signals.store_url().is_some() {
-        metrics["store_applied_release"] = serde_json::json!(signals.store_applied_release());
-        metrics["process_store_poll_failures"] = serde_json::json!(signals.store_poll_failures());
-        metrics["process_store_poll_error"] =
-            serde_json::json!(signals.store_poll_error().as_deref());
-    }
-    metrics
+        "store_applied_release": signals.store_applied_release(),
+        "process_store_poll_failures": signals.store_poll_failures(),
+        "process_store_poll_error": signals.store_poll_error().as_deref(),
+    })
 }
 
 #[cfg(test)]
@@ -493,16 +277,14 @@ mod tests {
     use super::*;
 
     fn open_store() -> Signals {
-        let s = Signals::new();
+        let s = Signals::for_store("https://models.example/".into());
         s.store_opened();
+        s.store_head_checked(0);
         s
     }
 
     #[test]
-    fn store_applied_release_metric_is_only_present_in_store_mode() {
-        assert!(metrics(&open_store(), 0)
-            .get("store_applied_release")
-            .is_none());
+    fn store_applied_release_metric_names_the_current_release() {
         let signals = Signals::for_store("https://models.example/".into());
         assert_eq!(
             metrics(&signals, 0).get("store_applied_release"),
@@ -537,11 +319,6 @@ mod tests {
         let error = "v1/releases/7: HTTP status client error (404 Not Found)";
         store.store_poll_result(Some(error.into()));
         let store_report = report(&store, now);
-        let direct = open_store();
-        direct.observed(now - 60_000);
-        direct.attempted(now - 1_000);
-        direct.failed(FailureClass::Network);
-        assert_eq!(report(&direct, now).status, HealthStatus::Ok);
         assert_eq!(store_report.status, HealthStatus::Ok, "{store_report:?}");
         assert_eq!(
             store_report.detail.unwrap(),
@@ -602,17 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_install_with_no_observation_yet_is_ok() {
-        let s = open_store();
-        let r = report(&s, 1_000_000);
-        assert_eq!(
-            r.status,
-            HealthStatus::Ok,
-            "a module that started a minute ago must not page anyone"
-        );
-    }
-
-    #[test]
     fn store_quick_check_failure_is_degraded_with_the_sqlite_result() {
         let s = open_store();
         s.observed(0);
@@ -634,11 +400,11 @@ mod tests {
         let s = open_store();
         s.observed(0);
         s.record_store_quick_check("Page 17: free space corruption".into(), 100, 3);
-        let r = report(&s, STALE_AFTER_MS + 1);
+        let r = report(&s, STORE_LOOP_SILENT_AFTER_MS + 1);
         assert_eq!(r.status, HealthStatus::Degraded);
         let detail = r.detail.unwrap();
         assert!(
-            detail.starts_with("the poll loop has not attempted"),
+            detail.starts_with("the published store poll loop has had no activity"),
             "{detail}"
         );
         assert!(
@@ -659,7 +425,7 @@ mod tests {
     fn store_quick_check_ok_leaves_status_and_detail_unchanged() {
         for (s, now) in [
             (open_store(), 1_000),
-            (open_store(), STALE_AFTER_MS + 1),
+            (open_store(), STORE_LOOP_SILENT_AFTER_MS + 1),
             (Signals::new(), 1_000),
         ] {
             s.observed(0);
@@ -700,96 +466,6 @@ mod tests {
             metrics["store_quick_check"],
             serde_json::json!({"result": "first check failed", "checked_at_ms": 100, "duration_ms": 3})
         );
-    }
-
-    /// A failed startup read must not render as a fresh install.
-    ///
-    /// Both leave the staleness clock empty, and the empty clock rendered "no
-    /// observation yet; started recently" either way — true for one, false and
-    /// equally reassuring for the other. The module then reports Ok while
-    /// unable to establish whether its catalog is hours stale.
-    ///
-    /// The control is the test above: a genuine fresh install must STAY Ok, or
-    /// this fix pages someone on every clean boot.
-    #[test]
-    fn a_failed_startup_read_is_not_a_fresh_install() {
-        let s = open_store();
-        s.adoption_failed();
-        let r = report(&s, 1_000_000);
-
-        assert_eq!(
-            r.status,
-            HealthStatus::Degraded,
-            "an empty clock after a FAILED read means unknown, not absent: \
-             reporting Ok claims the catalog is fine when this module cannot \
-             tell whether it is hours stale"
-        );
-        let detail = r.detail.unwrap_or_default();
-        assert!(
-            detail.contains("UNKNOWN"),
-            "the detail must say the age is unknown rather than describing a \
-             fresh start: {detail}"
-        );
-        assert!(
-            !detail.contains("started recently"),
-            "and must not reuse the fresh-install sentence: {detail}"
-        );
-    }
-
-    #[test]
-    fn a_stale_catalog_is_degraded_not_failing() {
-        let s = open_store();
-        s.observed(0);
-
-        // Five hours later, with the loop STILL POLLING — every attempt
-        // failing, so the catalog ages while the loop stays alive. Keeping the
-        // attempts current is what makes this a staleness case rather than a
-        // stopped-loop case, and the distinction is the point: without the
-        // attempts, five hours of silence is a dead loop and health should say
-        // so instead.
-        let now = 5 * 60 * 60 * 1_000;
-        let mut at = 0;
-        while at + 30 * 60_000 <= now {
-            at += 30 * 60_000;
-            s.attempted(at);
-            s.failed(FailureClass::Network);
-        }
-
-        let r = report(&s, now);
-        assert_eq!(
-            r.status,
-            HealthStatus::Degraded,
-            "stale data is fusiform's normal failure mode and is not an outage"
-        );
-        assert!(r.detail.unwrap().contains("300 minutes old"));
-    }
-
-    #[test]
-    fn one_missed_poll_is_not_a_status_change() {
-        let s = open_store();
-        s.observed(0);
-        s.failed(FailureClass::Network);
-        // Thirty minutes on: one cadence interval, one failure.
-        let r = report(&s, 30 * 60 * 1_000);
-        assert_eq!(
-            r.status,
-            HealthStatus::Ok,
-            "a single transient failure must not move the status, or the signal \
-             becomes noise an operator learns to ignore"
-        );
-    }
-
-    #[test]
-    fn a_failure_streak_is_degraded_before_the_staleness_clock_fires() {
-        let s = open_store();
-        s.observed(0);
-        for _ in 0..FAILURE_STREAK_DEGRADED {
-            s.failed(FailureClass::Network);
-        }
-        // Only one interval has passed, so the age alone would still be Ok.
-        let r = report(&s, 30 * 60 * 1_000);
-        assert_eq!(r.status, HealthStatus::Degraded);
-        assert!(r.detail.unwrap().contains("consecutive fetch failures"));
     }
 
     #[test]
@@ -847,13 +523,13 @@ mod tests {
         let s = open_store();
         s.observed(0);
         s.catalog_write_failed();
-        let r = report(&s, STALE_AFTER_MS + 1);
+        let r = report(&s, STORE_LOOP_SILENT_AFTER_MS + 1);
         assert_eq!(r.status, HealthStatus::Degraded);
         let detail = r.detail.unwrap_or_default();
-        // The serving problem (here, a loop that stopped two hours ago) still
+        // The serving problem (here, a silent release poller) still
         // leads the detail.
         assert!(
-            detail.starts_with("the poll loop has not attempted"),
+            detail.starts_with("the published store poll loop has had no activity"),
             "{detail}"
         );
         assert!(detail.contains("engram-catalog.json"), "{detail}");
@@ -877,7 +553,7 @@ mod tests {
         assert_eq!(healthy, HealthStatus::Ok);
 
         // Time passing alone flips it, with nothing else changing.
-        let stale = report(&s, STALE_AFTER_MS + 1).status;
+        let stale = report(&s, STORE_LOOP_SILENT_AFTER_MS + 1).status;
         assert_eq!(stale, HealthStatus::Degraded);
     }
 }

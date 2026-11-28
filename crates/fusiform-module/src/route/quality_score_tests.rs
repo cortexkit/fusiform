@@ -16,7 +16,6 @@ fn local_override_comparison_only_derives_matching_catalog_rows() {
             "local:fixture/stt",
             Some("transcription"),
             Some(&fusiform_store::QualityGrade::NonChat { grade: 11.into() }),
-            "user",
             "local engine",
             2000,
         )
@@ -39,7 +38,6 @@ fn local_override_comparison_only_derives_matching_catalog_rows() {
                 elo: 123.into(),
                 eq: 456.into(),
             }),
-            "user",
             "catalog grade",
             2001,
         )
@@ -171,44 +169,30 @@ fn effort_curation_is_row_gated_and_dated() {
         eq: 900.into(),
     };
     store
-        .append_quality_grade_with_effort(
-            "lab/shared",
-            None,
-            Some(&grade),
-            "operator",
-            "test",
-            2000,
-            Some("high"),
-        )
+        .append_override_grade("lab/shared", None, Some(&grade), "test", 2000, Some("high"))
         .unwrap();
     for effort in ["low", "high"] {
         store
-            .append_effort_grade(
-                &fusiform_store::EffortGradeEra {
-                    model: "lab/shared".into(),
-                    effort: effort.into(),
-                    elo: Some(1000.into()),
-                    eq: Some(850.into()),
-                    recorded_at_ms: 2100,
-                    reason: "test".into(),
-                },
-                "operator",
-            )
+            .append_override_effort(&fusiform_store::EffortGradeEra {
+                model: "lab/shared".into(),
+                effort: effort.into(),
+                elo: Some(1000.into()),
+                eq: Some(850.into()),
+                recorded_at_ms: 2100,
+                reason: "test".into(),
+            })
             .unwrap();
     }
     store
-        .append_workload_effort(
-            &fusiform_store::WorkloadEffortEra {
-                model: "lab/shared".into(),
-                workload: "code".into(),
-                effort_default: Some("high".into()),
-                effort_minimum: Some("low".into()),
-                excluded: false,
-                recorded_at_ms: 2200,
-                reason: "test".into(),
-            },
-            "operator",
-        )
+        .append_override_workload(&fusiform_store::WorkloadEffortEra {
+            model: "lab/shared".into(),
+            workload: "code".into(),
+            effort_default: Some("high".into()),
+            effort_minimum: Some("low".into()),
+            excluded: false,
+            recorded_at_ms: 2200,
+            reason: "test".into(),
+        })
         .unwrap();
 
     let prefixes = json!([
@@ -243,13 +227,7 @@ fn effort_curation_is_row_gated_and_dated() {
 
 #[test]
 fn workload_minimum_is_served_without_an_offered_effort() {
-    for store_mode in [false, true] {
-        assert_workload_minimum_serving(store_mode);
-    }
-}
-
-fn assert_workload_minimum_serving(store_mode: bool) {
-    let (store, _dir) = fixture_in_mode(true, store_mode);
+    let (store, _dir) = fixture_in_mode(true, true);
     store
         .append_eras(&[NewEra {
             source: SourceId::ModelsDev,
@@ -263,18 +241,15 @@ fn assert_workload_minimum_serving(store_mode: bool) {
         }])
         .unwrap();
     store
-        .append_workload_effort(
-            &fusiform_store::WorkloadEffortEra {
-                model: "lab/shared".into(),
-                workload: "code".into(),
-                effort_default: Some("high".into()),
-                effort_minimum: Some("high".into()),
-                excluded: false,
-                recorded_at_ms: 2200,
-                reason: "test".into(),
-            },
-            "operator",
-        )
+        .append_override_workload(&fusiform_store::WorkloadEffortEra {
+            model: "lab/shared".into(),
+            workload: "code".into(),
+            effort_default: Some("high".into()),
+            effort_minimum: Some("high".into()),
+            excluded: false,
+            recorded_at_ms: 2200,
+            reason: "test".into(),
+        })
         .unwrap();
 
     let minimum = "workload.code.effort_minimum";
@@ -295,12 +270,9 @@ fn assert_workload_minimum_serving(store_mode: bool) {
         );
         assert!(!reply.models["reseller/own"].contains_key(minimum));
         assert_eq!(reply.quality_scores.unwrap().graded_at_ms, 2200);
-        assert_eq!(
-            reply.overrides.iter().any(|entry| entry.fact == minimum
-                && entry.local == Some(json!("high"))
-                && entry.published.is_none()),
-            store_mode,
-        );
+        assert!(reply.overrides.iter().any(|entry| entry.fact == minimum
+            && entry.local == Some(json!("high"))
+            && entry.published.is_none()));
     }
 }
 
@@ -442,7 +414,7 @@ fn workload_exclusion_reaches_shared_rows_without_reasoning_options_and_is_dated
 #[test]
 fn decommission_embedded_seed_served_row_count() {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -532,7 +504,6 @@ fn decommission_import_serves_canonical_and_reseller_but_not_unmarked() {
                 elo: serde_json::from_str("1200").unwrap(),
                 eq: serde_json::from_str("1300").unwrap(),
             }),
-            "operator",
             "evaluation",
             123,
         )
@@ -722,7 +693,13 @@ fn quality_grade_commit_refreshes_named_provider_and_cached_pages() {
         serde_json::to_value(call("quality.grade", commit).unwrap()).unwrap()["dry_run"],
         false
     );
-    assert_eq!(store.quality_grade_history("lab/shared").unwrap().len(), 1);
+    assert_eq!(
+        store
+            .local_quality_grade_history("lab/shared")
+            .unwrap()
+            .len(),
+        1
+    );
     let version_after_grade = status_version();
     assert!(version_after_grade > version_before);
     let key_after = WholeCatalogKey::new(
@@ -753,14 +730,26 @@ fn quality_grade_commit_refreshes_named_provider_and_cached_pages() {
         serde_json::to_value(call("quality.withdraw", withdrawal).unwrap()).unwrap()["dry_run"],
         true
     );
-    assert_eq!(store.quality_grade_history("lab/shared").unwrap().len(), 1);
+    assert_eq!(
+        store
+            .local_quality_grade_history("lab/shared")
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(status_version(), version_after_grade);
     call(
         "quality.withdraw",
         json!({"model":"lab/shared","reason":"retracted","dry_run":false}),
     )
     .unwrap();
-    assert_eq!(store.quality_grade_history("lab/shared").unwrap().len(), 2);
+    assert_eq!(
+        store
+            .local_quality_grade_history("lab/shared")
+            .unwrap()
+            .len(),
+        2
+    );
     assert!(status_version() > version_after_grade);
     assert!(
         !get(&store, json!({"paged":true})).models["reseller/shared"].contains_key("quality.elo")
@@ -834,14 +823,7 @@ fn quality_grades_lists_current_or_newest_first_history_and_response_dates() {
         eq: serde_json::from_str("1600").unwrap(),
     };
     store
-        .append_quality_grade(
-            "reseller/own",
-            None,
-            Some(&grade),
-            "operator",
-            "re-evaluation",
-            456,
-        )
+        .append_quality_grade("reseller/own", None, Some(&grade), "re-evaluation", 456)
         .unwrap();
     assert_eq!(
         get(&store, json!({"provider_id":"reseller"}))
@@ -870,7 +852,7 @@ fn quality_grades_lists_current_or_newest_first_history_and_response_dates() {
         "1400.000"
     );
     store
-        .append_quality_grade("reseller/own", None, None, "operator", "withdrawn", 789)
+        .append_quality_grade("reseller/own", None, None, "withdrawn", 789)
         .unwrap();
     let history = quality::grades(&store, br#"{"model":"reseller/own"}"#).unwrap();
     assert!(history.grades[0].withdrawn);
@@ -1082,7 +1064,7 @@ fn quality_grade_media_roundtrip_history_and_dimension_refusals() {
     let past = get(&store, json!({"at_ms":1000}));
     assert!(!past.models["reseller/transcribe"].contains_key("quality.grade.transcription"));
     assert!(past.quality_scores.is_none());
-    let recorded = store.quality_grade_history("lab/transcribe").unwrap()[0].recorded_at_ms;
+    let recorded = store.local_quality_grade_history("lab/transcribe").unwrap()[0].recorded_at_ms;
     let dated = get(&store, json!({"at_ms":recorded}));
     assert_eq!(
         dated.models["reseller/transcribe"]["quality.grade.transcription"].to_string(),
@@ -1162,12 +1144,14 @@ fn fixture_in_mode(canonical: bool, store_mode: bool) -> (CatalogStore, tempfile
     let store = if store_mode {
         CatalogStore::open_for_store(&descriptor)
     } else {
-        CatalogStore::open(&descriptor)
+        super::open_with_curation(&descriptor)
     }
     .unwrap();
-    for row in store.quality_grades().unwrap() {
-        store
-            .append_quality_grade(&row.model, None, None, "operator", "fixture isolation", 0)
+    // Remove the bundled published grades; these tests supply their own judgments.
+    if !store_mode {
+        rusqlite::Connection::open(store.path())
+            .unwrap()
+            .execute("DELETE FROM quality_grade_era", [])
             .unwrap();
     }
     for (provider, model, has_canonical) in [
@@ -1216,7 +1200,6 @@ fn seed_grades(store: &CatalogStore) {
                 row["model"].as_str().unwrap(),
                 None,
                 Some(&grade),
-                "operator",
                 "fixture",
                 123,
             )
@@ -1274,17 +1257,10 @@ fn models_dev_dated_reads_apply_grades_and_marks_as_of_the_instant() {
         eq: 1300.into(),
     };
     store
-        .append_quality_grade(
-            "reseller/own",
-            None,
-            Some(&grade),
-            "operator",
-            "fixture",
-            at,
-        )
+        .append_quality_grade("reseller/own", None, Some(&grade), "fixture", at)
         .unwrap();
     store
-        .append_model_mark("reseller/own", true, "operator", "fixture", at)
+        .append_override_mark("reseller/own", Some(true), "fixture", at)
         .unwrap();
 
     for query in [
@@ -1364,9 +1340,9 @@ fn quality_scores_empty_table_serves_no_facts_or_disclosure() {
 
 #[test]
 fn quality_scores_aliases_require_canonical_identity_and_planes_match_plain_reads() {
-    let _plane = crate::billing_planes::plant_antigravity();
     for canonical in [true, false] {
         let (store, _dir) = fixture(canonical);
+        crate::billing_planes::record_test_antigravity(&store);
         seed_grades(&store);
         for auth in [Value::Null, json!("antigravity")] {
             let response = get(

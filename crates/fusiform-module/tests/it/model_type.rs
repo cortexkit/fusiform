@@ -37,7 +37,7 @@ fn ingest(store: &CatalogStore, catalog: &NormalizedCatalog, at: i64) {
 #[test]
 fn missing_null_and_withdrawn_types_are_absent_but_history_keeps_labels() {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,

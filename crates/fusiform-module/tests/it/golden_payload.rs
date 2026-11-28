@@ -243,7 +243,7 @@ fn plane_store() -> (CatalogStore, tempfile::TempDir, Vec<(String, String)>) {
         serde_json::from_str(seed_providers()["moonshotai"].get()).unwrap();
     assert!(!moonshot.models.contains_key("kimi-k2.8-preview"));
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -532,8 +532,8 @@ fn render_all() -> String {
         ),
     );
     ordinary.as_object_mut().unwrap().insert(
-        "catalog.status — normalization findings".into(),
-        render_status_case(StatusCase::NormalizationFindings, None),
+        "catalog.status — previous models.dev database archived".into(),
+        render_status_case(StatusCase::LegacyArchive, None),
     );
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
     text.push('\n');
@@ -1072,7 +1072,7 @@ fn gemini_flash_image_retirement_golden_cases_pin_both_read_shapes() {
 /// row's first boundary, its curation date.
 fn render_curated_history() -> serde_json::Value {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1176,26 +1176,24 @@ fn render_canonical_link() -> serde_json::Value {
         &serde_json::to_vec(&doc).unwrap(),
         "ollama-cloud",
         "kimi-k2.6",
+        None,
     )
 }
 
 /// Pin disclosure bytes even when upstream identities make all shipped links unnecessary.
 fn render_synthetic_canonical_link() -> serde_json::Value {
-    let _links = fusiform_module::canonical_links::plant(
-        &serde_json::json!({"links": [{
-            "provider_id": "synthetic-provider",
-            "model_id": "synthetic-model",
-            "canonical_id": "synthetic-lab/synthetic-model",
-            "source_ref": "https://example.org/provider/synthetic-model",
-            "quote": "The synthetic provider serves Synthetic Model.",
-            "lab_source_ref": "https://example.org/lab/synthetic-model",
-            "lab_quote": "Synthetic Model is our model.",
-            "established_by": "fusiform",
-            "established_at_ms": 1,
-            "review_by_ms": 5_184_000_001_i64
-        }]})
-        .to_string(),
-    );
+    let links = serde_json::json!({"links": [{
+        "provider_id": "synthetic-provider",
+        "model_id": "synthetic-model",
+        "canonical_id": "synthetic-lab/synthetic-model",
+        "source_ref": "https://example.org/provider/synthetic-model",
+        "quote": "The synthetic provider serves Synthetic Model.",
+        "lab_source_ref": "https://example.org/lab/synthetic-model",
+        "lab_quote": "Synthetic Model is our model.",
+        "established_by": "fusiform",
+        "established_at_ms": 1,
+        "review_by_ms": 5_184_000_001_i64
+    }]});
     let doc = serde_json::json!({"synthetic-provider": {
         "id":"synthetic-provider", "name":"Synthetic Provider",
         "models":{"synthetic-model": {
@@ -1207,13 +1205,14 @@ fn render_synthetic_canonical_link() -> serde_json::Value {
         &serde_json::to_vec(&doc).unwrap(),
         "synthetic-provider",
         "synthetic-model",
+        Some(links),
     )
 }
 
 /// Pin exact grade decimals and their disclosure through the store-backed join.
 pub(super) fn render_synthetic_quality_scores() -> serde_json::Value {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1248,57 +1247,47 @@ pub(super) fn render_synthetic_quality_scores() -> serde_json::Value {
         "fact_prefixes":["quality.","workload."]
     }});
     store
-        .append_effort_grade(
-            &fusiform_store::EffortGradeEra {
-                model: "synthetic-lab/synthetic-model".into(),
-                effort: "low".into(),
-                elo: Some(1200.into()),
-                eq: Some(1400.into()),
-                reason: "synthetic routing grade".into(),
-                recorded_at_ms: 110,
-            },
-            "operator",
-        )
+        .append_override_effort(&fusiform_store::EffortGradeEra {
+            model: "synthetic-lab/synthetic-model".into(),
+            effort: "low".into(),
+            elo: Some(1200.into()),
+            eq: Some(1400.into()),
+            reason: "synthetic routing grade".into(),
+            recorded_at_ms: 110,
+        })
         .unwrap();
     for workload in fusiform_protocol::WORKLOADS {
         store
-            .append_workload_effort(
-                &fusiform_store::WorkloadEffortEra {
-                    model: "synthetic-lab/synthetic-model".into(),
-                    workload: (*workload).into(),
-                    effort_default: Some("high".into()),
-                    effort_minimum: Some("low".into()),
-                    excluded: false,
-                    reason: "synthetic routing effort".into(),
-                    recorded_at_ms: 100,
-                },
-                "operator",
-            )
+            .append_override_workload(&fusiform_store::WorkloadEffortEra {
+                model: "synthetic-lab/synthetic-model".into(),
+                workload: (*workload).into(),
+                effort_default: Some("high".into()),
+                effort_minimum: Some("low".into()),
+                excluded: false,
+                reason: "synthetic routing effort".into(),
+                recorded_at_ms: 100,
+            })
             .unwrap();
     }
     store
-        .append_workload_effort(
-            &fusiform_store::WorkloadEffortEra {
-                model: "synthetic-lab/synthetic-excluded".into(),
-                workload: "code".into(),
-                effort_default: None,
-                effort_minimum: None,
-                excluded: true,
-                reason: "synthetic routing exclusion".into(),
-                recorded_at_ms: 100,
-            },
-            "operator",
-        )
+        .append_override_workload(&fusiform_store::WorkloadEffortEra {
+            model: "synthetic-lab/synthetic-excluded".into(),
+            workload: "code".into(),
+            effort_default: None,
+            effort_minimum: None,
+            excluded: true,
+            reason: "synthetic routing exclusion".into(),
+            recorded_at_ms: 100,
+        })
         .unwrap();
     store
-        .append_quality_grade_with_effort(
+        .append_override_grade(
             "synthetic-lab/synthetic-model",
             None,
             Some(&fusiform_store::QualityGrade::Chat {
                 elo: serde_json::from_str("1284").unwrap(),
                 eq: serde_json::from_str("1599.8").unwrap(),
             }),
-            "operator",
             "synthetic routing grades",
             123,
             Some("high"),
@@ -1320,13 +1309,10 @@ const STORE_STATUS_URL: &str = "https://models.example/";
 enum StatusCase {
     AppliedRelease,
     SeedFallback,
-    ModelsDev,
-    NormalizationFindings,
+    LegacyArchive,
 }
 
 fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json::Value {
-    use fusiform_module::fetch::FetchOutcome;
-    use fusiform_module::loop_::{apply, TickOutcome};
     use fusiform_module::signals::Signals;
     use fusiform_store::{ImportedTables, ReleaseArrival, StoreRelease};
     use serde_json::json;
@@ -1342,7 +1328,7 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
             path: dir.path().join("status.db").to_string_lossy().into_owned(),
         },
     };
-    let store = if matches!(case, StatusCase::AppliedRelease) {
+    let store = if matches!(case, StatusCase::AppliedRelease | StatusCase::LegacyArchive) {
         let store = CatalogStore::open_for_store(&descriptor).unwrap();
         store
             .apply_store_releases(
@@ -1366,26 +1352,10 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
         // store-mode database that will hold verified releases.
         CatalogStore::open(&descriptor).unwrap()
     };
-    let signals = Arc::new(match case {
-        StatusCase::ModelsDev | StatusCase::NormalizationFindings => Signals::new(),
-        _ => Signals::for_store(STORE_STATUS_URL.into()),
-    });
+    let signals = Arc::new(Signals::for_store(STORE_STATUS_URL.into()));
     signals.store_poll_result(poll_error.map(str::to_owned));
-    if matches!(case, StatusCase::NormalizationFindings) {
-        let poll = apply(
-            &store,
-            &signals,
-            SourceId::ModelsDev,
-            FetchOutcome::Body {
-                bytes: br#"{"p":{"models":{"m":{"type":"chat","api":{},"capabilities":{},"cost":{"text":{"input":{"price":"unreadable"},"output":{"price":2}}}}}}}"#
-                    .to_vec(),
-                etag: None,
-                duration: std::time::Duration::ZERO,
-            },
-            1_000,
-        )
-        .unwrap();
-        assert!(matches!(poll.outcome, TickOutcome::Changed { .. }));
+    if matches!(case, StatusCase::LegacyArchive) {
+        signals.record_legacy_store_moved_to("store.models-dev-20231114T221320Z.db".into());
     }
     let request = json!({"name":"catalog.status","arguments":{"polls":0}});
     let outcome = tokio::runtime::Builder::new_current_thread()
@@ -1408,6 +1378,7 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
 fn store_status_names_the_applied_release() {
     let case = render_status_case(StatusCase::AppliedRelease, None);
     assert_eq!(case["response"]["source"], "models.dev");
+    assert!(case["response"].get("legacy_store_moved_to").is_none());
     assert_eq!(
         case["response"]["store"],
         serde_json::json!({
@@ -1432,13 +1403,6 @@ fn store_status_names_the_seed_fallback_without_a_release() {
             "last_error": "published head unavailable",
         })
     );
-}
-
-#[test]
-fn store_status_is_omitted_in_models_dev_mode() {
-    let case = render_status_case(StatusCase::ModelsDev, None);
-    assert_eq!(case["response"]["source"], "models.dev");
-    assert!(case["response"].get("store").is_none());
 }
 
 fn render_local_override() -> serde_json::Value {
@@ -1536,7 +1500,7 @@ fn render_local_override() -> serde_json::Value {
 
 pub(super) fn render_quality_tools() -> serde_json::Map<String, serde_json::Value> {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1551,14 +1515,7 @@ pub(super) fn render_quality_tools() -> serde_json::Map<String, serde_json::Valu
     };
     let key = "synthetic/model";
     store
-        .append_quality_grade(
-            key,
-            None,
-            Some(&grade),
-            "operator",
-            "initial evaluation",
-            123,
-        )
+        .append_quality_grade(key, None, Some(&grade), "initial evaluation", 123)
         .unwrap();
     store
         .append_eras(&[fusiform_store::NewEra {
@@ -1661,6 +1618,7 @@ pub(super) fn render_quality_tools() -> serde_json::Map<String, serde_json::Valu
             response["resolved_at_ms"] = serde_json::json!(NOW_PLACEHOLDER);
             response["catalog_version"] = serde_json::json!(NOW_PLACEHOLDER);
             response["quality_scores"]["graded_at_ms"] = serde_json::json!(NOW_PLACEHOLDER);
+            response["overrides"][0]["set_at_ms"] = json!(NOW_PLACEHOLDER);
             assert_eq!(
                 response["models"]["synthetic/model"]["quality.decommissioned"],
                 true
@@ -1692,7 +1650,7 @@ pub(super) fn render_quality_tools() -> serde_json::Map<String, serde_json::Valu
 /// Isolate live media writes so existing chat and catalog vectors stay stable.
 pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Value> {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1723,7 +1681,6 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
                 elo: serde_json::from_str("1500").unwrap(),
                 eq: serde_json::from_str("1600").unwrap(),
             }),
-            "operator",
             "synthetic chat evaluation",
             123,
         )
@@ -1736,7 +1693,6 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
                 Some(&fusiform_store::QualityGrade::NonChat {
                     grade: serde_json::from_str("95.00").unwrap(),
                 }),
-                "operator",
                 "synthetic media evaluation",
                 124,
             )
@@ -1749,7 +1705,6 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
             Some(&fusiform_store::QualityGrade::NonChat {
                 grade: serde_json::from_str("90.00").unwrap(),
             }),
-            "operator",
             "synthetic local evaluation",
             125,
         )
@@ -1761,7 +1716,6 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
             Some(&fusiform_store::QualityGrade::NonChat {
                 grade: serde_json::from_str("85.00").unwrap(),
             }),
-            "operator",
             "synthetic search evaluation",
             126,
         )
@@ -1773,7 +1727,6 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
             Some(&fusiform_store::QualityGrade::NonChat {
                 grade: serde_json::from_str("83.00").unwrap(),
             }),
-            "operator",
             "synthetic decision evaluation",
             127,
         )
@@ -1801,6 +1754,9 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
                 if response.get("resolved_at_ms").is_some() {
                     response["resolved_at_ms"] = serde_json::json!(NOW_PLACEHOLDER);
                     response["catalog_version"] = serde_json::json!(NOW_PLACEHOLDER);
+                    if label == "catalog.get — operator transcription grade" {
+                        response["overrides"][0]["set_at_ms"] = json!(NOW_PLACEHOLDER);
+                    }
                     if let Some(scores) = response.get_mut("quality_scores") {
                         scores["graded_at_ms"] = serde_json::json!(NOW_PLACEHOLDER);
                     }
@@ -1841,9 +1797,14 @@ pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Valu
     cases
 }
 
-fn render_canonical_identity(bytes: &[u8], provider: &str, model: &str) -> serde_json::Value {
+fn render_canonical_identity(
+    bytes: &[u8],
+    provider: &str,
+    model: &str,
+    links: Option<Value>,
+) -> serde_json::Value {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1852,6 +1813,13 @@ fn render_canonical_identity(bytes: &[u8], provider: &str, model: &str) -> serde
         },
     })
     .unwrap();
+    if let Some(links) = links {
+        fusiform_module::curation::append_snapshot_documents(
+            &store,
+            &BTreeMap::from([("canonical-links".into(), links)]),
+        )
+        .unwrap();
+    }
     let catalog = normalize(bytes);
     let plan = plan_ingest(&store, &catalog, Timestamp(1000), BoundaryKind::Seed, None).unwrap();
     store.append_eras(&plan.eras).unwrap();
@@ -1888,10 +1856,11 @@ fn render_plan_concurrency() -> serde_json::Value {
             "review_by_ms":5_184_001_000i64, "source_ref":"https://example.invalid/pricing"
         }));
     }
-    let _planted =
-        fusiform_module::plan_prices::plant(&serde_json::json!({"cells":cells}).to_string());
-    let rows = fusiform_module::plan_prices::store_rows(fusiform_module::plan_prices::rows());
-    store.append_plan_prices(&rows).unwrap();
+    fusiform_module::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([("plan-prices".into(), json!({"cells":cells}))]),
+    )
+    .unwrap();
     let request =
         serde_json::json!({"name":"plan.prices","arguments":{"provider_id":"synthetic-plans"}});
     let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
@@ -1928,14 +1897,14 @@ fn render_plan_quota_pools() -> serde_json::Map<String, serde_json::Value> {
         refusal_reason: None,
     });
     store.append_plan_prices(&rows).unwrap();
-    let _planted = fusiform_module::quota_pools::plant(
-        &json!({"schema":"quota-pools/v1", "entries":[{
-            "provider_id":"google", "pool_id":"Weekly", "models":["google/antigravity-gemini-4-hydrogen"],
-            "source_ref":"https://example.invalid/quota", "quote":"Synthetic pool membership",
-            "established_at_ms":1000, "review_by_ms":5_184_001_000_i64
-        }]})
-        .to_string(),
-    );
+    let doc = json!({"schema":"quota-pools/v1", "entries":[{
+        "provider_id":"google", "pool_id":"Weekly", "models":["google/antigravity-gemini-4-hydrogen"],
+        "source_ref":"https://example.invalid/quota", "quote":"Synthetic pool membership",
+        "established_at_ms":1000, "review_by_ms":5_184_001_000_i64
+    }]});
+    store.append_snapshot_documents(&BTreeMap::from([("store_document_era".into(), vec![
+        json!({"document":"quota-pools","document_json":doc.to_string(),"recorded_at_ms":1000}).as_object().unwrap().clone(),
+    ])])).unwrap();
     [
         ("plan.prices — synthetic quota pool", "google"),
         ("plan.prices — provider without a quota pool", "openai"),
@@ -2215,7 +2184,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             1,
         ),
         (
-            serde_json::json!({"normalization_status":render_status_case(StatusCase::NormalizationFindings, None)})
+            serde_json::json!({"legacy_archive_status":render_status_case(StatusCase::LegacyArchive, None)})
                 .to_string(),
             1,
         ),
@@ -2757,7 +2726,7 @@ fn plane_refusal_cases_never_fall_back_to_api_rows() {
 /// read, and the test failed on its second run.
 pub(super) fn store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".to_string(),
         storage_namespace: "default".to_string(),
         isolation: Isolation::Module,
@@ -3859,7 +3828,7 @@ fn model_identity_and_open_status_are_served_with_unpublished_nulls() {
 
 fn anthropic_gateway_store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,

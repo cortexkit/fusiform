@@ -7,7 +7,7 @@
 //!
 //! Nothing here touches the network. That is the point.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::{BoundaryKind, ObservationOutcome, SourceId, Timestamp, TokenClass};
@@ -149,41 +149,19 @@ fn a_fresh_install_with_no_network_answers_a_read() {
     assert!(sonnet.contains_key("limit.context"));
 }
 
-/// A fresh install reports Ok, and its health says why.
 #[test]
-fn a_fresh_install_reports_ok_with_an_honest_reason() {
-    let store = &shared_seed().store;
-
-    let signals = Arc::new(Signals::new());
+fn an_offline_install_reports_degraded_until_the_first_verified_head() {
+    let signals = Signals::for_store("https://models.example/".into());
     signals.store_opened();
-    // The startup path adopts the seeded observation.
-    if let Ok(Some(at)) = store.last_confirming_observation(SourceId::ModelsDev) {
-        signals.adopt_last_observation(at.0);
-    }
-
-    // Immediately after install, with the snapshot's own fetch instant as now:
-    // the catalog is as fresh as it will ever be from a seed.
-    let meta = seed_mod::meta().unwrap();
-    let report = health::report(&signals, meta.fetched_at_ms + 60_000);
-    assert_eq!(
-        report.status,
-        HealthStatus::Ok,
-        "a just-installed module is not unhealthy: {:?}",
-        report.detail
-    );
-
-    // But an OLD snapshot on a machine that has never reached the network is
-    // degraded, and this is the case the seed makes possible to detect at all.
-    // Without a recorded seeded observation the age would be unknown, and
-    // "unknown" reads as Ok.
-    let a_week_later = meta.fetched_at_ms + 7 * 24 * 60 * 60 * 1_000;
-    let stale = health::report(&signals, a_week_later);
-    assert_eq!(
-        stale.status,
-        HealthStatus::Degraded,
-        "a week-old snapshot with no successful poll is stale: {:?}",
-        stale.detail
-    );
+    let seeded_at = seed_mod::meta().unwrap().fetched_at_ms;
+    signals.adopt_last_observation(seeded_at);
+    let now = seeded_at + 60_000;
+    let report = health::report(&signals, now);
+    assert_eq!(report.status, HealthStatus::Degraded);
+    assert!(report
+        .detail
+        .unwrap()
+        .contains("waiting for verified store head"));
 }
 
 /// Seeding is idempotent: a restart does not re-apply the snapshot.

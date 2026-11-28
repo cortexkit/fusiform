@@ -11,11 +11,13 @@ fusiform-core = { path = "../fusiform-core" }
 
 cortexkit-store = { workspace = true }
 cortexkit-store-types = { workspace = true }
+cortexkit-lease = "0.1.10"
 
 blake3 = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
+time = { version = "0.3", default-features = false }
 tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]

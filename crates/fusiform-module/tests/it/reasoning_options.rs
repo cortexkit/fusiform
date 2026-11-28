@@ -43,7 +43,7 @@ const UPSTREAM: &[u8] = br#"{
 
 fn store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".to_string(),
         storage_namespace: "default".to_string(),
         isolation: Isolation::Module,

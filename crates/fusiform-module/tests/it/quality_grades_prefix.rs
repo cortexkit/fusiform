@@ -19,7 +19,7 @@ fn render(store: &CatalogStore, arguments: Value) -> String {
 #[test]
 fn quality_grades_prefix_fixtures_match_real_serializer() {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = CatalogStore::open_for_store(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -44,7 +44,6 @@ fn quality_grades_prefix_fixtures_match_real_serializer() {
                 Some(&QualityGrade::NonChat {
                     grade: serde_json::from_str(n).unwrap(),
                 }),
-                "operator",
                 "Synthetic local engine evaluation",
                 at,
             )

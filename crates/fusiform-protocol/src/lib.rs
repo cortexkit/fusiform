@@ -2473,9 +2473,12 @@ pub struct StoreStatusWire {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusResponse {
     pub source: String,
-    /// Signed release delivery status, present only in store mode.
+    /// Signed release delivery status, omitted by older producers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store: Option<StoreStatusWire>,
+    /// Archived database filename, present only in the process that moved it aside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_store_moved_to: Option<String>,
     /// Last catalog version acknowledged by the bus in this process, or null.
     #[serde(default)]
     pub bus_published_version: Option<i64>,
@@ -2582,10 +2585,6 @@ pub struct StatusResponse {
     /// false clean bill.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failures: Option<FailureHistoryWire>,
-    /// Process-local counts from the latest parsed body. Absence means the
-    /// process has not yet parsed a body; an empty count map means it found none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub normalization_findings: Option<NormalizationFindingsWire>,
     /// How many of those models carry at least one rate.
     ///
     /// Measured on the live store: 420 of 6,293 present models carry no rate at
@@ -2640,14 +2639,6 @@ impl CatalogGetResponse {
     pub fn fact_count(&self) -> usize {
         self.models.values().map(|f| f.len()).sum()
     }
-}
-
-/// Normalization findings from one body poll.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct NormalizationFindingsWire {
-    pub observation_id: i64,
-    /// Counts by normalization finding variant, using snake_case names.
-    pub counts: BTreeMap<String, usize>,
 }
 
 /// Failed polls across the store's whole history.

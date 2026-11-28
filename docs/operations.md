@@ -38,11 +38,14 @@ live connectivity. For a continuous outage of at least 60 seconds, look for
 work; reconnect clears the bus reason even if no new version has been published.
 
 An `implausible` failure means a safety check refused to write the document.
-Read the poll detail to distinguish an unexpected catalog shrink from a clock
-that moved backwards. Fusiform keeps serving the previous catalog. A
-`transient` failure means a local condition prevented the write, for example a
-correction was recorded while the poll was fetching. The change is retried on
-the next poll.
+If the signed store is unreachable, the module keeps serving its last verified
+release or the read-only built-in snapshot before the first release. The store
+status names the latest error; a successful check clears it.
+
+An upgrade from direct models.dev polling archives the old database and starts
+fresh. `ck models status` names the archive for the life of that process.
+Re-enter any local grades, efforts or marks you still want using the judgment
+tools; the archive remains available for reference.
 
 ## Read the catalog
 
@@ -97,6 +100,7 @@ row whose history to ask for, and a curated row names its source.
 ```sh
 ck models plan-prices
 ck models plan-prices --provider openai
+ck models plan-prices --provider openai --at 1786500000000
 ```
 
 Each row shows its price or the reason it has none, its source, and its review

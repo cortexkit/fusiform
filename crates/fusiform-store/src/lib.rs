@@ -20,6 +20,8 @@ mod fact_overrides;
 mod history;
 mod history_base;
 pub mod ingest;
+mod legacy;
+pub use legacy::move_aside_legacy_store;
 mod local_overrides;
 pub use local_overrides::{LocalMark, LocalOverrides};
 mod quality;
@@ -67,10 +69,27 @@ pub struct CatalogStore {
     instance_id: u64,
     catalog_changes: tokio::sync::Notify,
     rates_version: AtomicU64,
-    store_mode: bool,
 }
 
 static NEXT_STORE_INSTANCE: AtomicU64 = AtomicU64::new(1);
+
+fn legacy_media_grade_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
+    let needs_kind: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('quality_grade_era') WHERE name = 'grade') \
+         AND NOT EXISTS(SELECT 1 FROM pragma_table_info('quality_grade_era') WHERE name = 'kind')",
+        [],
+        |row| row.get(0),
+    )?;
+    if needs_kind {
+        conn.query_row(
+            "SELECT COUNT(*) FROM quality_grade_era WHERE grade IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+    } else {
+        Ok(0)
+    }
+}
 
 /// What went wrong, at the domain's level rather than the driver's.
 #[derive(Debug)]
@@ -248,31 +267,11 @@ impl CatalogStore {
         Self::open_mode(descriptor, true)
     }
 
-    pub fn is_store_mode(&self) -> bool {
-        self.store_mode
-    }
-
     fn open_mode(descriptor: &StorageDescriptor, store_mode: bool) -> Result<Self, CatalogError> {
         let inner = open_sqlite(descriptor)?;
         // Older media judgments did not record a task. Refuse rather than
         // inventing one while migrating their history to the per-kind schema.
-        let legacy_media_grades: i64 = inner.with_conn_fenced(|conn| {
-            let needs_kind: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('quality_grade_era') WHERE name = 'grade') \
-                 AND NOT EXISTS(SELECT 1 FROM pragma_table_info('quality_grade_era') WHERE name = 'kind')",
-                [],
-                |row| row.get(0),
-            )?;
-            if needs_kind {
-                conn.query_row(
-                    "SELECT COUNT(*) FROM quality_grade_era WHERE grade IS NOT NULL",
-                    [],
-                    |row| row.get(0),
-                )
-            } else {
-                Ok(0)
-            }
-        })?;
+        let legacy_media_grades = inner.with_conn_fenced(|conn| legacy_media_grade_count(conn))?;
         if legacy_media_grades != 0 {
             return Err(CatalogError::Invariant(format!(
                 "cannot migrate quality grades to schema v13: {legacy_media_grades} legacy media grade rows have no kind"
@@ -331,7 +330,6 @@ impl CatalogStore {
             instance_id: NEXT_STORE_INSTANCE.fetch_add(1, Ordering::Relaxed),
             catalog_changes: tokio::sync::Notify::new(),
             rates_version: AtomicU64::new(0),
-            store_mode,
         };
         store.record_rates_version(store.catalog_version()?);
         if store_mode && store.latest_store_release()?.is_none() {

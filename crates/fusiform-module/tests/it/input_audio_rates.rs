@@ -81,7 +81,7 @@ fn observe(store: &CatalogStore, at: i64, outcome: ObservationOutcome) -> i64 {
 /// A store seeded before the fact existed, then polled with the evidence.
 fn store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".to_string(),
         storage_namespace: "default".to_string(),
         isolation: Isolation::Module,
@@ -415,7 +415,7 @@ fn the_alias_carries_its_targets_input_audio_marked() {
 #[test]
 fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".to_string(),
         storage_namespace: "default".to_string(),
         isolation: Isolation::Module,

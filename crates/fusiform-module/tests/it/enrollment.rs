@@ -269,13 +269,14 @@ fn open_store(dir: &Path) -> CatalogStore {
 }
 
 /// The startup path: the descriptor lands beside the database the store
-/// actually opened, and health stays Ok.
+/// actually opened without changing the health report.
 #[test]
 fn startup_writes_the_descriptor_beside_the_opened_store() {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(dir.path());
     let signals = Signals::new();
     signals.store_opened();
+    let before = health::report(&signals, 1_000);
 
     write_beside_store(store.path(), &signals);
 
@@ -284,7 +285,9 @@ fn startup_writes_the_descriptor_beside_the_opened_store() {
         CATALOG_BYTES
     );
     assert!(!signals.catalog_write_did_fail());
-    assert_eq!(health::report(&signals, 1_000).status, HealthStatus::Ok);
+    let after = health::report(&signals, 1_000);
+    assert_eq!(after.status, before.status);
+    assert_eq!(after.detail, before.detail);
 }
 
 /// A failed write at startup does not panic or return an error the daemon

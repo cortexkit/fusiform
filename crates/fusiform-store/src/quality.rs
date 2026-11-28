@@ -1,7 +1,5 @@
 //! Operator quality judgments have their own append-only history, not upstream eras.
 
-use rusqlite::params;
-
 use crate::{CatalogError, CatalogStore};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -103,30 +101,6 @@ pub(super) fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<QualityGradeEr
 }
 
 impl CatalogStore {
-    /// Append an operator mark and publish its catalog version atomically.
-    pub fn append_model_mark(
-        &self,
-        model: &str,
-        decommissioned: bool,
-        marked_by: &str,
-        reason: &str,
-        recorded_at_ms: i64,
-    ) -> Result<i64, CatalogError> {
-        if self.is_store_mode() {
-            return self.append_override_mark(model, Some(decommissioned), reason, recorded_at_ms);
-        }
-        let id = self.inner.with_conn_fenced(|tx| {
-            tx.execute(
-                "INSERT INTO model_mark_era (model, decommissioned, marked_by, reason, recorded_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![model, decommissioned, marked_by, reason, recorded_at_ms],
-            )?;
-            crate::advance_catalog_version_in(tx, None, fusiform_core::Timestamp(recorded_at_ms))?;
-            Ok(tx.last_insert_rowid())
-        })?;
-        self.signal_catalog_changed();
-        Ok(id)
-    }
-
     /// Current decommissioned keys; a restoration hides the prior mark.
     pub fn model_marks(&self) -> Result<Vec<ModelMarkEra>, CatalogError> {
         self.raw_conn(|conn| {
@@ -159,71 +133,16 @@ impl CatalogStore {
         })
     }
 
-    /// Append one judgment or withdrawal. Decimal tokens are TEXT, never REAL.
+    /// Append one local judgment or withdrawal without a graded effort.
     pub fn append_quality_grade(
         &self,
         model: &str,
         kind: Option<&str>,
         grade: Option<&QualityGrade>,
-        graded_by: &str,
         reason: &str,
         recorded_at_ms: i64,
     ) -> Result<i64, CatalogError> {
-        self.append_quality_grade_with_effort(
-            model,
-            kind,
-            grade,
-            graded_by,
-            reason,
-            recorded_at_ms,
-            None,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn append_quality_grade_with_effort(
-        &self,
-        model: &str,
-        kind: Option<&str>,
-        grade: Option<&QualityGrade>,
-        graded_by: &str,
-        reason: &str,
-        recorded_at_ms: i64,
-        graded_effort: Option<&str>,
-    ) -> Result<i64, CatalogError> {
-        if self.is_store_mode() {
-            return self.append_override_grade(
-                model,
-                kind,
-                grade,
-                reason,
-                recorded_at_ms,
-                graded_effort,
-            );
-        }
-        let id = self.inner.with_conn_fenced(|tx| {
-            tx.execute(
-                "INSERT INTO quality_grade_era \
-                 (model, elo, eq, withdrawn, graded_by, reason, recorded_at_ms, grade, kind, graded_effort) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    model,
-                    grade.and_then(QualityGrade::elo).map(ToString::to_string),
-                    grade.and_then(QualityGrade::eq).map(ToString::to_string),
-                    grade.is_none(),
-                    graded_by,
-                    reason,
-                    recorded_at_ms,
-                    grade.and_then(QualityGrade::grade).map(ToString::to_string),
-                    kind,
-                    graded_effort,
-                ],
-            )?;
-            crate::advance_catalog_version_in(tx, None, fusiform_core::Timestamp(recorded_at_ms))?;
-            Ok(tx.last_insert_rowid())
-        })?;
-        self.signal_catalog_changed();
-        Ok(id)
+        self.append_override_grade(model, kind, grade, reason, recorded_at_ms, None)
     }
 
     /// Current, non-withdrawn grades, read through the pool without a writer lease.

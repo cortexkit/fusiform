@@ -73,7 +73,7 @@ pub struct NormalizeV2Outcome {
 }
 
 impl NormalizeV2Outcome {
-    /// Counts for `NormalizationFindingsWire.counts`: total occurrences per
+    /// Total occurrences per
     /// finding kind, not the number of distinct diagnostic messages.
     pub fn finding_counts(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();

@@ -7,16 +7,17 @@ are read per request, while a plan price is curated by hand and read rarely, by
 whatever computes a subscription-versus-API comparison.
 
 The rows are authored in `crates/fusiform-module/data/plan-prices.json`,
-compiled into the binary, and applied to the store's `plan_price_era` table on
-every start (see [`data-model.md`](data-model.md) §7). Unit tests named below
+published in signed releases and held in the `plan_price_era` table (see
+[`data-model.md`](data-model.md) §7). The bundled copy supplies the offline
+snapshot until a release is available. Unit tests named below
 are in `crates/fusiform-module/src/plan_prices.rs` unless another file is named.
 
 ## 1. Request and response
 
 Request: optional `provider_id`, a provider slug. Absent means every provider.
-In store mode, optional `at_ms` selects the rows in force at that instant (Unix
+Optional `at_ms` selects the rows in force at that instant (Unix
 milliseconds). Without `at_ms`, the tool reads the current rows. See
-[`module-surface.md`](module-surface.md) for source mode configuration.
+[`module-surface.md`](module-surface.md) for signed store configuration.
 
 Response:
 
@@ -56,9 +57,8 @@ Rules:
    (`route::an_uncurated_provider_is_refused_rather_than_empty`).
 4. Rows serve with their provenance
    (`route::plan_prices_serves_rows_with_their_provenance`).
-5. In store mode, a dated read returns the price and plan metadata in force
-   at `at_ms`. In models.dev mode, reads are current-only; supplying `at_ms`
-   returns `bad_request`.
+5. A dated read returns the price and plan metadata in force at `at_ms`,
+   including when reading the built-in snapshot offline.
 
 ## 2. Matching a tier
 
@@ -172,7 +172,7 @@ not established. The field is omitted if no entries match. A `provider_id`
 filter applies to both prices and pools; a requested provider without price
 rows is still refused.
 
-In store mode, current and dated reads use the signed quota-pool document in
+Current and dated reads use the quota-pool document in
 force at `resolved_at_ms`. Before its first publication there are no established
 pools. A changed list affects reads from its publication onward, not earlier
 reads. Native mode serves current pools only, from the compiled-in document,

@@ -175,13 +175,13 @@ pub struct Signals {
     catalog_write_failed: AtomicU64,
     /// Published once after the startup page check; health never waits for it.
     store_quick_check: OnceLock<StoreQuickCheck>,
+    legacy_store_moved_to: OnceLock<String>,
     bus_published_version: AtomicI64,
     bus_publish_failures: AtomicU64,
     bus_last_error: arc_swap::ArcSwapOption<String>,
     process_start: Instant,
     /// Monotonic nanoseconds since process start, or BUS_CONNECTED.
     bus_unreachable_since: AtomicU64,
-    normalization_findings: arc_swap::ArcSwapOption<fusiform_protocol::NormalizationFindingsWire>,
 }
 
 /// The startup check's observation, not a claim about later writes.
@@ -233,12 +233,12 @@ impl Signals {
             adoption_failed: AtomicU64::new(0),
             catalog_write_failed: AtomicU64::new(0),
             store_quick_check: OnceLock::new(),
+            legacy_store_moved_to: OnceLock::new(),
             bus_published_version: AtomicI64::new(NEVER),
             bus_publish_failures: AtomicU64::new(0),
             bus_last_error: arc_swap::ArcSwapOption::empty(),
             process_start: Instant::now(),
             bus_unreachable_since: AtomicU64::new(0),
-            normalization_findings: arc_swap::ArcSwapOption::empty(),
         }
     }
 
@@ -258,6 +258,14 @@ impl Signals {
 
     pub fn store_url(&self) -> Option<&str> {
         self.store_url.as_deref()
+    }
+
+    pub fn record_legacy_store_moved_to(&self, name: String) {
+        let _ = self.legacy_store_moved_to.set(name);
+    }
+
+    pub(crate) fn legacy_store_moved_to(&self) -> Option<String> {
+        self.legacy_store_moved_to.get().cloned()
     }
 
     pub fn store_poll_result(&self, error: Option<String>) {
@@ -372,20 +380,6 @@ impl Signals {
         now.saturating_duration_since(self.process_start)
             .as_nanos()
             .min(u128::from(BUS_CONNECTED - 1)) as u64
-    }
-
-    pub(crate) fn set_normalization_findings(
-        &self,
-        report: fusiform_protocol::NormalizationFindingsWire,
-    ) {
-        self.normalization_findings
-            .store(Some(std::sync::Arc::new(report)));
-    }
-
-    pub(crate) fn normalization_findings(
-        &self,
-    ) -> Option<fusiform_protocol::NormalizationFindingsWire> {
-        self.normalization_findings.load().as_deref().cloned()
     }
 
     /// Stamp a completed poll that observed something.

@@ -293,10 +293,6 @@ fn version_helper_callers_are_all_named_and_fenced() {
             "lib.rs:append_eras_inner".into(),
             "lib.rs:advance_catalog_version".into(),
             "lib.rs:advance_catalog_version_at_start".into(),
-            "quality.rs:append_quality_grade_with_effort".into(),
-            "quality.rs:append_model_mark".into(),
-            "quality_efforts.rs:append_effort_grade".into(),
-            "quality_efforts.rs:append_workload_effort".into(),
             "store_consumer.rs:apply_releases".into(),
             "local_overrides.rs:append_override_grade".into(),
             "local_overrides.rs:append_override_mark".into(),
@@ -446,16 +442,13 @@ fn no_write_escapes_the_fence() {
     //   INSERT INTO curated_model_era          (curated.rs: one statement
     //                                           writes both a curated model
     //                                           row's claim and its tombstone)
-    //   INSERT INTO quality_grade_era          (quality.rs: grade or withdrawal)
-    //   INSERT INTO effort_grade_era           (quality_efforts.rs: effort grade or withdrawal)
-    //   INSERT INTO workload_effort_era        (quality_efforts.rs: workload effort or withdrawal)
     //   INSERT INTO {table}                   (store_consumer.rs: allowlisted history or release data)
+    //   INSERT INTO {table}                   (store_consumer.rs: temporary snapshot documents and plan rows)
     //   INSERT INTO store_release             (store_consumer.rs: verified release cursor)
     //   INSERT INTO override_grade_era       (local_overrides.rs: grade or withdrawal)
     //   INSERT INTO override_mark_era        (local_overrides.rs: mark, restore or withdrawal)
     //   INSERT INTO override_effort_grade_era (local_overrides.rs: effort grade or withdrawal)
     //   INSERT INTO override_workload_effort_era (local_overrides.rs: workload or withdrawal)
-    //   INSERT INTO model_mark_era             (quality.rs: decommission or restore)
     //   INSERT INTO fact_override_era          (fact_overrides.rs: claim or tombstone)
     //   INSERT INTO cache_lifetime_era         (cache_lifetimes.rs: rule or tombstone)
     //
@@ -480,8 +473,8 @@ fn no_write_escapes_the_fence() {
     // list that quietly became wrong, which is worse than no list — a reader
     // checking the guard against three sites concludes it is complete.
     assert_eq!(
-        writes_seen, 20,
-        "the write detector found {writes_seen} write sites; twenty are enumerated \
+        writes_seen, 17,
+        "the write detector found {writes_seen} write sites; seventeen are enumerated \
          above. If you ADDED a write, add it to that list and update this number \
          — the list is how the next reader checks this guard, and a stale list \
          is worse than none. If you added nothing, either WRITE_KEYWORDS has \

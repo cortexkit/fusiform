@@ -49,6 +49,13 @@ fn price_catalog(adjustment: Option<(&str, &str, Option<u64>, f64)>) -> Normaliz
 }
 
 pub(super) fn store(mismatch: Option<(&str, &str)>) -> (CatalogStore, tempfile::TempDir) {
+    fixture(mismatch, true)
+}
+
+pub(super) fn fixture(
+    mismatch: Option<(&str, &str)>,
+    load_curation: bool,
+) -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = CatalogStore::open(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -59,6 +66,17 @@ pub(super) fn store(mismatch: Option<(&str, &str)>) -> (CatalogStore, tempfile::
         },
     })
     .unwrap();
+    if load_curation {
+        fusiform_module::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
+        // The dated vectors isolate cache rules, not later fact overrides.
+        rusqlite::Connection::open(store.path())
+            .unwrap()
+            .execute(
+                "UPDATE fact_override_era SET boundary_at_ms = ?1",
+                [i64::MAX],
+            )
+            .unwrap();
+    }
     store
         .record_observation(&NewObservation {
             source: SourceId::ModelsDev,
@@ -311,7 +329,7 @@ fn dated_cache_lifetimes_use_the_upstream_prices_at_the_requested_instant() {
 fn cache_lifetime_boot_diff_keeps_the_first_provenance_for_the_same_claim() {
     use fusiform_module::cache_lifetimes::{rules, stored_rules};
 
-    let (store, _dir) = store(None);
+    let (store, _dir) = fixture(None, false);
     let mut rows = stored_rules(rules());
     let index = rows
         .iter()
@@ -352,7 +370,7 @@ fn cache_lifetime_boot_diff_keeps_the_first_provenance_for_the_same_claim() {
 #[test]
 fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     use fusiform_module::cache_lifetimes::{rules, stored_rules};
-    let (store, dir) = store(None);
+    let (store, dir) = fixture(None, false);
     let original = stored_rules(rules());
     // Schema v12 backfilled 34 per-model rules before GPT-6.2 was added.
     // Add one model at a time. Neither addition should restate a backfilled
@@ -505,16 +523,14 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
         .query_row("SELECT COUNT(*) FROM cache_lifetime_era", [], |r| r.get(0))
         .unwrap();
     assert_eq!(count, 39);
-    // Current reads still use the compiled rule after stored changes and removal.
+    // With no newer claim, the latest stored withdrawal applies to current reads too.
     let current = get(
         &store,
         json!({"provider_id":"anthropic", "model_id":"claude-opus-5-5"}),
     );
-    price(
-        &current["models"]["anthropic/claude-opus-5-5"],
-        "rate.cache_write.ttl.1h",
-        8_000_000_000,
-    );
+    assert!(current["models"]["anthropic/claude-opus-5-5"]
+        .get("rate.cache_write.ttl.1h")
+        .is_none());
 }
 
 #[test]

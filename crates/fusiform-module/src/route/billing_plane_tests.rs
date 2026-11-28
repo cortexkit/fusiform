@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 fn store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -1259,7 +1259,7 @@ fn named_and_bulk_alias_plane_reads_keep_the_family_and_filter_last() {
     let (store, _dir) = store();
     // Google has no declared Antigravity billing plane in production. Plant a
     // plane to exercise the alias on an allowed login without asserting billing.
-    let _plane = billing_planes::plant_antigravity();
+    billing_planes::record_test_antigravity(&store);
     seed(&store, "google", "gemini-3.8-flash", card());
     let alias = "google/antigravity-gemini-3.8-flash";
     for model in [None, Some("antigravity-gemini-3.8-flash")] {

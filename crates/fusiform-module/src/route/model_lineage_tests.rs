@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 fn empty_store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -178,8 +178,8 @@ fn lineage_obeys_prefix_filters_and_is_not_served_at_ms() {
 
 #[test]
 fn lineage_alias_uses_exact_entry_or_its_canonical_identity_and_planes_match_plain() {
-    let _plane = crate::billing_planes::plant_antigravity();
     let (store, _dir) = fixture(true);
+    crate::billing_planes::record_test_antigravity(&store);
     for auth in [Value::Null, json!("antigravity")] {
         let response = get(
             &store,
@@ -194,9 +194,14 @@ fn lineage_alias_uses_exact_entry_or_its_canonical_identity_and_planes_match_pla
         serde_json::from_str(include_str!("../../data/model-lineage.json")).unwrap();
     // A target's exact override must not become an alias's own classification.
     doc["models"]["entries"] = json!({"google/gemini-4-argon":"grok"});
-    let _classifications = crate::model_lineage::plant(&doc.to_string());
     for canonical in [true, false] {
         let (store, _dir) = fixture(canonical);
+        crate::billing_planes::record_test_antigravity(&store);
+        crate::curation::append_snapshot_documents(
+            &store,
+            &BTreeMap::from([("model-lineage".into(), doc.clone())]),
+        )
+        .unwrap();
         for auth in [Value::Null, json!("antigravity")] {
             let response = get(
                 &store,

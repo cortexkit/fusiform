@@ -83,6 +83,7 @@ fn get(store: &CatalogStore, body: &str) -> serde_json::Value {
 #[test]
 fn an_ordinary_read_preserves_unsourced_rate_absence() {
     let (store, _dir) = store();
+    fusiform_module::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
     let response = get(&store, r#"{"name":"catalog.get","arguments":{}}"#);
     let sonnet = &response["models"]["anthropic/claude-sonnet-4-5"];
 

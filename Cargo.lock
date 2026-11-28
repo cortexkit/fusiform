@@ -609,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "fusiform-protocol"
-version = "0.88.0"
+version = "0.89.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -670,6 +670,7 @@ name = "fusiform-store"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cortexkit-lease",
  "cortexkit-store",
  "cortexkit-store-types",
  "fusiform-core",
@@ -678,6 +679,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "tokio",
 ]
 

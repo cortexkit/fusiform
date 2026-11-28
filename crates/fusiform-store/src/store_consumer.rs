@@ -124,25 +124,39 @@ fn invalid(reason: impl Into<String>) -> rusqlite::Error {
 }
 
 pub(super) fn require_empty_history(conn: &Connection) -> rusqlite::Result<()> {
+    if let Some(table) = populated_history_table(conn, false)? {
+        return Err(invalid(format!(
+            "store mode needs a fresh data folder: {table} already contains rows"
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn populated_history_table(
+    conn: &Connection,
+    older_schema: bool,
+) -> rusqlite::Result<Option<&'static str>> {
+    let mut first_populated = None;
     for table in STORE_HISTORY_TABLES
         .iter()
         .chain(LOCAL_TABLES)
         .chain([&DOCUMENT_TABLE])
     {
+        if older_schema && !super::legacy::table_exists(conn, table)? {
+            continue;
+        }
         let populated =
             conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table})"), [], |r| {
                 r.get(0)
             })?;
         if populated {
-            return Err(invalid(format!(
-                "store mode needs a fresh data folder: {table} already contains rows"
-            )));
+            first_populated.get_or_insert(*table);
         }
     }
-    Ok(())
+    Ok(first_populated)
 }
 
-fn cursor(conn: &Connection) -> rusqlite::Result<Option<StoreRelease>> {
+pub(super) fn cursor(conn: &Connection) -> rusqlite::Result<Option<StoreRelease>> {
     conn.query_row(
         "SELECT release, state_hash, curation_hash, applied_at_ms FROM store_release ORDER BY release DESC LIMIT 1",
         [],
@@ -428,17 +442,47 @@ impl CatalogStore {
         )
     }
 
+    /// Load curation for the temporary built-in snapshot without a release cursor.
+    pub fn append_snapshot_documents(&self, tables: &ImportedTables) -> Result<(), CatalogError> {
+        Ok(self.inner.with_conn_fenced(|tx| {
+            let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
+                // The row writer validates table and column names; row values
+                // are passed as SQL parameters, never interpolated.
+                let sql = format!(
+                    "INSERT INTO {table} ({}) VALUES ({})",
+                    columns.join(","),
+                    vec!["?"; columns.len()].join(",")
+                );
+                tx.prepare_cached(&sql)?
+                    .execute(params_from_iter(values.iter()))?;
+                Ok(())
+            };
+            let mut writer = RowWriter::new(tx, &insert);
+            if cursor(tx)?.is_some() {
+                return Err(invalid(
+                    "cannot load built-in documents over a signed release",
+                ));
+            }
+            for (table, rows) in tables {
+                let table = match table.as_str() {
+                    DOCUMENT_TABLE => DOCUMENT_TABLE,
+                    "plan_price_era" => "plan_price_era",
+                    _ => return Err(invalid(format!("unexpected snapshot table {table:?}"))),
+                };
+                for row in rows {
+                    writer.write(table, row, None)?;
+                }
+            }
+            Ok(())
+        })?)
+    }
+
     fn apply_releases(
         &self,
         write_base: Option<impl FnOnce(&mut RowWriter<'_>) -> rusqlite::Result<()>>,
         arrivals: impl IntoIterator<Item = rusqlite::Result<impl Borrow<ReleaseArrival>>>,
         head_release: Option<u64>,
     ) -> Result<(), CatalogError> {
-        if !self.is_store_mode() {
-            return Err(CatalogError::Invariant(
-                "published releases require store mode".into(),
-            ));
-        }
         let rates_version = self.inner.with_conn_fenced(|tx| {
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
                 // The row writer validates table and column names; row values

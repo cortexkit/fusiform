@@ -92,7 +92,7 @@ pub(super) fn grade(
         .efforts
         .into_iter()
         .find(|row| row.model == model && row.effort == effort);
-    let current = if local.is_some() || store.is_store_mode() && pair.is_none() {
+    let current = if local.is_some() || pair.is_none() {
         local.map(|row| grade_wire(row, "user"))
     } else {
         store
@@ -120,21 +120,14 @@ pub(super) fn grade(
     };
     if !dry_run {
         store
-            .append_effort_grade(&row, "operator")
+            .append_override_effort(&row)
             .map_err(|e| store_error(&e))?;
     }
     Ok(QualityWriteResponse {
         dry_run,
         model,
         current,
-        new: grade_wire(
-            row,
-            if store.is_store_mode() {
-                "user"
-            } else {
-                "operator"
-            },
-        ),
+        new: grade_wire(row, "user"),
         affected_count: affected.len(),
         affected_ids: affected.into_iter().take(10).collect(),
     })
@@ -189,7 +182,7 @@ pub(super) fn workload(
         .workloads
         .into_iter()
         .find(|row| row.model == request.model && row.workload == request.workload);
-    let current = if local.is_some() || store.is_store_mode() && request.withdraw {
+    let current = if local.is_some() || request.withdraw {
         local.map(workload_wire)
     } else {
         store
@@ -228,7 +221,7 @@ pub(super) fn workload(
     };
     if !request.dry_run {
         store
-            .append_workload_effort(&row, "operator")
+            .append_override_workload(&row)
             .map_err(|e| store_error(&e))?;
     }
     Ok(WorkloadEffortWriteResponse {

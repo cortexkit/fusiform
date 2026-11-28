@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use fusiform_core::{normalize_models_dev_with, SourceId, Timestamp};
-use fusiform_module::fetch::FetchOutcome;
-use fusiform_module::loop_::{apply, TickOutcome};
-use fusiform_module::signals::Signals;
+use fusiform_core::{normalize_models_dev_with, BoundaryKind, SourceId, Timestamp};
 use fusiform_module::{input_audio, seed};
 use fusiform_publish::{publish_step, FactIndex};
 use fusiform_release::{fact_hash, upstream_hash_sorted, ChangeOp, ProviderFacts, Upstream};
@@ -199,24 +196,20 @@ const CONFLICTING_MODE: &[u8] = br#"{
 }"#;
 
 #[test]
-fn conflicting_named_mode_and_service_tier_prices_are_omitted_by_both_paths() {
+fn conflicting_named_mode_and_service_tier_prices_are_omitted_by_publisher_and_ingest() {
     let (_dir, store) = blank_store();
-    let signals = Signals::new();
-    let poll = |at| {
-        apply(
-            &store,
-            &signals,
-            SourceId::ModelsDev,
-            FetchOutcome::Body {
-                bytes: CONFLICTING_MODE.to_vec(),
-                etag: None,
-                duration: std::time::Duration::ZERO,
-            },
-            at,
-        )
-        .unwrap()
-    };
-    assert!(poll(1).eras_written > 0, "ordinary facts must still land");
+    let evidence = input_audio::evidence();
+    let normalized = normalize_models_dev_with(CONFLICTING_MODE, &evidence, Timestamp(1)).unwrap();
+    let plan = fusiform_store::ingest::plan_ingest(
+        &store,
+        &normalized.catalog,
+        Timestamp(1),
+        BoundaryKind::Seed,
+        None,
+    )
+    .unwrap();
+    assert!(!plan.is_empty(), "ordinary facts must still land");
+    store.append_eras(&plan.eras).unwrap();
 
     let held = store.current_values(SourceId::ModelsDev).unwrap();
     let facts = &held[&("p".into(), "m".into())];
@@ -235,8 +228,6 @@ fn conflicting_named_mode_and_service_tier_prices_are_omitted_by_both_paths() {
     let store_hash = hash_held(&held);
 
     let blank = FactIndex::from_snapshot_upstream(&Upstream::new()).unwrap();
-    let evidence = input_audio::evidence();
-    let normalized = normalize_models_dev_with(CONFLICTING_MODE, &evidence, Timestamp(1)).unwrap();
     let [finding] = normalized.findings.as_slice() else {
         panic!("expected only the mode conflict: {:?}", normalized.findings)
     };
@@ -285,9 +276,15 @@ fn conflicting_named_mode_and_service_tier_prices_are_omitted_by_both_paths() {
     assert!(repeated.ops.is_empty());
     assert_eq!(repeated.conflicts, published.conflicts);
 
-    let repeated_poll = poll(2);
-    assert!(matches!(repeated_poll.outcome, TickOutcome::Unchanged));
-    assert_eq!(repeated_poll.eras_written, 0);
+    assert!(fusiform_store::ingest::plan_ingest(
+        &store,
+        &normalized.catalog,
+        Timestamp(2),
+        BoundaryKind::Seed,
+        None
+    )
+    .unwrap()
+    .is_empty());
 }
 
 #[test]

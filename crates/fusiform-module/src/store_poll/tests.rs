@@ -1077,7 +1077,7 @@ async fn store_poll_verifies_attested_history_and_keeps_last_good_release() {
         reason: "local evaluation".into(),
         recorded_at_ms: published_at + 1,
     };
-    store.append_workload_effort(&row, "user").unwrap();
+    store.append_override_workload(&row).unwrap();
     let local = get(row.recorded_at_ms);
     assert_eq!(local.models["zeta/mini"]["workload.quick.excluded"], true);
     assert!(local
@@ -1088,7 +1088,7 @@ async fn store_poll_verifies_attested_history_and_keeps_last_good_release() {
             && row.local == Some(json!(true))));
     row.excluded = false;
     row.recorded_at_ms += 1;
-    store.append_workload_effort(&row, "user").unwrap();
+    store.append_override_workload(&row).unwrap();
     let after = get(row.recorded_at_ms);
     assert!(!after.models["zeta/mini"].contains_key("workload.quick.excluded"));
     assert_eq!(after.models["zeta/mini"]["workload.code.excluded"], true);

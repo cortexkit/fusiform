@@ -8,11 +8,11 @@
 Fusiform is the CortexKit catalog of AI models: what models exist, what each
 can do, and what it costs, across providers and modalities, with the full
 history of every fact. It runs as `ck-fusiform`, a module supervised by the
-CortexKit daemon (subc). It polls the public [models.dev](https://models.dev)
-catalog every 30 minutes, records every poll and every change in an
-append-only SQLite store, and serves point-in-time reads, fact histories,
-curated billing planes and subscription prices to other modules as tools. An
-operator reads it with `ck models`.
+CortexKit daemon (subc). It verifies releases from the signed catalog store at
+`https://models.cortexkit.io/`, keeps their history in SQLite, and serves current
+and point-in-time reads. The cloud publisher ingests [models.dev](https://models.dev);
+the module does not fetch models.dev directly. An operator reads it with
+`ck models`.
 
 The module enrolls its own store with the CortexKit backup module, engram: at
 every start it writes its backup descriptor, `engram-catalog.json`, beside
@@ -23,7 +23,7 @@ every start it writes its backup descriptor, `engram-catalog.json`, beside
 | `fusiform-core` | domain types, money, and the models.dev normalizer; no I/O |
 | `fusiform-store` | the append-only SQLite store: schema, ingest, point-in-time reads, corrections |
 | `fusiform-protocol` | the wire types consumers compile against; published to crates.io |
-| `fusiform-module` | the `ck-fusiform` module: poll loop, tool routing, health, curated data |
+| `fusiform-module` | the `ck-fusiform` module: signed-store polling, tool routing, health, offline snapshot |
 | `fusiform-cli` | the `ck-models` operator CLI, run as `ck models <verb>` |
 | `fusiform-testkit` | shared test helpers; never linked into a binary |
 

@@ -21,7 +21,7 @@ fn empty_store_in_mode(store_mode: bool) -> (CatalogStore, tempfile::TempDir) {
     let store = if store_mode {
         CatalogStore::open_for_store(&descriptor)
     } else {
-        CatalogStore::open(&descriptor)
+        super::open_with_curation(&descriptor)
     }
     .unwrap();
     (store, dir)
@@ -138,7 +138,6 @@ fn cold_and_warm_pages_only_load_selected_judgments_once() {
                 elo: 1.into(),
                 eq: 2.into(),
             }),
-            "operator",
             "fixture",
             9000,
         )

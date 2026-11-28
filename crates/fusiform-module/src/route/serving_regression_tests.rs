@@ -13,7 +13,7 @@ fn store_mode_read_keeps_one_snapshot_when_a_write_commits_during_render() {
             let before = store.catalog_version().unwrap();
             let marks = store.local_overrides_at(None).unwrap().marks;
             store
-                .append_model_mark("p00/m", true, "user", "committed during render", now_ms())
+                .append_override_mark("p00/m", Some(true), "committed during render", now_ms())
                 .unwrap();
             assert_eq!(
                 store.catalog_version().unwrap(),
@@ -106,7 +106,7 @@ fn decommission_projection_follows_the_canonical_key() {
         ])
         .unwrap();
     store
-        .append_model_mark("lab/model", true, "operator", "test veto", 1200)
+        .append_override_mark("lab/model", Some(true), "test veto", 1200)
         .unwrap();
 
     for at in [None, Some(1500)] {
@@ -137,7 +137,6 @@ fn narrow_chat_scores_still_respect_the_row_type() {
                 elo: 1200.into(),
                 eq: 1300.into(),
             }),
-            "operator",
             "test grade",
             1200,
         )

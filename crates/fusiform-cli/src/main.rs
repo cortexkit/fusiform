@@ -968,6 +968,12 @@ async fn call(
 fn print_status(out: &mut impl io::Write, response: &serde_json::Value) -> io::Result<()> {
     let get = |k: &str| response.get(k);
     write!(out, "{}", render_status_source(response))?;
+    if let Some(name) = get("legacy_store_moved_to").and_then(|v| v.as_str()) {
+        writeln!(
+            out,
+            "Previous models.dev database moved to {name}; started with a fresh store."
+        )?;
+    }
     writeln!(
         out,
         "catalog version  {}",
@@ -4001,6 +4007,21 @@ mod tests {
             render_status_source(&serde_json::json!({"source": "models.dev"})),
             "source           models.dev\n"
         );
+    }
+
+    #[test]
+    fn store_status_prints_the_legacy_archive_only_when_reported() {
+        let mut status = serde_json::json!({"source": "models.dev"});
+        let render = |status: &serde_json::Value| {
+            let mut bytes = Vec::new();
+            print_status(&mut bytes, status).unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        assert!(!render(&status).contains("Previous models.dev database"));
+        status["legacy_store_moved_to"] = "store.models-dev-20231114T221320Z.db".into();
+        assert!(render(&status).contains(
+            "Previous models.dev database moved to store.models-dev-20231114T221320Z.db; started with a fresh store."
+        ));
     }
 
     #[test]

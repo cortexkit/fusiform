@@ -112,9 +112,7 @@ pub fn meta() -> Result<SeedMeta, SeedError> {
     serde_json::from_str(SNAPSHOT_META).map_err(|e| SeedError::Meta(e.to_string()))
 }
 
-/// Normalize the compiled-in snapshot, with the same charge-unit evidence a
-/// live poll uses, so the first real fetch of an unchanged document finds
-/// nothing to change.
+/// Normalize the bundled snapshot with the publisher's charge-unit evidence.
 pub fn catalog() -> Result<NormalizedCatalog, SeedError> {
     normalize_models_dev_with(
         SNAPSHOT,

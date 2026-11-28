@@ -39,11 +39,6 @@ impl CatalogStore {
         reason: &str,
         at: i64,
     ) -> Result<i64, CatalogError> {
-        if !self.is_store_mode() {
-            return Err(CatalogError::Invariant(
-                "local mark overrides require store mode".into(),
-            ));
-        }
         let id = self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_mark_era (model,decommissioned,marked_by,reason,recorded_at_ms) VALUES (?1,?2,'user',?3,?4)", params![model,value,reason,at])?;
             advance_catalog_version_in(tx, None, Timestamp(at))?;
@@ -53,7 +48,7 @@ impl CatalogStore {
         Ok(id)
     }
 
-    pub(super) fn append_override_grade(
+    pub fn append_override_grade(
         &self,
         model: &str,
         kind: Option<&str>,
@@ -74,7 +69,7 @@ impl CatalogStore {
         Ok(id)
     }
 
-    pub(super) fn append_override_effort(&self, row: &EffortGradeEra) -> Result<(), CatalogError> {
+    pub fn append_override_effort(&self, row: &EffortGradeEra) -> Result<(), CatalogError> {
         self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_effort_grade_era (model,effort,elo,eq,withdrawn,graded_by,reason,recorded_at_ms) VALUES (?1,?2,?3,?4,?5,'user',?6,?7)",
                 params![row.model,row.effort,row.elo.as_ref().map(ToString::to_string),row.eq.as_ref().map(ToString::to_string),row.elo.is_none(),row.reason,row.recorded_at_ms])?;
@@ -85,10 +80,7 @@ impl CatalogStore {
         Ok(())
     }
 
-    pub(super) fn append_override_workload(
-        &self,
-        row: &WorkloadEffortEra,
-    ) -> Result<(), CatalogError> {
+    pub fn append_override_workload(&self, row: &WorkloadEffortEra) -> Result<(), CatalogError> {
         self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_workload_effort_era (model,workload,effort_default,effort_minimum,excluded,withdrawn,set_by,reason,recorded_at_ms) VALUES (?1,?2,?3,?4,?5,?6,'user',?7,?8)",
                 params![row.model,row.workload,row.effort_default,row.effort_minimum,row.excluded,row.is_withdrawn(),row.reason,row.recorded_at_ms])?;
@@ -120,9 +112,6 @@ impl CatalogStore {
     }
 
     pub fn local_overrides_at(&self, at: Option<i64>) -> Result<LocalOverrides, CatalogError> {
-        if !self.is_store_mode() {
-            return Ok(LocalOverrides::default());
-        }
         self.raw_conn(|conn| {
             fn read<T>(db: &rusqlite::Connection, sql: &str, at: i64, decode: impl FnMut(&Row<'_>) -> rusqlite::Result<T>) -> rusqlite::Result<Vec<T>> {
                 db.prepare(sql)?.query_map([at], decode)?.collect()

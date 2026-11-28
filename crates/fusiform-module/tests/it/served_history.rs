@@ -256,10 +256,10 @@ fn served_history_excludes_judgments_but_dated_get_replays_them() {
             .unwrap();
     }
     store
-        .append_model_mark(&identity, true, "operator", "fixture", BOOT + 20)
+        .append_override_mark(&identity, Some(true), "fixture", BOOT + 20)
         .unwrap();
     store
-        .append_model_mark(&identity, false, "operator", "fixture", BOOT + 60)
+        .append_override_mark(&identity, Some(false), "fixture", BOOT + 60)
         .unwrap();
     let args = |mut request: Value| {
         request["provider_id"] = json!(provider);
@@ -457,7 +457,7 @@ fn served_history_many_boundaries_with_all_dated_layers() {
     use fusiform_core::{BoundaryKind, Correction, FieldId, Timestamp, TokenClass};
     use fusiform_protocol::HistorySource;
     use fusiform_store::{FactKey, NewCacheLifetime, NewEra};
-    let (store, _dir) = super::cache_lifetimes::store(None);
+    let (store, _dir) = super::cache_lifetimes::fixture(None, false);
     overlays(&store);
     let provider = "typesafe";
     let model = "jev-1.13.0";

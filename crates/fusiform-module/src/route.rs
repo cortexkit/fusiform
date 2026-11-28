@@ -65,10 +65,6 @@ mod quality_score_tests;
 mod curated_withdrawn_tests;
 
 #[cfg(test)]
-#[path = "route/curated_held_tests.rs"]
-mod curated_held_tests;
-
-#[cfg(test)]
 #[path = "route/curated_history_tests.rs"]
 mod curated_history_tests;
 
@@ -298,10 +294,7 @@ fn upstream_history(
     let inherited_from = if rows.is_empty() {
         let published = crate::curation::PublishedCuration::load(store, None)
             .map_err(RouteError::unavailable)?;
-        let tables = published
-            .as_ref()
-            .map(|data| data.tables())
-            .unwrap_or_else(|| crate::curation::embedded());
+        let tables = published.tables();
         // Same rule as `catalog.get`: a curated row is in effect when upstream
         // does not currently publish the model, including after upstream
         // withdrew it. A fact the withdrawn upstream row recorded still has
@@ -552,13 +545,13 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
     Ok(StatusResponse {
         source: source.as_str().to_string(),
         store: None,
+        legacy_store_moved_to: None,
         bus_published_version: None,
         bus_publish_failures: 0,
         bus_last_error: None,
         catalog_version,
         rates_version,
         failures,
-        normalization_findings: None,
         // Read from the contract table rather than collected from the snapshot.
         //
         // Collecting the keys models happen to carry answers "what did the
@@ -981,10 +974,7 @@ fn serve_catalog_get_snapshot(
     } else {
         published = crate::curation::PublishedCuration::load(store, request.at_ms)
             .map_err(RouteError::unavailable)?;
-        owned_tables = published
-            .as_ref()
-            .map(|data| data.tables())
-            .unwrap_or_else(|| crate::curation::embedded());
+        owned_tables = published.tables();
         &owned_tables
     };
     let range = page.map(|page| page.range);
@@ -2777,17 +2767,10 @@ fn provider_is_served(
     source: SourceId,
     provider_id: &str,
 ) -> Result<bool, RouteError> {
-    if store.is_store_mode() {
-        if !store
-            .curated_models_at(i64::MAX, Some(provider_id))
-            .map_err(|e| store_error(&e))?
-            .is_empty()
-        {
-            return Ok(true);
-        }
-    } else if crate::curated_models::models()
-        .keys()
-        .any(|(provider, _)| provider == provider_id)
+    if !store
+        .curated_models_at(i64::MAX, Some(provider_id))
+        .map_err(|e| store_error(&e))?
+        .is_empty()
     {
         return Ok(true);
     }
@@ -2952,11 +2935,6 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
     let request: PlanPricesRequest = serde_json::from_slice(args)
         .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?;
 
-    if request.at_ms.is_some() && !store.is_store_mode() {
-        return Err(RouteError::bad_request(
-            "dated plan.prices requires store mode",
-        ));
-    }
     let now = request.at_ms.unwrap_or_else(now_ms);
     let rows = store
         .plan_prices_with_metadata_at(now, request.provider_id.as_deref())
@@ -2989,29 +2967,10 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         prices: rows
             .into_iter()
             .map(|(r, (quota, tiers, caps))| {
-                let (quota_value, service_tiers, concurrency) = if store.is_store_mode() {
-                    (
-                        parse_plan_meta(quota)?,
-                        parse_plan_meta(tiers)?,
-                        parse_plan_meta(caps)?,
-                    )
-                } else {
-                    let row = crate::plan_prices::rows()
-                        .iter()
-                        .find(|curated| {
-                            curated.provider_id == r.provider_id && curated.tier == r.tier
-                        })
-                        .filter(|_| r.minor_units.is_some());
-                    (
-                        row.and_then(|r| r.quota_value.clone()),
-                        row.and_then(|r| r.service_tiers.clone()),
-                        row.and_then(|r| r.concurrency.clone()),
-                    )
-                };
                 Ok(PlanPriceWire {
-                    quota_value,
-                    service_tiers,
-                    concurrency,
+                    quota_value: parse_plan_meta(quota)?,
+                    service_tiers: parse_plan_meta(tiers)?,
+                    concurrency: parse_plan_meta(caps)?,
                     provider_id: r.provider_id,
                     tier: r.tier,
                     price: match (r.minor_units, r.exponent, r.currency, r.period) {
@@ -3212,6 +3171,15 @@ pub fn serve_retract_artifact(
 
 #[cfg(test)]
 mod inheritance_tests;
+
+#[cfg(test)]
+fn open_with_curation(
+    descriptor: &cortexkit_store_types::StorageDescriptor,
+) -> Result<CatalogStore, fusiform_store::CatalogError> {
+    let store = CatalogStore::open(descriptor)?;
+    crate::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
+    Ok(store)
+}
 
 #[cfg(test)]
 mod alias_tests;

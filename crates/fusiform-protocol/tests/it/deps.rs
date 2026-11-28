@@ -398,12 +398,9 @@ fn every_response_type_round_trips() {
             last_class: Some("network".into()),
             polls_back: Some(196),
         }),
-        normalization_findings: Some(fusiform_protocol::NormalizationFindingsWire {
-            observation_id: 7,
-            counts: [("refused_base_schedule".to_owned(), 1)].into(),
-        }),
         source: "models.dev".into(),
         store: None,
+        legacy_store_moved_to: Some("store.models-dev-20231114T221320Z.db".into()),
         catalog_version: 7,
         rates_version: 6,
         model_count: 6_270,
@@ -433,7 +430,7 @@ fn every_response_type_round_trips() {
         "bus_published_version",
         "bus_publish_failures",
         "bus_last_error",
-        "normalization_findings",
+        "legacy_store_moved_to",
     ] {
         older.as_object_mut().unwrap().remove(field);
     }
@@ -441,7 +438,7 @@ fn every_response_type_round_trips() {
     assert_eq!(older.bus_published_version, None);
     assert_eq!(older.bus_publish_failures, 0);
     assert_eq!(older.bus_last_error, None);
-    assert_eq!(older.normalization_findings, None);
+    assert_eq!(older.legacy_store_moved_to, None);
 }
 
 /// A status response from an older module still parses.

@@ -69,40 +69,7 @@ static LOADED: OnceLock<Vec<PlanPrice>> = OnceLock::new();
 
 /// The curated rows, parsed once per process.
 pub fn rows() -> &'static Vec<PlanPrice> {
-    if let Some(rows) = PLANTED.with(|planted| planted.get()) {
-        return rows;
-    }
     LOADED.get_or_init(|| load_reporting_rejects(PLAN_PRICES).0)
-}
-
-thread_local! {
-    static PLANTED: std::cell::Cell<Option<&'static Vec<PlanPrice>>> = const { std::cell::Cell::new(None) };
-}
-
-#[doc(hidden)]
-#[must_use]
-pub struct Planted {
-    previous: Option<&'static Vec<PlanPrice>>,
-    _thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
-}
-
-/// Use fixture plans on the calling thread until the returned guard is dropped.
-/// Normal serving uses the embedded file; only tests call this fixture seam.
-#[doc(hidden)]
-pub fn plant(doc: &str) -> Planted {
-    let (rows, rejects) = load_reporting_rejects(doc);
-    assert!(rejects.is_empty(), "{rejects:?}");
-    let rows = Box::leak(Box::new(rows));
-    Planted {
-        previous: PLANTED.with(|planted| planted.replace(Some(rows))),
-        _thread_bound: std::marker::PhantomData,
-    }
-}
-
-impl Drop for Planted {
-    fn drop(&mut self) {
-        PLANTED.with(|planted| planted.set(self.previous));
-    }
 }
 
 /// The curated rows as the store records them.

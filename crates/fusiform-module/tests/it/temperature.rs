@@ -48,7 +48,7 @@ fn temperature_corrections_cover_exactly_the_seed_google_gemini_36_and_newer_row
 
 pub(super) fn store(document: Value) -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,

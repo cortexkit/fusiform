@@ -6339,6 +6339,56 @@
           "quality.grade.video": 95.00
         }
       },
+      "overrides": [
+        {
+          "fact": "quality.elo",
+          "key": "openai/synthetic-multimodal",
+          "local": 1500,
+          "published": null,
+          "reason": "synthetic chat evaluation",
+          "set_at_ms": 123
+        },
+        {
+          "fact": "quality.eq",
+          "key": "openai/synthetic-multimodal",
+          "local": 1600,
+          "published": null,
+          "reason": "synthetic chat evaluation",
+          "set_at_ms": 123
+        },
+        {
+          "fact": "quality.grade.image",
+          "key": "openai/synthetic-multimodal",
+          "local": 95.00,
+          "published": null,
+          "reason": "synthetic media evaluation",
+          "set_at_ms": 124
+        },
+        {
+          "fact": "quality.grade.speech",
+          "key": "openai/synthetic-multimodal",
+          "local": 95.00,
+          "published": null,
+          "reason": "synthetic media evaluation",
+          "set_at_ms": 124
+        },
+        {
+          "fact": "quality.grade.transcription",
+          "key": "openai/synthetic-multimodal",
+          "local": 95.00,
+          "published": null,
+          "reason": "synthetic media evaluation",
+          "set_at_ms": 124
+        },
+        {
+          "fact": "quality.grade.video",
+          "key": "openai/synthetic-multimodal",
+          "local": 95.00,
+          "published": null,
+          "reason": "synthetic media evaluation",
+          "set_at_ms": 124
+        }
+      ],
       "quality_scores": {
         "graded_at_ms": -1,
         "graded_by": "operator"
@@ -6968,6 +7018,16 @@
           "existence": "present"
         }
       },
+      "overrides": [
+        {
+          "fact": "quality.decommissioned",
+          "key": "synthetic/model",
+          "local": true,
+          "published": null,
+          "reason": "routing veto",
+          "set_at_ms": -1
+        }
+      ],
       "quality_scores": {
         "graded_at_ms": -1,
         "graded_by": "operator"
@@ -7492,6 +7552,16 @@
           "quality.grade.decision": 83.00
         }
       },
+      "overrides": [
+        {
+          "fact": "quality.grade.decision",
+          "key": "openai/gpt-6-luna-decisions",
+          "local": 83.00,
+          "published": null,
+          "reason": "synthetic decision evaluation",
+          "set_at_ms": 127
+        }
+      ],
       "quality_scores": {
         "graded_at_ms": -1,
         "graded_by": "operator"
@@ -7530,6 +7600,16 @@
           "quality.grade.search": 85.00
         }
       },
+      "overrides": [
+        {
+          "fact": "quality.grade.search",
+          "key": "exa/search",
+          "local": 85.00,
+          "published": null,
+          "reason": "synthetic search evaluation",
+          "set_at_ms": 126
+        }
+      ],
       "quality_scores": {
         "graded_at_ms": -1,
         "graded_by": "operator"
@@ -7558,6 +7638,16 @@
           "quality.grade.transcription": 87.500
         }
       },
+      "overrides": [
+        {
+          "fact": "quality.grade.transcription",
+          "key": "openai/gpt-transcribe",
+          "local": 87.500,
+          "published": null,
+          "reason": "synthetic media evaluation",
+          "set_at_ms": -1
+        }
+      ],
       "quality_scores": {
         "graded_at_ms": -1,
         "graded_by": "operator"
@@ -9866,6 +9956,136 @@
           "workload.synthesize.effort_minimum": "low"
         }
       },
+      "overrides": [
+        {
+          "fact": "workload.code.excluded",
+          "key": "synthetic-lab/synthetic-excluded",
+          "local": true,
+          "published": null,
+          "reason": "synthetic routing exclusion",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "quality.elo",
+          "key": "synthetic-lab/synthetic-model",
+          "local": 1284,
+          "published": null,
+          "reason": "synthetic routing grades",
+          "set_at_ms": 123
+        },
+        {
+          "fact": "quality.elo.effort.low",
+          "key": "synthetic-lab/synthetic-model",
+          "local": 1200,
+          "published": null,
+          "reason": "synthetic routing grade",
+          "set_at_ms": 110
+        },
+        {
+          "fact": "quality.eq",
+          "key": "synthetic-lab/synthetic-model",
+          "local": 1599.8,
+          "published": null,
+          "reason": "synthetic routing grades",
+          "set_at_ms": 123
+        },
+        {
+          "fact": "quality.eq.effort.low",
+          "key": "synthetic-lab/synthetic-model",
+          "local": 1400,
+          "published": null,
+          "reason": "synthetic routing grade",
+          "set_at_ms": 110
+        },
+        {
+          "fact": "quality.graded_effort",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "high",
+          "published": null,
+          "reason": "synthetic routing grades",
+          "set_at_ms": 123
+        },
+        {
+          "fact": "workload.code.effort_default",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "high",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.code.effort_minimum",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "low",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.lookup.effort_default",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "high",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.lookup.effort_minimum",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "low",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.quick.effort_default",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "high",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.quick.effort_minimum",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "low",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.reason.effort_default",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "high",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.reason.effort_minimum",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "low",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.synthesize.effort_default",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "high",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        },
+        {
+          "fact": "workload.synthesize.effort_minimum",
+          "key": "synthetic-lab/synthetic-model",
+          "local": "low",
+          "published": null,
+          "reason": "synthetic routing effort",
+          "set_at_ms": 100
+        }
+      ],
       "quality_scores": {
         "graded_at_ms": 123,
         "graded_by": "operator"
@@ -11335,7 +11555,7 @@
       "source": "models.dev"
     }
   },
-  "catalog.status — normalization findings": {
+  "catalog.status — previous models.dev database archived": {
     "request": {
       "arguments": {
         "polls": 0
@@ -11346,18 +11566,12 @@
       "bus_last_error": null,
       "bus_publish_failures": 0,
       "bus_published_version": null,
-      "catalog_version": 1000,
-      "era_count": 14,
-      "history_begins_at_ms": 1000,
-      "model_count": 1,
+      "catalog_version": 2000,
+      "era_count": 0,
+      "legacy_store_moved_to": "store.models-dev-20231114T221320Z.db",
+      "model_count": 0,
       "models_priced": 0,
-      "normalization_findings": {
-        "counts": {
-          "refused_price": 1
-        },
-        "observation_id": 1
-      },
-      "rates_version": 1000,
+      "rates_version": 2000,
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
@@ -11450,7 +11664,14 @@
         "rate.output_image",
         "rate.output_video"
       ],
-      "source": "models.dev"
+      "source": "models.dev",
+      "store": {
+        "applied_at_ms": 2000,
+        "curation_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "release": 1,
+        "state_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://models.example/"
+      }
     }
   },
   "catalog.status — signed store release": {
@@ -15514,7 +15735,7 @@
       "model": "synthetic/model",
       "new": {
         "decommissioned": true,
-        "marked_by": "operator",
+        "marked_by": "user",
         "model": "synthetic/model",
         "reason": "routing veto",
         "recorded_at_ms": -1
@@ -15539,7 +15760,7 @@
       "model": "synthetic/model",
       "new": {
         "decommissioned": true,
-        "marked_by": "operator",
+        "marked_by": "user",
         "model": "synthetic/model",
         "reason": "routing veto",
         "recorded_at_ms": -1
@@ -15569,7 +15790,7 @@
         "effort_grade": "low",
         "elo": 1400,
         "eq": 1500.0,
-        "graded_by": "operator",
+        "graded_by": "user",
         "model": "synthetic/model",
         "reason": "derived evaluation",
         "recorded_at_ms": -1,
@@ -15596,7 +15817,7 @@
       "current": {
         "elo": 1284,
         "eq": 1599.800,
-        "graded_by": "operator",
+        "graded_by": "user",
         "model": "synthetic/model",
         "reason": "initial evaluation",
         "recorded_at_ms": 123,
@@ -15607,7 +15828,7 @@
       "new": {
         "elo": 1500,
         "eq": 1600.5,
-        "graded_by": "operator",
+        "graded_by": "user",
         "graded_effort": "high",
         "model": "synthetic/model",
         "reason": "new evaluation",
@@ -15668,7 +15889,7 @@
         "elo": null,
         "eq": null,
         "grade": 87.500,
-        "graded_by": "operator",
+        "graded_by": "user",
         "kind": "transcription",
         "model": "openai/gpt-transcribe",
         "reason": "synthetic media evaluation",
@@ -15690,7 +15911,7 @@
           "elo": null,
           "eq": null,
           "grade": 83.00,
-          "graded_by": "operator",
+          "graded_by": "user",
           "kind": "decision",
           "model": "openai/gpt-6-luna-decisions",
           "reason": "synthetic decision evaluation",
@@ -15712,7 +15933,7 @@
         {
           "elo": null,
           "eq": null,
-          "graded_by": "operator",
+          "graded_by": "user",
           "model": "synthetic/model",
           "reason": "evaluation withdrawn",
           "recorded_at_ms": -1,
@@ -15721,7 +15942,7 @@
         {
           "elo": 1284,
           "eq": 1599.800,
-          "graded_by": "operator",
+          "graded_by": "user",
           "model": "synthetic/model",
           "reason": "initial evaluation",
           "recorded_at_ms": 123,
@@ -15743,7 +15964,7 @@
           "elo": null,
           "eq": null,
           "grade": 90.00,
-          "graded_by": "operator",
+          "graded_by": "user",
           "kind": "transcription",
           "model": "local:apple/phone-transcriber",
           "reason": "synthetic local evaluation",
@@ -15764,7 +15985,7 @@
       "marks": [
         {
           "decommissioned": true,
-          "marked_by": "operator",
+          "marked_by": "user",
           "model": "synthetic/model",
           "reason": "routing veto",
           "recorded_at_ms": -1
@@ -15789,7 +16010,7 @@
       "current": {
         "elo": 1284,
         "eq": 1599.800,
-        "graded_by": "operator",
+        "graded_by": "user",
         "model": "synthetic/model",
         "reason": "initial evaluation",
         "recorded_at_ms": 123,
@@ -15800,7 +16021,7 @@
       "new": {
         "elo": null,
         "eq": null,
-        "graded_by": "operator",
+        "graded_by": "user",
         "model": "synthetic/model",
         "reason": "evaluation withdrawn",
         "recorded_at_ms": -1,

@@ -48,21 +48,17 @@ impl PublishedCuration {
     ) -> Result<Self, String> {
         let mut out = Self::default();
         if let Some(identity) = alias_candidate {
-            if store.is_store_mode() {
-                if let Some(doc) = store
-                    .store_document_at("model-aliases", at)
-                    .map_err(|e| e.to_string())?
-                {
-                    let mut aliases = accepted(
-                        "model-aliases",
-                        curate::aliases::load_stored_reporting_rejects(&doc),
-                    )?;
-                    if let Some(alias) = aliases.remove(&identity) {
-                        out.aliases.insert(identity, alias);
-                    }
+            if let Some(doc) = store
+                .store_document_at("model-aliases", at)
+                .map_err(|e| e.to_string())?
+            {
+                let mut aliases = accepted(
+                    "model-aliases",
+                    curate::aliases::load_stored_reporting_rejects(&doc),
+                )?;
+                if let Some(alias) = aliases.remove(&identity) {
+                    out.aliases.insert(identity, alias);
                 }
-            } else if let Some(alias) = crate::aliases::aliases().get(&identity) {
-                out.aliases.insert(identity, alias.clone());
             }
         }
         Ok(out)
@@ -70,14 +66,11 @@ impl PublishedCuration {
 
     pub(crate) fn current_speed_twins(
         store: &fusiform_store::CatalogStore,
-    ) -> Result<std::borrow::Cow<'static, curate::speed_twins::SpeedTwins>, String> {
-        if !store.is_store_mode() {
-            return Ok(std::borrow::Cow::Borrowed(crate::speed_twins::rows()));
-        }
+    ) -> Result<curate::speed_twins::SpeedTwins, String> {
         let docs = store
             .store_documents_at(None)
             .map_err(|err| err.to_string())?;
-        let rows = docs.get("speed-twins").map_or_else(
+        docs.get("speed-twins").map_or_else(
             || Ok(curate::speed_twins::SpeedTwins::new()),
             |doc| {
                 accepted(
@@ -85,19 +78,15 @@ impl PublishedCuration {
                     curate::speed_twins::load_reporting_rejects(doc),
                 )
             },
-        )?;
-        Ok(std::borrow::Cow::Owned(rows))
+        )
     }
 
     pub(crate) fn load(
         store: &fusiform_store::CatalogStore,
         at: Option<i64>,
-    ) -> Result<Option<Arc<Self>>, String> {
-        if !store.is_store_mode() {
-            return Ok(None);
-        }
+    ) -> Result<Arc<Self>, String> {
         if at.is_some() {
-            return Self::parse(store, at).map(|parsed| Some(Arc::new(parsed)));
+            return Self::parse(store, at).map(Arc::new);
         }
         #[cfg(test)]
         if let Some(result) = TEST_CACHE.with(|slot| {
@@ -106,9 +95,9 @@ impl PublishedCuration {
             slot.set(Some(cache));
             Some(result)
         }) {
-            return result.map(Some);
+            return result;
         }
-        Self::load_current(store, &CURRENT_CURATION).map(Some)
+        Self::load_current(store, &CURRENT_CURATION)
     }
 
     fn load_current(
@@ -1066,7 +1055,7 @@ mod tests {
             )
             .unwrap();
         let persisted = store.store_documents_at(Some(at)).unwrap();
-        let served = PublishedCuration::load(&store, Some(at)).unwrap().unwrap();
+        let served = PublishedCuration::load(&store, Some(at)).unwrap();
         for &(kind, name) in VendorDocument::ALL {
             if dedicated_table(kind).is_some() {
                 assert!(

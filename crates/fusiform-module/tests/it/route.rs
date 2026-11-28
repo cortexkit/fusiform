@@ -24,7 +24,15 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    fixture_from(FIXTURE.as_bytes())
+    fixture_with_curation(true)
+}
+
+fn fixture_with_curation(load_curation: bool) -> Fixture {
+    let fixture = fixture_from(FIXTURE.as_bytes());
+    if load_curation {
+        fusiform_module::curation::load_snapshot_curation(&fixture.store, i64::MAX).unwrap();
+    }
+    fixture
 }
 
 fn fixture_from(document: &[u8]) -> Fixture {
@@ -2661,7 +2669,7 @@ fn a_named_read_of_a_retired_model_says_so() {
 
 #[test]
 fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
-    let f = fixture();
+    let f = fixture_with_curation(false);
     let cap = serde_json::json!({
         "limit":3, "scope":"account", "source_ref":"https://example/concurrency",
         "quote":"Three concurrent requests per account.",
@@ -2679,9 +2687,14 @@ fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
         "boundary_at_ms":1, "established_by":"reader", "established_at_ms":2,
         "review_by_ms":9_000_000_000_000i64, "source_ref":"price page"
     }]});
-    let _planted = fusiform_module::plan_prices::plant(&doc.to_string());
-    let curated = fusiform_module::plan_prices::store_rows(fusiform_module::plan_prices::rows());
-    f.store.append_plan_prices(&curated).unwrap();
+    let append = |doc: &serde_json::Value| {
+        fusiform_module::curation::append_snapshot_documents(
+            &f.store,
+            &std::collections::BTreeMap::from([("plan-prices".into(), doc.clone())]),
+        )
+        .unwrap()
+    };
+    append(&doc);
     let call = serde_json::to_vec(
         &serde_json::json!({"name":"plan.prices", "arguments":{"provider_id":"acme"}}),
     )
@@ -2708,16 +2721,33 @@ fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
         .get("concurrency")
         .is_none());
 
-    // The current cap changes without touching the stored price era.
+    // The new cap belongs to the new stored boundary, not the older amount.
     doc["cells"][0]["concurrency"]["limit"] = 10.into();
-    let _changed = fusiform_module::plan_prices::plant(&doc.to_string());
+    doc["cells"][0]["boundary_at_ms"] = 2.into();
+    append(&doc);
+    let dated = br#"{"name":"plan.prices","arguments":{"provider_id":"acme","at_ms":1}}"#;
+    let dated = serde_json::to_value(serve_tool_call(&f.store, dated).unwrap()).unwrap();
+    assert!(dated["prices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["tier"] == "pro" && r["concurrency"]["limit"] == 3));
     let served = serve();
     assert_eq!(
         served.iter().find(|r| r["tier"] == "pro").unwrap()["concurrency"]["limit"],
         10
     );
 
-    let remaining: Vec<_> = curated.into_iter().filter(|r| r.tier != "pro").collect();
+    let (curated, rejects) = fusiform_module::plan_prices::load_reporting_rejects(&doc.to_string());
+    assert!(rejects.is_empty());
+    let remaining: Vec<_> = fusiform_module::plan_prices::store_rows(&curated)
+        .into_iter()
+        .filter(|r| r.tier != "pro")
+        .map(|mut row| {
+            row.boundary_at_ms = 3;
+            row
+        })
+        .collect();
     assert_eq!(f.store.append_plan_prices(&remaining).unwrap(), 1);
     let served = serve();
     let retired = served.iter().find(|r| r["tier"] == "pro").unwrap();
@@ -2947,7 +2977,7 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
 /// caller is the thing that was just added.
 #[test]
 fn plan_prices_serves_rows_with_their_provenance() {
-    let f = fixture();
+    let f = fixture_with_curation(false);
 
     f.store
         .append_plan_prices(&[
@@ -3075,7 +3105,7 @@ fn plan_prices_serves_rows_with_their_provenance() {
 /// only one of those two is someone's job.
 #[test]
 fn an_uncurated_provider_is_refused_rather_than_empty() {
-    let f = fixture();
+    let f = fixture_with_curation(false);
 
     let call = serde_json::json!({"name": "plan.prices", "arguments": {"provider_id": "nobody"}});
     let err = serve_tool_call(&f.store, &serde_json::to_vec(&call).unwrap())

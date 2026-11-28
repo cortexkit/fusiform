@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use fusiform_core::normalize::{v2::FindingKey, NormalizeV2Outcome, RefusedFactScope};
 use fusiform_core::upstream_facts::{facts_of, FactKey};
 use fusiform_core::{normalize_models_dev_v2_with, ChargeUnitEvidence, NormalizeError};
-use fusiform_protocol::NormalizationFindingsWire;
 use serde_json::{json, Value};
 
 fn document() -> Value {
@@ -110,11 +109,10 @@ fn v2_unknown_key_is_ignored_and_counted_per_path() {
     .concat();
     let outcome =
         normalize_models_dev_v2_with(bytes.as_bytes(), &ChargeUnitEvidence::none()).unwrap();
-    let wire = NormalizationFindingsWire {
-        observation_id: 1,
-        counts: outcome.finding_counts(),
-    };
-    assert_eq!(wire.counts, BTreeMap::from([("unknown_key".to_owned(), 2)]));
+    assert_eq!(
+        outcome.finding_counts(),
+        BTreeMap::from([("unknown_key".to_owned(), 2)])
+    );
     assert_eq!(
         outcome.findings.len(),
         1,

@@ -441,14 +441,14 @@ updated in the same writer transaction as the release's era rows and the local
 catalog version. The first transaction checks that every catalog data table
 is empty and preserves row IDs and foreign keys from `/v1/history/base.json`.
 The snapshot's signed history attestation covers the hash of that file.
-Store-mode migrations create the same tables without the three embedded
-history imports. In `models_dev` mode the consumer tables stay empty.
+The managed store creates these tables without importing embedded history.
+It obtains published history from verified releases.
 
 `store_document_era` stores revisions of vendor documents without their own
 era table. The consumer writes plan prices, curated models, fact overrides
 and cache lifetimes into their dedicated era tables instead. Published plan
 rows store quota value, service tiers and concurrency as nullable JSON; the
-models.dev boot writer leaves these columns null.
+Older databases may have nulls in these columns.
 
 ELO/EQ remains a chat judgment. Media writes require the kind's capability on
 at least one current row reached by the key: audio input for transcription,

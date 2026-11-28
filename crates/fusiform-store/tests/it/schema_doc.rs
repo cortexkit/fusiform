@@ -273,25 +273,30 @@ fn decommission_v11_import_on_populated_v10_and_reopen() {
             "87.500"
         );
         store
-            .append_model_mark("openai/gpt-4.1", false, "operator", "restored", 5000)
+            .append_override_mark("openai/gpt-4.1", Some(false), "restored", 5000)
             .unwrap();
         assert_eq!(store.catalog_version().unwrap(), 5000);
         store
-            .append_model_mark("test/model", true, "operator", "retired", 1)
+            .append_override_mark("test/model", Some(true), "retired", 1)
             .unwrap();
         assert_eq!(store.catalog_version().unwrap(), 5001);
         watermark = store.latest_model_mark_id().unwrap();
+        assert_eq!(store.local_mark_history("openai/gpt-4.1").unwrap().len(), 1);
     }
     let store = CatalogStore::open(&descriptor).unwrap();
     assert_eq!(store.latest_model_mark_id().unwrap(), watermark);
     let history = store.model_mark_history("openai/gpt-4.1").unwrap();
-    assert_eq!(history.len(), 2);
-    assert!(history[0].decommissioned && !history[1].decommissioned);
-    assert!(!store
-        .model_marks()
+    assert_eq!(history.len(), 1);
+    assert!(history[0].decommissioned);
+    let local = store.local_mark_history("openai/gpt-4.1").unwrap();
+    assert_eq!(local.len(), 1);
+    assert!(!local[0].decommissioned);
+    assert!(store
+        .local_overrides_at(None)
         .unwrap()
-        .iter()
-        .any(|r| r.model == "openai/gpt-4.1"));
+        .marks
+        .into_iter()
+        .any(|row| row.model == "test/model" && row.decommissioned));
     drop(store);
     let old = cortexkit_store::open_sqlite(&descriptor).unwrap();
     let outcome = old
@@ -407,18 +412,11 @@ fn quality_grade_v8_reopen_never_reimports_and_v7_reports_store_ahead() {
             eq: serde_json::from_str("1200.00").unwrap(),
         };
         store
-            .append_quality_grade(
-                "openai/gpt-4",
-                None,
-                Some(&grade),
-                "operator",
-                "new evaluation",
-                5000,
-            )
+            .append_quality_grade("openai/gpt-4", None, Some(&grade), "new evaluation", 5000)
             .unwrap();
         assert_eq!(store.catalog_version().unwrap(), 5000);
         store
-            .append_quality_grade("openai/gpt-4", None, None, "operator", "withdrawn", 1)
+            .append_quality_grade("openai/gpt-4", None, None, "withdrawn", 1)
             .unwrap();
         assert_eq!(
             store.catalog_version().unwrap(),
@@ -430,11 +428,11 @@ fn quality_grade_v8_reopen_never_reimports_and_v7_reports_store_ahead() {
     for _ in 0..2 {
         let store = CatalogStore::open(&descriptor).unwrap();
         assert_eq!(store.latest_quality_grade_id().unwrap(), watermark);
-        assert_eq!(store.quality_grades().unwrap().len(), count - 1);
-        let history = store.quality_grade_history("openai/gpt-4").unwrap();
-        assert_eq!(history.len(), 3);
+        assert_eq!(store.quality_grades().unwrap().len(), count);
+        let history = store.local_quality_grade_history("openai/gpt-4").unwrap();
+        assert_eq!(history.len(), 2);
         assert_eq!(
-            history[1]
+            history[0]
                 .grade
                 .as_ref()
                 .unwrap()
@@ -444,7 +442,7 @@ fn quality_grade_v8_reopen_never_reimports_and_v7_reports_store_ahead() {
             "1599.800"
         );
         assert!(
-            history[2].grade.is_none(),
+            history[1].grade.is_none(),
             "reopening must not restore a withdrawn grade"
         );
     }
@@ -689,17 +687,10 @@ fn quality_grade_and_version_commit_atomically() {
         eq: serde_json::from_str("2").unwrap(),
     };
     assert!(store
-        .append_quality_grade(
-            "test/model",
-            None,
-            Some(&grade),
-            "operator",
-            "evaluation",
-            5000
-        )
+        .append_quality_grade("test/model", None, Some(&grade), "evaluation", 5000)
         .is_err());
     assert!(store
-        .quality_grade_history("test/model")
+        .local_quality_grade_history("test/model")
         .unwrap()
         .is_empty());
     assert_eq!(store.catalog_version().unwrap(), 0);

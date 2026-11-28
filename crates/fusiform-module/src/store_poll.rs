@@ -23,7 +23,7 @@ use reqwest::{StatusCode, Url};
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
-use crate::{fetch::Fetcher, settings::ReleaseKeys, signals::Signals};
+use crate::{settings::ReleaseKeys, signals::Signals};
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;
 use state::Verified;
@@ -187,7 +187,7 @@ impl Retained {
 }
 
 pub struct StorePoller {
-    fetcher: Fetcher,
+    client: reqwest::Client,
     url: Url,
     keys: Arc<ReleaseKeys>,
     verified: Option<Arc<Retained>>,
@@ -224,18 +224,25 @@ fn observation_watermark(store: &CatalogStore) -> Result<i64, String> {
 impl StorePoller {
     pub fn new(url: Url, keys: ReleaseKeys) -> Result<Self, reqwest::Error> {
         Ok(Self {
-            fetcher: Fetcher::new()?,
+            client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(90))
+                .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
+                .build()?,
             url,
             keys: Arc::new(keys),
             verified: None,
         })
     }
 
+    async fn fetch(&self, url: Url) -> Result<reqwest::Response, reqwest::Error> {
+        self.client.get(url).send().await?.error_for_status()
+    }
+
     async fn response(&self, name: &str) -> Result<reqwest::Response, String> {
         let url = step(name, self.url.join(name))?;
         // A signed head can reach this edge before its objects do. The fetcher
         // returns HTTP 404 as an error, so the next tick retries the same cursor.
-        step(name, self.fetcher.store_response(url).await)
+        step(name, self.fetch(url).await)
     }
 
     async fn json<T: DeserializeOwned + Send + 'static>(&self, name: &str) -> Result<T, String> {
@@ -322,7 +329,7 @@ impl StorePoller {
         for number in replay.current.envelope.release + 1..=head.release.get() {
             let file = format!("v1/releases/{number}");
             let url = step(&file, self.url.join(&file)).map_err(ReplayError::Other)?;
-            let response = self.fetcher.store_response(url).await;
+            let response = self.fetch(url).await;
             // Only an absent object covered by the snapshot can use the
             // archive. Malformed releases and other fetch failures stay errors.
             if number <= head.latest_snapshot

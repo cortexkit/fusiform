@@ -1,8 +1,7 @@
-use rusqlite::{params, Row};
+use rusqlite::Row;
 use serde_json::Number;
 
-use crate::{advance_catalog_version_in, CatalogError, CatalogStore};
-use fusiform_core::Timestamp;
+use crate::{CatalogError, CatalogStore};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffortGradeEra {
@@ -58,51 +57,6 @@ pub(super) fn number(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Num
 }
 
 impl CatalogStore {
-    pub fn append_effort_grade(
-        &self,
-        value: &EffortGradeEra,
-        graded_by: &str,
-    ) -> Result<(), CatalogError> {
-        if self.is_store_mode() {
-            return self.append_override_effort(value);
-        }
-        self.inner.with_conn_fenced(|tx| {
-            tx.execute(
-                "INSERT INTO effort_grade_era (model, effort, elo, eq, withdrawn, graded_by, reason, recorded_at_ms) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![value.model, value.effort, value.elo.as_ref().map(ToString::to_string),
-                    value.eq.as_ref().map(ToString::to_string), value.elo.is_none(), graded_by,
-                    value.reason, value.recorded_at_ms],
-            )?;
-            advance_catalog_version_in(tx, None, Timestamp(value.recorded_at_ms))?;
-            Ok(())
-        })?;
-        self.signal_catalog_changed();
-        Ok(())
-    }
-
-    pub fn append_workload_effort(
-        &self,
-        value: &WorkloadEffortEra,
-        set_by: &str,
-    ) -> Result<(), CatalogError> {
-        if self.is_store_mode() {
-            return self.append_override_workload(value);
-        }
-        self.inner.with_conn_fenced(|tx| {
-            tx.execute(
-                "INSERT INTO workload_effort_era (model, workload, effort_default, effort_minimum, excluded, withdrawn, set_by, reason, recorded_at_ms) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![value.model, value.workload, value.effort_default, value.effort_minimum,
-                    value.excluded, value.is_withdrawn(), set_by, value.reason, value.recorded_at_ms],
-            )?;
-            advance_catalog_version_in(tx, None, Timestamp(value.recorded_at_ms))?;
-            Ok(())
-        })?;
-        self.signal_catalog_changed();
-        Ok(())
-    }
-
     pub fn effort_grades_at(&self, at: Option<i64>) -> Result<Vec<EffortGradeEra>, CatalogError> {
         self.raw_conn(|conn| {
             let mut stmt = conn.prepare(

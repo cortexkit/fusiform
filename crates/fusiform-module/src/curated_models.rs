@@ -3,8 +3,7 @@
 pub use fusiform_curate::curated_models::*;
 const DOCUMENT: &str = include_str!("../data/curated-models.json");
 
-/// The embedded file, parsed once per process. Current reads serve from it
-/// directly; the store holds its history for point-in-time reads.
+/// The bundled models, materialized in the offline snapshot database.
 ///
 /// A unit test may plant another document for its own thread with [`plant`],
 /// so route tests can exercise the rows both as served and as held.
@@ -108,29 +107,6 @@ pub(crate) fn document_holding_system_one() -> String {
             })
         })
         .collect();
-    serde_json::to_string(&doc).unwrap()
-}
-
-/// `document_holding_system_one` with the held entries for these ids removed,
-/// so those rows are served as curated again wherever upstream does not
-/// currently publish them.
-#[cfg(test)]
-pub(crate) fn document_releasing(ids: &[(&str, &str)]) -> String {
-    let mut doc: serde_json::Value = serde_json::from_str(&document_holding_system_one()).unwrap();
-    let held = doc["held"]
-        .as_array_mut()
-        .expect("the test document holds rows");
-    let before = held.len();
-    held.retain(|entry| {
-        !ids.iter().any(|(provider, model)| {
-            entry["provider_id"] == *provider && entry["model_id"] == *model
-        })
-    });
-    assert_eq!(
-        before - held.len(),
-        ids.len(),
-        "every released id must be held in the test document"
-    );
     serde_json::to_string(&doc).unwrap()
 }
 

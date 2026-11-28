@@ -704,17 +704,3 @@ fn a_historical_read_where_upstream_had_the_model_serves_the_upstream_row() {
         }
     }
 }
-
-/// A current read is untouched by the stored history: it serves the compiled
-/// file even when the store's newest claim differs.
-#[test]
-fn a_current_read_serves_the_compiled_file_not_the_stored_history() {
-    let _planted = crate::curated_models::plant(&crate::curated_models::document_without_held());
-    let (store, _dir) = store();
-    let repriced = table(|doc| {
-        row_in(doc, TYPESAFE, JEV)["facts"]["rate.input"]["units"] = json!(50_000_000);
-    });
-    apply_to_store(&store, &repriced, jev_established_at() + DAY_MS).unwrap();
-    let response = get(&store, json!({"provider_id":TYPESAFE, "model_id":JEV}));
-    assert_eq!(jev_input_units(&response), 42_000_000);
-}

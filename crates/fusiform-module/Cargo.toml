@@ -3,7 +3,7 @@ name = "fusiform-module"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "The ck-fusiform daemon: fetches upstream catalogs on a cadence and serves the history."
+description = "The ck-fusiform daemon: serves the history of a signed catalog store."
 license = "MIT"
 
 [features]

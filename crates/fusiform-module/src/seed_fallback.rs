@@ -1,7 +1,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use cortexkit_store_types::{StorageBackend, StorageDescriptor};
-use fusiform_module::{cache_lifetimes, curated_models, fact_overrides, plan_prices, seed};
+use fusiform_module::{curation, seed};
 use fusiform_store::CatalogStore;
 
 pub(crate) const OFFLINE_REASON: &str = "serving the built-in snapshot; the store was not reached";
@@ -59,13 +59,7 @@ impl SeedFallback {
         let store = CatalogStore::open(&descriptor)?;
         seed::seed_if_empty(&store)?;
         let now = crate::now_ms();
-        store.append_plan_prices(&plan_prices::store_rows(plan_prices::rows()))?;
-        curated_models::apply_to_store(&store, curated_models::table(), now)?;
-        fact_overrides::apply_to_store(&store, fact_overrides::overrides(), now)?;
-        store.append_cache_lifetimes(
-            &cache_lifetimes::stored_rules(cache_lifetimes::rules()),
-            now,
-        )?;
+        curation::load_snapshot_curation(&store, now)?;
         store
             .advance_catalog_version_at_start(fusiform_core::Timestamp(now.max(minimum_version)))?;
         Ok(Some(Self {
@@ -133,6 +127,17 @@ mod tests {
         )
         .unwrap();
         assert!(seeded.models.contains_key("anthropic/claude-sonnet-4-5"));
+        let prices = fusiform_module::route::serve_tool_call(
+            &seed.store,
+            br#"{"name":"plan.prices","arguments":{"provider_id":"openai","at_ms":1795900000000}}"#,
+        )
+        .unwrap();
+        let fusiform_protocol::ToolResponse::PlanPrices(prices) = prices else {
+            panic!("expected dated plan prices from the offline catalog");
+        };
+        assert_eq!(prices.resolved_at_ms, 1_795_900_000_000);
+        assert!(prices.prices.iter().any(|row| row.service_tiers.is_some()));
+        assert!(selected.plan_prices_at(i64::MAX, None).unwrap().is_empty());
         assert_eq!(selected.catalog_version().unwrap(), 0);
         assert!(selected.latest_store_release().unwrap().is_none());
         assert_eq!(

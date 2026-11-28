@@ -42,7 +42,7 @@ fn served() -> crate::curated_models::Planted {
 
 fn store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -302,27 +302,6 @@ fn an_unknown_typesafe_model_is_refused_as_an_unknown_model() {
             refused.message
         );
     }
-    // A curated row this store holds no history for is refused at an
-    // instant with that reason, not as an unknown id; the current read
-    // prices it. `curated_history_tests` covers the rows once recorded.
-    let refused = try_get(
-        &store,
-        json!({"provider_id":"typesafe", "model_id":"jev-1.13.0", "at_ms":now_ms()}),
-    )
-    .unwrap_err();
-    assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
-    assert!(
-        refused
-            .message
-            .contains("is a curated row with no stored history"),
-        "{}",
-        refused.message
-    );
-    assert!(
-        !refused.message.contains("check the model id"),
-        "{}",
-        refused.message
-    );
     // Control: a wrong id at an instant is still an unknown model.
     let refused = try_get(
         &store,

@@ -79,7 +79,6 @@ fn grade(store: &CatalogStore, at: i64) {
                 elo: serde_json::from_str("1500").unwrap(),
                 eq: serde_json::from_str("1600.5").unwrap(),
             }),
-            "operator",
             "synthetic evaluation",
             at,
         )
@@ -131,7 +130,6 @@ async fn local_media_grade_and_withdrawal_wake_the_publisher() {
             Some(&QualityGrade::NonChat {
                 grade: serde_json::from_str("59").unwrap(),
             }),
-            "operator",
             "local evaluation",
             200,
         )
@@ -144,7 +142,6 @@ async fn local_media_grade_and_withdrawal_wake_the_publisher() {
             "local:apple/phone-transcriber",
             Some("transcription"),
             None,
-            "operator",
             "withdrawal",
             300,
         )
@@ -174,37 +171,38 @@ async fn every_version_advancing_write_wakes_the_publisher_after_commit() {
     settle().await;
     assert_eq!(
         store
-            .quality_grade_history("synthetic/model")
+            .local_quality_grade_history("synthetic/model")
             .unwrap()
             .len(),
         1
     );
     store
-        .append_quality_grade("synthetic/model", None, None, "operator", "withdrawal", 300)
+        .append_quality_grade("synthetic/model", None, None, "withdrawal", 300)
         .unwrap();
     settle().await;
     assert!(store
-        .quality_grades()
+        .local_quality_grades()
         .unwrap()
         .iter()
         .all(|era| era.model != "synthetic/model"));
     store
-        .append_model_mark("synthetic/model", true, "operator", "decommission", 400)
+        .append_override_mark("synthetic/model", Some(true), "decommission", 400)
         .unwrap();
     settle().await;
     assert_eq!(
-        store.model_mark_history("synthetic/model").unwrap().len(),
+        store.local_mark_history("synthetic/model").unwrap().len(),
         1
     );
     store
-        .append_model_mark("synthetic/model", false, "operator", "restore", 500)
+        .append_override_mark("synthetic/model", Some(false), "restore", 500)
         .unwrap();
     settle().await;
     assert!(store
-        .model_marks()
+        .local_overrides_at(None)
         .unwrap()
+        .marks
         .iter()
-        .all(|era| era.model != "synthetic/model"));
+        .all(|era| era.model != "synthetic/model" || !era.decommissioned));
     let observation = store
         .record_observation(&fusiform_store::NewObservation {
             source: fusiform_core::SourceId::ModelsDev,
@@ -353,6 +351,7 @@ async fn bus_unreachable_degrades_at_sixty_seconds_and_recovers() {
     fake.failures_left.store(2, Ordering::Relaxed);
     let signals = Arc::new(Signals::new());
     signals.store_opened();
+    signals.store_head_checked(0);
     signals.observed(100);
     let task = tokio::spawn(run_publisher(store, signals.clone(), fake.clone()));
     settle().await;
@@ -396,6 +395,7 @@ async fn bus_unreachable_brief_startup_failure_does_not_degrade() {
     fake.failures_left.store(1, Ordering::Relaxed);
     let signals = Arc::new(Signals::new());
     signals.store_opened();
+    signals.store_head_checked(0);
     signals.observed(100);
     let task = tokio::spawn(run_publisher(store, signals.clone(), fake));
     settle().await;
@@ -440,6 +440,7 @@ async fn bus_unreachable_counts_startup_even_before_the_first_attempt_finishes()
     assert!(detail.contains("bus_unreachable:"));
 
     signals.store_opened();
+    signals.store_head_checked(0);
     assert_eq!(
         crate::health::report(&signals, 100).status,
         HealthStatus::Degraded
@@ -480,6 +481,7 @@ async fn bus_unreachable_tracks_idle_disconnect_reconnect_and_replacement() {
     let fake = Arc::new(Fake::default());
     let signals = Arc::new(Signals::new());
     signals.store_opened();
+    signals.store_head_checked(0);
     signals.observed(100);
     let (state_tx, state_rx) = watch::channel(Connected);
     let state = Arc::new(Mutex::new(state_rx));
@@ -631,7 +633,7 @@ async fn tool_reply_does_not_wait_for_the_bus_and_status_exposes_counters() {
     );
     assert_eq!(
         store
-            .quality_grade_history("synthetic/model")
+            .local_quality_grade_history("synthetic/model")
             .unwrap()
             .len(),
         1
@@ -639,6 +641,7 @@ async fn tool_reply_does_not_wait_for_the_bus_and_status_exposes_counters() {
     assert_eq!(signals.bus_published_version(), None);
 
     signals.store_opened();
+    signals.store_head_checked(0);
     signals.observed(100);
     let before = crate::health::report(&signals, 100).status;
     signals.bus_published(123);

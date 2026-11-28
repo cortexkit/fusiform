@@ -244,6 +244,13 @@ fn every_metric_is_process_scoped_by_name_or_survives_a_restart() {
         // This one key describes the store, not process activity, and carries
         // its own checked_at_ms. A restart replaces the page observation with
         // a fresh measurement of the same subject instead of adopting history.
+        if key == "store_applied_release" {
+            assert!(
+                value.is_null(),
+                "the fixture has never applied a signed release"
+            );
+            continue;
+        }
         if key == "store_quick_check" {
             let duration_ms = value["duration_ms"]
                 .as_u64()
@@ -346,6 +353,9 @@ fn the_metric_names_are_pinned() {
         "process_poll_attempts",
         "process_polls_recorded",
         "process_polls_unrecorded",
+        "process_store_poll_error",
+        "process_store_poll_failures",
+        "store_applied_release",
         "store_open",
         "store_quick_check",
     ];
@@ -836,7 +846,7 @@ fn a_failed_adoption_read_is_reported_as_unknown_not_as_a_fresh_install() {
     );
     let detail = report.detail.unwrap_or_default();
     assert!(
-        detail.contains("UNKNOWN"),
-        "the detail must name the age as unknown: {detail}"
+        detail.contains("waiting for verified store head"),
+        "health must not report readiness before a verified head: {detail}"
     );
 }

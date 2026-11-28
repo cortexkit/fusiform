@@ -57,7 +57,7 @@ fn store() -> (CatalogStore, tempfile::TempDir) {
     doc["anthropic"]["models"]["claude-sonnet-5-5"] = doc["anthropic"]["models"]["million"].clone();
     doc["anthropic"]["models"]["claude-sonnet-5-5"]["id"] = json!("claude-sonnet-5-5");
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,

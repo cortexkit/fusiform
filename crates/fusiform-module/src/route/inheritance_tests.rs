@@ -4,10 +4,10 @@ use fusiform_core::BoundaryKind;
 use fusiform_store::NewEra;
 
 fn store() -> (CatalogStore, tempfile::TempDir) {
-    store_in_mode(false)
+    store_with_creators(true)
 }
 
-fn store_in_mode(store_mode: bool) -> (CatalogStore, tempfile::TempDir) {
+fn store_with_creators(load_creators: bool) -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let descriptor = StorageDescriptor {
         module_id: "fusiform".to_string(),
@@ -17,22 +17,27 @@ fn store_in_mode(store_mode: bool) -> (CatalogStore, tempfile::TempDir) {
             path: dir.path().join("store.db").to_string_lossy().to_string(),
         },
     };
-    let store = if store_mode {
-        CatalogStore::open_for_store(&descriptor)
-    } else {
-        CatalogStore::open(&descriptor)
+    let store = CatalogStore::open_for_store(&descriptor).unwrap();
+    if load_creators {
+        crate::curation::append_snapshot_documents(
+            &store,
+            &BTreeMap::from([(
+                "model-creators".into(),
+                serde_json::from_str(include_str!("../../data/model-creators.json")).unwrap(),
+            )]),
+        )
+        .unwrap();
     }
-    .unwrap();
     (store, dir)
 }
 
 #[test]
 fn store_mode_history_inheritance_origin_agrees_with_catalog_get() {
-    for store_mode in [false, true] {
-        let (store, dir) = store_in_mode(store_mode);
+    for load_creators in [true, false] {
+        let (store, dir) = store_with_creators(load_creators);
         seed(&store, "zai", "glm-x", Some(75_000_000), true);
         seed(&store, "reseller", "glm-x", None, true);
-        if store_mode {
+        if !load_creators {
             let db = rusqlite::Connection::open(dir.path().join("store.db")).unwrap();
             db.execute(
                 "INSERT INTO store_document_era(document,document_json,recorded_at_ms)
@@ -44,7 +49,7 @@ fn store_mode_history_inheritance_origin_agrees_with_catalog_get() {
         let current =
             serve_catalog_get(&store, br#"{"provider_id":"reseller","model_id":"glm-x"}"#).unwrap();
         let rate = current.models["reseller/glm-x"].get("rate.input");
-        assert_eq!(rate.is_some(), !store_mode);
+        assert_eq!(rate.is_some(), load_creators);
         let history = serve_history(
             &store,
             br#"{"provider_id":"reseller","model_id":"glm-x","fact_key":"rate.input"}"#,
@@ -57,7 +62,7 @@ fn store_mode_history_inheritance_origin_agrees_with_catalog_get() {
                 .as_ref()
                 .map(|origin| origin.provider_id.as_str()),
             rate.and_then(|rate| rate["inherited_from"]["provider_id"].as_str()),
-            "history named a rate origin that catalog.get does not serve (store_mode={store_mode})"
+            "history named a rate origin that catalog.get does not serve (load_creators={load_creators})"
         );
     }
 }

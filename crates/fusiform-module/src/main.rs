@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! The ck-fusiform daemon: fetch upstream catalogs on a cadence, keep their
+//! The ck-fusiform daemon: read signed catalog releases, keep their
 //! history, and answer questions about it.
 //!
 //! The module owns its domain and nothing else. HELLO, authentication, route
@@ -30,15 +30,10 @@ use tokio::time::Instant;
 
 use fusiform_store::CatalogStore;
 
-use fusiform_module::curated_models;
 use fusiform_module::enrollment;
-use fusiform_module::fetch::{Fetcher, SourceEndpoint};
 use fusiform_module::health;
-use fusiform_module::loop_::{tick, PollContext, POLL_INTERVAL_MS};
-use fusiform_module::plan_prices;
-use fusiform_module::seed;
 use fusiform_module::serve_request;
-use fusiform_module::settings::{Settings, Source};
+use fusiform_module::settings::Settings;
 use fusiform_module::signals::Signals;
 use fusiform_module::store_poll::StorePoller;
 
@@ -93,15 +88,14 @@ struct Fusiform {
     settings: Settings,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
+    #[cfg(test)]
+    move_aside_at_ms: Option<i64>,
 }
 
 impl Fusiform {
     fn with_settings(settings: Settings, process_start: Instant) -> Self {
-        let signals = match &settings.source {
-            Source::ModelsDev => Signals::new(),
-            Source::Store { url, .. } => Signals::for_store(url.clone()),
-        }
-        .with_process_start(process_start);
+        let signals =
+            Signals::for_store(settings.source.url.clone()).with_process_start(process_start);
         Self {
             signals: Arc::new(signals),
             store: Mutex::new(None),
@@ -109,6 +103,8 @@ impl Fusiform {
             settings,
             #[cfg(test)]
             after_store_check: None,
+            #[cfg(test)]
+            move_aside_at_ms: None,
         }
     }
 }
@@ -154,7 +150,7 @@ impl ModuleHandler for Fusiform {
             )
             .await;
         }
-        if store.is_store_mode() && self.signals.store_poll_error().is_some() {
+        if self.signals.store_poll_error().is_some() {
             if let Some(tool) = seed_fallback::mutating_tool(&body) {
                 if !matches!(store.latest_store_release(), Ok(Some(_))) {
                     return HandlerOutcome::Error {
@@ -186,11 +182,23 @@ impl ModuleHandler for Fusiform {
                 }
             };
 
-        let open_result = match &self.settings.source {
-            Source::ModelsDev => CatalogStore::open(&descriptor),
-            Source::Store { .. } => CatalogStore::open_for_store(&descriptor),
+        let at_ms = now_ms();
+        #[cfg(test)]
+        let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
+        match fusiform_store::move_aside_legacy_store(&descriptor, at_ms) {
+            Ok(Some(name)) => {
+                eprintln!("WARN fusiform: moved the old models.dev database to {name}; starting with a fresh store");
+                self.signals.record_legacy_store_moved_to(name);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let reason = format!("could not prepare store for startup: {error}");
+                eprintln!("fusiform: {reason}");
+                self.signals.store_startup_status(reason);
+                return;
+            }
         };
-        let store = match open_result {
+        let store = match CatalogStore::open_for_store(&descriptor) {
             Ok(store) => Arc::new(store),
             Err(e) => {
                 eprintln!("fusiform: store did not open: {e}");
@@ -225,203 +233,81 @@ impl ModuleHandler for Fusiform {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
-        if let Source::Store { url, keys } = &self.settings.source {
-            let poller =
-                fusiform_module::settings::validate_store(url, keys).and_then(|(url, keys)| {
-                    StorePoller::new(url, keys).map_err(|error| error.to_string())
-                });
-            let bootstrap = match store.latest_store_release() {
-                Ok(Some(cursor)) => {
-                    self.signals.record_store_applied_release(cursor.release);
-                    false
-                }
-                Ok(None) => true,
-                Err(error) => {
-                    self.signals.store_startup_status(error.to_string());
-                    return;
-                }
-            };
-            self.signals
-                .adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
-            let floor = (store.rates_version() as i64).saturating_add(1);
-            let fallback = match SeedFallback::prepare(&descriptor, bootstrap, floor) {
-                Ok(fallback) => fallback,
-                Err(error) => {
-                    eprintln!("fusiform: built-in snapshot fallback unavailable: {error}");
-                    None
-                }
-            };
-            // Once a release replaces the seed fallback, the selected store
-            // must not offer a cursor at or below one already served by the seed.
-            let startup_at = fallback.as_ref().map_or_else(now_ms, |seed| {
-                now_ms().max((seed.store.rates_version() as i64).saturating_add(1))
-            });
-            advance_versions_at_start(&store, startup_at);
-            *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) = fallback.map(Arc::new);
-            *self.store.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&store));
-            self.signals.store_opened();
-            if !bootstrap {
-                tokio::spawn(fusiform_module::catalog_bus::run_publisher(
-                    Arc::clone(&store),
-                    Arc::clone(&self.signals),
-                    fusiform_module::catalog_bus::CatalogBus::default(),
-                ));
+        let fusiform_module::settings::Source { url, keys, .. } = &self.settings.source;
+        let poller = fusiform_module::settings::validate_store(url, keys)
+            .and_then(|(url, keys)| StorePoller::new(url, keys).map_err(|error| error.to_string()));
+        let bootstrap = match store.latest_store_release() {
+            Ok(Some(cursor)) => {
+                self.signals.record_store_applied_release(cursor.release);
+                false
             }
-            match poller {
-                Ok(poller) => {
-                    let fallback = Arc::clone(&self.fallback);
-                    let publisher =
-                        bootstrap.then(|| (Arc::clone(&store), Arc::clone(&self.signals)));
-                    let uses_seed = fallback.lock().unwrap_or_else(|p| p.into_inner()).is_some();
-                    self.signals.store_startup_status(
-                        if uses_seed {
-                            seed_fallback::OFFLINE_REASON
-                        } else {
-                            "waiting for verified store head"
-                        }
-                        .into(),
-                    );
-                    tokio::spawn(poller.run(
-                        store,
-                        Arc::clone(&self.signals),
-                        move || {
-                            fallback.lock().unwrap_or_else(|p| p.into_inner()).take();
-                            if let Some((store, signals)) = publisher {
-                                tokio::spawn(fusiform_module::catalog_bus::run_publisher(
-                                    store,
-                                    signals,
-                                    fusiform_module::catalog_bus::CatalogBus::default(),
-                                ));
-                            }
-                        },
-                        uses_seed,
-                    ));
-                }
-                Err(error) => self.signals.store_startup_status(if bootstrap {
-                    format!("{}: {error}", seed_fallback::OFFLINE_REASON)
-                } else {
-                    error
-                }),
+            Ok(None) => true,
+            Err(error) => {
+                self.signals.store_startup_status(error.to_string());
+                return;
             }
-            return;
-        }
-
-        // Seed an empty store before anything reads it. A fresh install with no
-        // network must be able to answer, and an empty catalog is a wrong
-        // answer that looks like a legitimate one: a consumer receiving zero
-        // models cannot tell it from "the upstream describes nothing".
-        //
-        // Before the signal priming below, so the adopted instant is the
-        // snapshot's fetch time rather than nothing.
-        match seed::seed_if_empty(&store) {
-            Ok(seed::SeedOutcome::Seeded {
-                eras_written,
-                model_count,
-                fetched_at,
-                version,
-            }) => eprintln!(
-                "fusiform: seeded {model_count} models ({eras_written} eras) from the \
-                 embedded snapshot fetched at {}, catalog version {version}",
-                fetched_at.0
-            ),
-            Ok(seed::SeedOutcome::AlreadyPopulated { existing_eras }) => {
-                eprintln!("fusiform: store already holds {existing_eras} eras; seed not applied")
-            }
-            Err(e) => {
-                // Not fatal, and the message says what that means rather than
-                // leaving an operator to work it out.
-                //
-                // A module that cannot seed still polls, and the first fetch
-                // populates the store — but until that lands it serves an empty
-                // catalog, and an empty catalog answers reads successfully. A
-                // consumer cannot tell it from an upstream that describes
-                // nothing, which is why this has to be loud AND has to say what
-                // the next thirty minutes look like.
-                eprintln!(
-                    "fusiform: could not seed the store, so the catalog is EMPTY and \
-                     will answer reads with zero models until the first poll \
-                     succeeds: {e}"
-                );
-            }
-        }
-
-        // Apply the curated plan prices on EVERY boot, not only a fresh store.
-        //
-        // Unlike the seed, this file ships with the binary and changes with it:
-        // a release carrying a corrected price must reach the store, and gating
-        // on emptiness would mean the correction only ever landed on a machine
-        // that had never run fusiform. `append_plan_prices` diffs on the claim,
-        // so re-applying an unchanged file writes nothing.
-        //
-        // Failure is not fatal for the same reason the seed's is not — the
-        // catalog is a separate plane and serves fine without this — but the
-        // message says which plane is affected, because "plan prices" means
-        // nothing to an operator holding a model-catalog incident.
-        let plan_rows = plan_prices::store_rows(plan_prices::rows());
-        match store.append_plan_prices(&plan_rows) {
-            Ok(0) => {}
-            Ok(n) => eprintln!("fusiform: recorded {n} curated plan price change(s)"),
-            Err(e) => eprintln!(
-                "fusiform: could not apply curated plan prices, so subscription \
-                 pricing reads will serve whatever the store already held — the \
-                 model catalog is unaffected: {e}"
-            ),
-        }
-
-        // Record the curated model rows on EVERY boot, for the same reason as
-        // the plan prices: the file ships with the binary, and a release that
-        // changes a curated price must reach the store, or a point-in-time read
-        // after it would serve the old price. A change is dated at this boot,
-        // the instant this build began serving it; an unchanged file writes
-        // nothing.
-        //
-        // Not fatal: current reads serve curated rows from the compiled file
-        // and are unaffected. Only point-in-time reads of curated rows are,
-        // and the message says so.
-        match curated_models::apply_to_store(&store, curated_models::table(), now_ms()) {
-            Ok(0) => {}
-            Ok(n) => eprintln!("fusiform: recorded {n} curated model row change(s)"),
-            Err(e) => eprintln!(
-                "fusiform: could not record the curated model rows, so a \
-                 point-in-time read of a curated row serves what the store \
-                 already held; current reads are unaffected: {e}"
-            ),
-        }
-
-        record_fact_overrides_at_start(&store, now_ms());
-        record_cache_lifetimes_at_start(&store, now_ms());
-
-        advance_versions_at_start(&store, now_ms());
-
-        // Adopt the catalog's real age before the loop starts. The staleness
-        // signal lives in an atomic, so a restart empties it — and a module
-        // whose upstream has been unreachable for hours would report healthy
-        // the moment it restarts, which is precisely when an operator is
-        // looking. Read once here on the startup path; the health path itself
-        // still reads only in-memory signals.
-        // Adopt what the store knows before the loop starts. History signals
-        // are atomics, so a restart empties them and a module with real history
-        // would report as a fresh install — healthy, never written, nothing
-        // observed — at exactly the moment an operator is looking.
-        //
-        // The logic lives in `Signals` rather than here so a test can drive it.
+        };
         self.signals
             .adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
-
+        let floor = (store.rates_version() as i64).saturating_add(1);
+        let fallback = match SeedFallback::prepare(&descriptor, bootstrap, floor) {
+            Ok(fallback) => fallback,
+            Err(error) => {
+                eprintln!("fusiform: built-in snapshot fallback unavailable: {error}");
+                None
+            }
+        };
+        // Once a release replaces the seed fallback, the selected store
+        // must not offer a cursor at or below one already served by the seed.
+        let startup_at = fallback.as_ref().map_or_else(now_ms, |seed| {
+            now_ms().max((seed.store.rates_version() as i64).saturating_add(1))
+        });
+        advance_versions_at_start(&store, startup_at);
+        *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) = fallback.map(Arc::new);
         *self.store.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&store));
         self.signals.store_opened();
-
-        tokio::spawn(fusiform_module::catalog_bus::run_publisher(
-            Arc::clone(&store),
-            Arc::clone(&self.signals),
-            fusiform_module::catalog_bus::CatalogBus::default(),
-        ));
-
-        // The poll loop starts only now, so no tick can run without a store.
-        let signals = Arc::clone(&self.signals);
-        tokio::spawn(async move {
-            run_poll_loop(store, signals).await;
-        });
+        if !bootstrap {
+            tokio::spawn(fusiform_module::catalog_bus::run_publisher(
+                Arc::clone(&store),
+                Arc::clone(&self.signals),
+                fusiform_module::catalog_bus::CatalogBus::default(),
+            ));
+        }
+        match poller {
+            Ok(poller) => {
+                let fallback = Arc::clone(&self.fallback);
+                let publisher = bootstrap.then(|| (Arc::clone(&store), Arc::clone(&self.signals)));
+                let uses_seed = fallback.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+                self.signals.store_startup_status(
+                    if uses_seed {
+                        seed_fallback::OFFLINE_REASON
+                    } else {
+                        "waiting for verified store head"
+                    }
+                    .into(),
+                );
+                tokio::spawn(poller.run(
+                    store,
+                    Arc::clone(&self.signals),
+                    move || {
+                        fallback.lock().unwrap_or_else(|p| p.into_inner()).take();
+                        if let Some((store, signals)) = publisher {
+                            tokio::spawn(fusiform_module::catalog_bus::run_publisher(
+                                store,
+                                signals,
+                                fusiform_module::catalog_bus::CatalogBus::default(),
+                            ));
+                        }
+                    },
+                    uses_seed,
+                ));
+            }
+            Err(error) => self.signals.store_startup_status(if bootstrap {
+                format!("{}: {error}", seed_fallback::OFFLINE_REASON)
+            } else {
+                error
+            }),
+        }
     }
 
     async fn health(&self) -> HealthReport {
@@ -429,38 +315,6 @@ impl ModuleHandler for Fusiform {
         // a health reply that queues behind a degraded resource is useless
         // exactly when it is needed.
         health::report(&self.signals, now_ms())
-    }
-}
-
-/// Keep serving if history cannot be written: current reads still use the
-/// compiled file, while historical reads retain the last recorded claims.
-fn record_fact_overrides_at_start(store: &CatalogStore, boot_at_ms: i64) {
-    match fusiform_module::fact_overrides::apply_to_store(
-        store,
-        fusiform_module::fact_overrides::overrides(),
-        boot_at_ms,
-    ) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("fusiform: recorded {n} fact override change(s)"),
-        Err(e) => eprintln!(
-            "fusiform: could not record fact overrides, so point-in-time reads \
-             serve what the store already held; current reads are unaffected: {e}"
-        ),
-    }
-}
-
-/// Current reads remain available if recording fails; dated reads keep the
-/// last successfully recorded rules rather than silently using today's file.
-fn record_cache_lifetimes_at_start(store: &CatalogStore, boot_at_ms: i64) {
-    let rows =
-        fusiform_module::cache_lifetimes::stored_rules(fusiform_module::cache_lifetimes::rules());
-    match store.append_cache_lifetimes(&rows, boot_at_ms) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("fusiform: recorded {n} cache lifetime rule change(s)"),
-        Err(e) => eprintln!(
-            "fusiform: could not record cache lifetime rules, so point-in-time reads \
-             serve what the store already held; current reads are unaffected: {e}"
-        ),
     }
 }
 
@@ -473,69 +327,6 @@ fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
     }
 }
 
-/// Poll forever at the fixed cadence.
-///
-/// The first tick runs immediately rather than after one interval. A module
-/// that starts with an empty store and waits thirty minutes before its first
-/// fetch is thirty minutes of answering from nothing, and the seed exists
-/// precisely so that window is short.
-async fn run_poll_loop(store: Arc<CatalogStore>, signals: Arc<Signals>) {
-    let fetcher = match Fetcher::new() {
-        Ok(f) => f,
-        Err(e) => {
-            // Without a fetcher there is nothing to run. The loop exits and the
-            // heartbeat stops advancing, which health reports as degraded — the
-            // honest outcome, since reads still work against stored history.
-            eprintln!("fusiform: HTTP client did not build: {e}");
-            return;
-        }
-    };
-
-    let ctx = PollContext::new(store, fetcher, SourceEndpoint::models_dev(), signals);
-
-    let mut interval =
-        tokio::time::interval(std::time::Duration::from_millis(POLL_INTERVAL_MS as u64));
-    // Skip missed ticks rather than firing them back to back. After a suspend
-    // or a long stall, bursting the backlog would hammer the upstream to learn
-    // one thing: what it says now.
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-    loop {
-        interval.tick().await;
-
-        // `tick` stamps the attempt itself, at the top, so this loop cannot
-        // forget to and a test calling tick directly exercises it.
-        match tick(&ctx, now_ms()).await {
-            Ok(report) => {
-                // The composition rather than the row count alone. Measured
-                // over 11 hours of live polling, 72% of era churn was models
-                // arriving and leaving — an arriving model writes one era per
-                // fact it has — so "45 eras written" reads as 45 facts moving
-                // when it was 8 facts and 5 arrivals.
-                let c = report.composition;
-                if report.eras_written == 0 {
-                    eprintln!("fusiform: poll {:?}", report.outcome);
-                } else {
-                    eprintln!(
-                        "fusiform: poll {:?}, {} eras ({} facts changed, \
-                         {} models arrived, {} withdrawn)",
-                        report.outcome,
-                        report.eras_written,
-                        c.facts_changed,
-                        c.models_arrived,
-                        c.models_withdrawn
-                    );
-                }
-            }
-            Err(e) => {
-                // A failed fetch is a normal outcome unless the store also
-                // fails to record it. In that case the error names both causes.
-                eprintln!("fusiform: poll could not complete: {e}");
-            }
-        }
-    }
-}
-
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -544,95 +335,12 @@ fn now_ms() -> i64 {
 }
 
 #[cfg(test)]
-mod fact_override_boot_tests {
-    use super::*;
-    use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-
-    #[test]
-    fn fact_override_boot_write_failure_is_nonfatal() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("store.db");
-        let store = CatalogStore::open(&StorageDescriptor {
-            module_id: "fusiform".into(),
-            storage_namespace: "default".into(),
-            isolation: Isolation::Module,
-            backend: StorageBackend::Sqlite {
-                path: path.to_string_lossy().into(),
-            },
-        })
-        .unwrap();
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "CREATE TRIGGER refuse_override BEFORE INSERT ON fact_override_era \
-            BEGIN SELECT RAISE(ABORT, 'override refused'); END;",
-        )
-        .unwrap();
-        // Prove the trigger reached the actual write, rather than testing an
-        // empty diff that could not fail in the first place.
-        assert!(fusiform_module::fact_overrides::apply_to_store(
-            &store,
-            fusiform_module::fact_overrides::overrides(),
-            1_800_000_000_000,
-        )
-        .is_err());
-        record_fact_overrides_at_start(&store, 1_800_000_000_000);
-        assert!(store.fact_overrides_at(i64::MAX, None).unwrap().is_empty());
-        store
-            .advance_catalog_version_at_start(fusiform_core::Timestamp(1_800_000_000_000))
-            .unwrap();
-        assert_eq!(store.catalog_version().unwrap(), 1_800_000_000_000);
-    }
-}
-
-#[cfg(test)]
-mod cache_lifetime_boot_tests {
-    use super::*;
-    use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-
-    #[test]
-    fn cache_lifetime_boot_noop_and_write_failure_leave_history_intact() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("store.db");
-        let store = CatalogStore::open(&StorageDescriptor {
-            module_id: "fusiform".into(),
-            storage_namespace: "default".into(),
-            isolation: Isolation::Module,
-            backend: StorageBackend::Sqlite {
-                path: path.to_string_lossy().into(),
-            },
-        })
-        .unwrap();
-        let boot = 1_800_000_000_000;
-        let rows = fusiform_module::cache_lifetimes::stored_rules(
-            fusiform_module::cache_lifetimes::rules(),
-        );
-        // A new store has the schema migration's original rule snapshot. Record
-        // today's rules first so the refusal trigger tests an unchanged boot.
-        assert_eq!(store.append_cache_lifetimes(&rows, boot).unwrap(), 2);
-        let original = store.cache_lifetimes_at(boot, None).unwrap();
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch("CREATE TRIGGER refuse_lifetime BEFORE INSERT ON cache_lifetime_era BEGIN SELECT RAISE(ABORT, 'lifetime refused'); END;").unwrap();
-        assert_eq!(store.append_cache_lifetimes(&rows, boot).unwrap(), 0);
-        record_cache_lifetimes_at_start(&store, boot);
-        assert_eq!(store.cache_lifetimes_at(boot, None).unwrap(), original);
-        conn.execute_batch("DROP TRIGGER refuse_lifetime;").unwrap();
-        store.append_cache_lifetimes(&[], boot).unwrap();
-        conn.execute_batch("CREATE TRIGGER refuse_lifetime BEFORE INSERT ON cache_lifetime_era BEGIN SELECT RAISE(ABORT, 'lifetime refused'); END;").unwrap();
-        // Reappearing claims would write, so the trigger exercises a real failure.
-        assert!(store.append_cache_lifetimes(&rows, boot + 1).is_err());
-        record_cache_lifetimes_at_start(&store, boot + 1);
-        assert!(store
-            .cache_lifetimes_at(boot + 1, None)
-            .unwrap()
-            .iter()
-            .all(|r| r.rule.is_none()));
-    }
-}
-
-#[cfg(test)]
 mod store_boot_tests {
     use super::*;
     use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+    use fusiform_core::{ObservationOutcome, SourceId, Timestamp};
+    use fusiform_module::settings::Source;
+    use fusiform_store::NewObservation;
     use subc_protocol::session::HealthStatus;
 
     #[tokio::test]
@@ -640,10 +348,7 @@ mod store_boot_tests {
         let dir = tempfile::tempdir().unwrap();
         let mut module = Fusiform::with_settings(
             Settings {
-                source: Source::Store {
-                    url: "https://example.test/".into(),
-                    keys: Vec::new(),
-                },
+                source: Source::new("https://example.test/".into(), Vec::new()),
             },
             Instant::now(),
         );
@@ -677,5 +382,161 @@ mod store_boot_tests {
         let report = fusiform_module::health::report(&module.signals, now_ms());
         assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
         assert!(report.detail.unwrap().contains("store_release"));
+    }
+
+    const ARCHIVE: &str = "store.models-dev-20231114T221320Z.db";
+
+    fn legacy_store(dir: &std::path::Path) -> (StorageDescriptor, u64) {
+        let path = dir.join("store.db");
+        let descriptor = StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: path.to_string_lossy().into_owned(),
+            },
+        };
+        let store = CatalogStore::open(&descriptor).unwrap();
+        for at in [100, 200] {
+            store
+                .record_observation(&NewObservation {
+                    source: SourceId::ModelsDev,
+                    observed_at: Timestamp(at),
+                    outcome: ObservationOutcome::Unchanged,
+                    normalized_hash: Some(format!("h{at}")),
+                    raw_hash: None,
+                    etag: None,
+                    duration_ms: None,
+                    detail: None,
+                })
+                .unwrap();
+        }
+        let epoch = store.epoch();
+        drop(store);
+
+        // Leave a committed change in the WAL, not in the main database.
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE observation SET observed_at_ms = 300 WHERE observed_at_ms = 200",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(std::fs::metadata(dir.join("store.db-wal")).unwrap().len() > 32);
+        assert!(dir.join("store.db-shm").is_file());
+        (descriptor, epoch)
+    }
+
+    async fn start(descriptor: StorageDescriptor) -> Fusiform {
+        let mut module = Fusiform::with_settings(
+            Settings {
+                source: Source::new(
+                    "http://127.0.0.1:1/".into(),
+                    Settings::default().source.keys,
+                ),
+            },
+            Instant::now(),
+        );
+        module.move_aside_at_ms = Some(1_700_000_000_000);
+        module
+            .on_hello_ack(&ModuleHelloAckBody {
+                negotiated_ver: 1,
+                subc_ops: Vec::new(),
+                subc_capabilities: Vec::new(),
+                storage: Some(serde_json::to_value(descriptor).unwrap()),
+                machine_id: None,
+                resume_token: None,
+            })
+            .await;
+        module
+    }
+
+    #[tokio::test]
+    async fn store_legacy_startup_moves_database_and_uncheckpointed_sidecars() {
+        let dir = tempfile::tempdir().unwrap();
+        let (descriptor, epoch) = legacy_store(dir.path());
+        let old_wal = std::fs::read(dir.path().join("store.db-wal")).unwrap();
+        let module = start(descriptor).await;
+        let store = module
+            .store
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("fresh store opens");
+        assert_eq!(store.path(), dir.path().join("store.db"));
+        assert!(store.epoch() > epoch);
+        assert!(store
+            .recent_observations(SourceId::ModelsDev, 10)
+            .unwrap()
+            .is_empty());
+        let enrollment = std::fs::read(dir.path().join("engram-catalog.json")).unwrap();
+        let enrollment: serde_json::Value = serde_json::from_slice(&enrollment).unwrap();
+        assert_eq!(enrollment["entries"][0]["path"], "store.db");
+
+        let archive = dir.path().join(ARCHIVE);
+        assert_eq!(
+            std::fs::read(dir.path().join(format!("{ARCHIVE}-wal"))).unwrap(),
+            old_wal
+        );
+        assert!(dir.path().join(format!("{ARCHIVE}-shm")).is_file());
+        let historical = rusqlite::Connection::open_with_flags(
+            &archive,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let instants: Vec<i64> = historical
+            .prepare("SELECT observed_at_ms FROM observation ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(instants, [100, 300]);
+
+        let seed = module
+            .fallback
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("offline fallback stays available");
+        let response = fusiform_module::serve_catalog_request(
+            Arc::clone(&seed.store),
+            Arc::clone(&module.signals),
+            br#"{"name":"catalog.status","arguments":{"polls":0}}"#.to_vec(),
+            true,
+        )
+        .await;
+        let HandlerOutcome::Response(bytes) = response else {
+            panic!("status must reply: {response:?}")
+        };
+        let status: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(status["source"], "built_in_snapshot");
+        assert_eq!(status["legacy_store_moved_to"], ARCHIVE);
+    }
+
+    #[tokio::test]
+    async fn store_legacy_startup_fails_without_replacing_an_existing_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let (descriptor, _) = legacy_store(dir.path());
+        let blocked = dir.path().join(ARCHIVE);
+        std::fs::write(&blocked, b"already archived").unwrap();
+        let module = start(descriptor).await;
+        assert!(module.store.lock().unwrap().is_none());
+        let report = module.health().await;
+        assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
+        let detail = report.detail.unwrap();
+        assert!(
+            detail.contains("rename") && detail.contains(ARCHIVE),
+            "{detail}"
+        );
+        assert_eq!(std::fs::read(blocked).unwrap(), b"already archived");
+        for file in ["store.db", "store.db-wal", "store.db-shm"] {
+            assert!(dir.path().join(file).is_file(), "missing {file}");
+        }
     }
 }

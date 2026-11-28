@@ -17,8 +17,8 @@ use fusiform_release::{
     Snapshot,
 };
 use fusiform_store::{
-    ingest::plan_ingest, EffortGradeEra, ImportedTables, NewEra, NewObservation, QualityGrade,
-    ReleaseArrival, StoreRelease, WorkloadEffortEra,
+    ingest::plan_ingest, ImportedTables, NewEra, NewObservation, QualityGrade, ReleaseArrival,
+    StoreRelease,
 };
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -57,6 +57,28 @@ fn open(path: &Path) -> CatalogStore {
 
 fn wire(value: impl serde::Serialize) -> Vec<u8> {
     canonical_json(&serde_json::to_value(value).unwrap())
+}
+
+// Build the pre-store tables that the importer must preserve, without routing
+// the fixture through a live user-override write.
+fn published_grade(
+    store: &CatalogStore,
+    model: &str,
+    kind: Option<&str>,
+    grade: QualityGrade,
+    reason: &str,
+    at: i64,
+    effort: Option<&str>,
+) {
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    db.execute(
+        "INSERT INTO quality_grade_era (model,kind,elo,eq,grade,withdrawn,graded_by,reason,recorded_at_ms,graded_effort)
+         VALUES (?1,?2,?3,?4,?5,0,'operator',?6,?7,?8)",
+        rusqlite::params![model,kind,grade.elo().map(ToString::to_string),grade.eq().map(ToString::to_string),grade.grade().map(ToString::to_string),reason,at,effort],
+    ).unwrap();
+    store
+        .advance_catalog_version_at_start(Timestamp(at))
+        .unwrap();
 }
 
 fn backup(original: &Path, copy: &Path) {
@@ -367,19 +389,18 @@ fn dated_store_release_keeps_era_facts_but_not_current_layers() {
             published_at,
         )
         .unwrap();
-    source
-        .append_quality_grade(
-            CARBON,
-            None,
-            Some(&QualityGrade::Chat {
-                elo: 1012.into(),
-                eq: 780.into(),
-            }),
-            "operator",
-            "fixture chat grade",
-            published_at - 1,
-        )
-        .unwrap();
+    published_grade(
+        &source,
+        CARBON,
+        None,
+        QualityGrade::Chat {
+            elo: 1012.into(),
+            eq: 780.into(),
+        },
+        "fixture chat grade",
+        published_at - 1,
+        None,
+    );
 
     let copy = dir.path().join("backup.db");
     backup(&path, &copy);
@@ -534,74 +555,56 @@ fn release_import_preserves_catalog_get_bytes() {
         .mark_observation_artifact(marked, "historical producer annotation", Timestamp(end + 1))
         .unwrap();
     assert_eq!(store.same_claim_era_fraction(marked).unwrap(), (1, 4));
-    store
-        .append_quality_grade_with_effort(
-            "fixture/first",
-            None,
-            Some(&QualityGrade::Chat {
-                elo: serde_json::from_str("1012.30").unwrap(),
-                eq: 780.into(),
-            }),
-            "operator",
-            "fixture chat grade",
-            end + 2,
-            Some("high"),
-        )
-        .unwrap();
-    store
-        .append_quality_grade(
-            "fixture/steady",
-            None,
-            Some(&QualityGrade::Chat {
-                elo: 980.into(),
-                eq: 750.into(),
-            }),
-            "operator",
-            "fixture chat grade without a graded effort",
-            end + 2,
-        )
-        .unwrap();
-    store
-        .append_quality_grade(
-            "fixture/first",
-            Some("search"),
-            Some(&QualityGrade::NonChat { grade: 91.into() }),
-            "operator",
-            "fixture kind grade",
-            end + 3,
-        )
-        .unwrap();
-    store
-        .append_quality_grade(
-            "local:fixture/transcriber",
-            Some("transcription"),
-            Some(&QualityGrade::NonChat { grade: 78.into() }),
-            "operator",
-            "fixture on-device grade",
-            end + 3,
-        )
-        .unwrap();
-    store
-        .append_model_mark("fixture/steady", true, "operator", "fixture mark", end + 4)
-        .unwrap();
+    published_grade(
+        &store,
+        "fixture/first",
+        None,
+        QualityGrade::Chat {
+            elo: serde_json::from_str("1012.30").unwrap(),
+            eq: 780.into(),
+        },
+        "fixture chat grade",
+        end + 2,
+        Some("high"),
+    );
+    published_grade(
+        &store,
+        "fixture/steady",
+        None,
+        QualityGrade::Chat {
+            elo: 980.into(),
+            eq: 750.into(),
+        },
+        "fixture chat grade without a graded effort",
+        end + 2,
+        None,
+    );
+    published_grade(
+        &store,
+        "fixture/first",
+        Some("search"),
+        QualityGrade::NonChat { grade: 91.into() },
+        "fixture kind grade",
+        end + 3,
+        None,
+    );
+    published_grade(
+        &store,
+        "local:fixture/transcriber",
+        Some("transcription"),
+        QualityGrade::NonChat { grade: 78.into() },
+        "fixture on-device grade",
+        end + 3,
+        None,
+    );
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    db.execute("INSERT INTO model_mark_era (model,decommissioned,marked_by,reason,recorded_at_ms) VALUES ('fixture/steady',1,'operator','fixture mark',?1)", [end + 4]).unwrap();
     for (effort, elo, eq, at) in [
-        ("low", Some(980), Some(750), end + 5),
-        ("high", Some(1012), Some(780), end + 5),
+        ("low", Some("980"), Some("750"), end + 5),
+        ("high", Some("1012"), Some("780"), end + 5),
         ("high", None, None, end + 6),
     ] {
-        store
-            .append_effort_grade(
-                &EffortGradeEra {
-                    model: "fixture/first".into(),
-                    effort: effort.into(),
-                    elo: elo.map(Into::into),
-                    eq: eq.map(Into::into),
-                    reason: "fixture effort grade".into(),
-                    recorded_at_ms: at,
-                },
-                "operator",
-            )
-            .unwrap();
+        db.execute("INSERT INTO effort_grade_era (model,effort,elo,eq,withdrawn,graded_by,reason,recorded_at_ms) VALUES ('fixture/first',?1,?2,?3,?4,'operator','fixture effort grade',?5)", rusqlite::params![effort,elo,eq,elo.is_none(),at]).unwrap();
     }
     for (workload, default, minimum, excluded, at) in [
         ("code", Some("high"), Some("low"), false, end + 5),
@@ -610,21 +613,13 @@ fn release_import_preserves_catalog_get_bytes() {
         ("reason", Some("high"), None, false, end + 5),
         ("reason", None, None, false, end + 6),
     ] {
-        store
-            .append_workload_effort(
-                &WorkloadEffortEra {
-                    model: "fixture/first".into(),
-                    workload: workload.into(),
-                    effort_default: default.map(Into::into),
-                    effort_minimum: minimum.map(Into::into),
-                    excluded,
-                    reason: "fixture workload effort".into(),
-                    recorded_at_ms: at,
-                },
-                "operator",
-            )
-            .unwrap();
+        db.execute("INSERT INTO workload_effort_era (model,workload,effort_default,effort_minimum,excluded,withdrawn,set_by,reason,recorded_at_ms) VALUES ('fixture/first',?1,?2,?3,?4,?5,'operator','fixture workload effort',?6)", rusqlite::params![workload,default,minimum,excluded,!excluded && default.is_none(),at]).unwrap();
     }
+    drop(db);
+    store
+        .advance_catalog_version_at_start(Timestamp(end + 6))
+        .unwrap();
+    crate::curation::load_snapshot_curation(&store, seed).unwrap();
 
     let copy = dir.path().join("backup.db");
     backup(&path, &copy);

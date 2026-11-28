@@ -261,6 +261,7 @@ mod tests {
         )
         .unwrap();
         store.append_eras(&plan.eras).unwrap();
+        crate::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
         let response = crate::route::serve_catalog_get(&store, br#"{"paged":true}"#).unwrap();
         let mut ids: std::collections::BTreeSet<_> = response.models.into_keys().collect();
         let mut token = response.next_page_token;

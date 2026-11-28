@@ -11,24 +11,22 @@ fn fixture(
     tempfile::TempDir,
     crate::canonical_links::Planted,
 ) {
-    let links = crate::canonical_links::plant(
-        &json!({"links": [{
-            "provider_id": "ollama-cloud",
-            "model_id": "kimi-k2.6",
-            "canonical_id": "moonshotai/kimi-k2.6",
-            "source_ref": "https://example.org/provider/kimi-k2.6",
-            "quote": "The provider serves Kimi K2.6.",
-            "lab_source_ref": "https://example.org/lab/kimi-k2.6",
-            "lab_quote": "Kimi K2.6 is our model.",
-            "established_by": "fusiform",
-            "established_at_ms": 1,
-            "review_by_ms": 5_184_000_001_i64
-        }]})
-        .to_string(),
-    );
+    let doc = json!({"links": [{
+        "provider_id": "ollama-cloud",
+        "model_id": "kimi-k2.6",
+        "canonical_id": "moonshotai/kimi-k2.6",
+        "source_ref": "https://example.org/provider/kimi-k2.6",
+        "quote": "The provider serves Kimi K2.6.",
+        "lab_source_ref": "https://example.org/lab/kimi-k2.6",
+        "lab_quote": "Kimi K2.6 is our model.",
+        "established_by": "fusiform",
+        "established_at_ms": 1,
+        "review_by_ms": 5_184_000_001_i64
+    }]});
+    let links = crate::canonical_links::plant(&doc.to_string());
     assert_eq!(crate::canonical_links::links().len(), 1);
     let dir = tempfile::tempdir().unwrap();
-    let store = CatalogStore::open(&StorageDescriptor {
+    let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
         isolation: Isolation::Module,
@@ -36,6 +34,11 @@ fn fixture(
             path: dir.path().join("canonical.db").to_string_lossy().into(),
         },
     })
+    .unwrap();
+    crate::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([("canonical-links".into(), doc)]),
+    )
     .unwrap();
     for model in crate::canonical_links::links()
         .values()

@@ -1,10 +1,10 @@
 # Architecture
 
 Fusiform is a catalog of AI models: what exists, what each model can do, and
-what it costs, with the full history of every fact. It polls the public
-[models.dev](https://models.dev) catalog, records every poll and every change
-in an append-only store, and serves the result to other CortexKit modules as
-tools over the supervisor's route.
+what it costs, with the history of each fact. A cloud publisher normalizes the
+public [models.dev](https://models.dev) catalog and signs its releases. The
+module verifies the signed store, records its history locally, and serves that
+history to other CortexKit modules over the supervisor's route.
 
 ## 1. Parts
 
@@ -14,21 +14,18 @@ tools over the supervisor's route.
 | `fusiform-curate` | the in-memory merge that produces served facts and disclosures; also builds for WebAssembly. |
 | `fusiform-store` | the SQLite store: schema and migrations, ingest (diffing a normalized document against the facts in force), point-in-time reads, corrections, artifact marks, plan-price history. |
 | `fusiform-protocol` | the wire types consumers compile against. Depends on `serde` and `serde_json` only. Published to crates.io. |
-| `fusiform-module` | the `ck-fusiform` binary: subc handshake, poll loop, fetcher, tool routing, health, and the curated data files. |
+| `fusiform-module` | the `ck-fusiform` binary: subc handshake, signed-store polling and replay, tool routing, health, and an offline snapshot. |
 | `fusiform-cli` | the `ck-models` binary, run as `ck models <verb>`: an operator client that calls the module's tools. |
 | `fusiform-testkit` | test helpers; never linked into a binary. |
 
 ## 2. Data flow
 
 ```text
-models.dev/experimental/v2.0/api.json
-        │  conditional GET every 30 minutes (fusiform-module: fetch, loop_)
+models.dev → cloud publisher → signed catalog store
+        │  module checks the signed head every minute
         ▼
-  normalize (fusiform-core) ── connection claims preserved; transport not inferred
+  verify and replay (fusiform-module)
         │
-        ▼
-  ingest (fusiform-store) ── diff against facts in force; write one era per
-        │                    changed fact; one observation per poll, always
         ▼
   SQLite store (observation, era, catalog_version, …)
         │
@@ -48,20 +45,11 @@ models.dev/experimental/v2.0/api.json
          retract_artifact, plan.prices
 ```
 
-The module embeds and caches the curated data files (`crates/fusiform-module/data/*.json`). It resolves dated claims
-from SQLite before calling the relevant curation stages. A caller can use
-`fusiform_curate::curate` with raw upstream facts, parsed tables, current grades,
-and decommission marks to build the whole plain current view without a store.
-
-The curated subscription prices take a separate path: the compiled-in file is
-applied to `plan_price_era` on every start and served by `plan.prices`. The
-curated model rows are also applied on every start, to `curated_model_era`,
-which point-in-time reads of those rows are served from; current reads serve
-the compiled file.
-
-Cache-lifetime rules are likewise recorded at start in `cache_lifetime_era`.
-Point-in-time reads apply the rule in force to the upstream prices at that same
-instant; current reads keep using the compiled rules.
+The module serves current and dated claims from SQLite. The publisher curates
+subscription prices, curated models, fact overrides and cache-lifetime rules;
+the resulting store rows carry their own history. The module embeds a snapshot
+and bundled curation for first startup without network access. It records them
+in a temporary database and uses the same serving path as a signed release.
 
 ## 3. The rules that shape everything else
 
@@ -76,21 +64,17 @@ instant; current reads keep using the compiled rules.
 3. **Absent, null, zero and retired are different states**, and the wire keeps
    them apart. An absent rate is a statement about what was published, never
    about price ([`wire-contract.md`](wire-contract.md) §4.2).
-4. **Every poll is recorded; only a change opens an era.** Unchanged polls and
-   failed polls are rows too, which is what lets an era state the window in
-   which its change happened ([`data-model.md`](data-model.md) §2–3).
+4. **Only an observed change opens an era.** Replay records upstream changes
+   from verified releases. Checking an unchanged head or failing to reach it
+   does not add an observation to the catalog history.
 5. **History is append-only.** Nothing is updated or deleted. Withdrawals are
    tombstone eras, corrections are eras that mark a window, and artifact marks
    and retractions are events ([`data-model.md`](data-model.md) §3, §5, §6).
 6. **Historical curation is recorded separately from upstream.** Inheritance,
-    aliases, lineage and billing planes remain current-only.
-    Curated model rows, guarded fact overrides and cache-lifetime rules are
-    diffed into their own append-only tables on every boot. A point-in-time read serves their claims
-    in force at its instant; an override's upstream guard uses the upstream
-    value stored at that same instant. Current reads keep using the compiled
-    files ([`data-model.md`](data-model.md) §7a, §7c, §7d). Catalog `at_ms` reads
-    also use the quality judgments in force at the requested instant
-    ([`wire-contract.md`](wire-contract.md) §5.9).
+   aliases, lineage and billing planes remain current-only. Dated reads use
+   the curated model, fact override and cache-lifetime eras in force at the
+   requested instant, together with the upstream facts and judgments at that
+   instant ([`wire-contract.md`](wire-contract.md) §5.9).
 7. **Refuse rather than answer wrongly.** An unknown provider, an instant
    before the record begins, an undeclared billing plane, and a store that
    cannot be read are refusals with distinct codes, never an empty catalog
@@ -105,10 +89,9 @@ instant; current reads keep using the compiled rules.
 
 - The module connects to the supervisor first, and opens the store from the
   descriptor the supervisor sends. It never derives the store path itself.
-- An empty store is seeded from an embedded copy of the upstream catalog, so a
-  fresh install with no network can answer reads. The eras written from it
-  have boundary kind `seed`, which records where the store started rather
-  than a change the upstream made.
+- Before the first verified release, an offline installation serves the built-in
+  snapshot read-only from a separate temporary database. The signed release
+  replaces that view without importing snapshot rows into `store.db`.
 - One poll loop writes; tool calls read on four separate read-only connections
   and run off the thread that reads the supervisor connection, so health and
   other calls stay
@@ -149,8 +132,8 @@ instant; current reads keep using the compiled rules.
   route, subscription or contract. That is the consumer's knowledge.
 - It does not infer identity from similar names: aliases and creators are
   curated with a cited source.
-- It does not hold upstream credentials. Outbound connections are the models.dev
-  fetch and the local catalog-event bus; the bus SDK maintains its own
+- It does not hold upstream credentials. Outbound connections are the signed store
+  and the local catalog-event bus; the bus SDK maintains its own
   daemon-issued credential in memory.
 
 ## 6. Where to read next

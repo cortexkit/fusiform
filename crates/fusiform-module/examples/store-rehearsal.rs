@@ -151,9 +151,7 @@ async fn main() -> Result<ExitCode> {
 /// Start with an empty disposable data directory, then run again on it to check the persisted cursor.
 async fn rehearse_start(data_dir: &Path) -> Result<()> {
     let started = Instant::now();
-    let settings::Source::Store { url, keys } = settings::Settings::load()?.source else {
-        return Err("--start requires store mode in fusiform.jsonc".into());
-    };
+    let settings::Source { url, keys, .. } = settings::Settings::load()?.source;
     let (url, keys) = settings::validate_store(&url, &keys)?;
     let mut poller = StorePoller::new(url, keys)?;
     let namespace = data_dir

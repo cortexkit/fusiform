@@ -110,10 +110,7 @@ pub(super) fn serve_planned_page(
     }
     let published = crate::curation::PublishedCuration::load(store, request.at_ms)
         .map_err(RouteError::unavailable)?;
-    let tables = published
-        .as_ref()
-        .map(|data| data.tables())
-        .unwrap_or_else(|| crate::curation::embedded());
+    let tables = published.tables();
     let judgments = CatalogJudgments::load(store, request.at_ms, request.fact_prefixes.as_deref())?;
     let inputs = PageInputs {
         tables: &tables,
@@ -249,18 +246,6 @@ fn build_plan(
         .map_err(|e| store_error(&e))?
         .into_iter()
         .collect();
-    if let Some(at) = request.at_ms.filter(|_| !store.is_store_mode()) {
-        // The embedded table cannot name an older claim that was withdrawn.
-        // Discover the same live curated claims a dated range render uses.
-        for era in store
-            .curated_models_at(at, None)
-            .map_err(|e| store_error(&e))?
-        {
-            if era.claim.is_some() {
-                identities.insert(era.provider_id);
-            }
-        }
-    }
     for (provider, _) in tables
         .aliases
         .keys()
@@ -418,7 +403,6 @@ mod tests {
                         elo: 1.into(),
                         eq: 2.into(),
                     }),
-                    "operator",
                     "fixture",
                     at,
                 )
@@ -442,6 +426,7 @@ mod tests {
         assert_eq!(expected.quality_scores.as_ref().unwrap().graded_at_ms, 9999);
         scope_page(&mut expected, &["google".into(), "p00".into()].into());
         assert_eq!(expected.models.len(), 2);
+        expected.overrides.retain(|entry| entry.key == "p00/m");
         expected.quality_scores.as_mut().unwrap().graded_at_ms = 9;
         expected.next_page_token = Some(format!(
             "v1-at:{}:{}:p00",
@@ -488,16 +473,15 @@ mod tests {
                 .unwrap();
         }
         store
-            .append_model_mark(
+            .append_override_mark(
                 "lab/shared",
-                true,
-                "user",
+                Some(true),
                 "reviewed \"matching\" offers",
                 9000,
             )
             .unwrap();
         store
-            .append_model_mark("lab/other", true, "user", "second judgment", 9000)
+            .append_override_mark("lab/other", Some(true), "second judgment", 9000)
             .unwrap();
         let cache = Mutex::new(None);
         let read = |request, budget| {

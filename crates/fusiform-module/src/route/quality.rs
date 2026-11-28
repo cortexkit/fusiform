@@ -60,13 +60,9 @@ pub(super) fn marks(store: &CatalogStore, body: &[u8]) -> Result<QualityMarksRes
             .map_err(|e| RouteError::bad_request(format!("request did not parse: {e}")))?
     };
     let read = || mark_rows(store, request.model.as_deref());
-    let marks = if store.is_store_mode() {
-        store
-            .with_read_snapshot(read)
-            .map_err(|e| store_error(&e))??
-    } else {
-        read()?
-    };
+    let marks = store
+        .with_read_snapshot(read)
+        .map_err(|e| store_error(&e))??;
     Ok(QualityMarksResponse { marks })
 }
 
@@ -75,13 +71,11 @@ fn mark_rows(store: &CatalogStore, model: Option<&str>) -> Result<Vec<ModelMarkW
         let mut history = store
             .model_mark_history(model)
             .map_err(|e| store_error(&e))?;
-        if store.is_store_mode() {
-            history.extend(
-                store
-                    .local_mark_history(model)
-                    .map_err(|e| store_error(&e))?,
-            );
-        }
+        history.extend(
+            store
+                .local_mark_history(model)
+                .map_err(|e| store_error(&e))?,
+        );
         if history.is_empty() {
             return Err(RouteError {
                 code: "no_coverage",
@@ -89,17 +83,12 @@ fn mark_rows(store: &CatalogStore, model: Option<&str>) -> Result<Vec<ModelMarkW
             });
         }
         history.reverse();
-        if store.is_store_mode() {
-            // The reverse insertion order breaks timestamp ties, putting local marks first.
-            history.sort_by_key(|row| std::cmp::Reverse(row.recorded_at_ms));
-        }
+        // The reverse insertion order breaks timestamp ties, putting local marks first.
+        history.sort_by_key(|row| std::cmp::Reverse(row.recorded_at_ms));
         return Ok(history.into_iter().map(mark_wire).collect());
     }
 
     let published = store.model_marks().map_err(|e| store_error(&e))?;
-    if !store.is_store_mode() {
-        return Ok(published.into_iter().map(mark_wire).collect());
-    }
     let local = store
         .local_overrides_at(None)
         .map_err(|e| store_error(&e))?
@@ -123,11 +112,6 @@ pub(super) fn mark(
 ) -> Result<QualityMarkWriteResponse, RouteError> {
     let request: QualityMarkRequest = serde_json::from_slice(body)
         .map_err(|e| RouteError::bad_request(format!("request did not parse: {e}")))?;
-    if request.withdraw && !store.is_store_mode() {
-        return Err(RouteError::bad_request(
-            "withdrawing a local mark requires store mode",
-        ));
-    }
     if request.model.starts_with("local:") {
         return Err(RouteError::bad_request(
             "local engine keys cannot carry decommission marks; their declaring module owns their availability",
@@ -183,31 +167,19 @@ pub(super) fn mark(
     let new = ModelMarkWire {
         model: request.model.clone(),
         decommissioned: restored,
-        marked_by: if store.is_store_mode() {
-            "user"
-        } else {
-            "operator"
-        }
-        .into(),
+        marked_by: "user".into(),
         reason: request.reason.clone(),
         recorded_at_ms: now_ms(),
     };
     if !request.dry_run {
-        if request.withdraw {
-            store
-                .append_override_mark(&request.model, None, &request.reason, new.recorded_at_ms)
-                .map_err(|e| store_error(&e))?;
-        } else {
-            store
-                .append_model_mark(
-                    &request.model,
-                    decommissioned,
-                    "operator",
-                    &request.reason,
-                    new.recorded_at_ms,
-                )
-                .map_err(|e| store_error(&e))?;
-        }
+        store
+            .append_override_mark(
+                &request.model,
+                (!request.withdraw).then_some(decommissioned),
+                &request.reason,
+                new.recorded_at_ms,
+            )
+            .map_err(|e| store_error(&e))?;
     }
     Ok(QualityMarkWriteResponse {
         dry_run: request.dry_run,
@@ -249,13 +221,9 @@ pub(super) fn grades(
         return Err(RouteError::bad_request("model and prefix are exclusive"));
     }
     let read = || grade_rows(store, request.model.as_deref());
-    let rows = if store.is_store_mode() {
-        store
-            .with_read_snapshot(read)
-            .map_err(|e| store_error(&e))??
-    } else {
-        read()?
-    };
+    let rows = store
+        .with_read_snapshot(read)
+        .map_err(|e| store_error(&e))??;
     Ok(QualityGradesResponse {
         grades: rows
             .into_iter()
@@ -278,13 +246,11 @@ fn grade_rows(
         let mut history = store
             .quality_grade_history(model)
             .map_err(|e| store_error(&e))?;
-        if store.is_store_mode() {
-            history.extend(
-                store
-                    .local_quality_grade_history(model)
-                    .map_err(|e| store_error(&e))?,
-            );
-        }
+        history.extend(
+            store
+                .local_quality_grade_history(model)
+                .map_err(|e| store_error(&e))?,
+        );
         if history.is_empty() {
             return Err(RouteError {
                 code: "no_coverage",
@@ -292,18 +258,13 @@ fn grade_rows(
             });
         }
         history.reverse();
-        if store.is_store_mode() {
-            // IDs are only ordered within one table. Break timestamp ties by
-            // keeping the newest insertion first, with local rows before published rows.
-            history.sort_by_key(|row| std::cmp::Reverse(row.recorded_at_ms));
-        }
+        // IDs are only ordered within one table. Break timestamp ties by
+        // keeping the newest insertion first, with local rows before published rows.
+        history.sort_by_key(|row| std::cmp::Reverse(row.recorded_at_ms));
         return Ok(history);
     }
 
     let published = store.quality_grades().map_err(|e| store_error(&e))?;
-    if !store.is_store_mode() {
-        return Ok(published);
-    }
     let local = store.local_quality_grades().map_err(|e| store_error(&e))?;
     let by_key: std::collections::BTreeMap<_, _> = published
         .into_iter()
@@ -469,7 +430,7 @@ fn write(
         .find(|row| row.model == model && row.kind == kind)
         .map(wire);
     let current = match local_override {
-        None if withdraw && store.is_store_mode() => None,
+        None if withdraw => None,
         Some(local) => Some(local),
         None => published()?,
     };
@@ -540,22 +501,16 @@ fn write(
         eq: grade.as_ref().and_then(QualityGrade::eq).cloned(),
         grade: grade.as_ref().and_then(QualityGrade::grade).cloned(),
         withdrawn: grade.is_none(),
-        graded_by: if store.is_store_mode() {
-            "user"
-        } else {
-            "operator"
-        }
-        .into(),
+        graded_by: "user".into(),
         reason: reason.clone(),
         recorded_at_ms: now_ms(),
     };
     if !dry_run {
         store
-            .append_quality_grade_with_effort(
+            .append_override_grade(
                 &model,
                 kind.as_deref(),
                 grade.as_ref(),
-                "operator",
                 &reason,
                 new.recorded_at_ms,
                 new.graded_effort.as_deref(),
