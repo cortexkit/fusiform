@@ -103,8 +103,8 @@ options:
                             (rate.input, limit.context, existence, ...)
   --fact-prefix <prefix>    list historical keys, or select a prefix for get
   --served                 show the dated-read timeline (history only)
-  --at <epoch-ms>           resolve the catalog at a past instant (get only:
-                            history returns the whole timeline)
+  --at <epoch-ms>           resolve the catalog at a past instant (get and
+                            plan-prices only: history returns the whole timeline)
   --rates                   only pricing facts
   --capabilities            only capability and limit facts
                             get selectors combine into one list
@@ -527,16 +527,22 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 }),
             ))
         }
-        "plan-prices" => Ok((
-            fusiform_module::route::TOOL_PLAN_PRICES,
-            match &args.provider {
-                // Omitted rather than sent as null: the wire field is
-                // Option-with-default, and an explicit null would reach a
-                // stricter future decoder as a value rather than an absence.
-                Some(p) => serde_json::json!({"provider_id": p}),
-                None => serde_json::json!({}),
-            },
-        )),
+        "plan-prices" => {
+            let mut body = serde_json::Map::new();
+            // Omitted rather than sent as null: the wire fields are
+            // Option-with-default, and an explicit null would reach a
+            // stricter future decoder as a value rather than an absence.
+            if let Some(p) = &args.provider {
+                body.insert("provider_id".into(), serde_json::json!(p));
+            }
+            if let Some(at) = args.at_ms {
+                body.insert("at_ms".into(), serde_json::json!(at));
+            }
+            Ok((
+                fusiform_module::route::TOOL_PLAN_PRICES,
+                serde_json::Value::Object(body),
+            ))
+        }
         "mark-artifact" => {
             let observation = args
                 .observation
@@ -609,7 +615,7 @@ fn validate_verb_options(args: &Args) -> Result<(), String> {
         ),
         ("--model", args.model.is_some(), MODELS),
         ("--auth-method", args.auth_method.is_some(), &["get"]),
-        ("--at", args.at_ms.is_some(), &["get"]),
+        ("--at", args.at_ms.is_some(), &["get", "plan-prices"]),
         (
             "--rates and --capabilities",
             !args.prefixes.is_empty(),
@@ -1089,9 +1095,15 @@ fn render_bus(response: &serde_json::Value) -> String {
     line
 }
 
+/// The first status line names where the catalog's facts come from.
+///
+/// The reply field is still called `source`, but the rendered label reads
+/// `upstream`. Since fusiform became store-only, a line reading `source`
+/// looks like the mode the CLI is in, when the value actually names where
+/// the catalog's facts came from: models.dev, relayed by the signed store.
 fn render_status_source(response: &serde_json::Value) -> String {
     let source = response["source"].as_str().unwrap_or("?");
-    let mut out = format!("source           {source}\n");
+    let mut out = format!("upstream         {source}\n");
     let store = &response["store"];
     let Some(url) = store["url"].as_str() else {
         return out;
@@ -3658,18 +3670,78 @@ mod tests {
         ] {
             let msg = refused(&argv);
             assert!(
-                msg.contains("--at applies to `get` only"),
+                msg.contains("--at applies to `get`, `plan-prices` only"),
                 "{:?} must refuse --at rather than ignore it, got: {msg}",
                 argv[0]
             );
         }
 
-        // Control: the verb that DOES resolve an instant must still accept it,
+        // Control: the verbs that DO resolve an instant must still accept it,
         // or the refusal above is just a broken flag.
         assert_eq!(
             body(&["get", "--at", "1786000000000"])["at_ms"],
             serde_json::json!(1_786_000_000_000i64),
             "control: get must still carry --at"
+        );
+        assert_eq!(
+            body(&["plan-prices", "--at", "1786000000000"])["at_ms"],
+            serde_json::json!(1_786_000_000_000i64),
+            "control: plan-prices must carry --at"
+        );
+    }
+
+    /// A dated subscription read reaches the wire instead of being refused.
+    ///
+    /// `plan.prices` answers every read with `at_ms`, so a `--at` the CLI
+    /// refused would leave an operator with no way to ask what a plan cost
+    /// on the day a bill covered. The field is asserted on the request body,
+    /// because a flag that parses but never crosses the wire fails silently:
+    /// the response is well-formed and current, and nothing says it is not
+    /// the past that was asked for.
+    #[test]
+    fn plan_prices_carries_a_dated_read() {
+        let body = |argv: &[&str]| -> serde_json::Value {
+            let full: Vec<std::ffi::OsString> = std::iter::once("ck-models")
+                .chain(argv.iter().copied())
+                .map(std::ffi::OsString::from)
+                .collect();
+            let args = parse_args(full).expect("these arguments must parse");
+            let (tool, payload) = request_for(&args).expect("this request must build");
+            assert_eq!(tool, fusiform_module::route::TOOL_PLAN_PRICES);
+            payload
+        };
+
+        assert_eq!(
+            body(&["plan-prices", "--at", "1786000000000"])["at_ms"],
+            serde_json::json!(1_786_000_000_000i64),
+            "--at must reach a plan-prices request, or the read silently answers current prices"
+        );
+        assert_eq!(
+            body(&[
+                "plan-prices",
+                "--provider",
+                "openai",
+                "--at",
+                "1786000000000"
+            ]),
+            serde_json::json!({"provider_id": "openai", "at_ms": 1_786_000_000_000i64}),
+            "a dated read narrows by provider and instant together"
+        );
+        assert!(
+            body(&["plan-prices"]).get("at_ms").is_none(),
+            "without --at the field must be ABSENT, not zero: 0 is a real instant (1970)"
+        );
+        // The same epoch-milliseconds parsing `get` uses, including negatives.
+        assert_eq!(
+            body(&["plan-prices", "--at", "-10"])["at_ms"],
+            serde_json::json!(-10i64),
+        );
+        let bad = parse_args(
+            ["ck-models", "plan-prices", "--at", "yesterday"].map(std::ffi::OsString::from),
+        );
+        assert!(
+            bad.is_err_and(|e| e.contains("--at needs epoch milliseconds")),
+            "a non-numeric --at must be refused the same way get refuses it"
         );
     }
 
@@ -3993,7 +4065,7 @@ mod tests {
         });
         assert_eq!(
             render_status_source(&applied),
-            "source           models.dev\nstore            https://models.example/  release 7 (applied 1970-01-01 00:00:02Z [2000 ms])\n"
+            "upstream         models.dev\nstore            https://models.example/  release 7 (applied 1970-01-01 00:00:02Z [2000 ms])\n"
         );
         let fallback = serde_json::json!({
             "source": "built_in_snapshot",
@@ -4001,11 +4073,11 @@ mod tests {
         });
         assert_eq!(
             render_status_source(&fallback),
-            "source           built_in_snapshot\nstore            https://models.example/  no release applied\nstore poll error network unavailable\n"
+            "upstream         built_in_snapshot\nstore            https://models.example/  no release applied\nstore poll error network unavailable\n"
         );
         assert_eq!(
             render_status_source(&serde_json::json!({"source": "models.dev"})),
-            "source           models.dev\n"
+            "upstream         models.dev\n"
         );
     }
 
