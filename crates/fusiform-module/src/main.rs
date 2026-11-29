@@ -185,12 +185,8 @@ impl ModuleHandler for Fusiform {
         let at_ms = now_ms();
         #[cfg(test)]
         let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
-        match fusiform_store::move_aside_legacy_store(&descriptor, at_ms) {
-            Ok(Some(name)) => {
-                eprintln!("WARN fusiform: moved the old models.dev database to {name}; starting with a fresh store");
-                self.signals.record_legacy_store_moved_to(name);
-            }
-            Ok(None) => {}
+        let archive = match fusiform_store::move_aside_legacy_store(&descriptor, at_ms) {
+            Ok(archive) => archive,
             Err(error) => {
                 let reason = format!("could not prepare store for startup: {error}");
                 eprintln!("fusiform: {reason}");
@@ -249,7 +245,12 @@ impl ModuleHandler for Fusiform {
         };
         self.signals
             .adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
-        let floor = (store.rates_version() as i64).saturating_add(1);
+        let archived_version = archive
+            .as_ref()
+            .map_or(0, |archive| archive.catalog_version);
+        let floor = (store.rates_version() as i64)
+            .max(archived_version)
+            .saturating_add(1);
         let fallback = match SeedFallback::prepare(&descriptor, bootstrap, floor) {
             Ok(fallback) => fallback,
             Err(error) => {
@@ -259,10 +260,29 @@ impl ModuleHandler for Fusiform {
         };
         // Once a release replaces the seed fallback, the selected store
         // must not offer a cursor at or below one already served by the seed.
-        let startup_at = fallback.as_ref().map_or_else(now_ms, |seed| {
-            now_ms().max((seed.store.rates_version() as i64).saturating_add(1))
+        let startup_at = fallback.as_ref().map_or(now_ms().max(floor), |seed| {
+            floor
+                .max(now_ms())
+                .max((seed.store.rates_version() as i64).saturating_add(1))
         });
-        advance_versions_at_start(&store, startup_at);
+        if let Some(archive) = archive {
+            let name = archive.archive_name.clone();
+            let advance =
+                store.advance_catalog_version_at_start(fusiform_core::Timestamp(startup_at));
+            if let Err(error) = advance
+                .map_err(Into::into)
+                .and_then(|_| archive.complete(&store))
+            {
+                let reason = format!("could not complete archive {name}: {error}");
+                eprintln!("fusiform: {reason}");
+                self.signals.store_startup_status(reason);
+                return;
+            }
+            eprintln!("WARN fusiform: moved the old models.dev database to {name}; starting with a fresh store");
+            self.signals.record_legacy_store_moved_to(name);
+        } else {
+            advance_versions_at_start(&store, startup_at);
+        }
         *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) = fallback.map(Arc::new);
         *self.store.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&store));
         self.signals.store_opened();
@@ -386,16 +406,20 @@ mod store_boot_tests {
 
     const ARCHIVE: &str = "store.models-dev-20231114T221320Z.db";
 
-    fn legacy_store(dir: &std::path::Path) -> (StorageDescriptor, u64) {
-        let path = dir.join("store.db");
-        let descriptor = StorageDescriptor {
+    fn store_descriptor(dir: &std::path::Path) -> StorageDescriptor {
+        StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),
             isolation: Isolation::Module,
             backend: StorageBackend::Sqlite {
-                path: path.to_string_lossy().into_owned(),
+                path: dir.join("store.db").to_string_lossy().into_owned(),
             },
-        };
+        }
+    }
+
+    fn legacy_store(dir: &std::path::Path) -> (StorageDescriptor, u64) {
+        let path = dir.join("store.db");
+        let descriptor = store_descriptor(dir);
         let store = CatalogStore::open(&descriptor).unwrap();
         for at in [100, 200] {
             store
@@ -454,6 +478,345 @@ mod store_boot_tests {
             })
             .await;
         module
+    }
+
+    async fn read_reply(
+        module: &Fusiform,
+        store: Arc<CatalogStore>,
+        body: &[u8],
+        built_in_snapshot: bool,
+    ) -> serde_json::Value {
+        let reply = fusiform_module::serve_catalog_request(
+            store,
+            Arc::clone(&module.signals),
+            body.to_vec(),
+            built_in_snapshot,
+        )
+        .await;
+        let HandlerOutcome::Response(bytes) = reply else {
+            panic!("tool must reply: {reply:?}");
+        };
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn ownerless_predecessor(dir: &std::path::Path) -> rusqlite::Connection {
+        // cortexkit-store 0.2.5 tracked schema versions and fencing but had no owner table.
+        let store = cortexkit_store_predecessor::open_sqlite(&store_descriptor(dir)).unwrap();
+        let migrations: Vec<_> = fusiform_store::schema::MIGRATIONS[..15]
+            .iter()
+            .map(|migration| cortexkit_store_predecessor::Migration {
+                version: migration.version,
+                statements: migration.statements,
+            })
+            .collect();
+        store
+            .migrate(fusiform_store::schema::NAMESPACE, &migrations)
+            .unwrap();
+        store
+            .with_conn(|conn| {
+                conn.execute(
+                    "INSERT INTO observation (source, observed_at_ms, outcome, normalized_hash)
+                     VALUES ('models.dev', 100, 'unchanged', 'h100')",
+                    [],
+                )
+            })
+            .unwrap();
+        drop(store);
+        let conn = rusqlite::Connection::open(dir.join("store.db")).unwrap();
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'cortexkit_owner')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
+        conn
+    }
+
+    #[tokio::test]
+    async fn store_startup_archives_the_ownerless_predecessor() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(ownerless_predecessor(dir.path()));
+
+        let module = start(store_descriptor(dir.path())).await;
+        assert!(
+            dir.path().join(ARCHIVE).is_file(),
+            "startup must archive the ownerless predecessor; {:?}",
+            module.health().await.detail
+        );
+        assert!(module.store.lock().unwrap().is_some());
+    }
+
+    async fn assert_ownerless_store_not_archived(change: &str, opens: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = ownerless_predecessor(dir.path());
+        conn.execute_batch(change).unwrap();
+        drop(conn);
+
+        let module = start(store_descriptor(dir.path())).await;
+        assert!(!dir.path().join(ARCHIVE).exists());
+        assert!(!dir.path().join("store.db.archive-pending").exists());
+        assert!(dir.path().join("store.db").is_file());
+        let status = module.health().await;
+        assert_eq!(module.store.lock().unwrap().is_some(), opens, "{status:?}");
+        if !opens {
+            assert_eq!(status.status, HealthStatus::Failing, "{status:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn store_startup_does_not_archive_ownerless_history_without_catalog_versions() {
+        assert_ownerless_store_not_archived(
+            "UPDATE cortexkit_schema_version SET namespace = 'other'",
+            false,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn store_startup_does_not_archive_ownerless_history_with_unknown_catalog_version() {
+        assert_ownerless_store_not_archived(
+            "INSERT INTO cortexkit_schema_version VALUES ('catalog', 2147483647, 1700000000)",
+            false,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn store_startup_does_not_archive_ownerless_history_with_a_release_cursor() {
+        assert_ownerless_store_not_archived(
+            "INSERT INTO store_release VALUES (1, printf('%064d', 1), printf('%064d', 2), 100)",
+            true,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn store_startup_does_not_archive_ownerless_empty_history() {
+        assert_ownerless_store_not_archived(
+            "DELETE FROM observation;
+             DELETE FROM curated_model_era;
+             DELETE FROM fact_override_era;
+             DELETE FROM cache_lifetime_era;
+             DELETE FROM quality_grade_era;
+             DELETE FROM model_mark_era;",
+            true,
+        )
+        .await;
+    }
+
+    fn stage_archive_intent(dir: &std::path::Path, name: &str, version: i64) {
+        std::fs::write(
+            dir.join("store.db.archive-pending"),
+            serde_json::to_vec(&serde_json::json!({
+                "archive_name": name,
+                "catalog_version": version,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
+    async fn assert_store_archive_restart_preserves_wal(has_shm: bool, moved: &[&str]) {
+        let dir = tempfile::tempdir().unwrap();
+        let (descriptor, _) = legacy_store(dir.path());
+        let interrupted = "store.models-dev-20231114T221319Z.db";
+        if !has_shm {
+            std::fs::remove_file(dir.path().join("store.db-shm")).unwrap();
+        }
+        stage_archive_intent(dir.path(), interrupted, 0);
+        for suffix in moved {
+            std::fs::rename(
+                dir.path().join(format!("store.db{suffix}")),
+                dir.path().join(format!("{interrupted}{suffix}")),
+            )
+            .unwrap();
+        }
+
+        let module = start(descriptor).await;
+        let status = module.health().await;
+        assert!(module.store.lock().unwrap().is_some(), "{status:?}");
+        let archive = dir.path().join(interrupted);
+        let historical = rusqlite::Connection::open_with_flags(
+            if archive.is_file() {
+                archive
+            } else {
+                dir.path().join(ARCHIVE)
+            },
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let instants: Vec<i64> = historical
+            .prepare("SELECT observed_at_ms FROM observation ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(instants, [100, 300], "archive must retain the WAL change");
+        assert!(dir.path().join(interrupted).is_file());
+        assert!(!dir.path().join(ARCHIVE).exists());
+        assert!(!dir.path().join("store.db.archive-pending").exists());
+    }
+
+    #[tokio::test]
+    async fn store_archive_restart_after_wal_preserves_all_commits() {
+        assert_store_archive_restart_preserves_wal(true, &["-wal"]).await;
+    }
+
+    #[tokio::test]
+    async fn store_archive_restart_after_shm_preserves_all_commits() {
+        assert_store_archive_restart_preserves_wal(true, &["-wal", "-shm"]).await;
+    }
+
+    #[tokio::test]
+    async fn store_archive_restart_before_main_without_shm_preserves_all_commits() {
+        assert_store_archive_restart_preserves_wal(false, &["-wal"]).await;
+    }
+
+    #[tokio::test]
+    async fn store_archive_restart_after_main_keeps_fresh_store_and_advances_versions() {
+        const OLD_VERSION: i64 = 9_000_000_000_000;
+        let dir = tempfile::tempdir().unwrap();
+        let (descriptor, _) = legacy_store(dir.path());
+        let old = CatalogStore::open(&descriptor).unwrap();
+        old.advance_catalog_version_at_start(Timestamp(OLD_VERSION))
+            .unwrap();
+        drop(old);
+        let interrupted = "store.models-dev-20231114T221319Z.db";
+        stage_archive_intent(dir.path(), interrupted, OLD_VERSION);
+        for suffix in ["-wal", "-shm", ""] {
+            let from = dir.path().join(format!("store.db{suffix}"));
+            if from.exists() {
+                std::fs::rename(from, dir.path().join(format!("{interrupted}{suffix}"))).unwrap();
+            }
+        }
+
+        // Simulate a stop after the new database was created but before its version advanced.
+        let fresh = CatalogStore::open_for_store(&descriptor).unwrap();
+        assert_eq!(fresh.catalog_version().unwrap(), 0);
+        drop(fresh);
+        let module = start(descriptor).await;
+        let store = module.store.lock().unwrap().clone().unwrap();
+        let seed = module.fallback.lock().unwrap().clone().unwrap();
+        for catalog in [&*store, &*seed.store] {
+            assert!(catalog.catalog_version().unwrap() > OLD_VERSION);
+            assert!(catalog.rates_version() > OLD_VERSION as u64);
+        }
+        assert!(!dir.path().join(ARCHIVE).exists());
+        assert!(dir.path().join(interrupted).is_file());
+        assert!(!dir.path().join("store.db.archive-pending").exists());
+    }
+
+    #[tokio::test]
+    async fn offline_dated_plan_prices_omit_quota_pools_before_establishment() {
+        let dir = tempfile::tempdir().unwrap();
+        let module = start(store_descriptor(dir.path())).await;
+        let seed = module.fallback.lock().unwrap().clone().unwrap();
+        for (at, expected) in [
+            (1_789_689_600_000_i64, Vec::new()),
+            (1_795_651_200_000 - 1, Vec::new()),
+            (1_795_651_200_000, vec!["Fable"]),
+        ] {
+            let body = serde_json::to_vec(&serde_json::json!({
+                "name": "plan.prices",
+                "arguments": {"provider_id": "anthropic", "at_ms": at},
+            }))
+            .unwrap();
+            let reply = read_reply(&module, Arc::clone(&seed.store), &body, true).await;
+            let prices: fusiform_protocol::PlanPricesResponse =
+                serde_json::from_value(reply).unwrap();
+            assert_eq!(prices.resolved_at_ms, at);
+            assert!(!prices.prices.is_empty());
+            let pools: Vec<_> = prices
+                .quota_pools
+                .iter()
+                .map(|pool| pool.pool_id.as_str())
+                .collect();
+            assert_eq!(pools, expected, "Anthropic quota pools at {at}");
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_dated_documents_use_claim_dates_or_snapshot_capture() {
+        let dir = tempfile::tempdir().unwrap();
+        let module = start(store_descriptor(dir.path())).await;
+        let seed = module.fallback.lock().unwrap().clone().unwrap();
+        let alias_ids = |at| {
+            seed.store
+                .store_document_at("model-aliases", at)
+                .unwrap()
+                .map(|doc| {
+                    let doc: serde_json::Value = serde_json::from_str(&doc).unwrap();
+                    doc["aliases"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|row| row["model_id"].as_str().unwrap().to_owned())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        let sonnet = "antigravity-claude-sonnet-5-5".to_owned();
+        assert!(!alias_ids(1_792_713_600_000 - 1).contains(&sonnet));
+        assert!(alias_ids(1_792_713_600_000).contains(&sonnet));
+        let capture = fusiform_module::seed::meta().unwrap().fetched_at_ms;
+        assert!(seed
+            .store
+            .store_document_at("wire-families", capture - 1)
+            .unwrap()
+            .is_none());
+        assert!(seed
+            .store
+            .store_document_at("wire-families", capture)
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn store_cutover_advances_versions_past_the_archived_store() {
+        const OLD_VERSION: i64 = 9_000_000_000_000;
+        const STATUS: &[u8] = br#"{"name":"catalog.status","arguments":{"polls":0}}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let (descriptor, _) = legacy_store(dir.path());
+        let old = CatalogStore::open(&descriptor).unwrap();
+        old.advance_catalog_version_at_start(Timestamp(OLD_VERSION))
+            .unwrap();
+        assert_eq!(old.catalog_version().unwrap(), OLD_VERSION);
+        drop(old);
+        assert!(now_ms() < OLD_VERSION);
+        assert!(fusiform_module::seed::meta().unwrap().fetched_at_ms < OLD_VERSION);
+
+        let module = start(descriptor).await;
+        let seed = module.fallback.lock().unwrap().clone().unwrap();
+        let offline = read_reply(&module, Arc::clone(&seed.store), STATUS, true).await;
+        assert_eq!(offline["legacy_store_moved_to"], ARCHIVE);
+
+        let selected = module.store.lock().unwrap().clone().unwrap();
+        let at = now_ms();
+        selected
+            .apply_store_releases(
+                Some(&fusiform_store::ImportedTables::new()),
+                &[fusiform_store::ReleaseArrival {
+                    published_at_ms: at,
+                    release: fusiform_store::StoreRelease {
+                        release: 1,
+                        state_hash: "a".repeat(64),
+                        curation_hash: "b".repeat(64),
+                        applied_at_ms: at,
+                    },
+                    rows: fusiform_store::ImportedTables::new(),
+                    upstream: None,
+                }],
+            )
+            .unwrap();
+        let signed = read_reply(&module, selected, STATUS, false).await;
+        assert_eq!(signed["store"]["release"], 1);
+        let versions = [offline, signed].map(|reply| reply["catalog_version"].as_i64().unwrap());
+        assert!(
+            versions.into_iter().all(|version| version > OLD_VERSION),
+            "offline and signed versions {versions:?} must both exceed archived {OLD_VERSION}"
+        );
     }
 
     #[tokio::test]

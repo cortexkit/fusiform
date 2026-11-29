@@ -52,12 +52,15 @@ Pin your store's unpadded base64url Ed25519 public key. An invalid file prevents
 startup. If the file says `"mode":"models_dev"`, delete it to use the production
 store.
 
-If the database contains history from direct models.dev polling, startup
-renames it and any SQLite sidecars to `store.models-dev-<UTC timestamp>.db`
-and matching sidecar names in the same folder. The module starts with a fresh
-`store.db`; neither catalog history nor local judgments are copied. The archive
-stays on disk and `catalog.status` and `ck models status` name it for that
-process. A failed rename prevents startup rather than discarding data.
+If startup recognizes history from direct models.dev polling, it records the
+archive name and catalog version in `store.db.archive-pending` before renaming
+the database and any SQLite sidecars to `store.models-dev-<UTC timestamp>.db`
+and matching sidecar names in the same folder. On restart it finishes the same
+archive, without checkpointing the old store. The module starts with a fresh
+`store.db`; neither catalog history nor local judgments are copied. The intent
+is removed once the new catalog version is committed above the archived one.
+The archive stays on disk and `catalog.status` and `ck models status` name it
+for that process. A failed rename prevents startup rather than discarding data.
 
 It checks `{base}/v1/head` every minute
 (the edge caches it for 30 seconds). Immutable objects are at

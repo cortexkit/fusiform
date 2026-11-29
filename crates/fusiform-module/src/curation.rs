@@ -1,7 +1,10 @@
 //! The daemon embeds the reviewed documents; the merge itself only sees the
 //! parsed tables, so a publisher can supply tables from another source.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use fusiform_curate::CurationSet;
+use serde_json::Value;
 
 mod published;
 pub use fusiform_release::validate_published;
@@ -14,7 +17,7 @@ pub fn load_snapshot_curation(
     store: &fusiform_store::CatalogStore,
     boot_at_ms: i64,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut docs = std::collections::BTreeMap::new();
+    let mut docs = BTreeMap::new();
     macro_rules! embed {
         ($($name:literal),+ $(,)?) => {$({
             docs.insert($name.to_owned(), serde_json::from_str(include_str!(concat!("../data/", $name, ".json")))?);
@@ -36,7 +39,18 @@ pub fn load_snapshot_curation(
         "wire-corrections",
         "wire-families",
     );
-    append_snapshot_documents(store, &docs)?;
+    let capture = crate::seed::meta()?.fetched_at_ms;
+    let mut eras = BTreeMap::<i64, BTreeMap<String, Value>>::new();
+    for (name, doc) in docs {
+        for (at, doc) in snapshot_document_eras(&name, doc, capture) {
+            eras.entry(at).or_default().insert(name.clone(), doc);
+        }
+    }
+    let mut rows = fusiform_store::ImportedTables::new();
+    for (at, docs) in eras {
+        document_rows(&mut rows, None, &docs, at)?;
+    }
+    store.append_snapshot_documents(&rows)?;
     crate::curated_models::apply_to_store(store, crate::curated_models::table(), boot_at_ms)?;
     crate::fact_overrides::apply_to_store(store, crate::fact_overrides::overrides(), boot_at_ms)?;
     store.append_cache_lifetimes(
@@ -46,15 +60,71 @@ pub fn load_snapshot_curation(
     Ok(())
 }
 
+fn snapshot_document_eras(name: &str, doc: Value, capture: i64) -> Vec<(i64, Value)> {
+    let fields: &[&str] = match name {
+        "attachment-limits" | "input-audio-per-token" => &["providers"],
+        "billing-planes" => &["planes"],
+        "login-methods" => &["models"],
+        "model-aliases" => &["aliases", "retired"],
+        "model-creators" => &["creators"],
+        "quota-pools" => &["entries"],
+        "speed-twins" => &["speed_twins"],
+        "temperature-ranges" => &["ranges"],
+        "wire-corrections" => &["corrections"],
+        // Undated documents start at capture. Plan prices are expanded into
+        // dedicated rows whose vendor boundaries replace that document date.
+        _ => return vec![(capture, doc)],
+    };
+    let row_at = |row: &Value| {
+        row["established_at_ms"]
+            .as_i64()
+            .or_else(|| row["retired_at_ms"].as_i64())
+            .or_else(|| {
+                row["recorded"]
+                    .as_str()
+                    .and_then(fusiform_release::history_day_start_ms)
+            })
+            .unwrap_or(capture)
+    };
+    let dated_fields: Vec<_> = fields
+        .iter()
+        .filter_map(|&field| doc[field].as_array().map(|rows| (field, rows)))
+        .collect();
+    let dates: BTreeSet<_> = dated_fields
+        .iter()
+        .flat_map(|(_, rows)| rows.iter().map(row_at))
+        .collect();
+    if dates.is_empty() {
+        return vec![(capture, doc)];
+    }
+    // This bundle has no signed publication history. Rebuild the document at
+    // each established boundary using only rows whose dates have arrived.
+    dates
+        .into_iter()
+        .map(|at| {
+            let mut snapshot = doc.clone();
+            for &(field, rows) in &dated_fields {
+                snapshot[field] = Value::Array(
+                    rows.iter()
+                        .filter(|row| row_at(row) <= at)
+                        .cloned()
+                        .collect(),
+                );
+            }
+            (at, snapshot)
+        })
+        .collect()
+}
+
+/// Plant fixture documents at a chosen time; a date after capture lets a synthetic override win.
 #[doc(hidden)]
 pub fn append_snapshot_documents(
     store: &fusiform_store::CatalogStore,
-    docs: &std::collections::BTreeMap<String, serde_json::Value>,
+    docs: &BTreeMap<String, Value>,
+    at_ms: i64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut rows = fusiform_store::ImportedTables::new();
-    // These documents apply throughout the built-in record. Plan rows retain
-    // their individual vendor dates.
-    document_rows(&mut rows, None, docs, i64::MIN)?;
+    document_rows(&mut rows, None, docs, at_ms)?;
     store.append_snapshot_documents(&rows)?;
     Ok(())
 }

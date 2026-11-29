@@ -38,6 +38,7 @@ fn fixture(
     crate::curation::append_snapshot_documents(
         &store,
         &BTreeMap::from([("canonical-links".into(), doc)]),
+        i64::MAX,
     )
     .unwrap();
     for model in crate::canonical_links::links()

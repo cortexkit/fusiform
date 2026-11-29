@@ -25,6 +25,7 @@ fn store_with_creators(load_creators: bool) -> (CatalogStore, tempfile::TempDir)
                 "model-creators".into(),
                 serde_json::from_str(include_str!("../../data/model-creators.json")).unwrap(),
             )]),
+            0,
         )
         .unwrap();
     }

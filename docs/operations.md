@@ -40,10 +40,17 @@ work; reconnect clears the bus reason even if no new version has been published.
 An `implausible` failure means a safety check refused to write the document.
 If the signed store is unreachable, the module keeps serving its last verified
 release or the read-only built-in snapshot before the first release. The store
-status names the latest error; a successful check clears it.
+status names the latest error; a successful check clears it. For dated reads,
+the built-in snapshot uses the dates carried by bundled claims. Bundled curation
+without dates starts at the snapshot's capture time. The built-in snapshot does
+not reconstruct the signed store's publication history.
 
-An upgrade from direct models.dev polling archives the old database and starts
-fresh. `ck models status` names the archive for the life of that process.
+An upgrade from direct models.dev polling archives a recognized old database
+and its SQLite sidecars together, then starts fresh. If an upgrade stops with
+`store.db.archive-pending` beside the database, leave the intent file and all
+database files in place. The next start finishes the same archive and removes
+the intent after the new store has advanced beyond the archived catalog version.
+`ck models status` names the archive for the life of that process.
 Re-enter any local grades, efforts or marks you still want using the judgment
 tools; the archive remains available for reference.
 

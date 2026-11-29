@@ -39,6 +39,7 @@ tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync"] }
 
 [dev-dependencies]
+cortexkit-store-predecessor = { package = "cortexkit-store", version = "=0.2.5", features = ["sqlite"] }
 fusiform-publish = { path = "../fusiform-publish" }
 tokio = { workspace = true, features = ["test-util"] }
 fusiform-testkit = { workspace = true }

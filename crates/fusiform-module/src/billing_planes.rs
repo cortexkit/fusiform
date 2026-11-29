@@ -31,6 +31,7 @@ pub(crate) fn record_test_antigravity(store: &fusiform_store::CatalogStore) {
     crate::curation::append_snapshot_documents(
         store,
         &std::collections::BTreeMap::from([("billing-planes".into(), doc)]),
+        i64::MAX,
     )
     .unwrap();
 }

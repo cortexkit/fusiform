@@ -200,6 +200,7 @@ fn lineage_alias_uses_exact_entry_or_its_canonical_identity_and_planes_match_pla
         crate::curation::append_snapshot_documents(
             &store,
             &BTreeMap::from([("model-lineage".into(), doc.clone())]),
+            i64::MAX,
         )
         .unwrap();
         for auth in [Value::Null, json!("antigravity")] {

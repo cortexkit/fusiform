@@ -172,11 +172,12 @@ not established. The field is omitted if no entries match. A `provider_id`
 filter applies to both prices and pools; a requested provider without price
 rows is still refused.
 
-Current and dated reads use the quota-pool document in
-force at `resolved_at_ms`. Before its first publication there are no established
-pools. A changed list affects reads from its publication onward, not earlier
-reads. Native mode serves current pools only, from the compiled-in document,
-and does not accept `at_ms`.
+Signed-store reads use the quota-pool document in force at `resolved_at_ms`.
+Before its first publication there are no established pools. A changed list
+affects reads from its publication onward, not earlier reads. Before the first
+verified release, dated reads from the built-in snapshot use each bundled pool's
+`established_at_ms` instead of a signed publication time. Native mode serves
+current pools only, from the compiled-in document, and does not accept `at_ms`.
 
 ## 6. The file
 

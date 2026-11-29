@@ -317,6 +317,17 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-store"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd6fee6c48f13f4f622372984ed236592cc104032fa7c4831ba741caa509720f"
+dependencies = [
+ "cortexkit-lease",
+ "cortexkit-store-types",
+ "rusqlite",
+]
+
+[[package]]
+name = "cortexkit-store"
 version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "80fa676f58f88e10bd8253fa95563815732556f15a16fe7b8c96f86ea7785b6c"
@@ -587,6 +598,7 @@ dependencies = [
  "async-trait",
  "blake3",
  "cortexkit-bus-client",
+ "cortexkit-store 0.2.5",
  "cortexkit-store-types",
  "fusiform-core",
  "fusiform-curate",
@@ -670,7 +682,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cortexkit-lease",
- "cortexkit-store",
+ "cortexkit-store 0.4.5",
  "cortexkit-store-types",
  "fusiform-core",
  "fusiform-testkit",

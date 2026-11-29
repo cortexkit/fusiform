@@ -2691,6 +2691,7 @@ fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
         fusiform_module::curation::append_snapshot_documents(
             &f.store,
             &std::collections::BTreeMap::from([("plan-prices".into(), doc.clone())]),
+            i64::MAX,
         )
         .unwrap()
     };

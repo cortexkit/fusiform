@@ -1817,6 +1817,7 @@ fn render_canonical_identity(
         fusiform_module::curation::append_snapshot_documents(
             &store,
             &BTreeMap::from([("canonical-links".into(), links)]),
+            i64::MAX,
         )
         .unwrap();
     }
@@ -1859,6 +1860,7 @@ fn render_plan_concurrency() -> serde_json::Value {
     fusiform_module::curation::append_snapshot_documents(
         &store,
         &BTreeMap::from([("plan-prices".into(), json!({"cells":cells}))]),
+        i64::MAX,
     )
     .unwrap();
     let request =

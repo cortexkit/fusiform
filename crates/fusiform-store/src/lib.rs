@@ -21,7 +21,7 @@ mod history;
 mod history_base;
 pub mod ingest;
 mod legacy;
-pub use legacy::move_aside_legacy_store;
+pub use legacy::{move_aside_legacy_store, LegacyStoreArchive};
 mod local_overrides;
 pub use local_overrides::{LocalMark, LocalOverrides};
 mod quality;
