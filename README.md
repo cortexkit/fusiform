@@ -38,8 +38,9 @@ ck setup fusiform
 Setup uses the public CortexKit release index, so the first release must be
 published and indexed before this command can install Fusiform. Releases target
 Apple silicon macOS (`darwin-arm64`), Linux (`linux-x64`, `linux-arm64`), and
-Windows (`windows-x64`, `windows-arm64`). Both Windows archives are built and
-tested natively before packaging.
+Windows (`windows-x64`, `windows-arm64`). Push CI tests all five targets
+natively. For a published release, Linux x64 relies on push CI for the exact
+commit; the other four targets run the suite again before packaging.
 
 ## Build and test from source
 

@@ -87,8 +87,8 @@ jobs:
     name: Build ${{ matrix.target }}
     needs: verify
     runs-on: ${{ matrix.runner }}
-    # Windows legs run the whole test suite before a release build; a cold
-    # Windows x64 test run alone took about 20 minutes.
+    # Allow time for tests as well as building and packaging. A cold Windows
+    # x64 test run alone took about 20 minutes.
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -133,12 +133,16 @@ jobs:
           esac
           bash scripts/release-build.sh
 
-      - name: Test natively on Windows
-        if: runner.os == 'Windows'
+      # For a publishable tag, verify already requires Test (ubuntu) to have
+      # passed for this exact revision, so Linux x64 need not repeat the suite.
+      - name: Test natively
+        if: matrix.target != 'linux-x64'
         run: |
-          # An ARM64 runner can also run x64 executables under emulation.
+          # Some ARM64 runners can also run x64 executables under emulation.
           host=$(rustc --print host-tuple | tr -d '\r')
           case "${RELEASE_TARGET}:$host" in
+            darwin-arm64:aarch64-apple-darwin) ;;
+            linux-arm64:aarch64-unknown-linux-gnu) ;;
             windows-arm64:aarch64-pc-windows-msvc|windows-x64:x86_64-pc-windows-msvc) ;;
             *) echo "::error::$RELEASE_TARGET requires a native Rust toolchain, found $host"; exit 1 ;;
           esac

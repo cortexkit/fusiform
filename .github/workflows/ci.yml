@@ -309,3 +309,58 @@ jobs:
 
       - name: Test
         run: cargo test --locked --workspace --all-targets
+
+  test-arm64-unix:
+    name: Test (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    # Allow time to compile and run the suite with a cold cache, without
+    # letting a wedged test hold the runner for the six-hour Actions default.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            host: aarch64-unknown-linux-gnu
+          - target: darwin-arm64
+            runner: macos-latest
+            host: aarch64-apple-darwin
+    steps:
+      - name: Checkout fusiform
+        uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-${{ matrix.host }}
+          components: clippy, rustfmt
+
+      - name: Require the native Rust toolchain
+        shell: bash
+        env:
+          EXPECTED_HOST: ${{ matrix.host }}
+        run: |
+          if ! host=$(rustc --print host-tuple) || [[ "$host" != "$EXPECTED_HOST" ]]; then
+            echo "::error::Expected native Rust host $EXPECTED_HOST, found $host"
+            exit 1
+          fi
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ matrix.target }}-cargo-test-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
+          restore-keys: |
+            ${{ matrix.target }}-cargo-test-
+
+      - name: Format check
+        run: cargo --locked fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --workspace --all-targets
