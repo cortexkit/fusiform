@@ -448,11 +448,13 @@ fn a_retired_target_serves_nothing() {
 
 #[test]
 fn a_point_in_time_read_never_aliases() {
+    // The bundled alias is recognized starting on its establishment date, even if the target was available earlier.
+    const ESTABLISHED_AT_MS: i64 = 1_795_478_400_000;
     let (store, _d) = store();
     seed_model(&store, "gemini-3.8-flash", 1);
 
-    let err =
-        get(&store, &named(r#","at_ms":1500"#)).expect_err("an at read of an alias id must refuse");
+    let err = get(&store, &named(&format!(r#","at_ms":{ESTABLISHED_AT_MS}"#)))
+        .expect_err("an at read of a known alias id must refuse");
     assert_eq!(err.code, fusiform_protocol::CODE_NO_COVERAGE);
     assert!(
         err.message.contains("current reads only"),
@@ -460,7 +462,25 @@ fn a_point_in_time_read_never_aliases() {
         err.message
     );
 
-    let bulk = get(&store, r#"{"provider_id":"google","at_ms":1500}"#).unwrap();
+    let err = get(
+        &store,
+        &named(&format!(r#","at_ms":{}"#, ESTABLISHED_AT_MS - 1)),
+    )
+    .expect_err("an alias id must be unknown before its establishment");
+    assert_eq!(err.code, fusiform_protocol::CODE_NO_COVERAGE);
+    assert_eq!(
+        err.message,
+        concat!(
+            r#"unknown model "antigravity-gemini-3.8-flash" under provider "google": "#,
+            "the provider exists, so check the model id — upstream ids often carry a version suffix"
+        )
+    );
+
+    let bulk = get(
+        &store,
+        &format!(r#"{{"provider_id":"google","at_ms":{ESTABLISHED_AT_MS}}}"#),
+    )
+    .unwrap();
     assert!(bulk.aliased.is_empty(), "{bulk:?}");
     assert!(!bulk.models.contains_key(ALIAS));
 }
