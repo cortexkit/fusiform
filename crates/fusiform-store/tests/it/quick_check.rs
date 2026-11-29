@@ -36,10 +36,10 @@ fn quick_check_reports_a_damaged_table_page_in_an_openable_store() {
          INSERT INTO quick_check_probe VALUES ('a page that must be checked');",
     )
     .unwrap();
-    let page_size: u64 = conn
+    let page_size: i64 = conn
         .query_row("PRAGMA page_size", [], |r| r.get(0))
         .unwrap();
-    let root_page: u64 = conn
+    let root_page: i64 = conn
         .query_row(
             "SELECT rootpage FROM sqlite_schema WHERE name = 'quick_check_probe'",
             [],
@@ -50,8 +50,8 @@ fn quick_check_reports_a_damaged_table_page_in_an_openable_store() {
     drop(conn);
 
     let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-    file.seek(SeekFrom::Start((root_page - 1) * page_size))
-        .unwrap();
+    let offset = u64::try_from((root_page - 1) * page_size).unwrap();
+    file.seek(SeekFrom::Start(offset)).unwrap();
     file.write_all(&[0xff; 8]).unwrap();
     file.sync_all().unwrap();
     drop(file);

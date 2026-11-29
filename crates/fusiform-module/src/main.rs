@@ -500,29 +500,39 @@ mod store_boot_tests {
     }
 
     fn ownerless_predecessor(dir: &std::path::Path) -> rusqlite::Connection {
-        // cortexkit-store 0.2.5 tracked schema versions and fencing but had no owner table.
-        let store = cortexkit_store_predecessor::open_sqlite(&store_descriptor(dir)).unwrap();
-        let migrations: Vec<_> = fusiform_store::schema::MIGRATIONS[..15]
-            .iter()
-            .map(|migration| cortexkit_store_predecessor::Migration {
-                version: migration.version,
-                statements: migration.statements,
-            })
-            .collect();
-        store
-            .migrate(fusiform_store::schema::NAMESPACE, &migrations)
-            .unwrap();
-        store
-            .with_conn(|conn| {
-                conn.execute(
-                    "INSERT INTO observation (source, observed_at_ms, outcome, normalized_hash)
-                     VALUES ('models.dev', 100, 'unchanged', 'h100')",
-                    [],
-                )
-            })
-            .unwrap();
-        drop(store);
         let conn = rusqlite::Connection::open(dir.join("store.db")).unwrap();
+        // Recreate the 0.2.5 ledger and fence, without an owner table. The old
+        // crate links a different SQLite version and cannot be a dev dependency.
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE cortexkit_schema_version (
+                 namespace TEXT NOT NULL,
+                 version INTEGER NOT NULL,
+                 applied_at_unix INTEGER NOT NULL,
+                 PRIMARY KEY (namespace, version)
+             );
+             CREATE TABLE cortexkit_fence (
+                 id INTEGER PRIMARY KEY CHECK (id = 0),
+                 epoch INTEGER NOT NULL
+             );
+             INSERT INTO cortexkit_fence (id, epoch) VALUES (0, 1);",
+        )
+        .unwrap();
+        for migration in &fusiform_store::schema::MIGRATIONS[..15] {
+            conn.execute_batch(migration.statements).unwrap();
+            conn.execute(
+                "INSERT INTO cortexkit_schema_version (namespace, version, applied_at_unix)
+                 VALUES (?1, ?2, 1700000000)",
+                rusqlite::params![fusiform_store::schema::NAMESPACE, migration.version],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO observation (source, observed_at_ms, outcome, normalized_hash)
+             VALUES ('models.dev', 100, 'unchanged', 'h100')",
+            [],
+        )
+        .unwrap();
         assert!(!conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'cortexkit_owner')",

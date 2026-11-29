@@ -160,7 +160,17 @@ pub(super) fn cursor(conn: &Connection) -> rusqlite::Result<Option<StoreRelease>
     conn.query_row(
         "SELECT release, state_hash, curation_hash, applied_at_ms FROM store_release ORDER BY release DESC LIMIT 1",
         [],
-        |r| Ok(StoreRelease { release: r.get(0)?, state_hash: r.get(1)?, curation_hash: r.get(2)?, applied_at_ms: r.get(3)? }),
+        |row| {
+            let stored: i64 = row.get(0)?;
+            let release = u64::try_from(stored)
+                .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, stored))?;
+            Ok(StoreRelease {
+                release,
+                state_hash: row.get(1)?,
+                curation_hash: row.get(2)?,
+                applied_at_ms: row.get(3)?,
+            })
+        },
     ).optional()
 }
 
@@ -515,10 +525,12 @@ impl CatalogStore {
                 if previous.checked_add(1) != Some(release.release) {
                     return Err(invalid(format!("release {} does not follow {previous}", release.release)));
                 }
+                let stored_release = i64::try_from(release.release)
+                    .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
                 write_tables(&mut writer, &arrival.rows, Some(arrival))?;
                 let upstream_rates_changed = write_upstream_eras(&mut writer, arrival)?;
                 tx.execute("INSERT INTO store_release (release, state_hash, curation_hash, applied_at_ms) VALUES (?1, ?2, ?3, ?4)",
-                    params![release.release, release.state_hash, release.curation_hash, release.applied_at_ms])?;
+                    params![stored_release, release.state_hash, release.curation_hash, release.applied_at_ms])?;
                 let issued = advance_catalog_version_in(tx, None, Timestamp(release.applied_at_ms))?;
                 // Release one installs the base and has no prior curation hash.
                 if previous_curation.as_deref() != Some(release.curation_hash.as_str())

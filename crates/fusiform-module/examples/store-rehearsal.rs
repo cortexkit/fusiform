@@ -14,7 +14,7 @@ use fusiform_protocol::{
     TOOL_GET, TOOL_HISTORY, TOOL_PLAN_PRICES, TOOL_QUALITY_GRADES, TOOL_STATUS,
 };
 use fusiform_store::CatalogStore;
-use rusqlite::{Connection, DatabaseName, OpenFlags};
+use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -100,7 +100,7 @@ async fn main() -> Result<ExitCode> {
         original.query_row("SELECT MAX(observed_at_ms) FROM observation", [], |row| {
             row.get(0)
         })?;
-    original.backup(DatabaseName::Main, &source_copy, None)?;
+    original.backup(MAIN_DB, &source_copy, NO_PROGRESS)?;
     drop(original);
     // Only the disposable copy is opened by the migrator; the comparison then
     // calls only read routes on both stores.

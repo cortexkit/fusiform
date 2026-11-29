@@ -11,6 +11,22 @@ const READ_DEADLINE: Duration = Duration::from_secs(2);
 const HOLD_DEADLINE: Duration = Duration::from_secs(10);
 
 #[test]
+fn catalog_store_uses_sqlite_with_the_wal_reset_fix() {
+    let dir = tempfile::tempdir().unwrap();
+    let version: String = open(&dir)
+        .raw_conn(|conn| conn.query_row("SELECT sqlite_version()", [], |row| row.get(0)))
+        .unwrap();
+    let parts: Vec<u32> = version
+        .split('.')
+        .map(|part| part.parse().unwrap())
+        .collect();
+    assert!(
+        parts.as_slice() >= [3, 51, 3].as_slice(),
+        "SQLite {version} is older than 3.51.3"
+    );
+}
+
+#[test]
 fn read_snapshot_keeps_same_commit_across_nested_getters() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(&dir);

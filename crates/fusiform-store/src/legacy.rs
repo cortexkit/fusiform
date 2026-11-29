@@ -35,12 +35,13 @@ impl LegacyStoreArchive {
             );
         }
         let parent = store_parent(store.path());
-        // The new version may still be in the fresh store's WAL. Persist both
-        // files and their directory entries before discarding the recovery floor.
-        fs::File::open(store.path())?.sync_all()?;
-        let wal = parent.join("store.db-wal");
-        if exists(&wal)? {
-            fs::File::open(wal)?.sync_all()?;
+        // Checkpoint only the fresh store. Closing raw database or WAL file
+        // handles would drop SQLite's process-wide locks on those files.
+        let busy: i64 = store.inner.with_conn(|conn| {
+            conn.query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))
+        })?;
+        if busy != 0 {
+            return Err("cannot complete archive while the fresh store checkpoint is busy".into());
         }
         cortexkit_lease::sync_dir(parent)?;
         fs::remove_file(parent.join(PENDING))?;

@@ -338,7 +338,7 @@ fn write_history(conn: &Connection, path: &Path) -> ImportResult<BTreeMap<&'stat
         }
         write!(out, "\"{table}\":[")?;
         let mut stmt = conn.prepare(&format!("SELECT * FROM {table} ORDER BY id"))?;
-        let names: Vec<_> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        let names: Vec<_> = stmt.column_names().map(str::to_owned).collect();
         let mut rows = stmt.query([])?;
         let mut count = 0;
         while let Some(row) = rows.next()? {

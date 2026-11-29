@@ -83,7 +83,7 @@ fn published_grade(
 
 fn backup(original: &Path, copy: &Path) {
     let conn = Connection::open_with_flags(original, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    conn.backup(rusqlite::DatabaseName::Main, copy, None)
+    conn.backup(rusqlite::MAIN_DB, copy, rusqlite::backup::NO_PROGRESS)
         .unwrap();
 }
 
