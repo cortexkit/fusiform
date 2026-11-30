@@ -54,7 +54,9 @@ removed rules; unchanged restarts write nothing. Billing planes remain current-o
 
 The optional `service_tiers` field on a plan-price cell curates `fast` and
 `ultrafast` entitlements and their exact included-usage and purchased-credit
-rates relative to implicit Standard. Absent means unknown, never "no tiers".
+rates relative to implicit Standard. Where the vendor's rate differs by model,
+the entry carries the highest rate among the plan's models. Absent means
+unknown, never "no tiers".
 An established field carries quoted first-party `source_ref`, establisher,
 establishment date and its own review date; `not_established` carries a refusal
 reason and review date. Unknown tier names, floats and missing provenance are

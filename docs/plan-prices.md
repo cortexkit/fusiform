@@ -124,9 +124,16 @@ the plan's included usage; the second consumes purchased credits after the
 allowance runs out. Absent `credit_rate` means the vendor states no
 purchased-credit rate, never zero. Tier names match model `rate.<dim>.mode.<name>` keys.
 
-OpenAI Plus, Pro 100 and Pro 200 include Fast only (2.5x usage, 2x credits).
-Pro 500 includes Fast and Ultrafast (8x usage, 6x credits). The data quotes
-OpenAI's pricing, Pro-tier and speed pages and carries a 30-day review date.
+When the vendor's rate differs by model, an entry carries the highest rate among
+the plan's models, so a reader may overestimate a call's usage but never
+underestimate it. A mode that only some of the plan's models get is not listed.
+
+OpenAI Plus, Pro 100 and Pro 200 list Fast only (2.5x usage, 2x credits; the
+GPT-6.2 models cost 2x usage). Pro 500 lists Fast and Ultrafast (8x usage, 6x
+credits; the GPT-6.2 models cost 6x usage and 3x credits until 28 February
+2027). Pro 200's Ultrafast covers GPT-6.2 Sol only, so it is not listed. The
+data quotes OpenAI's pricing, speed and GPT-6.2 pages and carries a 30-day
+review date.
 Kimi Code Allegro includes Fast for K3.1 Pro Highspeed at 2× quota usage,
 with no stated purchased-credit rate and a 60-day review. Its source quotes
 the recorded first-party legacy price ordering (Allegretto $39, Allegro $99),

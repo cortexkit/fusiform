@@ -1379,7 +1379,9 @@ Each priced row may carry `service_tiers`, independent of `quota_value`:
   For example, Fast consumes included usage at `{units: 25, exponent: 1}`
   (2.5x), and purchased credits after the allowance at `{units: 2, exponent: 0}`
   (2x). Absent `credit_rate` means the vendor states no purchased-credit rate,
-  never zero. No floats are used.
+  never zero. No floats are used. When the vendor's rate differs by model, the
+  entry carries the highest rate among the plan's models, and a mode that only
+  some of them get is not listed.
 - `state: "not_established"` instead carries `refusal_reason` and `review_by_ms`.
 
 Standard is implicit and never listed. Tier names match model rows'

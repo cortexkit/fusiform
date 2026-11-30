@@ -2814,10 +2814,12 @@ fn plan_prices_joins_service_tiers_for_each_openai_plan() {
         assert_eq!(*tiers, expected, "openai/{plan}");
         assert_eq!(established_by, "fusiform");
         assert_eq!(*review_by_ms - *established_at_ms, 30 * 86_400_000);
+        // The rates differ by model, so every plan quotes the pricing page's
+        // per-model Fast rows that the plan-wide maximum was taken from.
         for source in [
             "https://developers.openai.com/codex/pricing",
-            "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
-            "https://developers.openai.com/codex/agent-configuration/speed",
+            "'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x'",
+            "'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'",
         ] {
             assert!(source_ref.contains(source), "{plan}: {source_ref}");
         }
@@ -2913,20 +2915,20 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
     assert_eq!(
         *low,
         QuotaDecimal {
-            units: 215,
+            units: 301,
             exponent: 1
         }
     );
     assert_eq!(
         *high,
         QuotaDecimal {
-            units: 220,
+            units: 335,
             exponent: 1
         }
     );
     assert_eq!(
         source_ref,
-        "astrocyte daily multiplier rows marked routing_eligible, read 2026-11-09"
+        "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30"
     );
     assert!(
         matches!(&find("anthropic", "max_20x").quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if refusal_reason.contains("withdrawn"))
