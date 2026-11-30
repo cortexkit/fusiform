@@ -39,6 +39,17 @@ fn read_pipe(pipe: impl Read + Send + 'static) -> Receiver<std::io::Result<Vec<u
 /// and every spawn must not overlap.
 static SPAWN_LOCK: Mutex<()> = Mutex::new(());
 
+/// `Command::output` with the spawn held under [`SPAWN_LOCK`]. Every process
+/// this file starts must go through the lock, not only the bounded probes: an
+/// unlocked fork during another test's copy inherits the copy's write
+/// descriptor and makes executing the copy fail with "Text file busy".
+fn locked_output(command: &mut Command) -> Output {
+    let _guard = SPAWN_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    command.output().expect("spawn ck-models")
+}
+
 fn bounded_output(command: &mut Command, budget: Duration, label: &str) -> Output {
     let deadline = Instant::now() + budget;
     let spawned = {
@@ -193,16 +204,16 @@ fn the_cli_answers_version_with_no_arguments_and_no_daemon() {
 #[test]
 fn probes_are_only_recognized_at_the_command_position() {
     let binary = env!("CARGO_BIN_EXE_ck-models");
-    let domain = Command::new(binary).arg("--ck-domain").output().unwrap();
+    let domain = locked_output(Command::new(binary).arg("--ck-domain"));
     assert!(domain.status.success());
     assert!(String::from_utf8_lossy(&domain.stdout).contains("AI model catalog"));
     for probe in ["--version", "-V", "--ck-domain"] {
         let cwd = tempfile::tempdir().unwrap();
-        let output = Command::new(binary)
-            .current_dir(cwd.path())
-            .args(["status", "--subc", probe])
-            .output()
-            .unwrap();
+        let output = locked_output(
+            Command::new(binary)
+                .current_dir(cwd.path())
+                .args(["status", "--subc", probe]),
+        );
         assert_eq!(output.status.code(), Some(1), "{probe}: {output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("could not reach subc"));
@@ -217,26 +228,20 @@ fn non_utf8_paths_reach_connection_handling_and_text_values_are_rejected() {
     use std::os::unix::ffi::OsStrExt as _;
 
     let binary = env!("CARGO_BIN_EXE_ck-models");
-    let output = Command::new(binary)
-        .args([
-            OsStr::new("status"),
-            OsStr::new("--subc"),
-            OsStr::from_bytes(b"/dev/null/\xff"),
-        ])
-        .output()
-        .unwrap();
+    let output = locked_output(Command::new(binary).args([
+        OsStr::new("status"),
+        OsStr::new("--subc"),
+        OsStr::from_bytes(b"/dev/null/\xff"),
+    ]));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{diagnostic}");
     assert!(diagnostic.contains("could not reach subc"), "{diagnostic}");
 
-    let output = Command::new(binary)
-        .args([
-            OsStr::new("get"),
-            OsStr::new("--provider"),
-            OsStr::from_bytes(b"\xff"),
-        ])
-        .output()
-        .unwrap();
+    let output = locked_output(Command::new(binary).args([
+        OsStr::new("get"),
+        OsStr::new("--provider"),
+        OsStr::from_bytes(b"\xff"),
+    ]));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{diagnostic}");
     assert!(
@@ -254,20 +259,20 @@ fn unpaired_surrogates_reach_connection_handling_but_are_rejected_in_text() {
     let binary = env!("CARGO_BIN_EXE_ck-models");
     let dir = tempfile::tempdir().unwrap();
     let non_unicode = OsString::from_wide(&[0xD800]);
-    let output = Command::new(binary)
-        .args(["status", "--subc"])
-        .arg(dir.path().join(&non_unicode))
-        .output()
-        .unwrap();
+    let output = locked_output(
+        Command::new(binary)
+            .args(["status", "--subc"])
+            .arg(dir.path().join(&non_unicode)),
+    );
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{diagnostic}");
     assert!(diagnostic.contains("could not reach subc"), "{diagnostic}");
 
-    let output = Command::new(binary)
-        .args(["get", "--provider"])
-        .arg(non_unicode)
-        .output()
-        .unwrap();
+    let output = locked_output(
+        Command::new(binary)
+            .args(["get", "--provider"])
+            .arg(non_unicode),
+    );
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{diagnostic}");
     assert!(
@@ -281,11 +286,11 @@ fn closed_stdout_is_a_clean_exit() {
     for flag in ["--version", "--ck-domain", "--help"] {
         let (read_end, write_end) = std::io::pipe().unwrap();
         drop(read_end);
-        let output = Command::new(env!("CARGO_BIN_EXE_ck-models"))
-            .arg(flag)
-            .stdout(write_end)
-            .output()
-            .unwrap();
+        let output = locked_output(
+            Command::new(env!("CARGO_BIN_EXE_ck-models"))
+                .arg(flag)
+                .stdout(write_end),
+        );
         assert!(
             output.status.success(),
             "{flag}: exit {:?}; {}",
