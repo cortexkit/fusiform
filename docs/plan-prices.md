@@ -202,9 +202,9 @@ Unnamed models keep the plan-wide rates if known. Where neither supplies a
 rate or entitlement, it is unknown, not zero or unavailable. On the four
 OpenAI plans above, GPT-6.2 Astra and Sol use Fast at 2x included usage and 2x
 purchased credits. Astra and Sol on Pro 500, and only Sol on Pro 200, use
-Ultrafast at 6x included usage and 3x purchased credits. Those Ultrafast
-credit rates are due for review on February 28, 2027, before the vendor's
-scheduled increase. Pro 200 does not list Ultrafast in the plan-wide list.
+Ultrafast at 6x included usage and 3x purchased credits. OpenAI's pricing page
+says the 3x credit rate applies through February 28, 2027 and becomes 6x on
+March 1, 2027, so those entries are due for review on February 28, 2027. Pro 200 does not list Ultrafast in the plan-wide list.
 
 Current and dated reads select the model groups on the plan eras in force.
 Signed metadata-only changes take effect on publication; the bundled offline
