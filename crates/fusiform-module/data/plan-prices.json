@@ -246,7 +246,7 @@
       "service_tiers": {
         "state": "established",
         "tiers": [{"tier": "fast", "included_usage_rate": {"units": 25, "exponent": 1}, "credit_rate": {"units": 2, "exponent": 0}}],
-        "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Plus section lists 'GPT-6.1 Sol and GPT-6 Luna' and no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
+        "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
         "established_by": "fusiform",
         "established_at_ms": 1795996800000,
         "review_by_ms": 1798588800000

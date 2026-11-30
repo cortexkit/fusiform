@@ -1996,6 +1996,21 @@ fn render_plan_prices(response: &serde_json::Value) -> String {
             },
             None => out.push_str("      service tiers unknown (not curated)\n"),
         }
+        for group in response
+            .get("service_tier_models")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter(|group| {
+                group["provider_id"].as_str() == Some(provider)
+                    && group["tier"].as_str() == Some(tier)
+            })
+        {
+            match serde_json::from_value(group.clone()) {
+                Ok(group) => out.push_str(&render_service_tier_model(&group)),
+                Err(_) => out.push_str("      model tiers unknown (malformed response)\n"),
+            }
+        }
         match row.get("concurrency").filter(|v| !v.is_null()) {
             Some(value) => match serde_json::from_value(value.clone()) {
                 Ok(value) => out.push_str(&render_concurrency(&value)),
@@ -2133,6 +2148,32 @@ fn render_service_tiers(value: &fusiform_protocol::ServiceTiersWire) -> String {
             format_instant(*review_by_ms),
         ),
     }
+}
+
+fn render_service_tier_model(group: &fusiform_protocol::ServiceTierModelWire) -> String {
+    use fusiform_protocol::ServiceTier;
+    // The wire carries model-specific rates at the top level because they are
+    // one list across plans; the text view joins each group back onto its plan
+    // so a reader comparing plans meets each plan's own rates with it. For a
+    // named model these rates replace the plan-wide ones above, while unnamed
+    // models keep them — which is why the plan-wide rate is the highest among
+    // the plan's models rather than the rate for any one of them.
+    let mode = match group.mode {
+        ServiceTier::Fast => "fast",
+        ServiceTier::Ultrafast => "ultrafast",
+    };
+    let credits = group
+        .credit_rate
+        .as_ref()
+        .map(|rate| format!(", {}x credits", render_quota_decimal(rate)))
+        // Absent means the vendor states no purchased-credit rate, never zero.
+        .unwrap_or_default();
+    format!(
+        "      model tiers  {mode} for {}: {}x usage{credits} (review by {})\n",
+        group.models.join(", "),
+        render_quota_decimal(&group.included_usage_rate),
+        format_instant(group.review_by_ms),
+    )
 }
 
 fn render_quota_decimal(value: &fusiform_protocol::QuotaDecimal) -> String {
@@ -3173,6 +3214,99 @@ mod tests {
         assert!(
             !out.contains("service tiers: "),
             "absence must not imply no tiers: {out}"
+        );
+    }
+
+    #[test]
+    fn model_tiers_render_per_plan_rates_with_review() {
+        let response = serde_json::json!({
+            "prices": [
+                {"provider_id":"openai", "tier":"pro_200",
+                 "service_tiers": {"state":"established",
+                     "tiers":[{"tier":"fast", "included_usage_rate":{"units":25,"exponent":1}, "credit_rate":{"units":2,"exponent":0}}],
+                     "source_ref":"quoted speed page", "established_by":"fusiform",
+                     "established_at_ms":1795996800000i64, "review_by_ms":1798588800000i64}},
+                {"provider_id":"openai", "tier":"pro_500",
+                 "service_tiers": {"state":"established",
+                     "tiers":[{"tier":"fast", "included_usage_rate":{"units":25,"exponent":1}, "credit_rate":{"units":2,"exponent":0}}],
+                     "source_ref":"quoted speed page", "established_by":"fusiform",
+                     "established_at_ms":1795996800000i64, "review_by_ms":1798588800000i64}},
+                {"provider_id":"anthropic", "tier":"pro"}
+            ],
+            "service_tier_models": [
+                {"provider_id":"openai", "tier":"pro_200", "mode":"fast",
+                 "models":["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"],
+                 "included_usage_rate":{"units":2,"exponent":0}, "credit_rate":{"units":2,"exponent":0},
+                 "source_ref":"https://example.test/pricing", "quote":"GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
+                 "established_at_ms":1795996800000i64, "review_by_ms":1798588800000i64},
+                {"provider_id":"openai", "tier":"pro_200", "mode":"ultrafast",
+                 "models":["openai/gpt-6.2-sol"],
+                 "included_usage_rate":{"units":6,"exponent":0}, "credit_rate":{"units":3,"exponent":0},
+                 "source_ref":"https://example.test/pricing", "quote":"GPT-6.2 Astra   GPT-6.2 Sol | 6x | 3x",
+                 "established_at_ms":1795996800000i64, "review_by_ms":1803801600000i64},
+                {"provider_id":"openai", "tier":"pro_500", "mode":"fast",
+                 "models":["openai/gpt-6.2-astra"],
+                 "included_usage_rate":{"units":2,"exponent":0},
+                 "source_ref":"https://example.test/pricing", "quote":"no purchased-credit rate stated",
+                 "established_at_ms":1795996800000i64, "review_by_ms":1798588800000i64}
+            ]
+        });
+        let out = render_plan_prices(&response);
+        for term in [
+            "model tiers  fast for openai/gpt-6.2-astra, openai/gpt-6.2-sol: 2x usage, 2x credits (review by 2026-12-30",
+            "model tiers  ultrafast for openai/gpt-6.2-sol: 6x usage, 3x credits (review by 2027-02-28",
+            "model tiers  fast for openai/gpt-6.2-astra: 2x usage (review by 2026-12-30",
+        ] {
+            assert!(out.contains(term), "missing {term:?}: {out}");
+        }
+        // An unstated purchased-credit rate is omitted, never printed as zero.
+        let unstated = out
+            .lines()
+            .find(|line| line.contains("model tiers  fast for openai/gpt-6.2-astra:"))
+            .unwrap();
+        assert!(!unstated.contains("credits"), "{out}");
+        assert!(
+            !out.contains("0x usage") && !out.contains("0x credits"),
+            "{out}"
+        );
+        // Groups sit under their own plan: after its service tiers, before the next plan.
+        let lines: Vec<_> = out.lines().collect();
+        let price_200 = lines
+            .iter()
+            .position(|l| l.contains("openai/pro_200"))
+            .unwrap();
+        let tiers_200 = lines
+            .iter()
+            .position(|l| l.contains("service tiers:"))
+            .unwrap();
+        let first_group = lines
+            .iter()
+            .position(|l| l.contains("model tiers"))
+            .unwrap();
+        let price_500 = lines
+            .iter()
+            .position(|l| l.contains("openai/pro_500"))
+            .unwrap();
+        assert!(
+            price_200 < tiers_200 && tiers_200 < first_group && first_group < price_500,
+            "{out}"
+        );
+        // The plan with no groups prints nothing new.
+        assert_eq!(out.matches("model tiers").count(), 3, "{out}");
+    }
+
+    #[test]
+    fn model_tiers_absent_when_no_groups_apply() {
+        let out = render_plan_prices(&serde_json::json!({"prices": [{
+            "provider_id":"openai", "tier":"pro_100",
+            "service_tiers": {"state":"established",
+                "tiers":[{"tier":"fast", "included_usage_rate":{"units":25,"exponent":1}, "credit_rate":{"units":2,"exponent":0}}],
+                "source_ref":"quoted speed page", "established_by":"fusiform",
+                "established_at_ms":1795996800000i64, "review_by_ms":1798588800000i64}
+        }]}));
+        assert!(
+            !out.contains("model tiers"),
+            "a plan with no groups prints nothing new: {out}"
         );
     }
 
