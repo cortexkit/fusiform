@@ -241,9 +241,9 @@ pub struct QuotaDecimal {
     pub exponent: u32,
 }
 
-/// Plan entitlements and usage multipliers, curated only on current reads.
+/// Plan-wide entitlements and usage multipliers. Both variants ignore unknown fields.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "state", rename_all = "snake_case")]
 pub enum ServiceTiersWire {
     Established {
         tiers: Vec<ServiceTierWire>,
@@ -295,14 +295,34 @@ pub enum ServiceTier {
 }
 
 /// Exact rates relative to Standard, for included usage and purchased credits.
+/// Unknown fields are ignored so later protocol additions can be read safely.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ServiceTierWire {
     pub tier: ServiceTier,
     pub included_usage_rate: QuotaDecimal,
     /// Absent means the vendor states no purchased-credit rate, never zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_rate: Option<QuotaDecimal>,
+}
+
+/// One sourced speed-mode rate for a group of models on a subscription plan.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ServiceTierModelWire {
+    pub provider_id: String,
+    /// The exact subscription plan key, as on the matching price row.
+    pub tier: String,
+    pub mode: ServiceTier,
+    /// Nonempty list of provider-qualified catalog model ids.
+    pub models: Vec<String>,
+    pub included_usage_rate: QuotaDecimal,
+    /// Absent means the vendor did not state a purchased-credit rate, never zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_rate: Option<QuotaDecimal>,
+    pub source_ref: String,
+    /// Verbatim first-party evidence for the rate and its scope.
+    pub quote: String,
+    pub established_at_ms: i64,
+    pub review_by_ms: i64,
 }
 
 /// The established model membership of one subscription quota pool.
@@ -321,7 +341,7 @@ pub struct QuotaPoolWire {
     pub review_by_ms: i64,
 }
 
-/// Curated subscription prices and quota pool memberships.
+/// Curated subscription prices, model-specific speed modes and quota pool memberships.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanPricesResponse {
     /// Every row in force, including refusals.
@@ -352,6 +372,11 @@ pub struct PlanPricesResponse {
     /// Omitted when no membership is established for this answer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quota_pools: Vec<QuotaPoolWire>,
+    /// Model-specific rates in force at `resolved_at_ms`. For a named model,
+    /// the entry grants the mode and replaces any plan-wide rate for it.
+    /// Unnamed models keep the plan-wide rates, if known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_tier_models: Vec<ServiceTierModelWire>,
 }
 
 /// Take back a mark on one poll.

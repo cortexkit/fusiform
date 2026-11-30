@@ -7,10 +7,57 @@ use crate::{CurationSet, Upstream, VendorDocument};
 
 type Documents = BTreeMap<String, Value>;
 
-/// Check vendor documents before an operator writes a draft. Login allowlists
-/// and quota pools must name current upstream models or aliases.
+/// Check vendor documents before an operator writes a draft. Model references
+/// in login allowlists, quota pools and model speed tiers must be known.
 pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<(), String> {
-    validate_vendor_documents(documents, Some(upstream), false)
+    validate_vendor_documents(documents, Some(upstream), false)?;
+    validate_plan_model_membership(documents, |provider, model| {
+        upstream
+            .get(provider)
+            .is_some_and(|row| row.models.contains_key(model))
+    })
+}
+
+/// Check model references when a plan-prices document is first applied. An
+/// upstream-only change need not revalidate model references of an older era.
+pub fn validate_plan_model_membership(
+    documents: &Documents,
+    known_upstream: impl Fn(&str, &str) -> bool,
+) -> Result<(), String> {
+    let Some(doc) = documents.get("plan-prices") else {
+        return Ok(());
+    };
+    let plans = accepted(
+        "plan-prices",
+        curate::plan_prices::load_reporting_rejects(&doc.to_string()),
+    )?;
+    if plans.iter().all(|plan| plan.model_service_tiers.is_empty()) {
+        return Ok(());
+    }
+    let curated = documents
+        .get("curated-models")
+        .map(curated)
+        .transpose()?
+        .unwrap_or_default();
+    let (aliases, retired) = match documents.get("model-aliases") {
+        Some(raw) => {
+            let text = raw.to_string();
+            let aliases = accepted(
+                "model-aliases",
+                curate::aliases::load_stored_reporting_rejects(&text),
+            )?;
+            (aliases, curate::aliases::load_retired(&text))
+        }
+        None => Default::default(),
+    };
+    curate::plan_prices::validate_model_service_tier_membership(&plans, |provider, model| {
+        known_upstream(provider, model) || {
+            let id = (provider.to_owned(), model.to_owned());
+            curated.models.contains_key(&id)
+                || (aliases.contains_key(&id) && !retired.contains_key(&id))
+        }
+    })
+    .map_err(|err| format!("plan-prices: {err}"))
 }
 
 /// Check vendor documents from a stored release without enforcing newer

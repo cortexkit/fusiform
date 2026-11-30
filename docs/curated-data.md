@@ -24,7 +24,7 @@ that keep them honest.
 | `temperature-ranges.json` | documented provider-level sampling temperature bounds | current reads of the provider's own rows only, never aliases or rows with `capability.temperature: false` |
 | `input-audio-per-token.json` | providers with sourced per-token audio pricing, less excluded models, and optional documented audio tokens per second | at ingest: lets an eligible upstream `cost.input_audio` with no conditional audio price be stored as `rate.input_audio`; at read time: joins `limit.audio_tokens_per_second` onto current rows serving that rate (§8) |
 | `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the unit document is read by the publisher and the built-in snapshot normalizer. |
-| `plan-prices.json` | subscription list prices, quota values and service-tier entitlements | prices written to `plan_price_era` at start; quota values and service tiers joined only on current reads |
+| `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored with the dated plan eras; model groups served at the top level of `plan.prices` |
 | `quota-pools.json` | sourced model membership of subscription quota windows | compiled document on current native reads; signed curation history on store reads |
 | `models-dev-seed.json` | a copy of the upstream catalog for offline first boot | written as seed eras into an empty store |
 | `curated-providers.json` | sourced provider identities models.dev does not list | test-side provider vector generation only; published and retained for completeness of the signed curation set, but never joined into served model rows |
@@ -52,16 +52,15 @@ models and 2026-11-10T20:15:26Z for Claude Fable 5.2. Earlier reads carry neithe
 lifetimes nor TTL prices. Every start records changed rules and tombstones
 removed rules; unchanged restarts write nothing. Billing planes remain current-only.
 
-The optional `service_tiers` field on a plan-price cell curates `fast` and
-`ultrafast` entitlements and their exact included-usage and purchased-credit
+The optional `service_tiers` field on a plan-price cell curates plan-wide `fast`
+and `ultrafast` entitlements and their exact included-usage and purchased-credit
 rates relative to implicit Standard. Where the vendor's rate differs by model,
 the entry carries the highest rate among the plan's models. Absent means
 unknown, never "no tiers".
 An established field carries quoted first-party `source_ref`, establisher,
 establishment date and its own review date; `not_established` carries a refusal
 reason and review date. Unknown tier names, floats and missing provenance are
-counted rejects without losing the independently sourced price. These fields
-are never stored, so changing only service tiers writes no price era.
+counted rejects without losing the independently sourced price in the parser.
 OpenAI Plus, Pro 100, Pro 200 and Pro 500 have 30-day service-tier reviews
 because Pro 500 and the consumption rates are recent. Kimi Code Allegro
 includes `fast` for K3.1 Pro Highspeed at 2× included quota usage, reviewed
@@ -71,7 +70,19 @@ threshold. The original live pricing page now shows only new plan names;
 the recorded price row establishes Allegro above Allegretto. No Kimi
 purchased-credit rate is stated, so `credit_rate` is omitted, never zero.
 The vendor display label lives on `route.mode_labels`, not on the plan.
-Other providers remain unknown. Model availability stays on model rows.
+Other providers remain unknown.
+
+The optional `model_service_tiers` array records model-specific exceptions on
+a priced cell. Groups inherit `provider_id` and `tier` from that cell. Each has
+`mode`, a nonempty list of provider-qualified `models`, exact positive
+`included_usage_rate` and optional `credit_rate`, `source_ref`, a verbatim
+first-party `quote`, `established_at_ms` and `review_by_ms`. Model ids must be
+known to the plan provider's catalog, and a model may occur only once per mode
+on the same plan era. An invalid group rejects the document, rather than
+silently falling back to the plan-wide rate. Older documents can omit the
+array. The groups share the plan era's private service-tier JSON and are
+flattened into top-level `service_tier_models` when served. Both forms of
+speed tier have independent review dates.
 
 The optional `concurrency` field on a plan-price cell records a sourced cap on
 simultaneous requests. Absent means unknown, **never unlimited and never zero**.

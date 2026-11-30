@@ -28,6 +28,7 @@ Response:
 | `tier_vocabulary` | a statement of what the `tier` strings name (§3) |
 | `unit_policy` | a statement of what the prices are quoted on (§4) |
 | `quota_pools` | optional list of established quota pool memberships (§5.3) |
+| `service_tier_models` | optional list of model-specific speed-mode rates and entitlements (§5.4) |
 
 Each row in `prices`:
 
@@ -111,10 +112,10 @@ consumed. It is optional and tagged by `state`:
 
 ### 5.1. Service tiers
 
-`service_tiers` records which speed modes a plan includes, not which models
-offer them. Absent means unknown, never "no tiers". Standard is implicit and
-never listed. `state: "established"` carries a nonempty `tiers` list plus
-`source_ref`, `established_by`, `established_at_ms` and `review_by_ms`.
+`service_tiers` records plan-wide speed modes. Absent means unknown, never
+"no tiers". Standard is implicit and never listed. `state: "established"`
+carries a nonempty `tiers` list plus `source_ref`, `established_by`,
+`established_at_ms` and `review_by_ms`.
 `state: "not_established"` carries `refusal_reason` and `review_by_ms` instead.
 
 Each entry has `tier` (`fast` or `ultrafast` only), `included_usage_rate` and
@@ -125,15 +126,15 @@ allowance runs out. Absent `credit_rate` means the vendor states no
 purchased-credit rate, never zero. Tier names match model `rate.<dim>.mode.<name>` keys.
 
 When the vendor's rate differs by model, an entry carries the highest rate among
-the plan's models, so a reader may overestimate a call's usage but never
-underestimate it. A mode that only some of the plan's models get is not listed.
+the plan's models, so a reader using only this list may overestimate a call's
+usage but never underestimate it. A mode that only some of the plan's models
+get is not listed here; see §5.4 for model-specific entitlements and rates.
 
-OpenAI Plus, Pro 100 and Pro 200 list Fast only (2.5x usage, 2x credits; the
-GPT-6.2 models cost 2x usage). Pro 500 lists Fast and Ultrafast (8x usage, 6x
-credits; the GPT-6.2 models cost 6x usage and 3x credits until 28 February
-2027). Pro 200's Ultrafast covers GPT-6.2 Sol only, so it is not listed. The
-data quotes OpenAI's pricing, speed and GPT-6.2 pages and carries a 30-day
-review date.
+The plan-wide list for OpenAI Plus, Pro 100 and Pro 200 carries Fast only
+(2.5x usage, 2x credits). Pro 500 also lists Ultrafast (8x usage, 6x credits).
+These plan-wide entries quote OpenAI's pricing, speed and GPT-6.2 pages and
+carry a 30-day review date.
+
 Kimi Code Allegro includes Fast for K3.1 Pro Highspeed at 2× quota usage,
 with no stated purchased-credit rate and a 60-day review. Its source quotes
 the recorded first-party legacy price ordering (Allegretto $39, Allegro $99),
@@ -142,9 +143,9 @@ The live pricing page now lists only new plans. Other providers have no field.
 These are consumption rates, not speed guarantees; vendor display labels
 are on model `route.mode_labels`, not on plan tiers.
 
-Like quota values, service tiers are joined only on current reads, omitted for
-tombstones and never stored. An entitlement-only change writes zero
-`plan_price_era` rows (`changing_only_service_tiers_writes_no_plan_price_era`).
+Plan-wide and model-specific speed tiers are read from the same plan era as the
+price and are omitted for tombstones. A metadata-only publication does not
+change the price's effective date.
 Malformed fields are counted rejects without dropping the price
 (`malformed_service_tiers_are_counted_without_losing_the_price`).
 The route test `route::plan_prices_joins_service_tiers_for_each_openai_plan`
@@ -161,8 +162,8 @@ models use `limit`.
 
 Each cap carries `source_ref`, a verbatim first-party `quote`,
 `established_at_ms` and `review_by_ms`, due after 60 days. These are concurrent
-requests, not a usage allowance or a requests-per-time rate. Like service tiers,
-caps are joined onto current reads by `(provider_id, tier)`, omitted for
+requests, not a usage allowance or a requests-per-time rate. Caps are
+joined by `(provider_id, tier)`, omitted for
 tombstones, and never stored. Changing only concurrency writes no
 `plan_price_era`. Malformed caps are counted rejects without dropping the price;
 their review dates expire independently of the price.
@@ -186,12 +187,47 @@ verified release, dated reads from the built-in snapshot use each bundled pool's
 `established_at_ms` instead of a signed publication time. Native mode serves
 current pools only, from the compiled-in document, and does not accept `at_ms`.
 
+### 5.4. Model-specific service tiers
+
+`service_tier_models` is a top-level list, filtered by `provider_id` and omitted
+when no entries apply. An entry names a `provider_id`, exact plan key `tier`,
+`mode` (`fast` or `ultrafast`) and a nonempty list of `models` (provider-qualified
+catalog ids). It carries `included_usage_rate`, optional `credit_rate`,
+`source_ref`, a verbatim first-party `quote`, `established_at_ms` and `review_by_ms`.
+Rates use the same positive exact decimals as plan-wide rates. An omitted
+`credit_rate` is unknown; do not fill it from the plan-wide rate.
+
+For a named model the entry grants the mode and replaces the plan-wide rates.
+Unnamed models keep the plan-wide rates if known. Where neither supplies a
+rate or entitlement, it is unknown, not zero or unavailable. On the four
+OpenAI plans above, GPT-6.2 Astra and Sol use Fast at 2x included usage and 2x
+purchased credits. Astra and Sol on Pro 500, and only Sol on Pro 200, use
+Ultrafast at 6x included usage and 3x purchased credits. Those Ultrafast
+credit rates are due for review on February 28, 2027, before the vendor's
+scheduled increase. Pro 200 does not list Ultrafast in the plan-wide list.
+
+Current and dated reads select the model groups on the plan eras in force.
+Signed metadata-only changes take effect on publication; the bundled offline
+snapshot does not serve a model group's rates before its establishment date.
+Older replies without model groups remain valid.
+
+**Rolling back the daemon.** A build from before model-specific tiers cannot
+read a plan era with the stored `{plan_wide, model_service_tiers}` object. It
+returns `unavailable` for a `plan.prices` request selecting that era. Before
+downgrading a signed-store deployment, publish a release that removes
+`model_service_tiers` from the `plan-prices` cells while retaining the
+plan-wide `service_tiers`. Let the newer daemon apply that release before
+replacing it. This restores the legacy storage shape for current reads;
+earlier eras that stored model groups keep the newer shape. Use a newer build
+for dated reads that select those eras.
+
 ## 6. The file
 
 `plan-prices.json` has schema `plan-prices/v1`, a `cells` array, and the
 `unit_policy` and `tier_vocabulary` statements served above. Each cell:
 `provider_id`, `tier`, either `price` or `refusal_reason`, optional
-`quota_value`, `service_tiers` and `concurrency`, `boundary_at_ms`, `established_by`, `established_at_ms`,
+`quota_value`, `service_tiers`, `model_service_tiers` and `concurrency`,
+`boundary_at_ms`, `established_by`, `established_at_ms`,
 `review_by_ms`, `source_ref`, and an optional free-text `note` that is not
 served.
 
@@ -226,7 +262,7 @@ to re-check a price, and it is a ceiling on how long a wrong value may
 circulate. Each row carries its
 own date; there is no file-level date.
 
-The suite fails when any price, quota value or service-tier field is past its review date
+The suite fails when any price, quota value or speed tier is past its review date
 (`no_curated_price_is_past_its_review_date`). The failure message begins "NOT A
 BUILD FAILURE", names each overdue row and its `source_ref`, and says what to
 commit (`an_overdue_row_fires_and_the_message_is_actionable`,

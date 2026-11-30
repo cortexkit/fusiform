@@ -385,7 +385,7 @@ fn plan_price_claims(doc: Option<&Value>) -> Result<Plans, String> {
             "currency":row.currency,"period":row.period,"boundary_kind":"asserted","boundary_at_ms":row.boundary_at_ms,"established_by":row.established_by,
             "established_at_ms":row.established_at_ms,"review_by_ms":row.review_by_ms,"source_ref":row.source_ref,"refusal_reason":row.refusal_reason,
             "quota_value_json":plan.quota_value.as_ref().map(|v| json!(v).to_string()),
-            "service_tiers_json":plan.service_tiers.as_ref().map(|v| json!(v).to_string()),
+            "service_tiers_json":crate::plan_prices::service_tiers_json(plan),
             "concurrency_json":plan.concurrency.as_ref().map(|v| json!(v).to_string())});
         plans
             .entry(key)
@@ -569,6 +569,132 @@ mod tests {
             assert_eq!(read(json!({"at_ms":at}))["quota_pools"], json!([expected]));
         }
         assert_eq!(read(json!({}))["quota_pools"], json!([new]));
+    }
+
+    #[test]
+    fn plan_model_speed_tiers_follow_published_eras_without_redating_the_price() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        let original = reinstatement_document(&[(2000, 200)]);
+        let mut revised = original.clone();
+        revised.get_mut("plan-prices").unwrap()["cells"][0]["model_service_tiers"] = json!([{
+            "mode":"ultrafast", "models":["provider/model"],
+            "included_usage_rate":{"units":6,"exponent":0},
+            "source_ref":"https://example.test/prices", "quote":"Synthetic model rate",
+            "established_at_ms":2500, "review_by_ms":6000,
+        }]);
+        for (old, doc, at) in [
+            (None, &original, 3000),
+            (Some(&original), &revised, 4000),
+            (Some(&revised), &original, 5000),
+        ] {
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, old, doc, at).unwrap();
+            store.append_snapshot_documents(&rows).unwrap();
+        }
+        let read = |arguments: Value| {
+            let body =
+                serde_json::to_vec(&json!({"name":"plan.prices","arguments":arguments})).unwrap();
+            serde_json::to_value(crate::route::serve_tool_call(&store, &body).unwrap()).unwrap()
+        };
+        for (at, expected) in [(3999, false), (4000, true), (4999, true), (5000, false)] {
+            let reply = read(json!({"at_ms":at}));
+            assert_eq!(reply["prices"][0]["boundary_at_ms"], 2000);
+            assert_eq!(reply["prices"][0]["price"]["minor_units"], 200);
+            assert_eq!(reply.get("service_tier_models").is_some(), expected);
+            if expected {
+                assert_eq!(
+                    reply["service_tier_models"][0]["models"],
+                    json!(["provider/model"])
+                );
+                assert!(reply["service_tier_models"][0].get("credit_rate").is_none());
+            }
+        }
+        assert!(read(json!({})).get("service_tier_models").is_none());
+    }
+
+    #[test]
+    fn withdrawing_model_speed_tiers_restores_legacy_current_plan_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        let plan_wide = json!({
+            "state":"established", "tiers":[{
+                "tier":"fast", "included_usage_rate":{"units":25,"exponent":1}
+            }],
+            "source_ref":"https://example.test/prices", "established_by":"fixture",
+            "established_at_ms":2000, "review_by_ms":6000,
+        });
+        let mut legacy = reinstatement_document(&[(2000, 200)]);
+        legacy.get_mut("plan-prices").unwrap()["cells"][0]["service_tiers"] = plan_wide.clone();
+        let mut scoped = legacy.clone();
+        let model_groups = json!([{
+            "mode":"fast", "models":["provider/model"],
+            "included_usage_rate":{"units":2,"exponent":0}, "quote":"Synthetic model rate",
+            "source_ref":"https://example.test/prices", "established_at_ms":2500, "review_by_ms":6000,
+        }]);
+        scoped.get_mut("plan-prices").unwrap()["cells"][0]["model_service_tiers"] =
+            model_groups.clone();
+
+        for (release, old, docs, at) in [
+            (1, None, &legacy, 3000),
+            (2, Some(&legacy), &scoped, 4000),
+            (3, Some(&scoped), &legacy, 5000),
+        ] {
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, old, docs, at).unwrap();
+            store
+                .apply_store_releases(
+                    (release == 1).then_some(&ImportedTables::new()),
+                    &[ReleaseArrival {
+                        published_at_ms: at,
+                        release: StoreRelease {
+                            release,
+                            state_hash: "a".repeat(64),
+                            curation_hash: "b".repeat(64),
+                            applied_at_ms: at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+        }
+
+        let now = crate::route::now_ms();
+        let stored_tiers = |at| {
+            let rows = store
+                .plan_prices_with_metadata_at(at, Some("provider"))
+                .unwrap();
+            let (_, (_, tiers, _)) = &rows[0];
+            serde_json::from_str::<Value>(tiers.as_deref().unwrap()).unwrap()
+        };
+        assert_eq!(
+            stored_tiers(4000),
+            json!({"plan_wide":plan_wide,"model_service_tiers":model_groups})
+        );
+        assert_eq!(stored_tiers(now), plan_wide);
+
+        let body = br#"{"name":"plan.prices","arguments":{"provider_id":"provider"}}"#;
+        let reply =
+            serde_json::to_value(crate::route::serve_tool_call(&store, body).unwrap()).unwrap();
+        assert_eq!(reply["prices"][0]["service_tiers"], plan_wide);
+        assert!(reply.get("service_tier_models").is_none());
     }
 
     #[test]

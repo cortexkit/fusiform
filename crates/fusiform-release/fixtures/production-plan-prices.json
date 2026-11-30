@@ -1,0 +1,1594 @@
+{
+  "documents": [
+    {
+      "document": {
+        "cells": [
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "'Max 20x: $200 per month', read from the page rather than from what everyone knows. This row was a refusal for an hour on the grounds that anthropic.com/pricing does not publish the 20x figure — true of that page, and the wrong conclusion about the fact. Max is monthly-only, so no billing-basis ambiguity applies.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
+              "review_by_ms": 1796774400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
+            "tier": "max_20x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "anthropic.com/pricing publishes only the family floor ('From $100 per month') and never attributes it to a tier, so this row was briefly a refusal. The help centre article states 'Max 5x: $100 per month' outright. The refusal was evidence about the first page, not about the fact — exhaust a publisher's own surfaces before recording one. Max is monthly-only per the same page, so the plane's monthly-billed convention is a FACT here rather than a choice.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
+            "tier": "max_5x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "The page publishes both bases: $17 per month with annual subscription, $20 if billed monthly. This row records the monthly-billed figure per unit_policy above. boundary_at_ms is the date this price was READ, not a vendor effective date — Anthropic publishes no effective dates, so the honest claim is the earliest instant fusiform can defend, which is the reading.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Pro account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://www.anthropic.com/pricing",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "Kept as a row rather than dropped because a consumer holding an API string queries THIS key, and an absent key answers with no_coverage — which sends a reader looking for a curation gap that does not exist. A refusal that POINTS costs one line and saves a search.",
+            "price": null,
+            "provider_id": "openai",
+            "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 20x to Pro 200 ($200/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_20x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price. An API plan string still does not establish an account's tier; that unpublished join belongs to whoever holds the account.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "as_of_ms": 1793491200000,
+              "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Codex weekly ('primary') window, two Pro 200 accounts pooled; the Pro 100 account is measured separately and is not included. Daily rows 2026-10-27..11-01, each covering the trailing 7 days: the six days that pass astrocyte's routing-eligibility checks. Rows from 11-02 on are excluded, because both quota counters sat at 100% for 36-69% of the time, and a saturated counter hides real usage. Reads 1-2% high, because usage between the last reading and a reset is lost.",
+              "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+              "high": {
+                "exponent": 1,
+                "units": 220
+              },
+              "low": {
+                "exponent": 1,
+                "units": 215
+              },
+              "review_by_ms": 1796083200000,
+              "source_ref": "astrocyte daily multiplier rows marked routing_eligible, read 2026-11-09",
+              "state": "measured",
+              "token_mix": "Agentic coding, 95.3-95.9% cache read, 3.5-4.3% input, 0.5-0.6% output including reasoning."
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 200 | $200 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_200"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 5x to Pro 100 ($100/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_5x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 100 | $100 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_100"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes Pro 500 at $500/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 50000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Pro 500 account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 500 | $500 | Included' (Ultrafast). https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.' 'Ultrafast mode bills purchased credits and Enterprise pay-as-you-go usage at 6x the Standard rate. Ultrafast uses included subscription limits at 8x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                },
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 6
+                  },
+                  "included_usage_rate": {
+                    "exponent": 0,
+                    "units": 8
+                  },
+                  "tier": "ultrafast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_500"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes ChatGPT Plus at $20/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Plus account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
+            "tier": "plus"
+          },
+          {
+            "boundary_at_ms": 1791849600000,
+            "established_at_ms": 1791849600000,
+            "established_by": "fusiform",
+            "note": "'Power Usage $50.00/month', read 2026-10-13 from Meta's Muse Code product page. The help page https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription lists the same four plans and prices: Everyday Usage $5, High Usage $15, Power Usage $50, Maximum Usage $200. Only Power Usage is curated, because it is the tier the operator holds (insula reads its quota as 'Muse Code Power Usage'); it is also the lowest tier that includes Muse Wonder Full. The pages show '$' with no currency code and offer monthly billing only, so USD and month follow the US web listing this plane prices. Meta says benefits and availability may vary by region.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 5000,
+              "period": "month"
+            },
+            "provider_id": "meta",
+            "quota_value": {
+              "refusal_reason": "No Muse Code account is measured yet; the operator's login is new and astrocyte has no Meta readings. The operator can state a figure.",
+              "review_by_ms": 1797033600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797033600000,
+            "source_ref": "https://dev.meta.ai/products/muse-code",
+            "tier": "power_usage"
+          },
+          {
+            "boundary_at_ms": 1792627200000,
+            "established_at_ms": 1792627200000,
+            "established_by": "fusiform",
+            "note": "'Go $10 per month', read 2026-10-22 from https://opencode.ai/go, which also says 'OpenCode Go is a low cost $10/month subscription.' The docs at the source_ref list 'Go | $10/month' and 'Go Plus | $40/month'. Only Go is curated, because it is the tier the operator holds. The pages show '$' with no currency code and list monthly plans only, so USD and month follow the US web listing this plane prices. Usage is metered as per-model monthly dollar limits valued at the listed token prices (see the opencode-go apikey billing plane); those limits are quota, not price, and are not a quota_value measurement.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 1000,
+              "period": "month"
+            },
+            "provider_id": "opencode-go",
+            "quota_value": {
+              "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+              "review_by_ms": 1797811200000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797811200000,
+            "source_ref": "https://opencode.ai/v2/docs/console/go/",
+            "tier": "go"
+          },
+          {
+            "boundary_at_ms": 1792886400000,
+            "established_at_ms": 1792886400000,
+            "established_by": "fusiform",
+            "note": "'Google AI Ultra 5x $99.99/month', read 2026-10-25 from Google One's plan comparison, which lists AI Plus $4.99, AI Pro $19.99, AI Ultra 5x $99.99 and AI Ultra 20x $199.99. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) says 'We're launching a $100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18, so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9999,
+              "period": "month"
+            },
+            "provider_id": "google",
+            "quota_value": {
+              "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+              "review_by_ms": 1798070400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798070400000,
+            "source_ref": "https://one.google.com/about/google-ai-plans/",
+            "tier": "ultra_5x"
+          },
+          {
+            "boundary_at_ms": 1793145600000,
+            "established_at_ms": 1793145600000,
+            "established_by": "fusiform",
+            "note": "'Allegro: $99/month', from Kimi's own K2.7 Code pricing page, whose row reads 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. Read 2026-10-28 from an indexed copy: the live page now renders only the renamed tiers (Go, Plus, Pro, Max, Ultra). Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing) lists Andante, Moderato, Allegretto and Allegro as legacy plans and gives no current Allegro price. Allegro is curated because it is the tier the operator holds (the operator's statement, 2026-10-28). A legacy plan keeps the price it was sold at, so this is the price the account pays unless the operator states otherwise. Only a monthly price is published for Allegro.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9900,
+              "period": "month"
+            },
+            "provider_id": "kimi-code-plan-global",
+            "quota_value": {
+              "refusal_reason": "No Kimi Code account is measured yet; astrocyte has no Kimi readings. The operator can state a figure.",
+              "review_by_ms": 1798329600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798329600000,
+            "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+            "tier": "allegro"
+          },
+          {
+            "boundary_at_ms": 1794614400000,
+            "established_at_ms": 1794614400000,
+            "established_by": "fusiform",
+            "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 0,
+              "period": "month"
+            },
+            "provider_id": "ollama-cloud",
+            "quota_value": {
+              "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+              "review_by_ms": 1799798400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1799798400000,
+            "source_ref": "https://ollama.com/blog/transparent-pricing",
+            "tier": "free"
+          }
+        ],
+        "how_to_add_a_row": "Open the source_ref, read the number, and record what the page says. If the page does not publish the number for that tier, the row is a refusal with why — never the figure you remember. The establisher is whoever looked, and the date is when they looked, both from the first row rather than retrofitted. WHEN A REFUSAL BECOMES A PRICE, KEEP WHAT THE REFUSAL RULED OUT. A refusal cell does two jobs that age differently: 'we could not source this', which goes stale the moment the row lands, and 'here is what sourcing it cost and which surfaces did not have it', which never does. Replacing the note with a bare price discards the second, and the next reader who wonders why the row is not sourced from the vendor re-runs every search that produced it. The store keeps both eras by construction; this file is what a human reads, so the ruled-out record has to be carried forward by hand.",
+        "quota_value_note": "quota_value is list-price USD of usage per USD of subscription capacity consumed. It comes only from a dated astrocyte measurement or a figure the operator states, never an estimate made here. Absence is unknown, not zero; not_established records why nobody has established a figure. Measured values are reviewed after 30 days.",
+        "review_interval_note": "review_by is a ceiling on how long a wrong value may circulate, NOT a sampling rate. Nothing reveals a plan reprice: every other fact in this store has a fetch that would eventually contradict a stale value, and this one has the review and nothing else. The damage is retroactive, because every window in the stale period was priced against the wrong number. Quarterly, and the derivation travels with the number because the first person to find the review tedious will reason from frequency and be right about the frequency.",
+        "schema": "plan-prices/v1",
+        "service_tiers_note": "service_tiers curates plan entitlements and exact usage rates relative to implicit Standard, not model availability. Absent means unknown, never no tiers. Fast and ultrafast match model mode-rate suffixes; which models offer them stays on model rows. Review after 30 days because Pro 500 and these figures are recent.",
+        "tier_vocabulary": "The tier is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI's Pro 100, Pro 200 and Pro 500 are pro_100, pro_200 and pro_500 here. A consumer holding an API string must map it to a tier itself, with knowledge of the account.",
+        "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which.",
+        "when_a_row_should_exist": "COVERAGE HERE IS DEMAND-DRIVEN, NOT COMPLETENESS-DRIVEN. This catalog carries 12+ subscription planes (alibaba-coding-plan, kimi-code-plan-global, minimax-coding-plan and the rest) and this file prices two providers. That gap is correct until someone names a plane they hold. EVERY ROW COSTS A REVIEW, and the review date is this plane's only liveness signal — so rows nobody reads do not merely sit idle, they dilute the gate. A reviewer facing twelve overdue rows for planes no one subscribes to learns to clear them in a batch, and the one row that mattered clears with them. Minting a row for an unheld plane also asserts more than it looks: that the figure was sourced, is current, and will be re-checked. Absence asserts nothing and costs nothing. So the trigger is a named consumer with a named plane, not a sweep of what exists upstream.",
+        "why_this_basis": "US list price, MONTHLY-BILLED basis. Recorded rather than assumed, and the basis is chosen for its FAILURE DIRECTION rather than for consistency: a higher denominator produces a lower multiplier, so recording the monthly-billed price makes a subscription look WORSE than it is for an annual subscriber. Every other known residual in the consuming calculation biases toward 'keep paying', so the one term that errs pessimistic is the one pushing back. Do not 'correct' this to the annual figure: it would remove the only conservative term. anthropic/pro is $17 billed annually against $20 monthly, a 15% spread, and that difference is deliberately not modelled here — an operator on an annual term or a grandfathered rate overrides this plane on their own credential record, which is where a fact about one account belongs. WEB-SUBSCRIPTION prices, additionally: the Max help centre states 'these prices are for web subscriptions only. Mobile pricing may vary depending on your app platform.' An operator who subscribed through an app store may pay an app-store markup this plane cannot see, which is a third basis axis beyond country and billing term. Same remedy as the others — the credential override carries what one account actually pays.",
+        "why_tier_vocabulary": "The tier column is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI now publishes Pro 100, Pro 200 and Pro 500; Pro 5x/pro_5x and Pro 20x/pro_20x were the earlier names. A consumer holding an API string must map it to a tier name itself, with knowledge of the account — the same shape as mapping a quota source's provider naming onto models.dev slugs. Keying this plane on API strings would make one source_ref cover two claims of different strength: the page establishes what a tier costs, and nothing published establishes which tier an API string names. The renamed keys are not aliases: removing the old rows makes the file-diff mechanism tombstone them."
+      },
+      "first_release": 1
+    },
+    {
+      "document": {
+        "cells": [
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "Anthropic renamed this plan Ultra on 2026-10-30. The Ultra article says 'The Max 20x plan is now called the Ultra plan. Existing Max 20x subscribers move to Ultra automatically, with no price change' and 'The Ultra plan is available for $200 per month' (read 2026-11-22). The key stays max_20x because it is the plan the vault records, not the display name. Originally sourced as 'Max 20x: $200 per month' from the Max article, read from the page rather than from what everyone knows. This row was a refusal for an hour on the grounds that anthropic.com/pricing does not publish the 20x figure — true of that page, and the wrong conclusion about the fact. Max is monthly-only, so no billing-basis ambiguity applies.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
+              "review_by_ms": 1796774400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan",
+            "tier": "max_20x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "Anthropic renamed this plan Max on 2026-10-30; the article now says 'The Max plan is available for $100 per month' and gives it five times the Pro plan's usage (read 2026-11-22). The key stays max_5x because before the rename 'Max' named both plans. Originally: anthropic.com/pricing publishes only the family floor ('From $100 per month') and never attributes it to a tier, so this row was briefly a refusal. The help centre article stated 'Max 5x: $100 per month' outright. The refusal was evidence about the first page, not about the fact — exhaust a publisher's own surfaces before recording one. Max is monthly-only per the same page, so the plane's monthly-billed convention is a FACT here rather than a choice.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
+            "tier": "max_5x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "The page publishes both bases: $17 per month with annual subscription, $20 if billed monthly. This row records the monthly-billed figure per unit_policy above. boundary_at_ms is the date this price was READ, not a vendor effective date — Anthropic publishes no effective dates, so the honest claim is the earliest instant fusiform can defend, which is the reading.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Pro account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://www.anthropic.com/pricing",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "Kept as a row rather than dropped because a consumer holding an API string queries THIS key, and an absent key answers with no_coverage — which sends a reader looking for a curation gap that does not exist. A refusal that POINTS costs one line and saves a search.",
+            "price": null,
+            "provider_id": "openai",
+            "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 20x to Pro 200 ($200/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_20x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price. An API plan string still does not establish an account's tier; that unpublished join belongs to whoever holds the account.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "as_of_ms": 1793491200000,
+              "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Codex weekly ('primary') window, two Pro 200 accounts pooled; the Pro 100 account is measured separately and is not included. Daily rows 2026-10-27..11-01, each covering the trailing 7 days: the six days that pass astrocyte's routing-eligibility checks. Rows from 11-02 on are excluded, because both quota counters sat at 100% for 36-69% of the time, and a saturated counter hides real usage. Reads 1-2% high, because usage between the last reading and a reset is lost.",
+              "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+              "high": {
+                "exponent": 1,
+                "units": 220
+              },
+              "low": {
+                "exponent": 1,
+                "units": 215
+              },
+              "review_by_ms": 1796083200000,
+              "source_ref": "astrocyte daily multiplier rows marked routing_eligible, read 2026-11-09",
+              "state": "measured",
+              "token_mix": "Agentic coding, 95.3-95.9% cache read, 3.5-4.3% input, 0.5-0.6% output including reasoning."
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 200 | $200 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_200"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 5x to Pro 100 ($100/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_5x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 100 | $100 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_100"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes Pro 500 at $500/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 50000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Pro 500 account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 500 | $500 | Included' (Ultrafast). https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.' 'Ultrafast mode bills purchased credits and Enterprise pay-as-you-go usage at 6x the Standard rate. Ultrafast uses included subscription limits at 8x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                },
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 6
+                  },
+                  "included_usage_rate": {
+                    "exponent": 0,
+                    "units": 8
+                  },
+                  "tier": "ultrafast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_500"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes ChatGPT Plus at $20/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Plus account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
+            "tier": "plus"
+          },
+          {
+            "boundary_at_ms": 1791849600000,
+            "established_at_ms": 1791849600000,
+            "established_by": "fusiform",
+            "note": "'Power Usage $50.00/month', read 2026-10-13 from Meta's Muse Code product page. The help page https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription lists the same four plans and prices: Everyday Usage $5, High Usage $15, Power Usage $50, Maximum Usage $200. Only Power Usage is curated, because it is the tier the operator holds (insula reads its quota as 'Muse Code Power Usage'); it is also the lowest tier that includes Muse Wonder Full. The pages show '$' with no currency code and offer monthly billing only, so USD and month follow the US web listing this plane prices. Meta says benefits and availability may vary by region.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 5000,
+              "period": "month"
+            },
+            "provider_id": "meta",
+            "quota_value": {
+              "refusal_reason": "No Muse Code account is measured yet; the operator's login is new and astrocyte has no Meta readings. The operator can state a figure.",
+              "review_by_ms": 1797033600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797033600000,
+            "source_ref": "https://dev.meta.ai/products/muse-code",
+            "tier": "power_usage"
+          },
+          {
+            "boundary_at_ms": 1792627200000,
+            "established_at_ms": 1792627200000,
+            "established_by": "fusiform",
+            "note": "'Go $10 per month', read 2026-10-22 from https://opencode.ai/go, which also says 'OpenCode Go is a low cost $10/month subscription.' The docs at the source_ref list 'Go | $10/month' and 'Go Plus | $40/month'. Only Go is curated, because it is the tier the operator holds. The pages show '$' with no currency code and list monthly plans only, so USD and month follow the US web listing this plane prices. Usage is metered as per-model monthly dollar limits valued at the listed token prices (see the opencode-go apikey billing plane); those limits are quota, not price, and are not a quota_value measurement.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 1000,
+              "period": "month"
+            },
+            "provider_id": "opencode-go",
+            "quota_value": {
+              "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+              "review_by_ms": 1797811200000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797811200000,
+            "source_ref": "https://opencode.ai/v2/docs/console/go/",
+            "tier": "go"
+          },
+          {
+            "boundary_at_ms": 1792886400000,
+            "established_at_ms": 1792886400000,
+            "established_by": "fusiform",
+            "note": "'Google AI Ultra 5x $99.99/month', read 2026-10-25 from Google One's plan comparison, which lists AI Plus $4.99, AI Pro $19.99, AI Ultra 5x $99.99 and AI Ultra 20x $199.99. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) says 'We're launching a $100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18, so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9999,
+              "period": "month"
+            },
+            "provider_id": "google",
+            "quota_value": {
+              "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+              "review_by_ms": 1798070400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798070400000,
+            "source_ref": "https://one.google.com/about/google-ai-plans/",
+            "tier": "ultra_5x"
+          },
+          {
+            "boundary_at_ms": 1793145600000,
+            "established_at_ms": 1793145600000,
+            "established_by": "fusiform",
+            "note": "'Allegro: $99/month', from Kimi's own K2.7 Code pricing page, whose row reads 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. Read 2026-10-28 from an indexed copy: the live page now renders only the renamed tiers (Go, Plus, Pro, Max, Ultra). Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing) lists Andante, Moderato, Allegretto and Allegro as legacy plans and gives no current Allegro price. Allegro is curated because it is the tier the operator holds (the operator's statement, 2026-10-28). A legacy plan keeps the price it was sold at, so this is the price the account pays unless the operator states otherwise. Only a monthly price is published for Allegro.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9900,
+              "period": "month"
+            },
+            "provider_id": "kimi-code-plan-global",
+            "quota_value": {
+              "refusal_reason": "No Kimi Code account is measured yet; astrocyte has no Kimi readings. The operator can state a figure.",
+              "review_by_ms": 1798329600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798329600000,
+            "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+            "tier": "allegro"
+          },
+          {
+            "boundary_at_ms": 1794614400000,
+            "established_at_ms": 1794614400000,
+            "established_by": "fusiform",
+            "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 0,
+              "period": "month"
+            },
+            "provider_id": "ollama-cloud",
+            "quota_value": {
+              "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+              "review_by_ms": 1799798400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1799798400000,
+            "source_ref": "https://ollama.com/blog/transparent-pricing",
+            "tier": "free"
+          }
+        ],
+        "how_to_add_a_row": "Open the source_ref, read the number, and record what the page says. If the page does not publish the number for that tier, the row is a refusal with why — never the figure you remember. The establisher is whoever looked, and the date is when they looked, both from the first row rather than retrofitted. WHEN A REFUSAL BECOMES A PRICE, KEEP WHAT THE REFUSAL RULED OUT. A refusal cell does two jobs that age differently: 'we could not source this', which goes stale the moment the row lands, and 'here is what sourcing it cost and which surfaces did not have it', which never does. Replacing the note with a bare price discards the second, and the next reader who wonders why the row is not sourced from the vendor re-runs every search that produced it. The store keeps both eras by construction; this file is what a human reads, so the ruled-out record has to be carried forward by hand.",
+        "quota_value_note": "quota_value is list-price USD of usage per USD of subscription capacity consumed. It comes only from a dated astrocyte measurement or a figure the operator states, never an estimate made here. Absence is unknown, not zero; not_established records why nobody has established a figure. Measured values are reviewed after 30 days.",
+        "review_interval_note": "review_by is a ceiling on how long a wrong value may circulate, NOT a sampling rate. Nothing reveals a plan reprice: every other fact in this store has a fetch that would eventually contradict a stale value, and this one has the review and nothing else. The damage is retroactive, because every window in the stale period was priced against the wrong number. Quarterly, and the derivation travels with the number because the first person to find the review tedious will reason from frequency and be right about the frequency.",
+        "schema": "plan-prices/v1",
+        "service_tiers_note": "service_tiers curates plan entitlements and exact usage rates relative to implicit Standard, not model availability. Absent means unknown, never no tiers. Fast and ultrafast match model mode-rate suffixes; which models offer them stays on model rows. Review after 30 days because Pro 500 and these figures are recent.",
+        "tier_vocabulary": "The tier is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI's Pro 100, Pro 200 and Pro 500 are pro_100, pro_200 and pro_500 here. A consumer holding an API string must map it to a tier itself, with knowledge of the account.",
+        "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which.",
+        "when_a_row_should_exist": "COVERAGE HERE IS DEMAND-DRIVEN, NOT COMPLETENESS-DRIVEN. This catalog carries 12+ subscription planes (alibaba-coding-plan, kimi-code-plan-global, minimax-coding-plan and the rest) and this file prices two providers. That gap is correct until someone names a plane they hold. EVERY ROW COSTS A REVIEW, and the review date is this plane's only liveness signal — so rows nobody reads do not merely sit idle, they dilute the gate. A reviewer facing twelve overdue rows for planes no one subscribes to learns to clear them in a batch, and the one row that mattered clears with them. Minting a row for an unheld plane also asserts more than it looks: that the figure was sourced, is current, and will be re-checked. Absence asserts nothing and costs nothing. So the trigger is a named consumer with a named plane, not a sweep of what exists upstream.",
+        "why_this_basis": "US list price, MONTHLY-BILLED basis. Recorded rather than assumed, and the basis is chosen for its FAILURE DIRECTION rather than for consistency: a higher denominator produces a lower multiplier, so recording the monthly-billed price makes a subscription look WORSE than it is for an annual subscriber. Every other known residual in the consuming calculation biases toward 'keep paying', so the one term that errs pessimistic is the one pushing back. Do not 'correct' this to the annual figure: it would remove the only conservative term. anthropic/pro is $17 billed annually against $20 monthly, a 15% spread, and that difference is deliberately not modelled here — an operator on an annual term or a grandfathered rate overrides this plane on their own credential record, which is where a fact about one account belongs. WEB-SUBSCRIPTION prices, additionally: the Max help centre states 'these prices are for web subscriptions only. Mobile pricing may vary depending on your app platform.' An operator who subscribed through an app store may pay an app-store markup this plane cannot see, which is a third basis axis beyond country and billing term. Same remedy as the others — the credential override carries what one account actually pays.",
+        "why_tier_vocabulary": "The tier column is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI now publishes Pro 100, Pro 200 and Pro 500; Pro 5x/pro_5x and Pro 20x/pro_20x were the earlier names. A consumer holding an API string must map it to a tier name itself, with knowledge of the account — the same shape as mapping a quota source's provider naming onto models.dev slugs. Keying this plane on API strings would make one source_ref cover two claims of different strength: the page establishes what a tier costs, and nothing published establishes which tier an API string names. The renamed keys are not aliases: removing the old rows makes the file-diff mechanism tombstone them."
+      },
+      "first_release": 58
+    },
+    {
+      "document": {
+        "cells": [
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "Anthropic renamed this plan Ultra on 2026-10-30. The Ultra article says 'The Max 20x plan is now called the Ultra plan. Existing Max 20x subscribers move to Ultra automatically, with no price change' and 'The Ultra plan is available for $200 per month' (read 2026-11-22). The key stays max_20x because it is the plan the vault records, not the display name. Originally sourced as 'Max 20x: $200 per month' from the Max article, read from the page rather than from what everyone knows. This row was a refusal for an hour on the grounds that anthropic.com/pricing does not publish the 20x figure — true of that page, and the wrong conclusion about the fact. Max is monthly-only, so no billing-basis ambiguity applies.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
+              "review_by_ms": 1796774400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan",
+            "tier": "max_20x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "Anthropic renamed this plan Max on 2026-10-30; the article now says 'The Max plan is available for $100 per month' and gives it five times the Pro plan's usage (read 2026-11-22). The key stays max_5x because before the rename 'Max' named both plans. Originally: anthropic.com/pricing publishes only the family floor ('From $100 per month') and never attributes it to a tier, so this row was briefly a refusal. The help centre article stated 'Max 5x: $100 per month' outright. The refusal was evidence about the first page, not about the fact — exhaust a publisher's own surfaces before recording one. Max is monthly-only per the same page, so the plane's monthly-billed convention is a FACT here rather than a choice.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
+            "tier": "max_5x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "The page publishes both bases: $17 per month with annual subscription, $20 if billed monthly. This row records the monthly-billed figure per unit_policy above. boundary_at_ms is the date this price was READ, not a vendor effective date — Anthropic publishes no effective dates, so the honest claim is the earliest instant fusiform can defend, which is the reading.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Pro account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://www.anthropic.com/pricing",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "Kept as a row rather than dropped because a consumer holding an API string queries THIS key, and an absent key answers with no_coverage — which sends a reader looking for a curation gap that does not exist. A refusal that POINTS costs one line and saves a search.",
+            "price": null,
+            "provider_id": "openai",
+            "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 20x to Pro 200 ($200/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_20x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price. An API plan string still does not establish an account's tier; that unpublished join belongs to whoever holds the account.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "as_of_ms": 1793491200000,
+              "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Codex weekly ('primary') window, two Pro 200 accounts pooled; the Pro 100 account is measured separately and is not included. Daily rows 2026-10-27..11-01, each covering the trailing 7 days: the six days that pass astrocyte's routing-eligibility checks. Rows from 11-02 on are excluded, because both quota counters sat at 100% for 36-69% of the time, and a saturated counter hides real usage. Reads 1-2% high, because usage between the last reading and a reset is lost.",
+              "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+              "high": {
+                "exponent": 1,
+                "units": 220
+              },
+              "low": {
+                "exponent": 1,
+                "units": 215
+              },
+              "review_by_ms": 1796083200000,
+              "source_ref": "astrocyte daily multiplier rows marked routing_eligible, read 2026-11-09",
+              "state": "measured",
+              "token_mix": "Agentic coding, 95.3-95.9% cache read, 3.5-4.3% input, 0.5-0.6% output including reasoning."
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 200 | $200 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_200"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 5x to Pro 100 ($100/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_5x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 100 | $100 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_100"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes Pro 500 at $500/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 50000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Pro 500 account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 500 | $500 | Included' (Ultrafast). https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.' 'Ultrafast mode bills purchased credits and Enterprise pay-as-you-go usage at 6x the Standard rate. Ultrafast uses included subscription limits at 8x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                },
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 6
+                  },
+                  "included_usage_rate": {
+                    "exponent": 0,
+                    "units": 8
+                  },
+                  "tier": "ultrafast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_500"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes ChatGPT Plus at $20/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Plus account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
+            "tier": "plus"
+          },
+          {
+            "boundary_at_ms": 1791849600000,
+            "established_at_ms": 1791849600000,
+            "established_by": "fusiform",
+            "note": "'Power Usage $50.00/month', read 2026-10-13 from Meta's Muse Code product page. The help page https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription lists the same four plans and prices: Everyday Usage $5, High Usage $15, Power Usage $50, Maximum Usage $200. Only Power Usage is curated, because it is the tier the operator holds (insula reads its quota as 'Muse Code Power Usage'); it is also the lowest tier that includes Muse Wonder Full. The pages show '$' with no currency code and offer monthly billing only, so USD and month follow the US web listing this plane prices. Meta says benefits and availability may vary by region.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 5000,
+              "period": "month"
+            },
+            "provider_id": "meta",
+            "quota_value": {
+              "refusal_reason": "No Muse Code account is measured yet; the operator's login is new and astrocyte has no Meta readings. The operator can state a figure.",
+              "review_by_ms": 1797033600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797033600000,
+            "source_ref": "https://dev.meta.ai/products/muse-code",
+            "tier": "power_usage"
+          },
+          {
+            "boundary_at_ms": 1792627200000,
+            "established_at_ms": 1792627200000,
+            "established_by": "fusiform",
+            "note": "'Go $10 per month', read 2026-10-22 from https://opencode.ai/go, which also says 'OpenCode Go is a low cost $10/month subscription.' The docs at the source_ref list 'Go | $10/month' and 'Go Plus | $40/month'. Only Go is curated, because it is the tier the operator holds. The pages show '$' with no currency code and list monthly plans only, so USD and month follow the US web listing this plane prices. Usage is metered as per-model monthly dollar limits valued at the listed token prices (see the opencode-go apikey billing plane); those limits are quota, not price, and are not a quota_value measurement.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 1000,
+              "period": "month"
+            },
+            "provider_id": "opencode-go",
+            "quota_value": {
+              "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+              "review_by_ms": 1797811200000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797811200000,
+            "source_ref": "https://opencode.ai/v2/docs/console/go/",
+            "tier": "go"
+          },
+          {
+            "boundary_at_ms": 1792886400000,
+            "established_at_ms": 1792886400000,
+            "established_by": "fusiform",
+            "note": "'Google AI Ultra 5x $99.99/month', read 2026-10-25 from Google One's plan comparison, which lists AI Plus $4.99, AI Pro $19.99, AI Ultra 5x $99.99 and AI Ultra 20x $199.99. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) says 'We're launching a $100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18, so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9999,
+              "period": "month"
+            },
+            "provider_id": "google",
+            "quota_value": {
+              "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+              "review_by_ms": 1798070400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798070400000,
+            "source_ref": "https://one.google.com/about/google-ai-plans/",
+            "tier": "ultra_5x"
+          },
+          {
+            "boundary_at_ms": 1793145600000,
+            "established_at_ms": 1793145600000,
+            "established_by": "fusiform",
+            "note": "'Allegro: $99/month', from Kimi's own K2.7 Code pricing page, whose row reads 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. Read 2026-10-28 from an indexed copy: the live page now renders only the renamed tiers (Go, Plus, Pro, Max, Ultra). Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing) lists Andante, Moderato, Allegretto and Allegro as legacy plans and gives no current Allegro price. Allegro is curated because it is the tier the operator holds (the operator's statement, 2026-10-28). A legacy plan keeps the price it was sold at, so this is the price the account pays unless the operator states otherwise. Only a monthly price is published for Allegro.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9900,
+              "period": "month"
+            },
+            "provider_id": "kimi-code-plan-global",
+            "quota_value": {
+              "refusal_reason": "No Kimi Code account is measured yet; astrocyte has no Kimi readings. The operator can state a figure.",
+              "review_by_ms": 1798329600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798329600000,
+            "service_tiers": {
+              "established_at_ms": 1794700800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1799884800000,
+              "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'identical model capabilities' and 'approximately 2–3× speed, 2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+              "state": "established",
+              "tiers": [
+                {
+                  "included_usage_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+            "tier": "allegro"
+          },
+          {
+            "boundary_at_ms": 1794614400000,
+            "established_at_ms": 1794614400000,
+            "established_by": "fusiform",
+            "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 0,
+              "period": "month"
+            },
+            "provider_id": "ollama-cloud",
+            "quota_value": {
+              "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+              "review_by_ms": 1799798400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1799798400000,
+            "source_ref": "https://ollama.com/blog/transparent-pricing",
+            "tier": "free"
+          }
+        ],
+        "how_to_add_a_row": "Open the source_ref, read the number, and record what the page says. If the page does not publish the number for that tier, the row is a refusal with why — never the figure you remember. The establisher is whoever looked, and the date is when they looked, both from the first row rather than retrofitted. WHEN A REFUSAL BECOMES A PRICE, KEEP WHAT THE REFUSAL RULED OUT. A refusal cell does two jobs that age differently: 'we could not source this', which goes stale the moment the row lands, and 'here is what sourcing it cost and which surfaces did not have it', which never does. Replacing the note with a bare price discards the second, and the next reader who wonders why the row is not sourced from the vendor re-runs every search that produced it. The store keeps both eras by construction; this file is what a human reads, so the ruled-out record has to be carried forward by hand.",
+        "quota_value_note": "quota_value is list-price USD of usage per USD of subscription capacity consumed. It comes only from a dated astrocyte measurement or a figure the operator states, never an estimate made here. Absence is unknown, not zero; not_established records why nobody has established a figure. Measured values are reviewed after 30 days.",
+        "review_interval_note": "review_by is a ceiling on how long a wrong value may circulate, NOT a sampling rate. Nothing reveals a plan reprice: every other fact in this store has a fetch that would eventually contradict a stale value, and this one has the review and nothing else. The damage is retroactive, because every window in the stale period was priced against the wrong number. Quarterly, and the derivation travels with the number because the first person to find the review tedious will reason from frequency and be right about the frequency.",
+        "schema": "plan-prices/v1",
+        "service_tiers_note": "service_tiers curates plan entitlements and exact usage rates relative to implicit Standard, not model availability. Absent means unknown, never no tiers. Fast and ultrafast match model mode-rate suffixes; which models offer them stays on model rows. Review after 30 days because Pro 500 and these figures are recent.",
+        "tier_vocabulary": "The tier is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI's Pro 100, Pro 200 and Pro 500 are pro_100, pro_200 and pro_500 here. A consumer holding an API string must map it to a tier itself, with knowledge of the account.",
+        "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which.",
+        "when_a_row_should_exist": "COVERAGE HERE IS DEMAND-DRIVEN, NOT COMPLETENESS-DRIVEN. This catalog carries 12+ subscription planes (alibaba-coding-plan, kimi-code-plan-global, minimax-coding-plan and the rest) and this file prices two providers. That gap is correct until someone names a plane they hold. EVERY ROW COSTS A REVIEW, and the review date is this plane's only liveness signal — so rows nobody reads do not merely sit idle, they dilute the gate. A reviewer facing twelve overdue rows for planes no one subscribes to learns to clear them in a batch, and the one row that mattered clears with them. Minting a row for an unheld plane also asserts more than it looks: that the figure was sourced, is current, and will be re-checked. Absence asserts nothing and costs nothing. So the trigger is a named consumer with a named plane, not a sweep of what exists upstream.",
+        "why_this_basis": "US list price, MONTHLY-BILLED basis. Recorded rather than assumed, and the basis is chosen for its FAILURE DIRECTION rather than for consistency: a higher denominator produces a lower multiplier, so recording the monthly-billed price makes a subscription look WORSE than it is for an annual subscriber. Every other known residual in the consuming calculation biases toward 'keep paying', so the one term that errs pessimistic is the one pushing back. Do not 'correct' this to the annual figure: it would remove the only conservative term. anthropic/pro is $17 billed annually against $20 monthly, a 15% spread, and that difference is deliberately not modelled here — an operator on an annual term or a grandfathered rate overrides this plane on their own credential record, which is where a fact about one account belongs. WEB-SUBSCRIPTION prices, additionally: the Max help centre states 'these prices are for web subscriptions only. Mobile pricing may vary depending on your app platform.' An operator who subscribed through an app store may pay an app-store markup this plane cannot see, which is a third basis axis beyond country and billing term. Same remedy as the others — the credential override carries what one account actually pays.",
+        "why_tier_vocabulary": "The tier column is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI now publishes Pro 100, Pro 200 and Pro 500; Pro 5x/pro_5x and Pro 20x/pro_20x were the earlier names. A consumer holding an API string must map it to a tier name itself, with knowledge of the account — the same shape as mapping a quota source's provider naming onto models.dev slugs. Keying this plane on API strings would make one source_ref cover two claims of different strength: the page establishes what a tier costs, and nothing published establishes which tier an API string names. The renamed keys are not aliases: removing the old rows makes the file-diff mechanism tombstone them."
+      },
+      "first_release": 100
+    },
+    {
+      "document": {
+        "cells": [
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "Anthropic renamed this plan Ultra on 2026-10-30. The Ultra article says 'The Max 20x plan is now called the Ultra plan. Existing Max 20x subscribers move to Ultra automatically, with no price change' and 'The Ultra plan is available for $200 per month' (read 2026-11-22). The key stays max_20x because it is the plan the vault records, not the display name. Originally sourced as 'Max 20x: $200 per month' from the Max article, read from the page rather than from what everyone knows. This row was a refusal for an hour on the grounds that anthropic.com/pricing does not publish the 20x figure — true of that page, and the wrong conclusion about the fact. Max is monthly-only, so no billing-basis ambiguity applies.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
+              "review_by_ms": 1796774400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan",
+            "tier": "max_20x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "Anthropic renamed this plan Max on 2026-10-30; the article now says 'The Max plan is available for $100 per month' and gives it five times the Pro plan's usage (read 2026-11-22). The key stays max_5x because before the rename 'Max' named both plans. Originally: anthropic.com/pricing publishes only the family floor ('From $100 per month') and never attributes it to a tier, so this row was briefly a refusal. The help centre article stated 'Max 5x: $100 per month' outright. The refusal was evidence about the first page, not about the fact — exhaust a publisher's own surfaces before recording one. Max is monthly-only per the same page, so the plane's monthly-billed convention is a FACT here rather than a choice.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
+            "tier": "max_5x"
+          },
+          {
+            "boundary_at_ms": 1789689600000,
+            "established_at_ms": 1789776000000,
+            "established_by": "fusiform",
+            "note": "The page publishes both bases: $17 per month with annual subscription, $20 if billed monthly. This row records the monthly-billed figure per unit_policy above. boundary_at_ms is the date this price was READ, not a vendor effective date — Anthropic publishes no effective dates, so the honest claim is the earliest instant fusiform can defend, which is the reading.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "anthropic",
+            "quota_value": {
+              "refusal_reason": "No Pro account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://www.anthropic.com/pricing",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "Kept as a row rather than dropped because a consumer holding an API string queries THIS key, and an absent key answers with no_coverage — which sends a reader looking for a curation gap that does not exist. A refusal that POINTS costs one line and saves a search.",
+            "price": null,
+            "provider_id": "openai",
+            "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
+            "review_by_ms": 1797552000000,
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 20x to Pro 200 ($200/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_20x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price. An API plan string still does not establish an account's tier; that unpublished join belongs to whoever holds the account.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 20000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "as_of_ms": 1793491200000,
+              "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Codex weekly ('primary') window, two Pro 200 accounts pooled; the Pro 100 account is measured separately and is not included. Daily rows 2026-10-27..11-01, each covering the trailing 7 days: the six days that pass astrocyte's routing-eligibility checks. Rows from 11-02 on are excluded, because both quota counters sat at 100% for 36-69% of the time, and a saturated counter hides real usage. Reads 1-2% high, because usage between the last reading and a reset is lost.",
+              "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+              "high": {
+                "exponent": 1,
+                "units": 220
+              },
+              "low": {
+                "exponent": 1,
+                "units": 215
+              },
+              "review_by_ms": 1796083200000,
+              "source_ref": "astrocyte daily multiplier rows marked routing_eligible, read 2026-11-09",
+              "state": "measured",
+              "token_mix": "Agentic coding, 95.3-95.9% cache read, 3.5-4.3% input, 0.5-0.6% output including reasoning."
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 200 | $200 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_200"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "The vendor renamed Pro 5x to Pro 100 ($100/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_5x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 10000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 100 | $100 | Not included' (Ultrafast); 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_100"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes Pro 500 at $500/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 50000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Pro 500 account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Pro 500 | $500 | Included' (Ultrafast). https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.' 'Ultrafast mode bills purchased credits and Enterprise pay-as-you-go usage at 6x the Standard rate. Ultrafast uses included subscription limits at 8x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                },
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 6
+                  },
+                  "included_usage_rate": {
+                    "exponent": 0,
+                    "units": 8
+                  },
+                  "tier": "ultrafast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+            "tier": "pro_500"
+          },
+          {
+            "boundary_at_ms": 1791504000000,
+            "established_at_ms": 1791504000000,
+            "established_by": "fusiform",
+            "note": "OpenAI publishes ChatGPT Plus at $20/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 2000,
+              "period": "month"
+            },
+            "provider_id": "openai",
+            "quota_value": {
+              "refusal_reason": "No Plus account is measured.",
+              "review_by_ms": 1797552000000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797552000000,
+            "service_tiers": {
+              "established_at_ms": 1793404800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1795996800000,
+              "source_ref": "https://developers.openai.com/codex/pricing: 'Fast mode' is 'Available' for ChatGPT Plus and ChatGPT Pro; 'Ultrafast (Pro $500 and eligible Enterprise/Edu plans)'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Ultrafast is available only on Pro 500.' https://developers.openai.com/codex/agent-configuration/speed: 'For supported models, Fast mode uses included subscription limits at 2.5x the Standard rate. Purchased credits and Enterprise pay-as-you-go usage are billed at 2x the Standard rate.'",
+              "state": "established",
+              "tiers": [
+                {
+                  "credit_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "included_usage_rate": {
+                    "exponent": 1,
+                    "units": 25
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
+            "tier": "plus"
+          },
+          {
+            "boundary_at_ms": 1791849600000,
+            "established_at_ms": 1791849600000,
+            "established_by": "fusiform",
+            "note": "'Power Usage $50.00/month', read 2026-10-13 from Meta's Muse Code product page. The help page https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription lists the same four plans and prices: Everyday Usage $5, High Usage $15, Power Usage $50, Maximum Usage $200. Only Power Usage is curated, because it is the tier the operator holds (insula reads its quota as 'Muse Code Power Usage'); it is also the lowest tier that includes Muse Wonder Full. The pages show '$' with no currency code and offer monthly billing only, so USD and month follow the US web listing this plane prices. Meta says benefits and availability may vary by region.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 5000,
+              "period": "month"
+            },
+            "provider_id": "meta",
+            "quota_value": {
+              "refusal_reason": "No Muse Code account is measured yet; the operator's login is new and astrocyte has no Meta readings. The operator can state a figure.",
+              "review_by_ms": 1797033600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797033600000,
+            "source_ref": "https://dev.meta.ai/products/muse-code",
+            "tier": "power_usage"
+          },
+          {
+            "boundary_at_ms": 1792627200000,
+            "established_at_ms": 1792627200000,
+            "established_by": "fusiform",
+            "note": "'Go $10 per month', read 2026-10-22 from https://opencode.ai/go, which also says 'OpenCode Go is a low cost $10/month subscription.' The docs at the source_ref list 'Go | $10/month' and 'Go Plus | $40/month'. Only Go is curated, because it is the tier the operator holds. The pages show '$' with no currency code and list monthly plans only, so USD and month follow the US web listing this plane prices. Usage is metered as per-model monthly dollar limits valued at the listed token prices (see the opencode-go apikey billing plane); those limits are quota, not price, and are not a quota_value measurement.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 1000,
+              "period": "month"
+            },
+            "provider_id": "opencode-go",
+            "quota_value": {
+              "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+              "review_by_ms": 1797811200000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1797811200000,
+            "source_ref": "https://opencode.ai/v2/docs/console/go/",
+            "tier": "go"
+          },
+          {
+            "boundary_at_ms": 1792886400000,
+            "established_at_ms": 1792886400000,
+            "established_by": "fusiform",
+            "note": "'Google AI Ultra 5x $99.99/month', read 2026-10-25 from Google One's plan comparison, which lists AI Plus $4.99, AI Pro $19.99, AI Ultra 5x $99.99 and AI Ultra 20x $199.99. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) says 'We're launching a $100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18, so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9999,
+              "period": "month"
+            },
+            "provider_id": "google",
+            "quota_value": {
+              "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+              "review_by_ms": 1798070400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798070400000,
+            "source_ref": "https://one.google.com/about/google-ai-plans/",
+            "tier": "ultra_5x"
+          },
+          {
+            "boundary_at_ms": 1793145600000,
+            "established_at_ms": 1793145600000,
+            "established_by": "fusiform",
+            "note": "'Allegro: $99/month', from Kimi's own K2.7 Code pricing page, whose row reads 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. Read 2026-10-28 from an indexed copy: the live page now renders only the renamed tiers (Go, Plus, Pro, Max, Ultra). Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing) lists Andante, Moderato, Allegretto and Allegro as legacy plans and gives no current Allegro price. Allegro is curated because it is the tier the operator holds (the operator's statement, 2026-10-28). A legacy plan keeps the price it was sold at, so this is the price the account pays unless the operator states otherwise. Only a monthly price is published for Allegro.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 9900,
+              "period": "month"
+            },
+            "provider_id": "kimi-code-plan-global",
+            "quota_value": {
+              "refusal_reason": "No Kimi Code account is measured yet; astrocyte has no Kimi readings. The operator can state a figure.",
+              "review_by_ms": 1798329600000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1798329600000,
+            "service_tiers": {
+              "established_at_ms": 1794700800000,
+              "established_by": "fusiform",
+              "review_by_ms": 1799884800000,
+              "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'identical model capabilities' and 'approximately 2–3× speed, 2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+              "state": "established",
+              "tiers": [
+                {
+                  "included_usage_rate": {
+                    "exponent": 0,
+                    "units": 2
+                  },
+                  "tier": "fast"
+                }
+              ]
+            },
+            "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+            "tier": "allegro"
+          },
+          {
+            "boundary_at_ms": 1794614400000,
+            "established_at_ms": 1794614400000,
+            "established_by": "fusiform",
+            "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 0,
+              "period": "month"
+            },
+            "provider_id": "ollama-cloud",
+            "quota_value": {
+              "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+              "review_by_ms": 1799798400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1799798400000,
+            "source_ref": "https://ollama.com/blog/transparent-pricing",
+            "tier": "free"
+          },
+          {
+            "boundary_at_ms": 1795478400000,
+            "established_at_ms": 1795478400000,
+            "established_by": "fusiform",
+            "note": "'Premium | $30/mo | $300/yr ($25/mo) | 4x', read 2026-11-24 from xAI's X Subscription pricing page (list prices excluding sales tax). The operator holds Premium billed monthly, so the monthly price is curated; the annual option is not. The older SuperGrok plan is also $30/month (grok.com/plans: 'Free trial for 7 days, then $30.00 per month') but is a different plan, so it is not this row. The vault's xAI login reports no plan, so the tier is the operator's statement.",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "minor_units": 3000,
+              "period": "month"
+            },
+            "provider_id": "xai",
+            "quota_value": {
+              "refusal_reason": "No xAI subscription account is measured yet; astrocyte has no Grok readings. The operator can state a figure.",
+              "review_by_ms": 1800662400000,
+              "state": "not_established"
+            },
+            "review_by_ms": 1800662400000,
+            "source_ref": "https://docs.x.ai/x-subscription/pricing",
+            "tier": "premium"
+          }
+        ],
+        "how_to_add_a_row": "Open the source_ref, read the number, and record what the page says. If the page does not publish the number for that tier, the row is a refusal with why — never the figure you remember. The establisher is whoever looked, and the date is when they looked, both from the first row rather than retrofitted. WHEN A REFUSAL BECOMES A PRICE, KEEP WHAT THE REFUSAL RULED OUT. A refusal cell does two jobs that age differently: 'we could not source this', which goes stale the moment the row lands, and 'here is what sourcing it cost and which surfaces did not have it', which never does. Replacing the note with a bare price discards the second, and the next reader who wonders why the row is not sourced from the vendor re-runs every search that produced it. The store keeps both eras by construction; this file is what a human reads, so the ruled-out record has to be carried forward by hand.",
+        "quota_value_note": "quota_value is list-price USD of usage per USD of subscription capacity consumed. It comes only from a dated astrocyte measurement or a figure the operator states, never an estimate made here. Absence is unknown, not zero; not_established records why nobody has established a figure. Measured values are reviewed after 30 days.",
+        "review_interval_note": "review_by is a ceiling on how long a wrong value may circulate, NOT a sampling rate. Nothing reveals a plan reprice: every other fact in this store has a fetch that would eventually contradict a stale value, and this one has the review and nothing else. The damage is retroactive, because every window in the stale period was priced against the wrong number. Quarterly, and the derivation travels with the number because the first person to find the review tedious will reason from frequency and be right about the frequency.",
+        "schema": "plan-prices/v1",
+        "service_tiers_note": "service_tiers curates plan entitlements and exact usage rates relative to implicit Standard, not model availability. Absent means unknown, never no tiers. Fast and ultrafast match model mode-rate suffixes; which models offer them stays on model rows. Review after 30 days because Pro 500 and these figures are recent.",
+        "tier_vocabulary": "The tier is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI's Pro 100, Pro 200 and Pro 500 are pro_100, pro_200 and pro_500 here. A consumer holding an API string must map it to a tier itself, with knowledge of the account.",
+        "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which.",
+        "when_a_row_should_exist": "COVERAGE HERE IS DEMAND-DRIVEN, NOT COMPLETENESS-DRIVEN. This catalog carries 12+ subscription planes (alibaba-coding-plan, kimi-code-plan-global, minimax-coding-plan and the rest) and this file prices two providers. That gap is correct until someone names a plane they hold. EVERY ROW COSTS A REVIEW, and the review date is this plane's only liveness signal — so rows nobody reads do not merely sit idle, they dilute the gate. A reviewer facing twelve overdue rows for planes no one subscribes to learns to clear them in a batch, and the one row that mattered clears with them. Minting a row for an unheld plane also asserts more than it looks: that the figure was sourced, is current, and will be re-checked. Absence asserts nothing and costs nothing. So the trigger is a named consumer with a named plane, not a sweep of what exists upstream.",
+        "why_this_basis": "US list price, MONTHLY-BILLED basis. Recorded rather than assumed, and the basis is chosen for its FAILURE DIRECTION rather than for consistency: a higher denominator produces a lower multiplier, so recording the monthly-billed price makes a subscription look WORSE than it is for an annual subscriber. Every other known residual in the consuming calculation biases toward 'keep paying', so the one term that errs pessimistic is the one pushing back. Do not 'correct' this to the annual figure: it would remove the only conservative term. anthropic/pro is $17 billed annually against $20 monthly, a 15% spread, and that difference is deliberately not modelled here — an operator on an annual term or a grandfathered rate overrides this plane on their own credential record, which is where a fact about one account belongs. WEB-SUBSCRIPTION prices, additionally: the Max help centre states 'these prices are for web subscriptions only. Mobile pricing may vary depending on your app platform.' An operator who subscribed through an app store may pay an app-store markup this plane cannot see, which is a third basis axis beyond country and billing term. Same remedy as the others — the credential override carries what one account actually pays.",
+        "why_tier_vocabulary": "The tier column is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI now publishes Pro 100, Pro 200 and Pro 500; Pro 5x/pro_5x and Pro 20x/pro_20x were the earlier names. A consumer holding an API string must map it to a tier name itself, with knowledge of the account — the same shape as mapping a quota source's provider naming onto models.dev slugs. Keying this plane on API strings would make one source_ref cover two claims of different strength: the page establishes what a tier costs, and nothing published establishes which tier an API string names. The renamed keys are not aliases: removing the old rows makes the file-diff mechanism tombstone them."
+      },
+      "first_release": 114
+    }
+  ],
+  "through_release": 305
+}

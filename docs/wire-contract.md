@@ -1368,7 +1368,7 @@ claim, not the publication time of a metadata-only revision. A dated read uses
 only metadata revisions in force at the requested instant. See
 [`plan-prices.md`](plan-prices.md) for the complete row contract.
 
-Each priced row may carry `service_tiers`, independent of `quota_value`:
+Each priced row may carry plan-wide `service_tiers`, independent of `quota_value`:
 
 - Absent means unknown (never curated), **not** that the plan has no tiers.
 - `state: "established"` carries `tiers`, `source_ref`, `established_by`,
@@ -1385,9 +1385,21 @@ Each priced row may carry `service_tiers`, independent of `quota_value`:
 - `state: "not_established"` instead carries `refusal_reason` and `review_by_ms`.
 
 Standard is implicit and never listed. Tier names match model rows'
-`rate.<dim>.mode.<name>` suffixes; which models offer a tier stays on those
-rows, not here. Plan entitlements are resolved from the plan eras in force at the requested instant. Their own
-review dates can expire independently of the price.
+`rate.<dim>.mode.<name>` suffixes. Plan entitlements come from the plan eras in
+force at the requested instant and have independent review dates. Starting with
+`fusiform-protocol` 0.90, `ServiceTierWire` and both known `ServiceTiersWire`
+states ignore unknown members; the state and mode vocabularies remain closed.
+
+The optional top-level `service_tier_models` array carries exceptions without
+changing any plan row. Each entry has `provider_id`, the plan key `tier`,
+`mode` (`fast` or `ultrafast`), nonempty `models` (provider-qualified catalog ids),
+`included_usage_rate`, optional `credit_rate`, `source_ref`, a first-party
+`quote`, `established_at_ms` and `review_by_ms`. For a named model the entry
+both grants the mode and replaces the plan-wide rates; unnamed models keep
+any plan-wide rates. Absence means unknown, never zero or unavailable. The
+`provider_id` filter applies, and the list is omitted if no entries apply at
+`resolved_at_ms`. Older readers that ignore unknown top-level members still
+receive the unchanged `service_tiers` structure.
 
 Each priced row may also carry `concurrency`, a simultaneous-request cap for
 the subscription account, not a requests-per-time rate. **Absent means unknown,

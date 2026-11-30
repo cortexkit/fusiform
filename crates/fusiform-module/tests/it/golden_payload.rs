@@ -495,6 +495,10 @@ fn render_all() -> String {
     ordinary
         .as_object_mut()
         .unwrap()
+        .extend(render_plan_model_speed_tiers());
+    ordinary
+        .as_object_mut()
+        .unwrap()
         .extend(render_quality_tools());
     ordinary
         .as_object_mut()
@@ -1925,6 +1929,166 @@ fn render_plan_quota_pools() -> serde_json::Map<String, serde_json::Value> {
     .collect()
 }
 
+const MODEL_TIERS_CURRENT: &str = "plan.prices — current model speed tiers";
+const MODEL_TIERS_BEFORE: &str = "plan.prices — before model speed tiers";
+const MODEL_TIERS_PRO_200: &str = "plan.prices — Pro 200 Sol Ultrafast";
+const MODEL_TIERS_BOUNDARY: i64 = 1_795_996_800_000;
+
+fn render_plan_model_speed_tiers() -> serde_json::Map<String, serde_json::Value> {
+    let (store, _dir) = store();
+    let doc = serde_json::from_str(include_str!("../../data/plan-prices.json")).unwrap();
+    fusiform_module::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([("plan-prices".into(), doc)]),
+        MODEL_TIERS_BOUNDARY,
+    )
+    .unwrap();
+    [
+        (MODEL_TIERS_CURRENT, None),
+        (MODEL_TIERS_BEFORE, Some(MODEL_TIERS_BOUNDARY - 1)),
+        (MODEL_TIERS_PRO_200, Some(MODEL_TIERS_BOUNDARY)),
+    ]
+    .into_iter()
+    .map(|(label, at_ms)| {
+        let mut args = json!({"provider_id":"openai"});
+        if let Some(at_ms) = at_ms {
+            args["at_ms"] = json!(at_ms);
+        }
+        let request = json!({"name":"plan.prices","arguments":args});
+        let mut response = serde_json::to_value(
+            serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap(),
+        )
+        .unwrap();
+        if at_ms.is_none() {
+            response["resolved_at_ms"] = json!(NOW_PLACEHOLDER);
+        }
+        (
+            label.to_owned(),
+            json!({"request":request,"response":response}),
+        )
+    })
+    .collect()
+}
+
+#[test]
+fn plan_model_speed_tiers_are_served_at_their_effective_date() {
+    let cases = render_plan_model_speed_tiers();
+    let current = &cases[MODEL_TIERS_CURRENT]["response"];
+    let entries = current["service_tier_models"]
+        .as_array()
+        .expect("the current reply serves model speed tiers at the top level");
+    assert_eq!(entries.len(), 6);
+    for tier in ["plus", "pro_100", "pro_200", "pro_500"] {
+        let fast = entries
+            .iter()
+            .find(|row| row["tier"] == tier && row["mode"] == "fast")
+            .unwrap();
+        assert_eq!(
+            fast["models"],
+            json!(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"])
+        );
+        assert_eq!(fast["included_usage_rate"], json!({"units":2,"exponent":0}));
+        assert_eq!(fast["credit_rate"], json!({"units":2,"exponent":0}));
+    }
+    assert!(cases[MODEL_TIERS_BEFORE]["response"]
+        .get("service_tier_models")
+        .is_none());
+    let pro_200 = &cases[MODEL_TIERS_PRO_200]["response"];
+    let entries = pro_200["service_tier_models"].as_array().unwrap();
+    let ultrafast = entries
+        .iter()
+        .find(|row| row["tier"] == "pro_200" && row["mode"] == "ultrafast")
+        .unwrap();
+    assert_eq!(ultrafast["tier"], "pro_200");
+    assert_eq!(ultrafast["models"], json!(["openai/gpt-6.2-sol"]));
+    assert_eq!(
+        ultrafast["included_usage_rate"],
+        json!({"units":6,"exponent":0})
+    );
+    assert_eq!(ultrafast["credit_rate"], json!({"units":3,"exponent":0}));
+    assert_eq!(ultrafast["review_by_ms"], 1_803_801_600_000i64);
+    let pro_500 = entries
+        .iter()
+        .find(|row| row["tier"] == "pro_500" && row["mode"] == "ultrafast")
+        .unwrap();
+    assert_eq!(
+        pro_500["models"],
+        json!(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"])
+    );
+    assert_eq!(pro_500["credit_rate"], ultrafast["credit_rate"]);
+    assert_eq!(
+        pro_500["included_usage_rate"],
+        ultrafast["included_usage_rate"]
+    );
+    let plan = pro_200["prices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["tier"] == "pro_200")
+        .unwrap();
+    assert!(!plan["service_tiers"]["tiers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["tier"] == "ultrafast"));
+}
+
+#[test]
+fn plan_model_speed_tier_goldens_decode_with_new_and_old_protocols() {
+    // The old top-level response and price row ignored unknown fields. Copy
+    // their speed-tier projection, including both nested strict decoders.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct OldResponse {
+        prices: Vec<OldPrice>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct OldPrice {
+        service_tiers: Option<OldServiceTiers>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+    enum OldServiceTiers {
+        Established {
+            tiers: Vec<OldServiceTier>,
+            source_ref: String,
+            established_by: String,
+            established_at_ms: i64,
+            review_by_ms: i64,
+        },
+        NotEstablished {
+            refusal_reason: String,
+            review_by_ms: i64,
+        },
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct OldServiceTier {
+        tier: fusiform_protocol::ServiceTier,
+        included_usage_rate: fusiform_protocol::QuotaDecimal,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credit_rate: Option<fusiform_protocol::QuotaDecimal>,
+    }
+
+    let golden: serde_json::Value = serde_json::from_str(GOLDEN).unwrap();
+    for label in [MODEL_TIERS_CURRENT, MODEL_TIERS_BEFORE, MODEL_TIERS_PRO_200] {
+        let wire = &golden[label]["response"];
+        let new: fusiform_protocol::PlanPricesResponse =
+            serde_json::from_value(wire.clone()).unwrap();
+        let old: OldResponse = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(
+            new.service_tier_models.is_empty(),
+            label == MODEL_TIERS_BEFORE
+        );
+        assert_eq!(old.prices.len(), new.prices.len());
+        for (old, new) in old.prices.iter().zip(new.prices) {
+            assert_eq!(
+                serde_json::to_value(&old.service_tiers).unwrap(),
+                serde_json::to_value(&new.service_tiers).unwrap()
+            );
+        }
+    }
+}
+
 fn render_paged() -> serde_json::Value {
     let (store, _dir) = store();
     // The second provider cannot fit with the first. Its large family value
@@ -2077,6 +2241,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
     let media_quality = render_media_quality();
     let login_methods = render_login_methods();
     let plan_quota_pools = render_plan_quota_pools();
+    let plan_model_speed_tiers = render_plan_model_speed_tiers();
     let served_history = super::served_history::golden_cases();
     let speed_twins = render_speed_twins();
     let plain_speed_twins = speed_twins
@@ -2102,6 +2267,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + media_quality.len()
                 + plain_login_cases
                 + plan_quota_pools.len()
+                + plan_model_speed_tiers.len()
                 + render_cache_lifetimes().len()
                 + served_history.len()
                 + render_attachment_limits().len()
@@ -2127,6 +2293,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         ),
         (render(), cases().len()),
         (serde_json::to_string(&plan_quota_pools).unwrap(), 2),
+        (serde_json::to_string(&plan_model_speed_tiers).unwrap(), 3),
         (
             serde_json::json!({"search_engines":render_search_engines()}).to_string(),
             1,
@@ -3570,6 +3737,7 @@ fn every_read_response_field_reaches_the_fixture() {
             "PlanPricesResponse",
             "PlanPriceWire",
             "QuotaPoolWire",
+            "ServiceTierModelWire",
             "ConcurrencyWire",
         ],
     );

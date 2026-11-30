@@ -1,6 +1,7 @@
 use fusiform_release::{
-    state_hash, upstream_state_hash, validate_judgments, validate_received, validate_upstream_key,
-    verify_envelope, ChangeOp, ProviderFacts, Release, ReleaseEnvelope, Snapshot, State, Upstream,
+    state_hash, upstream_state_hash, validate_judgments, validate_plan_model_membership,
+    validate_received, validate_upstream_key, verify_envelope, ChangeOp, ProviderFacts, Release,
+    ReleaseEnvelope, Snapshot, State, Upstream,
 };
 
 use super::{step, ReleaseKeys};
@@ -69,8 +70,12 @@ impl Verified {
             };
             apply_ops(&mut self.state.upstream, &release.change.upstream)?;
             check_state(&release.envelope, &self.state)?;
-            if previous_curation.is_some() {
+            if let Some(previous) = &previous_curation {
                 validate_curation(&self.state)?;
+                let documents = &self.state.curation_set.vendor_facts;
+                if documents.get("plan-prices") != previous.vendor_facts.get("plan-prices") {
+                    validate_plan_models(&self.state)?;
+                }
             }
             self.envelope = release.envelope.clone();
             Ok(previous_curation)
@@ -89,6 +94,7 @@ impl Verified {
         check_state(&envelope, &state)?;
         if curation_changed {
             validate_curation(&state)?;
+            validate_plan_models(&state)?;
         }
         Ok(Self { envelope, state })
     }
@@ -97,6 +103,15 @@ impl Verified {
 fn validate_curation(state: &State) -> Result<(), String> {
     validate_judgments(&state.curation_set)?;
     validate_received(&state.curation_set.vendor_facts)
+}
+
+fn validate_plan_models(state: &State) -> Result<(), String> {
+    validate_plan_model_membership(&state.curation_set.vendor_facts, |provider, model| {
+        state
+            .upstream
+            .get(provider)
+            .is_some_and(|row| row.models.contains_key(model))
+    })
 }
 
 fn verify_change(

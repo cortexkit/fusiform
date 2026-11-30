@@ -14,6 +14,8 @@ pub struct PlanPrice {
     /// Speed tiers the plan includes, served on its `plan.prices` row and not
     /// part of the stored price claim.
     pub service_tiers: Option<fusiform_protocol::ServiceTiersWire>,
+    /// Model-specific speed tiers share this plan's dated claim.
+    pub model_service_tiers: Vec<ModelServiceTier>,
     /// Concurrent-request limits, served on the plan's `plan.prices` row and
     /// not part of the stored price claim.
     pub concurrency: Option<fusiform_protocol::ConcurrencyWire>,
@@ -28,6 +30,48 @@ pub struct PlanPrice {
     pub established_at_ms: i64,
     pub review_by_ms: i64,
     pub source_ref: String,
+}
+
+/// A model group inherits its provider and plan key from the containing cell.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelServiceTier {
+    pub mode: ServiceTier,
+    pub models: Vec<String>,
+    pub included_usage_rate: QuotaDecimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_rate: Option<QuotaDecimal>,
+    pub source_ref: String,
+    pub quote: String,
+    pub established_at_ms: i64,
+    pub review_by_ms: i64,
+}
+
+impl ModelServiceTier {
+    pub fn into_wire(self, provider_id: String, tier: String) -> ServiceTierModelWire {
+        let Self {
+            mode,
+            models,
+            included_usage_rate,
+            credit_rate,
+            source_ref,
+            quote,
+            established_at_ms,
+            review_by_ms,
+        } = self;
+        ServiceTierModelWire {
+            provider_id,
+            tier,
+            mode,
+            models,
+            included_usage_rate,
+            credit_rate,
+            source_ref,
+            quote,
+            established_at_ms,
+            review_by_ms,
+        }
+    }
 }
 
 /// A subscription price in minor units, matching the catalog's money shape.
@@ -185,6 +229,22 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
             },
         };
 
+        let model_service_tiers = match cell.get("model_service_tiers") {
+            None => Vec::new(),
+            Some(value) => match serde_json::from_value::<Vec<ModelServiceTier>>(value.clone())
+                .map_err(|error| error.to_string())
+                .and_then(|entries| {
+                    validate_model_service_tiers(&entries, provider_id, tier, price.is_some())?;
+                    Ok(entries)
+                }) {
+                Ok(entries) => entries,
+                Err(reason) => {
+                    rejects.push(at(&format!("model_service_tiers: {reason}")));
+                    continue;
+                }
+            },
+        };
+
         // A malformed cap must not erase an independently sourced price.
         let concurrency = match cell.get("concurrency") {
             None => None,
@@ -203,6 +263,7 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
             price,
             quota_value,
             service_tiers,
+            model_service_tiers,
             concurrency,
             refusal_reason: refusal.map(str::to_string),
             boundary_at_ms,
@@ -214,6 +275,79 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
     }
 
     (rows, rejects)
+}
+
+/// Validate one model speed-tier list, including when it is read back from
+/// the stored plan era.
+pub fn validate_model_service_tiers(
+    entries: &[ModelServiceTier],
+    provider: &str,
+    tier: &str,
+    priced: bool,
+) -> Result<(), String> {
+    if !entries.is_empty() && (!priced || provider.trim().is_empty() || tier.trim().is_empty()) {
+        return Err("model speed tiers require a known, priced plan".into());
+    }
+    let mut seen_fast = std::collections::BTreeSet::new();
+    let mut seen_ultrafast = std::collections::BTreeSet::new();
+    for entry in entries {
+        if entry.models.is_empty() {
+            return Err("mode must list at least one model".into());
+        }
+        let seen = match entry.mode {
+            ServiceTier::Fast => &mut seen_fast,
+            ServiceTier::Ultrafast => &mut seen_ultrafast,
+        };
+        for id in &entry.models {
+            let valid = id.split_once('/').is_some_and(|(p, model)| {
+                p == provider
+                    && !model.is_empty()
+                    && !id.chars().any(|c| c.is_whitespace() || c.is_control())
+            });
+            if !valid {
+                return Err(format!("model {id:?} must be qualified by {provider:?}"));
+            }
+            if !seen.insert(id) {
+                return Err(format!(
+                    "model {id:?} is listed more than once for {:?}",
+                    entry.mode
+                ));
+            }
+        }
+        validate_rates(entry.included_usage_rate, entry.credit_rate)?;
+        if entry.source_ref.trim().is_empty() || entry.quote.trim().is_empty() {
+            return Err("source_ref and quote must not be empty".into());
+        }
+        if entry.review_by_ms <= entry.established_at_ms {
+            return Err("review_by_ms must be after established_at_ms".into());
+        }
+    }
+    Ok(())
+}
+
+/// Check lists already parsed with `load_reporting_rejects` against a catalog.
+pub fn validate_model_service_tier_membership(
+    plans: &[PlanPrice],
+    known_model: impl Fn(&str, &str) -> bool,
+) -> Result<(), String> {
+    for plan in plans {
+        for id in plan
+            .model_service_tiers
+            .iter()
+            .flat_map(|entry| &entry.models)
+        {
+            if !id
+                .split_once('/')
+                .is_some_and(|(provider, model)| known_model(provider, model))
+            {
+                return Err(format!(
+                    "{}/{}: unknown catalog model {id:?}",
+                    plan.provider_id, plan.tier
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn parse_quota_value(
@@ -269,9 +403,22 @@ fn parse_service_tiers(
     value: &serde_json::Value,
 ) -> Result<fusiform_protocol::ServiceTiersWire, String> {
     use fusiform_protocol::ServiceTiersWire;
-    let value: ServiceTiersWire =
+    let wire: ServiceTiersWire =
         serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-    match &value {
+    // Wire readers tolerate additive fields, but curation should still catch
+    // misspelled keys rather than quietly dropping the author's intent.
+    let reject_unknown = |object: &serde_json::Value, allowed: &[&str]| {
+        if let Some(key) = object
+            .as_object()
+            .into_iter()
+            .flat_map(|obj| obj.keys())
+            .find(|key| !allowed.contains(&key.as_str()))
+        {
+            return Err(format!("unknown field {key:?}"));
+        }
+        Ok(())
+    };
+    match &wire {
         ServiceTiersWire::Established {
             tiers,
             source_ref,
@@ -279,6 +426,17 @@ fn parse_service_tiers(
             established_at_ms,
             review_by_ms,
         } => {
+            reject_unknown(
+                value,
+                &[
+                    "state",
+                    "tiers",
+                    "source_ref",
+                    "established_by",
+                    "established_at_ms",
+                    "review_by_ms",
+                ],
+            )?;
             if tiers.is_empty() {
                 return Err("an established entitlement must list at least one tier".into());
             }
@@ -286,13 +444,11 @@ fn parse_service_tiers(
                 if tiers[..i].iter().any(|prior| prior.tier == tier.tier) {
                     return Err("a service tier is listed more than once".into());
                 }
-                for rate in std::iter::once(tier.included_usage_rate).chain(tier.credit_rate) {
-                    if rate.units <= 0 || rate.exponent > 6 {
-                        return Err(
-                            "rates must be positive exact decimals with exponent <= 6".into()
-                        );
-                    }
-                }
+                reject_unknown(
+                    &value["tiers"][i],
+                    &["tier", "included_usage_rate", "credit_rate"],
+                )?;
+                validate_rates(tier.included_usage_rate, tier.credit_rate)?;
             }
             if [source_ref, established_by]
                 .iter()
@@ -305,12 +461,23 @@ fn parse_service_tiers(
             }
         }
         ServiceTiersWire::NotEstablished { refusal_reason, .. } => {
+            reject_unknown(value, &["state", "refusal_reason", "review_by_ms"])?;
             if refusal_reason.trim().is_empty() {
                 return Err("refusal_reason must not be empty".into());
             }
         }
     }
-    Ok(value)
+    Ok(wire)
+}
+
+fn validate_rates(included: QuotaDecimal, credit: Option<QuotaDecimal>) -> Result<(), String> {
+    if std::iter::once(included)
+        .chain(credit)
+        .any(|rate| rate.units <= 0 || rate.exponent > 6)
+    {
+        return Err("rates must be positive exact decimals with exponent <= 6".into());
+    }
+    Ok(())
 }
 
 fn parse_concurrency(
@@ -347,3 +514,4 @@ fn parse_concurrency(
     }
     Ok(value)
 }
+use fusiform_protocol::{QuotaDecimal, ServiceTier, ServiceTierModelWire};

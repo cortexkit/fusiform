@@ -39,6 +39,12 @@ pub fn load_snapshot_curation(
         "wire-corrections",
         "wire-families",
     );
+    let catalog = crate::seed::catalog()?;
+    fusiform_release::validate_plan_model_membership(&docs, |provider, model| {
+        catalog
+            .models()
+            .any(|row| row.key.provider_id == provider && row.key.model_id == model)
+    })?;
     let capture = crate::seed::meta()?.fetched_at_ms;
     let mut eras = BTreeMap::<i64, BTreeMap<String, Value>>::new();
     for (name, doc) in docs {

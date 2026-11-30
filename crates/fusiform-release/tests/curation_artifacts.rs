@@ -1,6 +1,6 @@
 use fusiform_release::{
-    ArtifactRefusal, CurationSet, Release, ReleaseEnvelope, Upstream, build_release,
-    canonical_json, decode_curation, validate_published,
+    ArtifactRefusal, CurationSet, ProviderFacts, Release, ReleaseEnvelope, Upstream, build_release,
+    canonical_json, decode_curation, validate_published, validate_received,
 };
 use serde_json::{Value, json};
 
@@ -143,6 +143,120 @@ fn refuses_rejected_plan_price_row() {
         |set| set["vendor_facts"]["plan-prices"] = json!({"cells": [{}]}),
         "plan-prices: cell 0: missing provider_id or tier",
     );
+}
+
+fn plan_with_model_speed_tier() -> Value {
+    json!({"cells": [{
+        "provider_id": "p", "tier": "pro", "boundary_at_ms": 1000,
+        "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
+        "source_ref": "https://example.test/prices", "established_by": "fixture",
+        "established_at_ms": 1000, "review_by_ms": 2000,
+        "model_service_tiers": [{
+            "mode": "fast", "models": ["p/m"], "included_usage_rate": {"units": 2, "exponent": 0},
+            "source_ref": "https://example.test/prices", "quote": "Synthetic model rate",
+            "established_at_ms": 1000, "review_by_ms": 2000,
+        }]
+    }]})
+}
+
+#[test]
+fn plan_model_speed_tiers_reject_bad_entries_in_drafts_and_signed_curation() {
+    let upstream = Upstream::from([(
+        "p".into(),
+        ProviderFacts {
+            provider: Default::default(),
+            models: std::collections::BTreeMap::from([("m".into(), Default::default())]),
+        },
+    )]);
+    let original = plan_with_model_speed_tier();
+    let docs = |doc| std::collections::BTreeMap::from([("plan-prices".into(), doc)]);
+    validate_published(&docs(original.clone()), &upstream).unwrap();
+    for (key, value, reason) in [
+        ("models", json!([]), "at least one model"),
+        ("models", json!(["m"]), "qualified"),
+        ("models", json!(["q/m"]), "qualified"),
+        ("models", json!(["p/m", "p/m"]), "more than once"),
+        ("mode", json!("standard"), "unknown variant"),
+        (
+            "included_usage_rate",
+            json!({"units": 2.5, "exponent": 0}),
+            "invalid number",
+        ),
+        (
+            "credit_rate",
+            json!({"units": 0, "exponent": 0}),
+            "positive exact decimals",
+        ),
+        ("quote", json!(" "), "must not be empty"),
+        ("review_by_ms", json!(null), "invalid type"),
+    ] {
+        let mut invalid = original.clone();
+        invalid["cells"][0]["model_service_tiers"][0][key] = value;
+        let docs = docs(invalid);
+        for error in [
+            validate_published(&docs, &upstream).unwrap_err(),
+            validate_received(&docs).unwrap_err(),
+        ] {
+            assert!(error.contains(reason), "{key}: {error}");
+        }
+    }
+
+    let mut duplicate = original.clone();
+    let entries = duplicate["cells"][0]["model_service_tiers"]
+        .as_array_mut()
+        .unwrap();
+    entries.push(entries[0].clone());
+    assert!(
+        validate_received(&docs(duplicate))
+            .unwrap_err()
+            .contains("more than once")
+    );
+
+    let mut refusal = original.clone();
+    let cell = refusal["cells"][0].as_object_mut().unwrap();
+    cell.remove("price");
+    cell.insert("refusal_reason".into(), json!("Not a plan key"));
+    assert!(
+        validate_received(&docs(refusal))
+            .unwrap_err()
+            .contains("known, priced plan")
+    );
+
+    let mut unknown = original;
+    unknown["cells"][0]["model_service_tiers"][0]["models"] = json!(["p/unknown"]);
+    let unknown = docs(unknown);
+    assert!(
+        validate_published(&unknown, &upstream)
+            .unwrap_err()
+            .contains("unknown catalog model")
+    );
+}
+
+#[test]
+fn plan_model_speed_tiers_remain_optional_for_production_chain_documents() {
+    // These are the distinct, unchanged plan-price documents from releases
+    // 1 through 305, replayed against the production signing key.
+    let archived: Value =
+        serde_json::from_str(include_str!("../fixtures/production-plan-prices.json")).unwrap();
+    assert_eq!(archived["through_release"], 305);
+    let documents = archived["documents"].as_array().unwrap();
+    assert_eq!(documents.len(), 4);
+    for (item, first_release) in documents.iter().zip([1, 58, 100, 114]) {
+        assert_eq!(item["first_release"], first_release);
+        let document = &item["document"];
+        let cells = document["cells"].as_array().unwrap();
+        assert!(!cells.is_empty());
+        assert!(
+            cells
+                .iter()
+                .all(|cell| cell.get("model_service_tiers").is_none())
+        );
+        let docs = std::collections::BTreeMap::from([("plan-prices".into(), document.clone())]);
+        validate_received(&docs)
+            .unwrap_or_else(|e| panic!("production release {first_release}: {e}"));
+        validate_published(&docs, &Upstream::default())
+            .unwrap_or_else(|e| panic!("production release {first_release}: {e}"));
+    }
 }
 
 #[test]

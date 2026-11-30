@@ -2963,13 +2963,28 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         }
     }
 
+    let mut service_tier_models = Vec::new();
     Ok(PlanPricesResponse {
         prices: rows
             .into_iter()
             .map(|(r, (quota, tiers, caps))| {
+                let (service_tiers, model_tiers) =
+                    crate::plan_prices::read_service_tiers(tiers, &r).map_err(|err| {
+                        RouteError::unavailable(format!(
+                            "stored plan speed tiers are malformed: {err}"
+                        ))
+                    })?;
+                // An offline bundle can attach newly established rates to an
+                // older price era. Do not serve them before they were sourced.
+                service_tier_models.extend(
+                    model_tiers
+                        .into_iter()
+                        .filter(|tier| tier.established_at_ms <= now)
+                        .map(|tier| tier.into_wire(r.provider_id.clone(), r.tier.clone())),
+                );
                 Ok(PlanPriceWire {
                     quota_value: parse_plan_meta(quota)?,
-                    service_tiers: parse_plan_meta(tiers)?,
+                    service_tiers,
                     concurrency: parse_plan_meta(caps)?,
                     provider_id: r.provider_id,
                     tier: r.tier,
@@ -3001,6 +3016,7 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         unit_policy: crate::plan_prices::UNIT_POLICY.to_string(),
         quota_pools: crate::quota_pools::at(store, now, request.provider_id.as_deref())
             .map_err(|e| store_error(&e))?,
+        service_tier_models,
     })
 }
 

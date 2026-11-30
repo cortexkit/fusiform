@@ -29,6 +29,9 @@
 
 use std::sync::OnceLock;
 
+use fusiform_curate::plan_prices::ModelServiceTier;
+use fusiform_protocol::ServiceTiersWire;
+
 pub use fusiform_curate::plan_prices::{load_reporting_rejects, Amount, PlanPrice};
 
 const PLAN_PRICES: &str = include_str!("../data/plan-prices.json");
@@ -101,6 +104,53 @@ pub fn store_rows(rows: &[PlanPrice]) -> Vec<fusiform_store::NewPlanPrice> {
         .collect()
 }
 
+/// Keep the old JSON representation for plan-wide-only eras. An era with
+/// model groups stores both forms together so the price read is atomic.
+pub(crate) fn service_tiers_json(plan: &PlanPrice) -> Option<String> {
+    if plan.model_service_tiers.is_empty() {
+        plan.service_tiers
+            .as_ref()
+            .map(|tiers| serde_json::json!(tiers).to_string())
+    } else {
+        Some(
+            serde_json::json!({
+                "plan_wide": plan.service_tiers,
+                "model_service_tiers": plan.model_service_tiers,
+            })
+            .to_string(),
+        )
+    }
+}
+
+pub(crate) fn read_service_tiers(
+    raw: Option<String>,
+    plan: &fusiform_store::NewPlanPrice,
+) -> Result<(Option<ServiceTiersWire>, Vec<ModelServiceTier>), String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct StoredServiceTiers {
+        plan_wide: Option<ServiceTiersWire>,
+        model_service_tiers: Vec<ModelServiceTier>,
+    }
+    let Some(raw) = raw else {
+        return Ok((None, Vec::new()));
+    };
+    let value: serde_json::Value = serde_json::from_str(&raw).map_err(|err| err.to_string())?;
+    if value.get("model_service_tiers").is_none() && value.get("plan_wide").is_none() {
+        // Legacy eras stored the wire enum directly.
+        let tiers = serde_json::from_value(value).map_err(|err| err.to_string())?;
+        return Ok((Some(tiers), Vec::new()));
+    }
+    let tiers: StoredServiceTiers = serde_json::from_value(value).map_err(|err| err.to_string())?;
+    fusiform_curate::plan_prices::validate_model_service_tiers(
+        &tiers.model_service_tiers,
+        &plan.provider_id,
+        &plan.tier,
+        plan.minor_units.is_some(),
+    )?;
+    Ok((tiers.plan_wide, tiers.model_service_tiers))
+}
+
 /// A row whose review date has passed, with everything needed to act on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overdue {
@@ -111,7 +161,7 @@ pub struct Overdue {
     pub source_ref: String,
 }
 
-/// Which prices, quota values, service tiers and caps are past their review dates.
+/// Which prices, quota values, speed tiers and caps are past their review dates.
 ///
 /// Takes the instant rather than reading the clock, so the gate can be driven
 /// in both directions. A check that can only ever be run against the real
@@ -153,7 +203,6 @@ pub fn overdue_at(rows: &[PlanPrice], now_ms: i64) -> Vec<Overdue> {
                 }
             }
             if let Some(value) = &r.service_tiers {
-                use fusiform_protocol::ServiceTiersWire;
                 let (review_by_ms, source) = match value {
                     ServiceTiersWire::Established {
                         review_by_ms,
@@ -172,6 +221,17 @@ pub fn overdue_at(rows: &[PlanPrice], now_ms: i64) -> Vec<Overdue> {
                         tier: r.tier.clone(),
                         days_overdue: (now_ms - review_by_ms) / 86_400_000,
                         source_ref: source,
+                    });
+                }
+            }
+            for value in &r.model_service_tiers {
+                if value.review_by_ms < now_ms {
+                    overdue.push(Overdue {
+                        subject: "model_service_tiers",
+                        provider_id: r.provider_id.clone(),
+                        tier: r.tier.clone(),
+                        days_overdue: (now_ms - value.review_by_ms) / 86_400_000,
+                        source_ref: value.source_ref.clone(),
                     });
                 }
             }
@@ -221,8 +281,10 @@ pub fn overdue_report(overdue: &[Overdue]) -> String {
          For quota_value, revisit the measurement or operator statement (or the \
          refusal reason). Update its figure and provenance, including as_of_ms \
          for a measured value, and its review_by_ms.\n\n\
-          For service_tiers, revisit the entitlement and both rates at the source \
-          (or the refusal reason). Update its provenance and review_by_ms.\n\n\
+           For service_tiers, revisit the entitlement and both rates at the source \
+           (or the refusal reason). Update its provenance and review_by_ms.\n\n\
+           For model_service_tiers, revisit the model group, eligibility and both \
+           rates. Update the quote, establishment date and review date.\n\n\
           For concurrency, reread the source and quote for the cap and scope. \
           Update established_at_ms and review_by_ms, with review due in 60 days.\n\n\
          Confirming a price unchanged is a real result and the commit should \
@@ -299,6 +361,23 @@ mod tests {
             .remove("service_tiers");
         doc["cells"][0]["concurrency"] = value;
         doc
+    }
+
+    #[test]
+    fn plan_model_speed_tiers_have_independent_review_dates() {
+        let mut doc = service_tiers_document(established_service_tiers());
+        doc["cells"][0]["model_service_tiers"] = serde_json::json!([{
+            "mode": "fast", "models": ["acme/model"],
+            "included_usage_rate": {"units": 2, "exponent": 0},
+            "quote": "Synthetic model rate", "source_ref": "https://example.test/prices",
+            "established_at_ms": 1, "review_by_ms": 500,
+        }]);
+        let (rows, rejects) = load_reporting_rejects(&doc.to_string());
+        assert!(rejects.is_empty(), "{rejects:?}");
+        assert!(overdue_at(&rows, 500).is_empty());
+        let overdue = overdue_at(&rows, 501);
+        assert_eq!(overdue.len(), 1);
+        assert_eq!(overdue[0].subject, "model_service_tiers");
     }
 
     #[test]
