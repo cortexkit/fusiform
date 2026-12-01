@@ -1534,6 +1534,25 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                never projected onto reseller or alias rows.",
     },
     ServedFact {
+        key: "capability.preserved_reasoning",
+        class: FactClass::ByteAffecting,
+        note: "true: the vendor documents that the model binds reasoning \
+               sent back from earlier in the conversation to everything \
+               before it, so once system, tools or an earlier message \
+               changes, the reasoning after that change is dropped or the \
+               request is refused (Anthropic's models with preserved \
+               thinking and their prefix check; OpenAI GPT-6.2 and later). A \
+               context manager delays dropping context while the model has \
+               produced much reasoning and is about to act, and after any \
+               earlier change treats all reasoning after the last change as \
+               gone. false: \
+               the vendor documents that the model does not do this. ABSENT \
+               MEANS UNKNOWN, never false. Merely keeping earlier-turn \
+               reasoning in context is not this fact. Sourced additions \
+               disclosed in fact_overrides, on the vendor's own rows only, \
+               never projected onto reseller or alias rows.",
+    },
+    ServedFact {
         key: "route.refusal_fallback.bio",
         class: FactClass::Advisory,
         note: "the model id the vendor has announced as the retry target \

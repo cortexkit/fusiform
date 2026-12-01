@@ -1908,3 +1908,73 @@ fn effort_change_cache_follows_the_vendor_documentation() {
         assert!(!plain.models[other].contains_key(EFFORT_CACHE), "{other}");
     }
 }
+
+const PRESERVED_REASONING: &str = "capability.preserved_reasoning";
+
+#[test]
+fn preserved_reasoning_follows_the_vendor_documentation() {
+    let upstream = seed_subset(&[
+        (
+            "anthropic",
+            &[
+                "claude-opus-5-5",
+                "claude-haiku-5-5",
+                "claude-opus-5",
+                // Deprecated: left absent.
+                "claude-opus-4-5",
+            ],
+        ),
+        (
+            "openai",
+            &["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-sol-healthcare"],
+        ),
+        ("google", &["gemini-4-carbon"]),
+        ("opencode-go", &["claude-haiku-5-5"]),
+    ]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&upstream).unwrap());
+    let plain = get(&store, json!({}));
+    let filtered = get(&store, json!({"fact_prefixes":[PRESERVED_REASONING]}));
+    for (label, response) in [("plain", &plain), ("filtered", &filtered)] {
+        let fact = |model: &str| {
+            response
+                .models
+                .get(model)
+                .and_then(|facts| facts.get(PRESERVED_REASONING))
+        };
+        // Anthropic's models with preserved thinking, and OpenAI's prefix
+        // removal from GPT-6.2 on.
+        for model in [
+            "anthropic/claude-opus-5-5",
+            "anthropic/claude-haiku-5-5",
+            "openai/gpt-6.2-sol",
+        ] {
+            assert_eq!(fact(model), Some(&json!(true)), "{label}: {model}");
+        }
+        // Documented as not running the check.
+        for model in ["anthropic/claude-opus-5", "openai/gpt-6.1-sol"] {
+            assert_eq!(fact(model), Some(&json!(false)), "{label}: {model}");
+        }
+        // Undocumented: absent, which a reader treats as unknown.
+        for model in [
+            "anthropic/claude-opus-4-5",
+            "openai/gpt-6.2-sol-healthcare",
+            "google/gemini-4-carbon",
+        ] {
+            assert_eq!(fact(model), None, "{label}: {model}");
+        }
+        let rows = disclosed_fact(response, "anthropic/claude-opus-5-5", PRESERVED_REASONING);
+        assert_eq!(rows.len(), 1, "{label}: {:?}", response.fact_overrides);
+        assert!(rows[0].source_ref.contains("build-with-claude/thinking"));
+        assert_eq!(rows[0].replaces, Value::Null, "{label}");
+        let rows = disclosed_fact(response, "openai/gpt-6.2-sol", PRESERVED_REASONING);
+        assert_eq!(rows.len(), 1, "{label}: {:?}", response.fact_overrides);
+        assert!(rows[0].quote.contains("On GPT-6.2 and later"));
+    }
+    // A reseller copy and an alias route reach the model another way.
+    for other in ["opencode-go/claude-haiku-5-5", OPUS_ALIAS] {
+        assert!(
+            !plain.models[other].contains_key(PRESERVED_REASONING),
+            "{other}"
+        );
+    }
+}

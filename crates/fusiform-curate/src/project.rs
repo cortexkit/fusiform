@@ -98,6 +98,10 @@ fn omit_route_dependent_alias_facts(facts: &mut BTreeMap<String, serde_json::Val
     // request form (an Antigravity level is its own wire model id), so a
     // target's documented answer does not carry over.
     facts.remove("capability.effort_change_cache");
+    // Whether earlier reasoning is checked against the conversation before it
+    // is documented for the vendor's own API; a route reaching the model
+    // another way may keep, check or drop reasoning differently.
+    facts.remove("capability.preserved_reasoning");
     // Claude API message support does not establish what a Code Assist alias
     // accepts, even when it routes to the same model.
     facts.remove("capability.mid_conversation_system");

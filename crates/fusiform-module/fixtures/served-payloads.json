@@ -352,6 +352,21 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-5.6-luna",
+          "model_id": "gpt-5.6-luna",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-5.6 Luna predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -402,6 +417,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -863,6 +879,21 @@
           "value": true
         },
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "notes": "With prefix_mismatch_behavior unset, the prefix-checks page lists a possible 400 error for this model: when no error is returned, the failing blocks reach the model as reasoning about content that has since changed, so a reader treats them as lost either way. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"On models with preserved thinking, each request that sends thinking blocks back gets a prefix check. If your code changes `system`, `tools`, or an earlier message, every thinking block that already follows the change fails the prefix check. Then the request can get a 400 error.\" \"The models with preserved thinking are Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.5, Claude Sonnet 5.5, and Claude Haiku 5.5.\"",
+          "reason": "models.dev publishes no such field. Anthropic names Claude Opus 5.5 among its models with preserved thinking, whose thinking blocks are bound to the conversation before them by a prefix check.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/thinking (accessed 2026-12-01)",
+          "value": true
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -934,6 +965,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": true,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -5365,6 +5397,21 @@
           "value": true
         },
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "notes": "With prefix_mismatch_behavior unset, the prefix-checks page lists a possible 400 error for this model: when no error is returned, the failing blocks reach the model as reasoning about content that has since changed, so a reader treats them as lost either way. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"On models with preserved thinking, each request that sends thinking blocks back gets a prefix check. If your code changes `system`, `tools`, or an earlier message, every thinking block that already follows the change fails the prefix check. Then the request can get a 400 error.\" \"The models with preserved thinking are Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.5, Claude Sonnet 5.5, and Claude Haiku 5.5.\"",
+          "reason": "models.dev publishes no such field. Anthropic names Claude Opus 5.5 among its models with preserved thinking, whose thinking blocks are bound to the conversation before them by a prefix check.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/thinking (accessed 2026-12-01)",
+          "value": true
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -5436,6 +5483,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": true,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -6109,6 +6157,21 @@
           "value": true
         },
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-6.1-sol",
+          "model_id": "gpt-6.1-sol",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-6.1 Sol predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -6171,6 +6234,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -8216,6 +8280,216 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — preserved reasoning absent google/gemini-4-carbon": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.preserved_reasoning",
+          "capability.reasoning"
+        ],
+        "model_id": "gemini-4-carbon",
+        "provider_id": "google"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1794960000000,
+          "established_by": "fusiform",
+          "fact_key": "capability.reasoning_default",
+          "model": "google/gemini-4-carbon",
+          "model_id": "gemini-4-carbon",
+          "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+          "provider_id": "google",
+          "quote": "What's new in Gemini 4 Carbon: \"`medium` (default)  Balanced  Recommended for most tasks, including complex code and agentic use cases.\" The thinking guide's Default Thinking table lists `gemini-4-carbon` as \"On (medium)\".",
+          "reason": "models.dev publishes no default reasoning effort. Google documents the thinking_level the Gemini API applies to this model when a request omits it, so a runner can send it explicitly.",
+          "replaces": null,
+          "review_by_ms": 1800144000000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon (accessed 2026-11-18); https://ai.google.dev/gemini-api/docs/thinking (accessed 2026-11-18)",
+          "value": {
+            "type": "effort",
+            "value": "medium"
+          }
+        }
+      ],
+      "models": {
+        "google/gemini-4-carbon": {
+          "capability.reasoning": true,
+          "capability.reasoning_default": {
+            "type": "effort",
+            "value": "medium"
+          },
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          ]
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — preserved reasoning false anthropic/claude-opus-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.preserved_reasoning",
+          "capability.reasoning"
+        ],
+        "model_id": "claude-opus-5",
+        "provider_id": "anthropic"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-opus-5",
+          "model_id": "claude-opus-5",
+          "notes": "Deprecated Claude rows are left absent. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"It checks thinking blocks that a model with preserved thinking produced, on requests to one of those models. On the Claude API, other models, such as Claude Opus 5, don’t run it, and it doesn’t cover their blocks.\" The thinking page's list is exhaustive: \"The models with preserved thinking are Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.5, Claude Sonnet 5.5, and Claude Haiku 5.5.\"",
+          "reason": "models.dev publishes no such field. Claude Opus 5 is not on Anthropic's exhaustive list of models with preserved thinking, and Anthropic says models outside it do not run the prefix check on the Claude API.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks (accessed 2026-12-01)",
+          "value": false
+        },
+        {
+          "established_at_ms": 1794960000000,
+          "established_by": "fusiform",
+          "fact_key": "capability.reasoning_default",
+          "model": "anthropic/claude-opus-5",
+          "model_id": "claude-opus-5",
+          "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+          "provider_id": "anthropic",
+          "quote": "\"Claude Opus 5 supports all five effort levels. Start with `high`, the default.\" \"With no value, the model's default level applies.\"",
+          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "replaces": null,
+          "review_by_ms": 1800144000000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "value": {
+            "type": "effort",
+            "value": "high"
+          }
+        }
+      ],
+      "models": {
+        "anthropic/claude-opus-5": {
+          "capability.preserved_reasoning": false,
+          "capability.reasoning": true,
+          "capability.reasoning_default": {
+            "type": "effort",
+            "value": "high"
+          },
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          ]
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — preserved reasoning true anthropic/claude-opus-5-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.preserved_reasoning",
+          "capability.reasoning"
+        ],
+        "model_id": "claude-opus-5-5",
+        "provider_id": "anthropic"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "notes": "With prefix_mismatch_behavior unset, the prefix-checks page lists a possible 400 error for this model: when no error is returned, the failing blocks reach the model as reasoning about content that has since changed, so a reader treats them as lost either way. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"On models with preserved thinking, each request that sends thinking blocks back gets a prefix check. If your code changes `system`, `tools`, or an earlier message, every thinking block that already follows the change fails the prefix check. Then the request can get a 400 error.\" \"The models with preserved thinking are Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.5, Claude Sonnet 5.5, and Claude Haiku 5.5.\"",
+          "reason": "models.dev publishes no such field. Anthropic names Claude Opus 5.5 among its models with preserved thinking, whose thinking blocks are bound to the conversation before them by a prefix check.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/thinking (accessed 2026-12-01)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1794960000000,
+          "established_by": "fusiform",
+          "fact_key": "capability.reasoning_default",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+          "provider_id": "anthropic",
+          "quote": "\"Claude Opus 5.5 supports all five effort levels, and `medium` is the default.\" \"With no value, the model's default level applies.\"",
+          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "replaces": null,
+          "review_by_ms": 1800144000000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "value": {
+            "type": "effort",
+            "value": "medium"
+          }
+        }
+      ],
+      "models": {
+        "anthropic/claude-opus-5-5": {
+          "capability.preserved_reasoning": true,
+          "capability.reasoning": true,
+          "capability.reasoning_default": {
+            "type": "effort",
+            "value": "medium"
+          },
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          ]
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — provider default endpoint": {
     "request": {
       "arguments": {
@@ -8241,6 +8515,21 @@
           "review_by_ms": 1800576000000,
           "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-11-23)",
           "value": true
+        },
+        {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-6.1-sol",
+          "model_id": "gpt-6.1-sol",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-6.1 Sol predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
         },
         {
           "established_at_ms": 1794960000000,
@@ -8305,6 +8594,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -8979,6 +9269,21 @@
           "value": true
         },
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "notes": "With prefix_mismatch_behavior unset, the prefix-checks page lists a possible 400 error for this model: when no error is returned, the failing blocks reach the model as reasoning about content that has since changed, so a reader treats them as lost either way. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"On models with preserved thinking, each request that sends thinking blocks back gets a prefix check. If your code changes `system`, `tools`, or an earlier message, every thinking block that already follows the change fails the prefix check. Then the request can get a 400 error.\" \"The models with preserved thinking are Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.5, Claude Sonnet 5.5, and Claude Haiku 5.5.\"",
+          "reason": "models.dev publishes no such field. Anthropic names Claude Opus 5.5 among its models with preserved thinking, whose thinking blocks are bound to the conversation before them by a prefix check.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/thinking (accessed 2026-12-01)",
+          "value": true
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -9033,6 +9338,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": true,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -11680,6 +11986,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.preserved_reasoning",
         "route.refusal_fallback.bio",
         "route.refusal_fallback.cyber",
         "capability.mid_conversation_system",
@@ -11792,6 +12099,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.preserved_reasoning",
         "route.refusal_fallback.bio",
         "route.refusal_fallback.cyber",
         "capability.mid_conversation_system",
@@ -11910,6 +12218,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.preserved_reasoning",
         "route.refusal_fallback.bio",
         "route.refusal_fallback.cyber",
         "capability.mid_conversation_system",
@@ -12137,6 +12446,21 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-5.6-luna",
+          "model_id": "gpt-5.6-luna",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-5.6 Luna predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -12166,6 +12490,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -12445,6 +12770,21 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-5.6-luna",
+          "model_id": "gpt-5.6-luna",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-5.6 Luna predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -12491,6 +12831,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -12805,6 +13146,21 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-5.6-luna",
+          "model_id": "gpt-5.6-luna",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-5.6 Luna predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -12834,6 +13190,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",
@@ -13075,6 +13432,21 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "openai/gpt-5.6-luna",
+          "model_id": "gpt-5.6-luna",
+          "notes": "\"Starting with 6.2\" and \"On GPT-6.2 and later\" bound the behaviour, so the earlier models do not remove reasoning on a prefix change. Keeping earlier-turn reasoning in context without this check is a different property and is not served here. Only this first-party row is covered.",
+          "provider_id": "openai",
+          "quote": "\"The API removes reasoning items if you switch model families, downgrade to a less capable model, or switch organizations or users mid-conversation as one of our safeguards against distillation. Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you insert or edit content before the reasoning item. For example, rewriting an earlier tool result changes the prefix. Deleting whole items without editing the remaining items, or appending new items after the reasoning item, does not by itself trigger this reason.\"",
+          "reason": "models.dev publishes no such field. OpenAI documents removing reasoning items after an edit to the earlier conversation only starting with GPT-6.2, and GPT-5.6 Luna predates it.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://developers.openai.com/api/docs/guides/reasoning (accessed 2026-12-01)",
+          "value": false
+        },
+        {
           "established_at_ms": 1794960000000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
@@ -13121,6 +13493,7 @@
           "capability.output_modalities": [
             "text"
           ],
+          "capability.preserved_reasoning": false,
           "capability.reasoning": true,
           "capability.reasoning_default": {
             "type": "effort",

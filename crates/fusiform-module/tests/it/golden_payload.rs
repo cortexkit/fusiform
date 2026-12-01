@@ -444,6 +444,10 @@ fn render_all() -> String {
     ordinary
         .as_object_mut()
         .unwrap()
+        .extend(render_preserved_reasoning());
+    ordinary
+        .as_object_mut()
+        .unwrap()
         .extend(render_speed_twins());
     ordinary.as_object_mut().unwrap().insert(
         "catalog.get — Hydrogen alias with its target output limit".into(),
@@ -668,14 +672,16 @@ fn current_cache_lifetime_models_keep_the_original_golden_bytes() {
     let cases = render_cache_lifetimes();
     // Pin current vectors independently of the dated cases. Models.dev v2 adds
     // model types and model-origin API/SDK facts; the cache prices are unchanged.
+    // Re-pinned when both rows began serving the sourced
+    // `capability.preserved_reasoning` addition and its disclosure.
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
-            "d84e68f6987d588ca2bb058aa59d193715f79b87c42f8e93b8947ef486cb9518",
+            "2925357528074945f6cdcfba7bcf9d4e651371ef5bfc029c8818975f7bbdbb45",
         ),
         (
             "openai/gpt-6.1-sol",
-            "cc92d2996c6110251029098d25ae31b4d99072d6c3777790a55716e7fa314466",
+            "09883ec0cd448e81a0b2c54b45db933b57d02e0a3e00f6f9ea9be8c438a72771",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
@@ -773,6 +779,60 @@ pub(super) fn render_temperature() -> serde_json::Map<String, serde_json::Value>
         );
     }
     cases
+}
+
+/// One row per `capability.preserved_reasoning` shape: Claude Opus 5.5, which
+/// Anthropic lists among its models with preserved thinking (`true`); Claude
+/// Opus 5, which Anthropic says does not run the prefix check (`false`); and
+/// Gemini 4 Carbon, whose vendor documents neither (absent). The reasoning
+/// facts ride along so the absent case still shows a served reasoning row.
+pub(super) fn render_preserved_reasoning() -> serde_json::Map<String, serde_json::Value> {
+    let mut seed = single_api_seed(&[
+        ("anthropic", "claude-opus-5-5", "messages"),
+        ("anthropic", "claude-opus-5", "messages"),
+        ("google", "gemini-4-carbon", "generate-content"),
+    ]);
+    // These cases read capabilities only; no cache TTL choice is under test.
+    for model in ["claude-opus-5-5", "claude-opus-5"] {
+        seed["anthropic"]["models"][model]
+            .as_object_mut()
+            .unwrap()
+            .remove("cost");
+    }
+    let (store, _dir) = super::temperature::store(seed);
+    let mut cases = serde_json::Map::new();
+    for (label, provider, model) in [
+        ("true", "anthropic", "claude-opus-5-5"),
+        ("false", "anthropic", "claude-opus-5"),
+        ("absent", "google", "gemini-4-carbon"),
+    ] {
+        let request = serde_json::json!({"name":"catalog.get","arguments":{
+            "provider_id":provider,"model_id":model,
+            "fact_prefixes":["capability.preserved_reasoning", "capability.reasoning"]
+        }});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+        cases.insert(
+            format!("catalog.get — preserved reasoning {label} {provider}/{model}"),
+            serde_json::json!({"request":request,"response":response}),
+        );
+    }
+    cases
+}
+
+#[test]
+fn preserved_reasoning_golden_cases_pin_true_false_and_absent() {
+    let cases = render_preserved_reasoning();
+    let fact = |label: &str, model: &str| {
+        cases[&format!("catalog.get — preserved reasoning {label} {model}")]["response"]["models"]
+            [model]
+            .get("capability.preserved_reasoning")
+            .cloned()
+    };
+    assert_eq!(fact("true", "anthropic/claude-opus-5-5"), Some(json!(true)));
+    assert_eq!(fact("false", "anthropic/claude-opus-5"), Some(json!(false)));
+    assert_eq!(fact("absent", "google/gemini-4-carbon"), None);
 }
 
 /// The two Claude rows that carry Anthropic's announced per-category refusal
@@ -2277,6 +2337,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + render_attachment_limits().len()
                 + render_temperature().len()
                 + render_refusal_fallbacks().len()
+                + render_preserved_reasoning().len()
                 + plain_speed_twins,
         ),
         (
@@ -2312,6 +2373,10 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (
             serde_json::to_string(&render_refusal_fallbacks()).unwrap(),
             2,
+        ),
+        (
+            serde_json::to_string(&render_preserved_reasoning()).unwrap(),
+            3,
         ),
         (
             serde_json::to_string(&speed_twins).unwrap(),
