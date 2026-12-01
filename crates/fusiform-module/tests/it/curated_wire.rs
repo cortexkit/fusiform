@@ -11,8 +11,8 @@ use serde_json::{
 };
 use std::collections::BTreeMap;
 
-const FLASH: &str = "google/antigravity-gemini-3.8-flash";
-const ARGON: &str = "google/antigravity-gemini-4-argon";
+const CARBON: &str = "google/antigravity-gemini-4-carbon";
+const NEON: &str = "google/antigravity-gemini-4-neon";
 const SONNET: &str = "google/antigravity-claude-sonnet-5-5";
 const OPUS: &str = "google/antigravity-claude-opus-5-5";
 const RETIRED: &str = "google/antigravity-gemini-3.7-flash";
@@ -64,6 +64,8 @@ fn store_with_anthropic_api(api: Option<&str>) -> (CatalogStore, tempfile::TempD
         ("opencode-go", "minimax-m3"),
         ("google", "gemini-3.8-flash"),
         ("google", "gemini-4-argon"),
+        ("google", "gemini-4-carbon"),
+        ("google", "gemini-4-neon"),
         ("google", "gemini-3.1-flash-image"),
         ("openai", "gpt-6.1-sol"),
         ("anthropic", "claude-opus-5-5"),
@@ -403,56 +405,59 @@ fn alias_tier_wire_ids_are_route_local_and_obey_filters() {
     for arguments in [
         json!({}),
         json!({"provider_id":"google"}),
-        json!({"provider_id":"google","model_id":"antigravity-gemini-3.8-flash"}),
+        json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon"}),
         json!({"fact_prefixes":["route."]}),
     ] {
         let response = get(&store, arguments);
-        let row = &response.models[FLASH];
+        let row = &response.models[CARBON];
         assert_eq!(
             row["route.reasoning_wire_ids"],
-            json!({"low":"gemini-3.8-flash-low","medium":"gemini-3.8-flash-medium","high":"gemini-3.8-flash-high"})
+            json!({"low":"gemini-4-carbon-low","medium":"gemini-4-carbon-medium","high":"gemini-4-carbon-high"})
         );
         assert_eq!(row["route.reasoning_default"], "medium");
         for (id, facts) in &response.models {
-            if !matches!(id.as_str(), FLASH | ARGON | SONNET | OPUS) {
+            if !matches!(id.as_str(), CARBON | NEON | SONNET | OPUS) {
                 assert!(!facts.keys().any(|key| key.starts_with("route.")), "{id}");
             }
         }
     }
-    let argon = get(
+    let neon = get(
         &store,
-        json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon"}),
+        json!({"provider_id":"google","model_id":"antigravity-gemini-4-neon"}),
     );
     assert_eq!(
-        argon.models[ARGON]["route.reasoning_wire_ids"],
-        json!({"low":"gemini-4-argon-low","medium":"gemini-4-argon-medium","high":"gemini-4-argon-high"})
+        neon.models[NEON]["route.reasoning_wire_ids"],
+        json!({"low":"gemini-4-neon-low","medium":"gemini-4-neon-medium","high":"gemini-4-neon-high","xhigh":"gemini-4-neon-xhigh"})
     );
-    assert_eq!(argon.models[ARGON]["route.reasoning_default"], "medium");
-    for (alias, target) in [(FLASH, "gemini-3.8-flash"), (ARGON, "gemini-4-argon")] {
+    assert_eq!(neon.models[NEON]["route.reasoning_default"], "high");
+    for (alias, target, values) in [
+        (CARBON, "gemini-4-carbon", json!(["low", "medium", "high"])),
+        (
+            NEON,
+            "gemini-4-neon",
+            json!(["low", "medium", "high", "xhigh"]),
+        ),
+    ] {
         let aliased = get(&store, json!({"provider_id":"google"}));
         assert_eq!(
             aliased.models[alias]["capability.reasoning_options"],
-            json!([
-                {"type":"effort","values":["low","medium","high"]}
-            ])
+            json!([{"type":"effort","values":values}])
         );
         let direct = get(&store, json!({"provider_id":"google","model_id":target}));
         assert_eq!(
             direct.models[&format!("google/{target}")]["capability.reasoning_options"],
-            json!([
-                {"type":"effort","values":["low","medium","high"]}
-            ])
+            json!([{"type":"effort","values":values}])
         );
     }
     let filtered = get(
         &store,
-        json!({"provider_id":"google","model_id":"antigravity-gemini-3.8-flash","fact_prefixes":["capability."]}),
+        json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_prefixes":["capability."]}),
     );
-    assert!(!filtered.models[FLASH]
+    assert!(!filtered.models[CARBON]
         .keys()
         .any(|key| key.starts_with("route.")));
     let historical = get(&store, json!({"provider_id":"google","at_ms":1_000}));
-    assert!(!historical.models.contains_key(FLASH));
+    assert!(!historical.models.contains_key(CARBON));
 }
 
 #[test]
@@ -548,27 +553,97 @@ fn claude_aliases_restrict_efforts_without_changing_the_targets() {
 }
 
 #[test]
+fn removed_antigravity_models_have_only_retired_rows() {
+    let (store, _dir) = store();
+    let current = get(&store, json!({"provider_id":"google"}));
+    let inclusive = get(
+        &store,
+        json!({"provider_id":"google","include_retired":true}),
+    );
+    let paged = get(&store, json!({"include_retired":true,"paged":true}));
+    for (model, target) in [
+        ("antigravity-gemini-3.8-flash", "gemini-3.8-flash"),
+        ("antigravity-gemini-4-argon", "gemini-4-argon"),
+    ] {
+        let id = format!("google/{model}");
+        assert!(
+            !current.models.contains_key(&id),
+            "{id} must not be offered"
+        );
+        assert!(current.models.contains_key(&format!("google/{target}")));
+        let named = get(&store, json!({"provider_id":"google","model_id":model}));
+        assert!(named.models.is_empty());
+        assert!(named.aliased.is_empty());
+        assert_eq!(named.retired.len(), 1);
+        assert_eq!(named.retired[0].model, id);
+        assert_eq!(named.retired[0].retired_at_ms, 1_796_119_260_000);
+        assert_eq!(named.retired[0].successor, None);
+        let named_inclusive = get(
+            &store,
+            json!({"provider_id":"google","model_id":model,"include_retired":true}),
+        );
+        for response in [&inclusive, &paged, &named_inclusive] {
+            assert_eq!(json!(response.models[&id]), json!({"existence":"absent"}));
+            assert!(!response.aliased.iter().any(|entry| entry.model == id));
+        }
+    }
+}
+
+pub(super) const RETIRED_WITH_SUCCESSOR: &str = "fixture-retired-antigravity-alias";
+
+pub(super) fn plant_retired_alias_with_successor(store: &CatalogStore) {
+    let mut doc: Value =
+        serde_json::from_str(include_str!("../../data/model-aliases.json")).unwrap();
+    doc["retired"].as_array_mut().unwrap().push(json!({
+        "provider_id":"google",
+        "model_id":RETIRED_WITH_SUCCESSOR,
+        "retired_at_ms":1_796_119_260_000i64,
+        "reason":"Fixture retirement",
+        "successor":CARBON,
+        "successor_source_ref":"Fixture evidence",
+    }));
+    fusiform_module::curation::append_snapshot_documents(
+        store,
+        &BTreeMap::from([("model-aliases".into(), doc)]),
+        i64::MAX,
+    )
+    .unwrap();
+}
+
+#[test]
 fn retired_alias_successors_survive_named_bulk_and_filtered_reads() {
     let (store, _dir) = store();
+    plant_retired_alias_with_successor(&store);
+    let model = RETIRED_WITH_SUCCESSOR;
+    let named = get(&store, json!({"provider_id":"google","model_id":model}));
+    assert_eq!(named.retired.len(), 1);
+    assert_eq!(named.retired[0].successor.as_deref(), Some(CARBON));
+    for args in [
+        json!({"include_retired":true}),
+        json!({"provider_id":"google","model_id":model,"include_retired":true}),
+        json!({"include_retired":true,"fact_prefixes":["successor"]}),
+    ] {
+        let response = get(&store, args);
+        assert_eq!(
+            response.models[&format!("google/{model}")]["successor"],
+            CARBON
+        );
+        assert!(response.retired.is_empty());
+    }
     for model in [
         "antigravity-gemini-3.6-flash",
         "antigravity-gemini-3.7-flash",
     ] {
         let named = get(&store, json!({"provider_id":"google","model_id":model}));
         assert_eq!(named.retired.len(), 1);
-        assert_eq!(named.retired[0].successor.as_deref(), Some(FLASH));
-        for args in [
-            json!({"include_retired":true}),
+        assert_eq!(named.retired[0].successor, None);
+        let response = get(
+            &store,
             json!({"provider_id":"google","model_id":model,"include_retired":true}),
-            json!({"include_retired":true,"fact_prefixes":["successor"]}),
-        ] {
-            let response = get(&store, args);
-            assert_eq!(
-                response.models[&format!("google/{model}")]["successor"],
-                FLASH
-            );
-            assert!(response.retired.is_empty());
-        }
+        );
+        let row = &response.models[&format!("google/{model}")];
+        assert_eq!(row["existence"], "absent");
+        assert!(!row.contains_key("successor"));
     }
     let all = get(&store, json!({"include_retired":true}));
     assert_eq!(all.models[RETIRED]["existence"], "absent");

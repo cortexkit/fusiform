@@ -203,7 +203,6 @@ fn audio_tokens_per_second_uses_model_override_and_preserves_provider_default() 
         ("gemini-3.8-flash", 25),
         ("gemini-4-argon", 32),
         ("gemini-4-hydrogen", 31),
-        ("antigravity-gemini-3.8-flash", 25),
         ("antigravity-gemini-4-hydrogen", 31),
     ] {
         let response = read(
@@ -266,7 +265,10 @@ fn audio_tokens_per_second_requires_a_served_audio_rate_and_provider_evidence() 
 #[test]
 fn audio_tokens_per_second_survives_prefix_only_and_plane_reads_including_aliases() {
     let (store, _dir) = store();
-    for model in ["gemini-3.8-flash", "antigravity-gemini-3.8-flash"] {
+    for (model, expected) in [
+        ("gemini-3.8-flash", 25),
+        ("antigravity-gemini-4-hydrogen", 31),
+    ] {
         for (named, auth_method) in [
             (true, None),
             (true, Some("apikey")),
@@ -292,7 +294,10 @@ fn audio_tokens_per_second_survives_prefix_only_and_plane_reads_including_aliase
             }
             let facts = row.as_object().unwrap();
             assert_eq!(facts.len(), 1, "{response}");
-            assert_eq!(facts["limit.audio_tokens_per_second"], 25, "{response}");
+            assert_eq!(
+                facts["limit.audio_tokens_per_second"], expected,
+                "{response}"
+            );
         }
     }
 }
@@ -304,10 +309,13 @@ fn audio_tokens_per_second_survives_paged_prefix_only_reads() {
         &store,
         serde_json::json!({"paged": true, "fact_prefixes": ["limit.audio_tokens_per_second"]}),
     );
-    for model in ["gemini-3.8-flash", "antigravity-gemini-3.8-flash"] {
+    for (model, expected) in [
+        ("gemini-3.8-flash", 25),
+        ("antigravity-gemini-4-hydrogen", 31),
+    ] {
         assert_eq!(
             response["models"][format!("google/{model}")]["limit.audio_tokens_per_second"],
-            25,
+            expected,
             "{response}"
         );
     }
@@ -390,13 +398,13 @@ fn a_point_in_time_read_before_the_fact_existed_lacks_it() {
 #[test]
 fn the_alias_carries_its_targets_input_audio_marked() {
     let (store, _dir) = store();
-    let facts = rates(&store, "google", "antigravity-gemini-3.8-flash", None);
+    let facts = rates(&store, "google", "antigravity-gemini-4-hydrogen", None);
     let audio = &facts["rate.input_audio"];
-    assert_eq!(audio["units"], 750_000_000, "{facts}");
+    assert_eq!(audio["units"], 1_500_000_000, "{facts}");
     assert_eq!(audio["inherited_from"]["basis"], "alias", "{audio}");
     assert_eq!(audio["inherited_from"]["provider_id"], "google", "{audio}");
     assert_eq!(
-        audio["inherited_from"]["model_id"], "gemini-3.8-flash",
+        audio["inherited_from"]["model_id"], "gemini-4-hydrogen",
         "{audio}"
     );
     assert_eq!(

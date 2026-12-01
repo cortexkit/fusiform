@@ -32,7 +32,7 @@ fn aliased_and_quota_reasoning_rules_decode_with_provenance_on_the_output_price(
     for (label, model, basis) in [
         (
             "catalog.get — a curated alias",
-            "google/antigravity-gemini-3.8-flash",
+            "google/antigravity-gemini-4-carbon",
             "alias",
         ),
         (

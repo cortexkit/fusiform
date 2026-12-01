@@ -217,8 +217,8 @@ more efforts than the route accepts; those extra efforts must not be offered
 to a consumer of the alias. This is a current-read projection only: the target's
 own reads and stored history remain unchanged. Other option types are preserved;
 an effort-to-wire-id map makes no claim about budget or toggle controls.
-The Gemini 3.8 Flash and Argon targets already list exactly `low`, `medium`
-and `high`, so their aliases' reasoning options do not change.
+The Gemini 4 Carbon target already lists exactly `low`, `medium` and `high`,
+so its alias's reasoning options do not change.
 The Sonnet 5.5 and Opus 5.5 aliases expose only `low`, `medium` and `high`,
 defaulting to `low`, rather than the Anthropic targets' additional `xhigh` and
 `max`. Both cite plugin revision `d17ca2e8`: each model's three native routes
@@ -234,10 +234,11 @@ Retiring an alias moves its identity to `retired`; never delete a served id.
 An optional `successor` is a full `provider/model` identity, accompanied by
 `successor_source_ref`. It must name a row fusiform currently serves
 (`invalid_successors`, also exercised by a planted missing/unsourced successor).
-The 3.6 and 3.7 Flash aliases name `google/antigravity-gemini-3.8-flash`, citing
-broca `2770908`'s record of AGAUTH's two `fetchAvailableModels` captures before
-2026-10-14T13:11Z (clients 1.3.3 and 1.3.5). No successor is established for
-`antigravity-claude-sonnet-4-6-thinking` or `antigravity-gemini-3.1-flash-image`.
+The 3.6 and 3.7 Flash aliases formerly named Antigravity 3.8 Flash as their
+successor. That route and Antigravity Gemini 4 Argon were removed on 2026-12-01:
+their tiers disappeared from the Antigravity 1.5.9 server list at 10:01Z, and
+both probes were refused at 10:05Z while Neon answered. No current successor
+is established for these routes. The separate Google API rows are unchanged.
 The image alias was retired when antigravity-auth 3.2.0 removed image-generation
 models; the public Google API model is not affected. On current
 `include_retired` reads the absent row carries `successor` when established;
@@ -812,8 +813,8 @@ The optional `audio_tokens_per_second` is applied only on current reads as
 `limit.audio_tokens_per_second`, a JSON integer. It is joined onto a provider's
 served rows only when their facts contain `rate.input_audio`, including aliases
 borrowing that rate. An alias uses its target provider and model to choose an
-override, so Google's `antigravity-gemini-3.8-flash` receives the same 25 as
-`gemini-3.8-flash`. Today only Google's row supplies the conversion: its audio
+override, so Google's `antigravity-gemini-4-hydrogen` receives the same 31 as
+`gemini-4-hydrogen`. Today only Google's row supplies the conversion: its audio
 documentation states "Tokens: 32 tokens per second of audio (1 minute = 1,920
 tokens)", which remains the default. The measured override for
 `gemini-3.8-flash` is 25: 62 billed requests on 2026-11-10 with 3.5–7 s audio
@@ -1072,8 +1073,8 @@ models.dev changed it from 65,536 to 32,768 on 2026-10-13; 32,768 is Google's
 cap for a non-streaming request, while a streaming request returns up to
 65,536 ([model page](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon),
 [latest-model guide](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)).
-Its alias `google/antigravity-gemini-4-argon` serves 65,536 through the target,
-which matches the route's own declaration in the Antigravity plugin's
+Before it retired, `google/antigravity-gemini-4-argon` served 65,536 through
+the target, matching the route's own declaration in the Antigravity plugin's
 [`model-registry.ts`](https://github.com/cortexkit/antigravity-auth/blob/48919aa7ae9378ea19af17e7d9da5b986395f00a/packages/core/src/model-registry.ts).
 
 `capability.effort_change_cache` is `true` only where the vendor documents a

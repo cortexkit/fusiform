@@ -18,8 +18,6 @@
       "provider_id": "google",
       "pool_id": "gemini-5h",
       "models": [
-        "google/antigravity-gemini-3.8-flash",
-        "google/antigravity-gemini-4-argon",
         "google/antigravity-gemini-4-carbon",
         "google/antigravity-gemini-4-hydrogen",
         "google/antigravity-gemini-4-neon"
@@ -33,8 +31,6 @@
       "provider_id": "google",
       "pool_id": "gemini-weekly",
       "models": [
-        "google/antigravity-gemini-3.8-flash",
-        "google/antigravity-gemini-4-argon",
         "google/antigravity-gemini-4-carbon",
         "google/antigravity-gemini-4-hydrogen",
         "google/antigravity-gemini-4-neon"
@@ -48,8 +44,6 @@
       "provider_id": "google",
       "pool_id": "Gemini Models",
       "models": [
-        "google/antigravity-gemini-3.8-flash",
-        "google/antigravity-gemini-4-argon",
         "google/antigravity-gemini-4-carbon",
         "google/antigravity-gemini-4-hydrogen",
         "google/antigravity-gemini-4-neon"
@@ -92,17 +86,6 @@
       ],
       "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/model-registry.ts#L612-L642 (getQuotaGroupForModel), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
       "quote": "Google's quota summary groups the 3p-5h and 3p-weekly buckets as \"Claude and GPT models\"; the plugin maps models containing claude or gpt-oss to them.",
-      "established_at_ms": 1795651200000,
-      "review_by_ms": 1800835200000
-    },
-    {
-      "provider_id": "google",
-      "pool_id": "gemini-argon-wtu-weekly",
-      "models": [
-        "google/antigravity-gemini-4-argon"
-      ],
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668, https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/model-registry.ts#L623-L628; https://github.com/cortexkit/antigravity-auth/issues/43",
-      "quote": "The gemini-argon-wtu-weekly bucket is Gemini 4 Argon's own weekly allowance; it appears only on Pro plans, per a user report in the plugin's issue tracker. On plans without it, Argon counts in the shared Gemini limit. Operator ruling, 26 Nov 2026.",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000
     }

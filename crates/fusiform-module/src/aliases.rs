@@ -108,11 +108,11 @@ mod tests {
             aliases
                 .get(&(
                     "google".to_string(),
-                    "antigravity-gemini-3.8-flash".to_string()
+                    "antigravity-gemini-4-carbon".to_string()
                 ))
                 .map(|a| (a.target_provider_id.as_str(), a.target_model_id.as_str())),
-            Some(("google", "gemini-3.8-flash")),
-            "the alias the table exists for must resolve"
+            Some(("google", "gemini-4-carbon")),
+            "a shipped live alias must resolve"
         );
     }
 
@@ -166,12 +166,14 @@ mod tests {
     fn retired_aliases_parse_and_are_not_live() {
         let retired = retired_aliases();
         let live = aliases();
-        assert_eq!(retired.len(), 4);
+        assert_eq!(retired.len(), 6);
         for model in [
             "antigravity-claude-sonnet-4-6-thinking",
             "antigravity-gemini-3.1-flash-image",
             "antigravity-gemini-3.6-flash",
             "antigravity-gemini-3.7-flash",
+            "antigravity-gemini-3.8-flash",
+            "antigravity-gemini-4-argon",
         ] {
             let key = ("google".to_string(), model.to_string());
             assert!(
@@ -191,7 +193,7 @@ mod tests {
     #[test]
     fn planted_tier_effort_drift_is_reported() {
         let mut rows = aliases().clone();
-        rows.get_mut(&("google".into(), "antigravity-gemini-3.8-flash".into()))
+        rows.get_mut(&("google".into(), "antigravity-gemini-4-carbon".into()))
             .unwrap()
             .reasoning_wire_ids
             .insert("minimal".into(), "not-supported".into());
@@ -199,7 +201,7 @@ mod tests {
         let drift = reasoning_option_drift(&rows, &seed);
         assert_eq!(drift.len(), 1);
         assert!(drift[0].contains("minimal"));
-        assert!(drift[0].contains("antigravity-gemini-3.8-flash"));
+        assert!(drift[0].contains("antigravity-gemini-4-carbon"));
     }
 
     #[test]
@@ -288,13 +290,19 @@ mod tests {
         let row = retired
             .get_mut(&("google".into(), "antigravity-gemini-3.7-flash".into()))
             .unwrap();
-        row.successor = Some("google/not-served".into());
         let served = currently_served();
+        row.successor = Some("google/antigravity-gemini-4-carbon".into());
+        row.successor_source_ref = Some("fixture evidence".into());
+        assert!(invalid_successors(&retired, &served).is_empty());
+        let row = retired
+            .get_mut(&("google".into(), "antigravity-gemini-3.7-flash".into()))
+            .unwrap();
+        row.successor = Some("google/not-served".into());
         assert_eq!(invalid_successors(&retired, &served).len(), 1);
         let row = retired
             .get_mut(&("google".into(), "antigravity-gemini-3.7-flash".into()))
             .unwrap();
-        row.successor = Some("google/antigravity-gemini-3.8-flash".into());
+        row.successor = Some("google/antigravity-gemini-4-carbon".into());
         row.successor_source_ref = None;
         assert_eq!(invalid_successors(&retired, &served).len(), 1);
     }

@@ -44,7 +44,7 @@ fn fixture(canonical_alias: bool) -> (CatalogStore, tempfile::TempDir) {
         ),
         (
             "google",
-            "gemini-4-argon",
+            "gemini-4-carbon",
             Some("glm"),
             canonical_alias.then_some("openai/artifact"),
         ),
@@ -180,20 +180,27 @@ fn lineage_obeys_prefix_filters_and_is_not_served_at_ms() {
 fn lineage_alias_uses_exact_entry_or_its_canonical_identity_and_planes_match_plain() {
     let (store, _dir) = fixture(true);
     crate::billing_planes::record_test_antigravity(&store);
+    let mut doc: Value =
+        serde_json::from_str(include_str!("../../data/model-lineage.json")).unwrap();
+    doc["models"]["entries"]["google/antigravity-gemini-4-carbon"] = json!("gemini");
+    crate::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([("model-lineage".into(), doc.clone())]),
+        i64::MAX,
+    )
+    .unwrap();
     for auth in [Value::Null, json!("antigravity")] {
         let response = get(
             &store,
-            json!({"provider_id":"google", "model_id":"antigravity-gemini-4-argon", "auth_method":auth, "fact_prefixes":["model.lineage"]}),
+            json!({"provider_id":"google", "model_id":"antigravity-gemini-4-carbon", "auth_method":auth, "fact_prefixes":["model.lineage"]}),
         );
         assert_eq!(
-            response.models["google/antigravity-gemini-4-argon"]["model.lineage"],
+            response.models["google/antigravity-gemini-4-carbon"]["model.lineage"],
             "gemini"
         );
     }
-    let mut doc: Value =
-        serde_json::from_str(include_str!("../../data/model-lineage.json")).unwrap();
     // A target's exact override must not become an alias's own classification.
-    doc["models"]["entries"] = json!({"google/gemini-4-argon":"grok"});
+    doc["models"]["entries"] = json!({"google/gemini-4-carbon":"grok"});
     for canonical in [true, false] {
         let (store, _dir) = fixture(canonical);
         crate::billing_planes::record_test_antigravity(&store);
@@ -206,9 +213,9 @@ fn lineage_alias_uses_exact_entry_or_its_canonical_identity_and_planes_match_pla
         for auth in [Value::Null, json!("antigravity")] {
             let response = get(
                 &store,
-                json!({"provider_id":"google", "model_id":"antigravity-gemini-4-argon", "auth_method":auth, "fact_prefixes":["model.lineage"]}),
+                json!({"provider_id":"google", "model_id":"antigravity-gemini-4-carbon", "auth_method":auth, "fact_prefixes":["model.lineage"]}),
             );
-            let facts = &response.models["google/antigravity-gemini-4-argon"];
+            let facts = &response.models["google/antigravity-gemini-4-carbon"];
             if canonical {
                 assert_eq!(facts["model.lineage"], "gpt");
             } else {

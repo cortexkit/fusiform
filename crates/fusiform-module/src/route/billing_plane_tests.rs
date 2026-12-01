@@ -1260,9 +1260,9 @@ fn named_and_bulk_alias_plane_reads_keep_the_family_and_filter_last() {
     // Google has no declared Antigravity billing plane in production. Plant a
     // plane to exercise the alias on an allowed login without asserting billing.
     billing_planes::record_test_antigravity(&store);
-    seed(&store, "google", "gemini-3.8-flash", card());
-    let alias = "google/antigravity-gemini-3.8-flash";
-    for model in [None, Some("antigravity-gemini-3.8-flash")] {
+    seed(&store, "google", "gemini-4-carbon", card());
+    let alias = "google/antigravity-gemini-4-carbon";
+    for model in [None, Some("antigravity-gemini-4-carbon")] {
         for prefix in [
             None,
             Some("rate."),
@@ -1287,7 +1287,7 @@ fn named_and_bulk_alias_plane_reads_keep_the_family_and_filter_last() {
             for (key, value) in facts.iter().filter(|(key, _)| key.starts_with("rate.")) {
                 assert_eq!(
                     value["inherited_from"],
-                    json!({"provider_id":"google", "model_id":"gemini-3.8-flash", "family":"real-family", "basis":"alias"}),
+                    json!({"provider_id":"google", "model_id":"gemini-4-carbon", "family":"real-family", "basis":"alias"}),
                     "{key}"
                 );
             }

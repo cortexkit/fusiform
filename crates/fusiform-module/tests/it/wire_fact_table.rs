@@ -115,6 +115,7 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
         .flat_map(|row| row.facts.keys().cloned())
         .collect();
     let (store, _dir) = super::curated_wire::store();
+    super::curated_wire::plant_retired_alias_with_successor(&store);
     let response = super::curated_wire::get(&store, serde_json::json!({"include_retired":true}));
     curated.extend(response.models.values().flat_map(|facts| {
         facts
@@ -233,7 +234,6 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
         if facts.get("limit.audio_tokens_per_second").is_some() {
             let expected = match identity.as_str() {
                 "google/gemini-3.8-flash"
-                | "google/antigravity-gemini-3.8-flash"
                 | "google/gemini-3.5-transcribe"
                 | "google/gemini-3.5-transcribe-live" => 25,
                 "google/gemini-4-hydrogen" | "google/antigravity-gemini-4-hydrogen" => 31,

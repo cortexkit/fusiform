@@ -54,6 +54,8 @@ fn store() -> (CatalogStore, tempfile::TempDir) {
     }
     doc["google"]["models"]["gemini-3.8-flash"] = doc["google"]["models"]["both"].clone();
     doc["google"]["models"]["gemini-3.8-flash"]["id"] = json!("gemini-3.8-flash");
+    doc["google"]["models"]["gemini-4-carbon"] = doc["google"]["models"]["both"].clone();
+    doc["google"]["models"]["gemini-4-carbon"]["id"] = json!("gemini-4-carbon");
     doc["anthropic"]["models"]["claude-sonnet-5-5"] = doc["anthropic"]["models"]["million"].clone();
     doc["anthropic"]["models"]["claude-sonnet-5-5"]["id"] = json!("claude-sonnet-5-5");
     let dir = tempfile::tempdir().unwrap();
@@ -269,7 +271,7 @@ fn attachment_limits_exclude_gateways_and_historical_reads_and_never_write() {
 #[test]
 fn attachment_limits_survive_prefix_plane_paged_and_alias_reads() {
     let (store, _dir) = store();
-    for model in ["gemini-3.8-flash"] {
+    for model in ["gemini-3.8-flash", "gemini-4-carbon"] {
         for args in [
             json!({"provider_id":"google","model_id":model,"fact_prefixes":["limit.images_per_request"]}),
             json!({"provider_id":"google","model_id":model,"auth_method":"apikey","fact_prefixes":["limit.images_per_request"]}),
@@ -303,7 +305,7 @@ fn attachment_limits_survive_prefix_plane_paged_and_alias_reads() {
     // limits no source states, so it carries none of its target's limits.
     for model in [
         "antigravity-claude-sonnet-5-5",
-        "antigravity-gemini-3.8-flash",
+        "antigravity-gemini-4-carbon",
     ] {
         let response = get(
             &store,

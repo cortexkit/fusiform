@@ -16,17 +16,17 @@ use fusiform_store::{CatalogStore, NewObservation};
 /// One real alias from the shipped table, whose target this document gives a
 /// `fast` mode. The target row is synthetic; the alias mapping is real, so the
 /// test exercises the curated table rather than one written for it.
-const ALIAS: (&str, &str) = ("google", "antigravity-gemini-3.8-flash");
+const ALIAS: (&str, &str) = ("google", "antigravity-gemini-4-carbon");
 
 const DOC: &str = r#"{
   "google": {
     "id": "google",
     "name": "Google (target row is synthetic)",
     "models": {
-      "gemini-3.8-flash": {
-        "id": "gemini-3.8-flash",
+      "gemini-4-carbon": {
+        "id": "gemini-4-carbon",
         "type": "chat", "api": {}, "capabilities": {},
-        "family": "gemini-flash",
+        "family": "gemini",
         "open_weights": false,
         "limit": { "context": 1048576, "output": 65536 },
         "cost": {"text": {"input": {"price": 0.5, "cache": {"read": 0.05}}, "output": {"price": 3}}},
@@ -92,8 +92,8 @@ fn read(store: &CatalogStore, provider: &str, model: &str, prefixes: &str) -> se
 #[test]
 fn a_rate_read_returns_mode_rates_shaped_like_base_rates() {
     let (store, _dir) = store();
-    let response = read(&store, "google", "gemini-3.8-flash", r#"["rate."]"#);
-    let facts = response["models"]["google/gemini-3.8-flash"]
+    let response = read(&store, "google", "gemini-4-carbon", r#"["rate."]"#);
+    let facts = response["models"]["google/gemini-4-carbon"]
         .as_object()
         .expect("the model is served");
 
@@ -149,7 +149,7 @@ fn an_alias_carries_its_targets_mode_rates_marked() {
     assert_eq!(fast["inherited_from"]["basis"], "alias", "{fast}");
     assert_eq!(fast["inherited_from"]["provider_id"], "google", "{fast}");
     assert_eq!(
-        fast["inherited_from"]["model_id"], "gemini-3.8-flash",
+        fast["inherited_from"]["model_id"], "gemini-4-carbon",
         "{fast}"
     );
 }
@@ -159,7 +159,7 @@ fn an_alias_carries_its_targets_mode_rates_marked() {
 #[test]
 fn a_modes_request_bytes_are_never_served() {
     let (store, _dir) = store();
-    for (provider, model) in [("google", "gemini-3.8-flash"), ALIAS] {
+    for (provider, model) in [("google", "gemini-4-carbon"), ALIAS] {
         let served = read(&store, provider, model, "null").to_string();
         // Control: the read did serve the mode's price.
         assert!(

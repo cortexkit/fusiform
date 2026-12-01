@@ -154,14 +154,10 @@ const INHERITANCE_PAIR: &str = r#"{
 }"#;
 const GOLDEN: &str = include_str!("../../fixtures/served-payloads.json");
 
-/// The target of the shipped alias the fixture pins.
+/// A Google API row the fixture pins independently of its retired alias.
 ///
-/// A curated alias serves only when its target is in the store, and the real
-/// excerpt's `google` entry does not carry it. The row is cut from the embedded
-/// seed rather than written here, so the aliased entry in the fixture shows
-/// the facts a real target publishes — the same rule the rest of this file
-/// follows for upstream data.
-const ALIAS_TARGET: (&str, &str) = ("google", "gemini-3.8-flash");
+/// The real excerpt does not carry this row, so cut it from the embedded seed.
+const FLASH_API: (&str, &str) = ("google", "gemini-3.8-flash");
 
 /// The real upstream cut with the synthetic unknown-reasoning provider added.
 ///
@@ -179,12 +175,12 @@ fn merged_upstream() -> FixtureDocument<'static> {
         }
     }
 
-    let mut targets = seed_cut(&[ALIAS_TARGET, ("google", "gemini-4-carbon")]);
+    let mut targets = seed_cut(&[FLASH_API, ("google", "gemini-4-carbon")]);
     let models = &mut doc.get_mut("google").unwrap().models;
     for (model, target) in targets.remove("google").unwrap().models {
         assert!(
             models.insert(model, target).is_none(),
-            "the excerpt already carries the alias target; drop the splice"
+            "the excerpt already carries the Google row; drop the splice"
         );
     }
     doc
@@ -225,7 +221,7 @@ fn plane_store() -> (CatalogStore, tempfile::TempDir, Vec<(String, String)>) {
             "the excerpt already carries {provider}; drop the splice"
         );
         // A splice must never replace the row the ordinary alias fixture pins.
-        assert_ne!((provider, id), ALIAS_TARGET);
+        assert_ne!((provider, id), FLASH_API);
     }
     // Keep the real coding-plan zeros and their canonical API targets together;
     // the missing preview target must remain missing, not a synthetic price.
@@ -892,6 +888,9 @@ fn render_login_methods() -> serde_json::Map<String, serde_json::Value> {
 fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
     let mut cases = serde_json::Map::new();
     let (store, _dir) = super::curated_wire::store();
+    let (successor_store, _successor_dir) = super::curated_wire::store();
+    super::curated_wire::plant_retired_alias_with_successor(&successor_store);
+    let with_successor = super::curated_wire::RETIRED_WITH_SUCCESSOR;
     let v2_rows = [
         ("openai", "gpt-image-2.6-flare"),
         ("google", "gemini-omni-1.2-flash"),
@@ -906,8 +905,7 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
         ("google", "gemini-3.5-transcribe"),
     ];
     let (v2, _v2_dir) = super::media_catalog::v2_seed_store(&v2_rows);
-    // The Opus and Neon aliases need their upstream targets present; the
-    // curated-wire store above carries neither.
+    // Keep the upstream-only backing rows for these login-method cases separate.
     let alias_targets = [
         ("anthropic", "claude-opus-5-5"),
         ("google", "gemini-4-neon"),
@@ -990,7 +988,7 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
         ),
         (
             "catalog.get — alias tier wire ids",
-            serde_json::json!({"provider_id":"google","model_id":"antigravity-gemini-3.8-flash"}),
+            serde_json::json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon"}),
         ),
         (
             "catalog.get — Claude Sonnet alias tier wire ids",
@@ -1006,11 +1004,15 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
         ),
         (
             "catalog.get — retired alias successor",
-            serde_json::json!({"provider_id":"google","model_id":"antigravity-gemini-3.7-flash","include_retired":true}),
+            serde_json::json!({"provider_id":"google","model_id":with_successor,"include_retired":true}),
         ),
         (
             "catalog.get — named retirement successor",
-            serde_json::json!({"provider_id":"google","model_id":"antigravity-gemini-3.7-flash"}),
+            serde_json::json!({"provider_id":"google","model_id":with_successor}),
+        ),
+        (
+            "catalog.get — Antigravity Flash and Argon included as retired",
+            serde_json::json!({"provider_id":"google","include_retired":true,"fact_prefixes":["existence","successor"]}),
         ),
         (
             "catalog.get — sourced output override",
@@ -1018,7 +1020,7 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
         ),
         (
             "catalog.get — alias serves the sourced override",
-            serde_json::json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon","fact_prefixes":["limit."]}),
+            serde_json::json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_prefixes":["limit."]}),
         ),
         (
             "catalog.get — sourced server-side fallback addition",
@@ -1035,6 +1037,8 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
             .any(|m| arguments["model_id"] == *m)
         {
             &targets
+        } else if arguments["model_id"] == with_successor {
+            &successor_store
         } else {
             &store
         };
@@ -3319,7 +3323,7 @@ fn cases() -> Vec<(&'static str, String)> {
             // `model_id` with `basis: "alias"` — the marker that says a price
             // is the target's API list price and not the route's own.
             "catalog.get — a curated alias",
-            r#"{"name":"catalog.get","arguments":{"provider_id":"google","model_id":"antigravity-gemini-3.8-flash"}}"#.to_string(),
+            r#"{"name":"catalog.get","arguments":{"provider_id":"google","model_id":"antigravity-gemini-4-carbon"}}"#.to_string(),
         ),
         (
             // Pin the inherited Carbon limit and its disclosure, which points
@@ -3333,7 +3337,7 @@ fn cases() -> Vec<(&'static str, String)> {
             // to ask for. Distinct from the inherited-rate explanation, which
             // names another PROVIDER for the same model id.
             "catalog.history — an alias id names its target",
-            r#"{"name":"catalog.history","arguments":{"provider_id":"google","model_id":"antigravity-gemini-3.8-flash","fact_key":"rate.input"}}"#.to_string(),
+            r#"{"name":"catalog.history","arguments":{"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_key":"rate.input"}}"#.to_string(),
         ),
         (
             "catalog.status",

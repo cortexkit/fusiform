@@ -19,7 +19,7 @@ use serde_json::{
 };
 
 const TARGET: &str = "google/gemini-4-argon";
-const ALIAS: &str = "google/antigravity-gemini-4-argon";
+const ALIAS: &str = "google/antigravity-gemini-4-carbon";
 const CONTROL: &str = "google/gemini-3.8-flash";
 
 type RawObject = BTreeMap<String, Box<RawValue>>;
@@ -64,8 +64,12 @@ fn edit_seed_model(
 /// The embedded seed's google entry cut to the overridden model and one
 /// control, with Argon's output limit set to `output`.
 fn upstream(output: Value) -> Vec<u8> {
-    let mut document = seed_subset(&[("google", &["gemini-4-argon", "gemini-3.8-flash"])]);
-    edit_seed_model(&mut document, "google", "gemini-4-argon", |model| {
+    upstream_with_limit("gemini-4-argon", output)
+}
+
+fn upstream_with_limit(model_id: &str, output: Value) -> Vec<u8> {
+    let mut document = seed_subset(&[("google", &[model_id, "gemini-3.8-flash"])]);
+    edit_seed_model(&mut document, "google", model_id, |model| {
         let mut limit: Value = serde_json::from_str(model["limit"].get()).unwrap();
         assert_eq!(
             limit["output"],
@@ -691,7 +695,7 @@ fn assert_overridden(response: &CatalogGetResponse, model: &str, label: &str) {
         "{label}: {model}"
     );
     let rows = disclosed_fact(response, model, "limit.output");
-    // An unfiltered Argon read also carries its independent temperature
+    // An unfiltered read also carries independent temperature
     // replacement and reasoning additions. Every disclosed row must
     // still correspond to a served fact.
     for row in disclosed(response, model) {
@@ -711,20 +715,29 @@ fn assert_overridden(response: &CatalogGetResponse, model: &str, label: &str) {
         response.fact_overrides
     );
     let row = rows[0];
+    let (target, source, quote) = if model == ALIAS {
+        (
+            "gemini-4-carbon",
+            "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon",
+            "Max output 65,536 (default synchronous)",
+        )
+    } else {
+        (
+            "gemini-4-argon",
+            "https://ai.google.dev/gemini-api/docs/generate-content/latest-model",
+            "One streaming request returns up to 65,536 tokens.",
+        )
+    };
     assert_eq!(
         (row.provider_id.as_str(), row.model_id.as_str()),
-        ("google", "gemini-4-argon"),
+        ("google", target),
         "{label}: the disclosure names the row the override is declared for"
     );
     assert_eq!(row.fact_key, "limit.output");
     assert_eq!(row.value, json!(65_536));
     assert_eq!(row.replaces, json!(32_768));
-    assert!(row
-        .source_ref
-        .contains("https://ai.google.dev/gemini-api/docs/generate-content/latest-model"));
-    assert!(row
-        .quote
-        .contains("One streaming request returns up to 65,536 tokens."));
+    assert!(row.source_ref.contains(source));
+    assert!(row.quote.contains(quote));
     assert_eq!(row.established_by, "fusiform");
     assert_eq!(row.review_by_ms - row.established_at_ms, 60 * 86_400_000);
 }
@@ -774,20 +787,20 @@ fn a_current_read_serves_the_override_and_discloses_it() {
 
 #[test]
 fn the_antigravity_alias_serves_the_overridden_value() {
-    let (store, _dir) = store_publishing(json!(32_768));
+    let (store, _dir) = store_document(&upstream_with_limit("gemini-4-carbon", json!(32_768)));
     for (label, response) in [
         (
             "named alias",
             get(
                 &store,
-                json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon"}),
+                json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon"}),
             ),
         ),
         (
             "named alias, limits",
             get(
                 &store,
-                json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon","fact_prefixes":["limit."]}),
+                json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_prefixes":["limit."]}),
             ),
         ),
         ("provider", get(&store, json!({"provider_id":"google"}))),
@@ -804,13 +817,13 @@ fn the_antigravity_alias_serves_the_overridden_value() {
     // are re-keyed rather than naming the target.
     let named = get(
         &store,
-        json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon"}),
+        json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon"}),
     );
     assert_eq!(named.fact_overrides.len(), 3);
     assert!(named.fact_overrides.iter().all(|row| row.model == ALIAS));
     let refused = get(
         &store,
-        json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon","auth_method":"apikey"}),
+        json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","auth_method":"apikey"}),
     );
     assert!(refused.models.is_empty());
     assert!(refused.fact_overrides.is_empty());
@@ -819,14 +832,25 @@ fn the_antigravity_alias_serves_the_overridden_value() {
 #[test]
 fn a_filter_excluding_the_fact_serves_and_discloses_nothing() {
     let (store, _dir) = store_publishing(json!(32_768));
-    for args in [
-        json!({"fact_prefixes":["rate."]}),
-        json!({"provider_id":"google","model_id":"gemini-4-argon","fact_prefixes":["rate."]}),
-        json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon","fact_prefixes":["limit.context"]}),
+    let (carbon, _carbon_dir) =
+        store_document(&upstream_with_limit("gemini-4-carbon", json!(32_768)));
+    for (view, args) in [
+        (&store, json!({"fact_prefixes":["rate."]})),
+        (
+            &store,
+            json!({"provider_id":"google","model_id":"gemini-4-argon","fact_prefixes":["rate."]}),
+        ),
+        (
+            &carbon,
+            json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_prefixes":["limit.context"]}),
+        ),
         // The plane view widens its intermediate filter, then narrows to this.
-        json!({"provider_id":"google","model_id":"gemini-4-argon","auth_method":"apikey","fact_prefixes":["rate."]}),
+        (
+            &store,
+            json!({"provider_id":"google","model_id":"gemini-4-argon","auth_method":"apikey","fact_prefixes":["rate."]}),
+        ),
     ] {
-        let response = get(&store, args.clone());
+        let response = get(view, args.clone());
         assert!(
             response
                 .fact_overrides
@@ -878,18 +902,28 @@ fn an_upstream_value_other_than_replaces_is_served_as_published() {
     // Select that fact so the independent temperature correction is out of scope.
     for published in [json!(49_152), json!(65_536), json!(1_048_576)] {
         let (store, _dir) = store_publishing(published.clone());
-        for args in [
-            json!({"provider_id":"google","model_id":"gemini-4-argon","fact_prefixes":["limit.output"]}),
-            json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon","fact_prefixes":["limit.output"]}),
-            json!({"fact_prefixes":["limit.output"]}),
+        let (carbon, _carbon_dir) =
+            store_document(&upstream_with_limit("gemini-4-carbon", published.clone()));
+        for (view, model, args) in [
+            (
+                &store,
+                TARGET,
+                json!({"provider_id":"google","model_id":"gemini-4-argon","fact_prefixes":["limit.output"]}),
+            ),
+            (
+                &carbon,
+                ALIAS,
+                json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_prefixes":["limit.output"]}),
+            ),
+            (&store, TARGET, json!({"fact_prefixes":["limit.output"]})),
+            (&carbon, ALIAS, json!({"fact_prefixes":["limit.output"]})),
         ] {
-            let response = get(&store, args.clone());
+            let response = get(view, args.clone());
             assert!(response.fact_overrides.is_empty(), "{published} {args}");
-            for model in [TARGET, ALIAS] {
-                if let Some(facts) = response.models.get(model) {
-                    assert_eq!(facts["limit.output"], published, "{model} {args}");
-                }
-            }
+            assert_eq!(
+                response.models[model]["limit.output"], published,
+                "{model} {args}"
+            );
         }
     }
 
@@ -1439,7 +1473,7 @@ fn carbon_and_neon_antigravity_aliases_serve_target_output_limits() {
     for (model, source_model) in [
         ("gemini-4-carbon", Some("gemini-4-carbon")),
         ("antigravity-gemini-4-carbon", Some("gemini-4-carbon")),
-        ("antigravity-gemini-4-argon", Some("gemini-4-argon")),
+        ("gemini-4-argon", Some("gemini-4-argon")),
         ("antigravity-gemini-4-neon", None),
     ] {
         let identity = format!("google/{model}");
@@ -1481,6 +1515,11 @@ fn carbon_and_neon_antigravity_aliases_serve_target_output_limits() {
             }
         }
     }
+    let argon = get_named("antigravity-gemini-4-argon");
+    assert!(argon.models.is_empty());
+    assert!(argon.fact_overrides.is_empty());
+    assert_eq!(argon.retired.len(), 1);
+    assert_eq!(argon.retired[0].model, "google/antigravity-gemini-4-argon");
     let historical = get(&store, json!({"provider_id":"google","at_ms":1_000}));
     assert!(!historical
         .models

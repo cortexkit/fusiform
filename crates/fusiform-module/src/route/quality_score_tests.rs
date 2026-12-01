@@ -99,8 +99,8 @@ fn operator_preview_keeps_key_resolution_without_loading_judgments() {
             "quality.decommission",
             json!({"model":"lab/shared","reason":"fixture"}),
             json!([
-                "google/antigravity-gemini-4-argon",
-                "google/gemini-4-argon",
+                "google/antigravity-gemini-4-carbon",
+                "google/gemini-4-carbon",
                 "reseller/shared"
             ]),
         ),
@@ -149,7 +149,7 @@ fn effort_curation_is_row_gated_and_dated() {
     let (store, _dir) = fixture(true);
     for (provider, model, efforts) in [
         ("reseller", "shared", json!(["low", "high"])),
-        ("google", "gemini-4-argon", json!(["high"])),
+        ("google", "gemini-4-carbon", json!(["high"])),
     ] {
         store
             .append_eras(&[NewEra {
@@ -213,7 +213,7 @@ fn effort_curation_is_row_gated_and_dated() {
         assert_eq!(reseller["workload.code.effort_default"], "high");
         assert_eq!(reseller["workload.code.effort_minimum"], "low");
         assert!(!reseller.contains_key("capability.reasoning_options"));
-        let google = &reply.models["google/gemini-4-argon"];
+        let google = &reply.models["google/gemini-4-carbon"];
         assert_eq!(google["quality.graded_effort"], "high");
         assert!(!google.contains_key("quality.elo.effort.low"));
         assert_eq!(google["workload.code.effort_default"], "high");
@@ -260,7 +260,7 @@ fn workload_minimum_is_served_without_an_offered_effort() {
     ] {
         let reply = get(&store, args);
         let reseller = &reply.models["reseller/shared"];
-        let google = &reply.models["google/gemini-4-argon"];
+        let google = &reply.models["google/gemini-4-carbon"];
         assert!(!google.contains_key("capability.reasoning_options"));
         assert!(!reseller.contains_key("workload.code.effort_default"));
         assert!(!google.contains_key("workload.code.effort_default"));
@@ -391,7 +391,7 @@ fn workload_exclusion_reaches_shared_rows_without_reasoning_options_and_is_dated
     let at = committed["new"]["recorded_at_ms"].as_i64().unwrap();
     for args in [query.clone(), json!({"at_ms":at,"fact_prefixes":[key]})] {
         let reply = get(&store, args);
-        for model in ["google/gemini-4-argon", "reseller/shared"] {
+        for model in ["google/gemini-4-carbon", "reseller/shared"] {
             assert_eq!(reply.models[model][key], true);
         }
         assert_eq!(reply.quality_scores.unwrap().graded_at_ms, at);
@@ -666,8 +666,8 @@ fn quality_grade_commit_refreshes_named_provider_and_cached_pages() {
     assert_eq!(
         preview["affected_ids"],
         json!([
-            "google/antigravity-gemini-4-argon",
-            "google/gemini-4-argon",
+            "google/antigravity-gemini-4-carbon",
+            "google/gemini-4-carbon",
             "reseller/shared"
         ])
     );
@@ -992,7 +992,7 @@ const GRADES: &str = r#"{"graded_by":"operator","graded_at_ms":123,"purpose":"ro
     {"model":"lab/shared","elo":1284,"eq":1599.8},
     {"model":"reseller/own","elo":1000.00,"eq":900.00},
     {"model":"reseller/shared","elo":99,"eq":99},
-    {"model":"google/antigravity-gemini-4-argon","elo":99,"eq":99}
+    {"model":"google/antigravity-gemini-4-carbon","elo":99,"eq":99}
 ]}"#;
 
 #[test]
@@ -1157,7 +1157,7 @@ fn fixture_in_mode(canonical: bool, store_mode: bool) -> (CatalogStore, tempfile
     for (provider, model, has_canonical) in [
         ("reseller", "shared", canonical),
         ("reseller", "own", false),
-        ("google", "gemini-4-argon", canonical),
+        ("google", "gemini-4-carbon", canonical),
     ] {
         let mut facts = vec![
             ("existence", json!("present")),
@@ -1347,9 +1347,9 @@ fn quality_scores_aliases_require_canonical_identity_and_planes_match_plain_read
         for auth in [Value::Null, json!("antigravity")] {
             let response = get(
                 &store,
-                json!({"provider_id":"google","model_id":"antigravity-gemini-4-argon","auth_method":auth,"fact_prefixes":["quality."]}),
+                json!({"provider_id":"google","model_id":"antigravity-gemini-4-carbon","auth_method":auth,"fact_prefixes":["quality."]}),
             );
-            let facts = &response.models["google/antigravity-gemini-4-argon"];
+            let facts = &response.models["google/antigravity-gemini-4-carbon"];
             if canonical {
                 assert_eq!(facts["quality.elo"].to_string(), "1284");
                 assert!(response.quality_scores.is_some());

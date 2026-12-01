@@ -3,7 +3,7 @@
 //! # Why this exists
 //!
 //! A plugin can expose a model under its own id. The Google Code Assist plugin
-//! serves `google/gemini-3.8-flash` as `google/antigravity-gemini-3.8-flash`,
+//! serves `google/gemini-4-carbon` as `google/antigravity-gemini-4-carbon`,
 //! and models.dev has no row for that id, so `catalog.get` answered
 //! `no_coverage` and a consumer could not learn the model's reasoning options,
 //! limits or prices.

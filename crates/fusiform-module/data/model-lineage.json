@@ -4,9 +4,7 @@
     "entries": {
       "google/antigravity-claude-opus-5-5": "claude",
       "google/antigravity-claude-sonnet-5-5": "claude",
-      "google/antigravity-gemini-3.1-flash-image": "gemini",
-      "google/antigravity-gemini-3.8-flash": "gemini",
-      "google/antigravity-gemini-4-argon": "gemini"
+      "google/antigravity-gemini-3.1-flash-image": "gemini"
     }
   },
   "families": {

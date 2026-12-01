@@ -10,8 +10,8 @@ use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::BoundaryKind;
 use fusiform_store::NewEra;
 
-const ALIAS: &str = "google/antigravity-gemini-3.8-flash";
-const TARGET: &str = "google/gemini-3.8-flash";
+const ALIAS: &str = "google/antigravity-gemini-4-carbon";
+const TARGET: &str = "google/gemini-4-carbon";
 
 fn store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -45,7 +45,7 @@ fn seed_model(store: &CatalogStore, model: &str, units: i64) {
     store
         .append_eras(&[
             era_at(model, "existence", r#""present""#, 1_000),
-            era_at(model, "model.family", r#""gemini-flash""#, 1_000),
+            era_at(model, "model.family", r#""gemini""#, 1_000),
             era_at(model, "limit.context", "1048576", 1_000),
             era_at(
                 model,
@@ -72,7 +72,7 @@ fn get(store: &CatalogStore, args: &str) -> Result<CatalogGetResponse, RouteErro
 }
 
 fn named(prefixes: &str) -> String {
-    format!(r#"{{"provider_id":"google","model_id":"antigravity-gemini-3.8-flash"{prefixes}}}"#)
+    format!(r#"{{"provider_id":"google","model_id":"antigravity-gemini-4-carbon"{prefixes}}}"#)
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn hydrogen_antigravity_upstream_row_wins_over_alias() {
 #[test]
 fn a_named_alias_read_serves_the_target_under_the_alias_key() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
 
     let got = get(&store, &named("")).expect("an alias id must be served");
     let facts = got
@@ -162,7 +162,7 @@ fn a_named_alias_read_serves_the_target_under_the_alias_key() {
         facts["capability.reasoning_options"],
         serde_json::json!(["low", "medium", "high"])
     );
-    assert_eq!(facts["model.family"], "gemini-flash");
+    assert_eq!(facts["model.family"], "gemini");
 
     let rate = &facts["rate.input"];
     assert_eq!(rate["units"], 300_000_000);
@@ -170,8 +170,8 @@ fn a_named_alias_read_serves_the_target_under_the_alias_key() {
         rate["inherited_from"],
         serde_json::json!({
             "provider_id": "google",
-            "model_id": "gemini-3.8-flash",
-            "family": "gemini-flash",
+            "model_id": "gemini-4-carbon",
+            "family": "gemini",
             "basis": "alias",
         }),
         "a price through an alias is the target's list price and must say so"
@@ -182,10 +182,10 @@ fn a_named_alias_read_serves_the_target_under_the_alias_key() {
         vec![fusiform_protocol::AliasedModelWire {
             model: ALIAS.to_string(),
             target_provider_id: "google".to_string(),
-            target_model_id: "gemini-3.8-flash".to_string(),
+            target_model_id: "gemini-4-carbon".to_string(),
             source_ref: crate::aliases::aliases()[&(
                 "google".to_string(),
-                "antigravity-gemini-3.8-flash".to_string()
+                "antigravity-gemini-4-carbon".to_string()
             )]
                 .source_ref
                 .clone(),
@@ -196,7 +196,7 @@ fn a_named_alias_read_serves_the_target_under_the_alias_key() {
     // marker above is the alias path's doing rather than the store's.
     let direct = get(
         &store,
-        r#"{"provider_id":"google","model_id":"gemini-3.8-flash"}"#,
+        r#"{"provider_id":"google","model_id":"gemini-4-carbon"}"#,
     )
     .unwrap();
     assert!(direct.aliased.is_empty());
@@ -208,10 +208,10 @@ fn a_named_alias_read_serves_the_target_under_the_alias_key() {
 #[test]
 fn an_alias_without_a_sourced_name_never_inherits_the_target_name() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
     store
         .append_eras(&[era_at(
-            "gemini-3.8-flash",
+            "gemini-4-carbon",
             "model.name",
             r#""Target label""#,
             1_000,
@@ -219,7 +219,7 @@ fn an_alias_without_a_sourced_name_never_inherits_the_target_name() {
         .unwrap();
     let mut alias = crate::aliases::aliases()[&(
         "google".to_string(),
-        "antigravity-gemini-3.8-flash".to_string(),
+        "antigravity-gemini-4-carbon".to_string(),
     )]
         .clone();
     alias.model_name = None;
@@ -227,7 +227,7 @@ fn an_alias_without_a_sourced_name_never_inherits_the_target_name() {
         &store,
         SourceId::ModelsDev,
         "google",
-        "antigravity-gemini-3.8-flash",
+        "antigravity-gemini-4-carbon",
         &alias,
         None,
         &crate::curation::embedded(),
@@ -237,7 +237,7 @@ fn an_alias_without_a_sourced_name_never_inherits_the_target_name() {
     assert!(!got.models[ALIAS].contains_key("model.name"));
     let target = get(
         &store,
-        r#"{"provider_id":"google","model_id":"gemini-3.8-flash"}"#,
+        r#"{"provider_id":"google","model_id":"gemini-4-carbon"}"#,
     )
     .unwrap();
     assert_eq!(target.models[TARGET]["model.name"], "Target label");
@@ -251,7 +251,7 @@ const RETIRED: &str = "google/antigravity-gemini-3.7-flash";
 #[test]
 fn a_retired_alias_is_reported_absent_not_dropped() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 1);
+    seed_model(&store, "gemini-4-carbon", 1);
 
     for args in [
         r#"{"include_retired":true}"#,
@@ -296,7 +296,7 @@ fn a_retired_alias_is_reported_absent_not_dropped() {
 #[test]
 fn a_real_row_wins_over_a_retired_alias() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 1);
+    seed_model(&store, "gemini-4-carbon", 1);
     seed_model(&store, "antigravity-gemini-3.7-flash", 1);
     let bulk = get(&store, r#"{"provider_id":"google","include_retired":true}"#).unwrap();
     assert_eq!(bulk.models[RETIRED]["existence"], "present");
@@ -305,11 +305,11 @@ fn a_real_row_wins_over_a_retired_alias() {
 #[test]
 fn wire_facts_are_not_projected_onto_an_alias() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
     for key in ["wire.npm", "wire.api", "wire.shape"] {
         store
             .append_eras(&[era_at(
-                "gemini-3.8-flash",
+                "gemini-4-carbon",
                 key,
                 r#"{"value":"target-only","from":"model"}"#,
                 2_000,
@@ -326,7 +326,7 @@ fn wire_facts_are_not_projected_onto_an_alias() {
     }
     let target = get(
         &store,
-        r#"{"provider_id":"google","model_id":"gemini-3.8-flash"}"#,
+        r#"{"provider_id":"google","model_id":"gemini-4-carbon"}"#,
     )
     .unwrap();
     for key in ["wire.npm", "wire.api", "wire.shape"] {
@@ -337,10 +337,10 @@ fn wire_facts_are_not_projected_onto_an_alias() {
 #[test]
 fn structured_output_is_not_projected_onto_an_alias() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
     store
         .append_eras(&[era_at(
-            "gemini-3.8-flash",
+            "gemini-4-carbon",
             "capability.structured_output",
             "true",
             2_000,
@@ -356,7 +356,7 @@ fn structured_output_is_not_projected_onto_an_alias() {
 
     let target = get(
         &store,
-        r#"{"provider_id":"google","model_id":"gemini-3.8-flash"}"#,
+        r#"{"provider_id":"google","model_id":"gemini-4-carbon"}"#,
     )
     .expect("the target is served directly");
     assert_eq!(
@@ -369,10 +369,10 @@ fn structured_output_is_not_projected_onto_an_alias() {
 #[test]
 fn model_type_is_projected_onto_an_alias_verbatim() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
     store
         .append_eras(&[era_at(
-            "gemini-3.8-flash",
+            "gemini-4-carbon",
             "model.type",
             r#""future-kind""#,
             2_000,
@@ -387,8 +387,8 @@ fn model_type_is_projected_onto_an_alias_verbatim() {
 #[test]
 fn a_real_row_for_the_alias_id_wins() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
-    seed_model(&store, "antigravity-gemini-3.8-flash", 7);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
+    seed_model(&store, "antigravity-gemini-4-carbon", 7);
 
     let got = get(&store, &named("")).unwrap();
     assert!(
@@ -427,15 +427,10 @@ fn an_absent_target_serves_nothing_and_names_it() {
 #[test]
 fn a_retired_target_serves_nothing() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 1);
+    seed_model(&store, "gemini-4-carbon", 1);
     seed_model(&store, "gemini-3.7-flash", 1);
     store
-        .append_eras(&[era_at(
-            "gemini-3.8-flash",
-            "existence",
-            r#""absent""#,
-            2_000,
-        )])
+        .append_eras(&[era_at("gemini-4-carbon", "existence", r#""absent""#, 2_000)])
         .unwrap();
 
     let err = get(&store, &named("")).expect_err("an alias of a retired row must refuse");
@@ -449,9 +444,9 @@ fn a_retired_target_serves_nothing() {
 #[test]
 fn a_point_in_time_read_never_aliases() {
     // The bundled alias is recognized starting on its establishment date, even if the target was available earlier.
-    const ESTABLISHED_AT_MS: i64 = 1_795_478_400_000;
+    const ESTABLISHED_AT_MS: i64 = 1_794_355_200_000;
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 1);
+    seed_model(&store, "gemini-4-carbon", 1);
 
     let err = get(&store, &named(&format!(r#","at_ms":{ESTABLISHED_AT_MS}"#)))
         .expect_err("an at read of a known alias id must refuse");
@@ -471,7 +466,7 @@ fn a_point_in_time_read_never_aliases() {
     assert_eq!(
         err.message,
         concat!(
-            r#"unknown model "antigravity-gemini-3.8-flash" under provider "google": "#,
+            r#"unknown model "antigravity-gemini-4-carbon" under provider "google": "#,
             "the provider exists, so check the model id — upstream ids often carry a version suffix"
         )
     );
@@ -488,7 +483,7 @@ fn a_point_in_time_read_never_aliases() {
 #[test]
 fn a_bulk_read_includes_the_alias() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
 
     for args in [r#"{}"#, r#"{"provider_id":"google"}"#] {
         let bulk = get(&store, args).unwrap();
@@ -526,13 +521,13 @@ fn a_bulk_read_includes_the_alias() {
 #[test]
 fn a_rate_filter_still_gets_rates_through_the_alias() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 300_000_000);
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
 
     let got = get(&store, &named(r#","fact_prefixes":["rate."]"#)).unwrap();
     let facts = &got.models[ALIAS];
     assert_eq!(facts["rate.input"]["units"], 300_000_000);
     assert_eq!(
-        facts["rate.input"]["inherited_from"]["family"], "gemini-flash",
+        facts["rate.input"]["inherited_from"]["family"], "gemini",
         "the family is read from model.* facts, which the filter must not \
          take away from the alias path"
     );
@@ -548,18 +543,18 @@ fn a_rate_filter_still_gets_rates_through_the_alias() {
     .unwrap();
     assert_eq!(
         bulk.models[ALIAS]["rate.input"]["inherited_from"]["family"],
-        "gemini-flash"
+        "gemini"
     );
 }
 
 #[test]
 fn history_of_an_alias_names_the_target() {
     let (store, _d) = store();
-    seed_model(&store, "gemini-3.8-flash", 1);
+    seed_model(&store, "gemini-4-carbon", 1);
 
     for fact in ["rate.input", "limit.context"] {
         let body = format!(
-            r#"{{"name":"catalog.history","arguments":{{"provider_id":"google","model_id":"antigravity-gemini-3.8-flash","fact_key":"{fact}"}}}}"#
+            r#"{{"name":"catalog.history","arguments":{{"provider_id":"google","model_id":"antigravity-gemini-4-carbon","fact_key":"{fact}"}}}}"#
         );
         let ToolResponse::History(h) = serve_tool_call(&store, body.as_bytes())
             .unwrap_or_else(|e| panic!("{fact}: history of an alias id must answer: {e:?}"))
@@ -569,8 +564,8 @@ fn history_of_an_alias_names_the_target() {
         assert!(h.eras.is_empty(), "fusiform never observed the alias id");
         let origin = h.inherited_from.expect("the target must be named");
         assert_eq!(origin.provider_id, "google");
-        assert_eq!(origin.model_id.as_deref(), Some("gemini-3.8-flash"));
+        assert_eq!(origin.model_id.as_deref(), Some("gemini-4-carbon"));
         assert_eq!(origin.basis, "alias");
-        assert_eq!(origin.family, "gemini-flash");
+        assert_eq!(origin.family, "gemini");
     }
 }
