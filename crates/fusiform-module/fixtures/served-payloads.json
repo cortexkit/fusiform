@@ -8415,6 +8415,59 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — preserved reasoning true amazon-bedrock/global.anthropic.claude-opus-5-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.preserved_reasoning",
+          "capability.reasoning"
+        ],
+        "model_id": "global.anthropic.claude-opus-5-5",
+        "provider_id": "amazon-bedrock"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1796083200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "amazon-bedrock/global.anthropic.claude-opus-5-5",
+          "model_id": "global.anthropic.claude-opus-5-5",
+          "notes": "On Bedrock, a failed conversation-prefix check returns a 400 error by default.",
+          "provider_id": "amazon-bedrock",
+          "quote": "\"Thinking blocks are bound to the model and the conversation prefix that produced them. Replay earlier turns unchanged, or a request returns a 400 error.\" Programmatic Access: \"Global inference ID\": \"global.anthropic.claude-opus-5-5\".",
+          "reason": "models.dev publishes no such field. AWS documents preserved thinking for Claude Opus 5.5 and lists this exact Bedrock inference profile in the model card.",
+          "replaces": null,
+          "review_by_ms": 1801267200000,
+          "source_ref": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (accessed 2026-12-01)",
+          "value": true
+        }
+      ],
+      "models": {
+        "amazon-bedrock/global.anthropic.claude-opus-5-5": {
+          "capability.preserved_reasoning": true,
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          ]
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — preserved reasoning true anthropic/claude-opus-5-5": {
     "request": {
       "arguments": {

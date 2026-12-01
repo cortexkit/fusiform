@@ -781,15 +781,18 @@ pub(super) fn render_temperature() -> serde_json::Map<String, serde_json::Value>
     cases
 }
 
-/// One row per `capability.preserved_reasoning` shape: Claude Opus 5.5, which
-/// Anthropic lists among its models with preserved thinking (`true`); Claude
-/// Opus 5, which Anthropic says does not run the prefix check (`false`); and
-/// Gemini 4 Carbon, whose vendor documents neither (absent). The reasoning
-/// facts ride along so the absent case still shows a served reasoning row.
+/// Pin all three `capability.preserved_reasoning` shapes, including `true`
+/// from both Anthropic and a reseller that documents its own prefix check.
+/// The reasoning facts ride along so the absent case still shows a served row.
 pub(super) fn render_preserved_reasoning() -> serde_json::Map<String, serde_json::Value> {
     let mut seed = single_api_seed(&[
         ("anthropic", "claude-opus-5-5", "messages"),
         ("anthropic", "claude-opus-5", "messages"),
+        (
+            "amazon-bedrock",
+            "global.anthropic.claude-opus-5-5",
+            "converse",
+        ),
         ("google", "gemini-4-carbon", "generate-content"),
     ]);
     // These cases read capabilities only; no cache TTL choice is under test.
@@ -803,6 +806,7 @@ pub(super) fn render_preserved_reasoning() -> serde_json::Map<String, serde_json
     let mut cases = serde_json::Map::new();
     for (label, provider, model) in [
         ("true", "anthropic", "claude-opus-5-5"),
+        ("true", "amazon-bedrock", "global.anthropic.claude-opus-5-5"),
         ("false", "anthropic", "claude-opus-5"),
         ("absent", "google", "gemini-4-carbon"),
     ] {
@@ -831,6 +835,10 @@ fn preserved_reasoning_golden_cases_pin_true_false_and_absent() {
             .cloned()
     };
     assert_eq!(fact("true", "anthropic/claude-opus-5-5"), Some(json!(true)));
+    assert_eq!(
+        fact("true", "amazon-bedrock/global.anthropic.claude-opus-5-5"),
+        Some(json!(true))
+    );
     assert_eq!(fact("false", "anthropic/claude-opus-5"), Some(json!(false)));
     assert_eq!(fact("absent", "google/gemini-4-carbon"), None);
 }

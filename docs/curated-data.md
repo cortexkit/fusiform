@@ -1052,9 +1052,10 @@ target's served facts, so an alias of an overridden row serves the overridden
 value, disclosed under the alias id. `capability.server_side_fallback`,
 `capability.mid_conversation_system`, `capability.allowed_fallback_models`,
 the `route.refusal_fallback.*` keys, `capability.effort_change_cache`,
-`capability.preserved_reasoning` and `capability.reasoning_default` are not projected onto aliases, because they describe what the vendor's own API
-accepts or applies and an alias route reaches the model another way. Curated model rows (§4) are
-fusiform's own data and are never overridden.
+`capability.preserved_reasoning` and `capability.reasoning_default` are not
+projected onto aliases, because they describe what the serving provider's API
+accepts or applies and an alias route reaches the model another way. Curated
+model rows (§4) are fusiform's own data and are never overridden.
 
 Gemini 3.1 Flash Image splits its published $60/M image-output price from
 $3/M text/thinking output. The embedded seed now publishes the correct $3/M
@@ -1092,14 +1093,14 @@ the cached prefix:
 
 Every other row has no fact, which a runner treats like `false`.
 
-`capability.preserved_reasoning` is `true` where the vendor documents that
-the model binds reasoning sent back from earlier in the conversation to
-everything before it: once `system`, the tools or an earlier message
-changes, the reasoning after that change is dropped or the request is
-refused. `false` is the vendor documenting that the model does not. A model
-that merely keeps earlier-turn reasoning in context (Anthropic's "keep all
-prior turns" models, OpenAI's `reasoning.context: all_turns`) is a different
-property, which fusiform does not serve:
+`capability.preserved_reasoning` is `true` where the serving provider
+documents that the model binds reasoning sent back from earlier in the
+conversation to everything before it: once `system`, the tools or an earlier
+message changes, the reasoning after that change is dropped or the request
+is refused. `false` means the same provider documents that it does not. A
+model that merely keeps earlier-turn reasoning in context (Anthropic's "keep
+all prior turns" models, OpenAI's `reasoning.context: all_turns`) is a
+different property, which fusiform does not serve:
 
 | Rows | Value | Source |
 | --- | --- | --- |
@@ -1107,9 +1108,15 @@ property, which fusiform does not serve:
 | `anthropic/claude-fable-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-5`, `claude-sonnet-4-6`, `claude-haiku-4-5`, `claude-haiku-4-5-20251001` | `false` | Anthropic's [prefix-checks page](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks): "On the Claude API, other models, such as Claude Opus 5, don’t run it" |
 | `openai/gpt-6.2-sol`, `gpt-6.2-astra` | `true` | OpenAI's [reasoning guide](https://developers.openai.com/api/docs/guides/reasoning): "Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed." |
 | `openai/gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.4` | `false` | The same guide bounds that removal to "GPT-6.2 and later" |
+| `amazon-bedrock` Claude Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5, including the inference profile IDs listed in their AWS model cards | `true` | AWS's [preserved thinking guide](https://docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-thinking-block-binding.html): "each thinking block is tied to the model and the conversation that produced it." The cards document this feature and list the profile IDs under Programmatic Access. |
 
-Deprecated Claude rows and every other vendor's rows have no fact, which a
-reader treats as unknown, never as `false`.
+Reseller rows get a value only when the reseller's own documentation covers
+the behavior on those rows. AWS says Claude Mythos 5.1 does not run the prefix
+check, but Bedrock has no catalog row for it. OpenRouter documents
+[replaying reasoning unchanged](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens#preserving-reasoning),
+not a prefix check; Google does not document the behavior for Claude on
+Antigravity. Those reseller rows, aliases and other undocumented rows have no
+fact, which a reader treats as unknown, never as `false`.
 
 Fifteen addition rows serve `capability.allowed_fallback_models` on
 `anthropic` rows: the models a classifier-refused request may be retried on,

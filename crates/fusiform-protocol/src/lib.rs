@@ -1549,8 +1549,8 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                the vendor documents that the model does not do this. ABSENT \
                MEANS UNKNOWN, never false. Merely keeping earlier-turn \
                reasoning in context is not this fact. Sourced additions \
-               disclosed in fact_overrides, on the vendor's own rows only, \
-               never projected onto reseller or alias rows.",
+               disclosed in fact_overrides apply only to rows the serving \
+               provider documents; never projected onto reseller or alias rows.",
     },
     ServedFact {
         key: "route.refusal_fallback.bio",

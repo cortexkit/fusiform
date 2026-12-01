@@ -1912,6 +1912,57 @@ fn effort_change_cache_follows_the_vendor_documentation() {
 const PRESERVED_REASONING: &str = "capability.preserved_reasoning";
 
 #[test]
+fn preserved_reasoning_follows_bedrock_documentation() {
+    let upstream = seed_subset(&[(
+        "amazon-bedrock",
+        &[
+            "anthropic.claude-opus-5-5",
+            "anthropic.claude-sonnet-5-5",
+            "anthropic.claude-haiku-5-5",
+            "anthropic.claude-fable-5-1",
+            "anthropic.claude-fable-5-2",
+            "global.anthropic.claude-opus-5-5",
+            "anthropic.claude-opus-5",
+            "global.anthropic.claude-fable-5",
+        ],
+    )]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&upstream).unwrap());
+    let response = get(
+        &store,
+        json!({"provider_id":"amazon-bedrock","fact_prefixes":["capability.reasoning",PRESERVED_REASONING]}),
+    );
+
+    for (model, expected) in [
+        ("anthropic.claude-opus-5-5", Some(json!(true))),
+        ("anthropic.claude-sonnet-5-5", Some(json!(true))),
+        ("anthropic.claude-haiku-5-5", Some(json!(true))),
+        ("anthropic.claude-fable-5-1", Some(json!(true))),
+        ("anthropic.claude-fable-5-2", Some(json!(true))),
+        ("global.anthropic.claude-opus-5-5", Some(json!(true))),
+        ("anthropic.claude-opus-5", None),
+        ("global.anthropic.claude-fable-5", None),
+    ] {
+        let key = format!("amazon-bedrock/{model}");
+        assert_eq!(
+            response.models[&key].get(PRESERVED_REASONING),
+            expected.as_ref(),
+            "{key}"
+        );
+    }
+    let disclosed = disclosed_fact(
+        &response,
+        "amazon-bedrock/global.anthropic.claude-opus-5-5",
+        PRESERVED_REASONING,
+    );
+    assert_eq!(disclosed.len(), 1);
+    assert!(disclosed[0].source_ref.contains(
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html"
+    ));
+    assert!(disclosed[0].quote.contains("conversation prefix"));
+    assert_eq!(disclosed[0].replaces, Value::Null);
+}
+
+#[test]
 fn preserved_reasoning_follows_the_vendor_documentation() {
     let upstream = seed_subset(&[
         (
