@@ -394,7 +394,7 @@ mod tests {
         ));
         let mut alias = aliases[&(
             "google".to_string(),
-            "antigravity-gemini-3.8-flash".to_string(),
+            "antigravity-gemini-4-carbon".to_string(),
         )]
             .clone();
         alias.reasoning_wire_ids = BTreeMap::from([
