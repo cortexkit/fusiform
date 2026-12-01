@@ -2384,7 +2384,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         ),
         (
             serde_json::to_string(&render_preserved_reasoning()).unwrap(),
-            3,
+            4,
         ),
         (
             serde_json::to_string(&speed_twins).unwrap(),
