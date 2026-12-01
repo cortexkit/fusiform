@@ -65,7 +65,7 @@ pub(super) fn fixture_in_mode(store_mode: bool) -> (CatalogStore, tempfile::Temp
         "google".into(),
         json!({
             "id":"google", "name":"Synthetic alias target", "models":{
-                "gemini-3.8-flash":{"id":"gemini-3.8-flash","type":"chat","name":"Synthetic model",
+                "gemini-4-carbon":{"id":"gemini-4-carbon","type":"chat","name":"Synthetic model",
                     "capabilities":{}, "api":{},
                     "family":"gemini","limit":{"context":1000},
                     "cost":{"text":{"input":{"price":1},"output":{"price":2}}}}}

@@ -440,7 +440,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             first.models.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["google/gemini-3.8-flash", "p00/m"],
+            ["google/gemini-4-carbon", "p00/m"],
             "both providers fit in {budget} bytes"
         );
         assert_eq!(serde_json::to_vec(&first).unwrap(), expected);
