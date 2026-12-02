@@ -3,16 +3,23 @@
   "providers": [
     {
       "provider_id": "anthropic",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000,
-      "notes": "Claude API only. No document count is stated. The 128 MB PDF limit is for the whole request, not per document.",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "Claude Messages API only. The 128 MB Messages limit is for the whole body, including when it contains PDFs. No separate document count or per-document byte limit is stated.",
       "limits": [
         {
           "fact": "limit.images_per_request",
           "rule": {"kind": "context_equals", "context": 200000, "equal": 100, "other": 600},
           "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision",
-          "quote": "100 for each request on the API, for models with a 200k-token context window; 600 for each request on the API, for all other models",
+          "quote": "Up to 600 for each API request (100 for models with a 200k-token context window) and 20 for each turn on claude.ai.",
           "notes": "Exactly 200000 context tokens gives 100 images; every other known context gives 600. Unknown context supplies no count."
+        },
+        {
+          "fact": "limit.images_per_request.counted_kinds",
+          "rule": {"kind": "list", "value": ["image"]},
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision#request-limits",
+          "quote": "Although the API supports up to 600 images for each request,",
+          "notes": "The 100/600 cap is the maximum number of images. The separate dimension threshold has its own counting rule."
         },
         {
           "fact": "limit.image_long_edge_px",
@@ -23,100 +30,310 @@
               {
                 "above_images": 20,
                 "value": 3000,
-                "quote": "If a single API request contains more than 20 images, a stricter per-image dimension limit applies ... All `image` blocks in the request count toward this threshold, including images from earlier conversation turns that you resend ... resize each image so that neither dimension exceeds 3,000 px, or keep the request to 20 or fewer image and document blocks."
+                "quote": "All `image` blocks in the request count toward this threshold, including images from earlier conversation turns that you resend and images nested inside `tool_result` content (for example, screenshots returned to the computer use tool). On Claude Models on Google Cloud (Google managed) and Amazon Bedrock, document blocks such as PDFs also count toward this threshold. […] To stay under the limit on all platforms, either resize each image so that neither dimension exceeds 3,000 px, or keep the request to 20 or fewer image and document blocks."
               }
             ]
           },
           "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision",
           "quote": "The maximum dimensions for each image are 8000x8000 px.",
-          "notes": "Serve the 8000 px base with a stricter 3000 px bound above 20 image and document blocks across the whole request, history included. A reader unable to count takes the smaller bound."
+          "notes": "The Claude API only counts image blocks. On Amazon Bedrock and Google-managed Claude on Vertex AI, document blocks also count. The catalog's conservative dimension threshold counts both kinds, so it can apply the 3000 px bound earlier on Claude's own API. History is included."
         },
         {
           "fact": "limit.image_bytes",
           "rule": {"kind": "fixed", "value": 7500000},
           "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision",
-          "quote": "10 MB (base64-encoded) on the Claude API",
+          "quote": "10 MB (base64-encoded) on the Claude API and Claude Models on Google Cloud (Google managed).",
           "notes": "Decimal MB is 1000000 bytes. Base64 expands by 4/3, so the raw-file bound is 10000000 * 3 / 4 = 7500000 bytes."
         },
         {
           "fact": "limit.document_pages",
           "rule": {"kind": "context_at_least", "context": 1000000, "below": 100, "at_least": 600},
           "source_ref": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
-          "quote": "600 (100 when the request's context window is under 1M tokens)",
-          "notes": "At least 1000000 context tokens gives 600 pages, below gives 100. Unknown context supplies no page count."
+          "quote": "| Maximum pages per request | 600 (100 when the request’s context window is under 1M tokens) |",
+          "notes": "At least 1000000 context tokens gives 600 pages, below gives 100. Unknown context supplies no page count. A single PDF must fit this cap, but the cap also applies across all PDFs in the request."
+        },
+        {
+          "fact": "limit.request_bytes",
+          "rule": {"kind": "fixed", "value": 128000000},
+          "source_ref": "https://platform.claude.com/docs/en/api/overview#request-size-limits",
+          "quote": "| Messages, Token Counting | 128 MB |",
+          "notes": "Decimal MB. The 32 MB row is for Sessions, Agents and Environments, not Messages."
+        },
+        {
+          "fact": "capability.image_formats",
+          "rule": {"kind": "list", "value": ["image/gif", "image/jpeg", "image/png", "image/webp"]},
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision#supported-formats",
+          "quote": "Claude supports JPEG, PNG, GIF, and WebP images (`image/jpeg`, `image/png`, `image/gif`, `image/webp`). Animations are unsupported, and only the first frame is used.",
+          "notes": "Listed content types do not imply animation support."
+        },
+        {
+          "fact": "capability.document_formats",
+          "rule": {"kind": "list", "value": ["application/pdf", "text/plain"]},
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
+          "quote": "Claude works with any standard PDF. […] Plain text files such as .txt, .csv, or .md can be used directly in document blocks: upload them to the Files API with MIME type `text/plain` and reference them by `file_id`.",
+          "notes": "PDFs may be inline; text/plain document blocks are documented through the Files API. A format does not guarantee every carrier."
         }
       ]
     },
     {
       "provider_id": "openai",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000,
-      "notes": "No per-image byte limit: 512 MB is the total payload. Long edge depends on model and detail. No page or document count is stated.",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "Vision request limits apply to named Responses and Chat Completions rows, not Realtime, Images or Decisions. No per-image byte limit is stated; 512 MB is the total payload. Long edge depends on model and detail. No page or document count is stated.",
       "limits": [
         {
           "fact": "limit.images_per_request",
+          "models": [
+            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
+            "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
+            "gpt-4o-mini", "gpt-5", "gpt-5-mini",
+            "gpt-5-nano", "gpt-5-pro", "gpt-5.1",
+            "gpt-5.2", "gpt-5.2-pro", "gpt-5.3-codex",
+            "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
+            "gpt-5.4-pro", "gpt-5.5", "gpt-5.5-pro",
+            "gpt-5.6", "gpt-5.6-cyber", "gpt-5.6-luna",
+            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra",
+            "gpt-6-astra-healthcare", "gpt-6-cyber", "gpt-6-luna",
+            "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-sol-healthcare",
+            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol", "gpt-6.2-sol-healthcare", "gpt-daybreak-blue-latest",
+            "gpt-daybreak-red-latest", "o3", "o3-pro"
+          ],
           "rule": {"kind": "fixed", "value": 1500},
-          "source_ref": "https://platform.openai.com/docs/guides/images-vision",
+          "source_ref": "https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements",
           "quote": "Up to 1,500 images per request",
           "notes": "Image count, not a payload byte allowance."
         },
         {
+          "fact": "limit.images_per_request.counted_kinds",
+          "models": [
+            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
+            "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
+            "gpt-4o-mini", "gpt-5", "gpt-5-mini",
+            "gpt-5-nano", "gpt-5-pro", "gpt-5.1",
+            "gpt-5.2", "gpt-5.2-pro", "gpt-5.3-codex",
+            "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
+            "gpt-5.4-pro", "gpt-5.5", "gpt-5.5-pro",
+            "gpt-5.6", "gpt-5.6-cyber", "gpt-5.6-luna",
+            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra",
+            "gpt-6-astra-healthcare", "gpt-6-cyber", "gpt-6-luna",
+            "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-sol-healthcare",
+            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol", "gpt-6.2-sol-healthcare", "gpt-daybreak-blue-latest",
+            "gpt-daybreak-red-latest", "o3", "o3-pro"
+          ],
+          "rule": {"kind": "list", "value": ["image"]},
+          "source_ref": "https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements",
+          "quote": "| Image count | Up to 1,500 images per request |",
+          "notes": "The image count is specified separately from the file input limits."
+        },
+        {
           "fact": "limit.document_bytes",
           "rule": {"kind": "fixed", "value": 50000000},
-          "source_ref": "https://platform.openai.com/docs/guides/pdf-files",
+          "source_ref": "https://developers.openai.com/api/docs/guides/file-inputs",
           "quote": "each file must be under 50 MB. The combined limit across all files in the request is 50 MB",
           "notes": "Decimal 50 MB = 50000000 bytes per file. A separate combined-request cap still applies; the per-file fact does not promise several files of this size fit together."
+        },
+        {
+          "fact": "capability.image_formats",
+          "models": [
+            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
+            "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
+            "gpt-4o-mini", "gpt-5", "gpt-5-mini",
+            "gpt-5-nano", "gpt-5-pro", "gpt-5.1",
+            "gpt-5.2", "gpt-5.2-pro", "gpt-5.3-codex",
+            "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
+            "gpt-5.4-pro", "gpt-5.5", "gpt-5.5-pro",
+            "gpt-5.6", "gpt-5.6-cyber", "gpt-5.6-luna",
+            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra",
+            "gpt-6-astra-healthcare", "gpt-6-cyber", "gpt-6-luna",
+            "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-sol-healthcare",
+            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol", "gpt-6.2-sol-healthcare", "gpt-daybreak-blue-latest",
+            "gpt-daybreak-red-latest", "o3", "o3-pro"
+          ],
+          "rule": {"kind": "list", "value": ["image/gif", "image/jpeg", "image/png", "image/webp"]},
+          "source_ref": "https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements",
+          "quote": "| File types | PNG (`.png`), JPEG (`.jpeg` or `.jpg`), WEBP (`.webp`), and non-animated GIF (`.gif`) |",
+          "notes": "Documented vision inputs. GIF must be non-animated."
+        },
+        {
+          "fact": "limit.request_bytes",
+          "models": [
+            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
+            "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
+            "gpt-4o-mini", "gpt-5", "gpt-5-mini",
+            "gpt-5-nano", "gpt-5-pro", "gpt-5.1",
+            "gpt-5.2", "gpt-5.2-pro", "gpt-5.3-codex",
+            "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
+            "gpt-5.4-pro", "gpt-5.5", "gpt-5.5-pro",
+            "gpt-5.6", "gpt-5.6-cyber", "gpt-5.6-luna",
+            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra",
+            "gpt-6-astra-healthcare", "gpt-6-cyber", "gpt-6-luna",
+            "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-sol-healthcare",
+            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-astra-healthcare",
+            "gpt-6.2-sol", "gpt-6.2-sol-healthcare", "gpt-daybreak-blue-latest",
+            "gpt-daybreak-red-latest", "o3", "o3-pro"
+          ],
+          "rule": {"kind": "fixed", "value": 512000000},
+          "source_ref": "https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements",
+          "quote": "| Request size | Up to 512 MB total payload per request |",
+          "notes": "Vision input on Responses and Chat Completions. This is the total payload cap, not the separate 50 MB budget for file inputs. Realtime, Images and other endpoints do not share this entry."
+        },
+        {
+          "fact": "capability.document_formats",
+          "models": [
+            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
+            "gpt-4o", "gpt-4o-mini", "gpt-5.3-codex",
+            "gpt-5.4", "gpt-5.5", "gpt-5.5-pro",
+            "gpt-5.6", "gpt-5.6-luna", "gpt-5.6-sol",
+            "gpt-5.6-terra", "gpt-6-astra", "gpt-6-astra-healthcare",
+            "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare", "gpt-6.1-terra", "gpt-6.2-astra",
+            "gpt-6.2-astra-healthcare", "gpt-6.2-sol", "gpt-6.2-sol-healthcare",
+            "gpt-daybreak-blue-latest", "o3"
+          ],
+          "rule": {
+            "kind": "list",
+            "value": [
+              "application/csv", "application/graphql", "application/javascript",
+              "application/json", "application/json5", "application/msword",
+              "application/pdf", "application/rtf", "application/toml",
+              "application/typescript", "application/vnd.apple.iwork", "application/vnd.apple.keynote",
+              "application/vnd.apple.pages", "application/vnd.google-apps.document", "application/vnd.google-apps.presentation",
+              "application/vnd.google-apps.spreadsheet", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
+              "application/vnd.oasis.opendocument.text", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/x-awk", "application/x-bash",
+              "application/x-graphql", "application/x-httpd-php", "application/x-httpd-php-source",
+              "application/x-iif", "application/x-json5", "application/x-ndjson",
+              "application/x-patch", "application/x-php", "application/x-powershell",
+              "application/x-protobuf", "application/x-rust", "application/x-scala",
+              "application/x-sql", "application/x-subrip", "application/x-terraform",
+              "application/x-toml", "application/x-yaml", "application/yaml",
+              "message/rfc822", "text/calendar", "text/css",
+              "text/csv", "text/html", "text/javascript",
+              "text/jsx", "text/markdown", "text/plain",
+              "text/rtf", "text/srt", "text/tsv",
+              "text/tsx", "text/vbscript", "text/vtt",
+              "text/x-asm", "text/x-astro", "text/x-awk",
+              "text/x-bash", "text/x-c", "text/x-c++",
+              "text/x-clojure", "text/x-cmake", "text/x-csharp",
+              "text/x-dart", "text/x-diff", "text/x-dockerfile",
+              "text/x-ejs", "text/x-elixir", "text/x-erb",
+              "text/x-erlang", "text/x-go", "text/x-golang",
+              "text/x-gradle", "text/x-graphql", "text/x-groovy",
+              "text/x-handlebars", "text/x-haskell", "text/x-hcl",
+              "text/x-iif", "text/x-ini", "text/x-jade",
+              "text/x-java", "text/x-jinja2", "text/x-julia",
+              "text/x-kotlin", "text/x-less", "text/x-liquid",
+              "text/x-lisp", "text/x-lua", "text/x-makefile",
+              "text/x-mustache", "text/x-objectivec", "text/x-objectivec++",
+              "text/x-patch", "text/x-perl", "text/x-php",
+              "text/x-properties", "text/x-protobuf", "text/x-pug",
+              "text/x-python", "text/x-r", "text/x-rst",
+              "text/x-ruby", "text/x-rust", "text/x-sass",
+              "text/x-scala", "text/x-script.python", "text/x-scss",
+              "text/x-sh", "text/x-shellscript", "text/x-sql",
+              "text/x-subrip", "text/x-swift", "text/x-terraform",
+              "text/x-tex", "text/x-tmpl", "text/x-toml",
+              "text/x-twig", "text/x-typescript", "text/x-vcard",
+              "text/x-yaml", "text/x-zsh", "text/xml"
+            ]
+          },
+          "source_ref": "https://developers.openai.com/api/docs/guides/file-inputs#supported-file-types",
+          "quote": "This list applies to the Responses API. Chat Completions supports only `.pdf` (`application/pdf`) for both `file_data` and `file_id`.",
+          "notes": "MIME types transcribed from the Responses supported-file table. MIME type spelling is case-insensitive, so the two letter-case variants of text/x-r are listed once. Applies to the model rows with a documented Responses PDF route; Chat Completions has a narrower list."
         }
       ]
     },
     {
       "provider_id": "google",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000,
-      "notes": "Gemini API only, not google-vertex. The 20 MB inline cap is whole-request, not per image. No hard image dimension maximum or document count is stated.",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "Gemini API only, not Vertex AI. On 2026-12-02, https://aistudio.google.com/docs/image-understanding no longer stated a 3600-image request cap, so no count is served. The inline-image guide and general file guidance give different payload limits; neither is an unqualified whole-body cap.",
       "limits": [
         {
-          "fact": "limit.images_per_request",
-          "rule": {"kind": "fixed", "value": 3600},
-          "source_ref": "https://ai.google.dev/gemini-api/docs/image-understanding",
-          "quote": "Gemini models support a maximum of 3,600 image files per request.",
-          "notes": "Image count on the first-party Gemini API."
+          "fact": "capability.image_formats",
+          "models": [
+            "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.1-pro-preview-customtools", "gemini-3.5-flash", "gemini-3.5-flash-lite",
+            "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash",
+            "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen",
+            "gemini-4-neon", "gemini-flash-latest", "gemini-flash-lite-latest",
+            "gemini-pro-latest"
+          ],
+          "rule": {"kind": "list", "value": ["image/heic", "image/heif", "image/jpeg", "image/png", "image/webp"]},
+          "source_ref": "https://aistudio.google.com/docs/image-understanding#supported-formats",
+          "quote": "Gemini supports the following image format MIME types: […] PNG - `image/png` […] JPEG - `image/jpeg` […] WEBP - `image/webp` […] HEIC - `image/heic` […] HEIF - `image/heif`",
+          "notes": "Gemini image-understanding inputs; narrower MIME lists for other APIs, such as Live, are separate."
         },
         {
           "fact": "limit.document_pages",
           "rule": {"kind": "fixed", "value": 1000},
-          "source_ref": "https://ai.google.dev/gemini-api/docs/document-processing",
-          "quote": "Gemini supports PDF files up to 50MB or 1000 pages. This limit applies to both inline data and Files API uploads",
+          "source_ref": "https://aistudio.google.com/docs/document-processing#limits-and-scaling",
+          "quote": "File size and length: Up to 50 MB per file, 1,000 pages per PDF, or 2,000 pages or slides per Office or OpenDocument file.",
           "notes": "Per-PDF page cap, not a request document count."
         },
         {
           "fact": "limit.document_bytes",
           "rule": {"kind": "fixed", "value": 50000000},
-          "source_ref": "https://ai.google.dev/gemini-api/docs/document-processing",
-          "quote": "Gemini supports PDF files up to 50MB or 1000 pages. This limit applies to both inline data and Files API uploads",
+          "source_ref": "https://aistudio.google.com/docs/document-processing#limits-and-scaling",
+          "quote": "File size and length: Up to 50 MB per file, 1,000 pages per PDF, or 2,000 pages or slides per Office or OpenDocument file.",
           "notes": "Decimal 50 MB = 50000000 bytes."
+        },
+        {
+          "fact": "capability.document_formats",
+          "models": [
+            "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.1-pro-preview-customtools", "gemini-3.5-flash", "gemini-3.5-flash-lite",
+            "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash",
+            "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen",
+            "gemini-4-neon", "gemini-flash-latest", "gemini-flash-lite-latest",
+            "gemini-pro-latest"
+          ],
+          "rule": {
+            "kind": "list",
+            "value": [
+              "application/msword", "application/pdf", "application/vnd.ms-excel",
+              "application/vnd.ms-powerpoint", "application/vnd.oasis.opendocument.presentation", "application/vnd.oasis.opendocument.spreadsheet",
+              "application/vnd.oasis.opendocument.text", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+            ]
+          },
+          "source_ref": "https://aistudio.google.com/docs/document-processing#office-documents",
+          "quote": "Gemini models process Microsoft Office and OpenDocument files the same way as PDFs. Pass them inline or with the Files API using a `document` content block and one of these MIME types:",
+          "notes": "Includes the PDFs and the Office and OpenDocument formats listed in the supported MIME table. Scoped to documented Gemini generation rows with PDF input."
         }
       ]
     },
     {
       "provider_id": "xai",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000,
-      "notes": "Image count says No limit, which supplies no fact. Document pages conflict on 512 MB versus 50 MB, so no document bounds are served.",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "No fixed image count, and no whole-request size is stated. Document bounds are not established by the vision guide.",
       "limits": [
         {
           "fact": "limit.image_bytes",
-          "rule": {"kind": "fixed", "value": 20971520},
-          "source_ref": "https://docs.x.ai/docs/guides/image-understanding",
-          "quote": "Maximum image size: 20MiB",
-          "notes": "20 * 1048576 = 20971520 bytes."
+          "rule": {"kind": "fixed", "value": 26214400},
+          "source_ref": "https://docs.grok.com/developers/model-capabilities/images/understanding#image-input-general-limits",
+          "quote": "Maximum image size: 25 MiB per image",
+          "notes": "25 * 1048576 = 26214400 bytes."
+        },
+        {
+          "fact": "capability.image_formats",
+          "rule": {"kind": "list", "value": ["image/jpeg", "image/png", "image/vnd.microsoft.icon", "image/webp"]},
+          "source_ref": "https://docs.grok.com/developers/model-capabilities/images/understanding#image-input-general-limits",
+          "quote": "Supported image file types: JPEG, PNG, WebP, and ICO",
+          "notes": "ICO is represented by its registered MIME type, image/vnd.microsoft.icon."
         }
       ]
     },
     {
       "provider_id": "meta",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000,
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
       "notes": "No document page cap: extracting text from the first 100 pages and images from the first 50 is truncation, not refusal. No document count is stated.",
       "limits": [
         {
@@ -124,43 +341,71 @@
           "rule": {"kind": "fixed", "value": 50},
           "source_ref": "https://dev.meta.ai/docs/media-understanding",
           "quote": "You can include up to 50 images",
-          "notes": "Per-request image count."
+          "notes": "Per-request image count; PDF page-images share this budget."
+        },
+        {
+          "fact": "limit.images_per_request.counted_kinds",
+          "rule": {"kind": "list", "value": ["document", "image"]},
+          "source_ref": "https://dev.meta.ai/docs/media-understanding#images",
+          "quote": "A PDF upload contributes at most its first 50 page-images toward this budget; see Files API: PDF handling.",
+          "notes": "Each attachment kind contributes, but a document can contribute multiple image units rather than one."
         },
         {
           "fact": "limit.image_bytes",
           "rule": {"kind": "fixed", "value": 50000000},
-          "source_ref": "https://dev.meta.ai/docs/file-handling",
-          "quote": "| Inline (`file_data` base64 or `file_url` in the request body) | 50 MB (50,000,000 bytes) |",
+          "source_ref": "https://dev.meta.ai/docs/media-understanding#images",
+          "quote": "Max file size per image (inline image_url) […] 50 MB (50,000,000 bytes)",
           "notes": "The vendor explicitly gives the decimal byte count for inline files."
         },
         {
           "fact": "limit.document_bytes",
           "rule": {"kind": "fixed", "value": 50000000},
           "source_ref": "https://dev.meta.ai/docs/file-handling",
-          "quote": "| Inline (`file_data` base64 or `file_url` in the request body) | 50 MB (50,000,000 bytes) |",
+          "quote": "Inline (file_data base64 or file_url in the request body) […] 50 MB (50,000,000 bytes)",
           "notes": "The inline file bound also covers PDF files."
+        },
+        {
+          "fact": "capability.image_formats",
+          "rule": {"kind": "list", "value": ["image/gif", "image/jpeg", "image/jpg", "image/png", "image/webp", "image/x-icon"]},
+          "source_ref": "https://dev.meta.ai/docs/file-handling",
+          "quote": "image/png, image/jpeg (or image/jpg), image/gif, image/webp, image/x-icon",
+          "notes": "The provider explicitly accepts image/jpg as an alias."
+        },
+        {
+          "fact": "capability.document_formats",
+          "rule": {"kind": "list", "value": ["application/pdf"]},
+          "source_ref": "https://dev.meta.ai/docs/file-handling",
+          "quote": "Document […] application/pdf […] Converted to text plus per-page images.",
+          "notes": "PDF is the only listed document type."
         }
       ]
     },
     {
       "provider_id": "deepseek",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000,
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
       "notes": "No document bounds are established.",
       "limits": [
         {
           "fact": "limit.images_per_request",
           "rule": {"kind": "fixed", "value": 600},
           "source_ref": "https://api-docs.deepseek.com/guides/vision.md",
-          "quote": "| Max images per request                        | 600                                                                                   |",
+          "quote": "| Max images per request | 600 |",
           "notes": "Per-request image count."
+        },
+        {
+          "fact": "limit.images_per_request.counted_kinds",
+          "rule": {"kind": "list", "value": ["image"]},
+          "source_ref": "https://api-docs.deepseek.com/guides/vision.md#limits",
+          "quote": "| Max images per request | 600 |",
+          "notes": "The limit counts images, not other file content."
         },
         {
           "fact": "limit.image_bytes",
           "rule": {"kind": "fixed", "value": 33554432},
           "source_ref": "https://api-docs.deepseek.com/guides/vision.md",
           "quote": "Max single image size (base64 / external URL) | 32 MiB",
-          "notes": "32 * 1048576 = 33554432 bytes."
+          "notes": "32 * 1048576 = 33554432 raw bytes for inline images or external URLs. Files API references have a separate 64 MiB limit."
         },
         {
           "fact": "limit.image_long_edge_px",
@@ -177,7 +422,391 @@
           },
           "source_ref": "https://api-docs.deepseek.com/guides/vision.md",
           "quote": "8192 px per side; drops to 4096 px per side when a request contains 15 or more images",
-          "notes": "15 or more means more than 14: serve the 8192 px base with a stricter 4096 px bound above 14 image and document blocks across the whole request, history included. A reader unable to count takes the smaller bound."
+          "notes": "DeepSeek counts only images, as stated in the condition quote. The catalog's conservative dimension threshold also counts document blocks across the whole request, including history, and can apply the 4096 px bound earlier."
+        },
+        {
+          "fact": "limit.request_bytes",
+          "models": ["deepseek-flash", "deepseek-v4-flash-vision-exp"],
+          "rule": {"kind": "fixed", "value": 50331648},
+          "source_ref": "https://api-docs.deepseek.com/guides/vision.md#limits",
+          "quote": "| Request body size | 48 MiB |",
+          "notes": "48 * 1048576 = 50331648 bytes. The guide names deepseek-flash and the retired wire name still served by Flash."
+        },
+        {
+          "fact": "capability.image_formats",
+          "models": ["deepseek-flash", "deepseek-v4-flash-vision-exp"],
+          "rule": {"kind": "list", "value": ["image/gif", "image/jpeg", "image/png", "image/webp"]},
+          "source_ref": "https://api-docs.deepseek.com/guides/vision.md",
+          "quote": "Supported image formats: **JPEG, PNG, GIF, and WebP**. The format is detected from the actual file content, not from the file name or the declared MIME type.",
+          "notes": "The guide names deepseek-flash and the retired wire name still served by Flash."
+        }
+      ]
+    },
+    {
+      "provider_id": "amazon-bedrock",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "Claude on bedrock-runtime, not Claude Platform on AWS. AWS Converse documents 20 images in a Message, not the whole request. No request-wide image count is stated.",
+      "limits": [
+        {
+          "fact": "limit.request_bytes",
+          "models": [
+            "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+            "anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-4-1-20250805-v1:0",
+            "anthropic.claude-opus-4-5-20251101-v1:0", "anthropic.claude-opus-4-6-v1", "anthropic.claude-opus-4-7",
+            "anthropic.claude-opus-4-8", "anthropic.claude-opus-5", "anthropic.claude-opus-5-5",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-sonnet-4-6", "anthropic.claude-sonnet-5",
+            "anthropic.claude-sonnet-5-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", "au.anthropic.claude-haiku-5-5",
+            "au.anthropic.claude-opus-4-6-v1", "au.anthropic.claude-opus-4-7", "au.anthropic.claude-opus-4-8",
+            "au.anthropic.claude-opus-5", "au.anthropic.claude-opus-5-5", "au.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "au.anthropic.claude-sonnet-4-6", "au.anthropic.claude-sonnet-5", "au.anthropic.claude-sonnet-5-5",
+            "ca.anthropic.claude-haiku-5-5", "ca.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-opus-4-5-20251101-v1:0", "eu.anthropic.claude-opus-4-6-v1",
+            "eu.anthropic.claude-opus-4-7", "eu.anthropic.claude-opus-4-8", "eu.anthropic.claude-opus-5",
+            "eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-sonnet-4-6",
+            "eu.anthropic.claude-sonnet-5", "eu.anthropic.claude-sonnet-5-5", "global.anthropic.claude-fable-5",
+            "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5-2", "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-haiku-5-5", "global.anthropic.claude-opus-4-5-20251101-v1:0", "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-opus-4-7", "global.anthropic.claude-opus-4-8", "global.anthropic.claude-opus-5",
+            "global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "global.anthropic.claude-sonnet-4-6",
+            "global.anthropic.claude-sonnet-5", "global.anthropic.claude-sonnet-5-5", "in.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "in.anthropic.claude-opus-5", "in.anthropic.claude-sonnet-5", "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "jp.anthropic.claude-haiku-5-5", "jp.anthropic.claude-opus-4-7", "jp.anthropic.claude-opus-4-8",
+            "jp.anthropic.claude-opus-5-5", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0", "jp.anthropic.claude-sonnet-4-6",
+            "us.anthropic.claude-fable-5", "us.anthropic.claude-fable-5-1", "us.anthropic.claude-fable-5-2",
+            "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us.anthropic.claude-haiku-5-5", "us.anthropic.claude-opus-4-1-20250805-v1:0",
+            "us.anthropic.claude-opus-4-5-20251101-v1:0", "us.anthropic.claude-opus-4-6-v1", "us.anthropic.claude-opus-4-7",
+            "us.anthropic.claude-opus-4-8", "us.anthropic.claude-opus-5", "us.anthropic.claude-opus-5-5",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-5",
+            "us.anthropic.claude-sonnet-5-5"
+          ],
+          "rule": {"kind": "fixed", "value": 20000000},
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy",
+          "quote": "Bedrock limits request payloads to 20 MB.",
+          "notes": "Claude only, across Converse and InvokeModel. AWS defers to the model provider (https://docs.aws.amazon.com/bedrock/latest/userguide/inference-api-restrictions.html): “Third-party model provider requirements apply when you use `InvokeModel`, `InvokeModelWithResponseStream`, `Converse`, and `ConverseStream` operations, and may result in an error if not met.”"
+        },
+        {
+          "fact": "limit.image_bytes",
+          "models": [
+            "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+            "anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-4-1-20250805-v1:0",
+            "anthropic.claude-opus-4-5-20251101-v1:0", "anthropic.claude-opus-4-6-v1", "anthropic.claude-opus-4-7",
+            "anthropic.claude-opus-4-8", "anthropic.claude-opus-5", "anthropic.claude-opus-5-5",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-sonnet-4-6", "anthropic.claude-sonnet-5",
+            "anthropic.claude-sonnet-5-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", "au.anthropic.claude-haiku-5-5",
+            "au.anthropic.claude-opus-4-6-v1", "au.anthropic.claude-opus-4-7", "au.anthropic.claude-opus-4-8",
+            "au.anthropic.claude-opus-5", "au.anthropic.claude-opus-5-5", "au.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "au.anthropic.claude-sonnet-4-6", "au.anthropic.claude-sonnet-5", "au.anthropic.claude-sonnet-5-5",
+            "ca.anthropic.claude-haiku-5-5", "ca.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-opus-4-5-20251101-v1:0", "eu.anthropic.claude-opus-4-6-v1",
+            "eu.anthropic.claude-opus-4-7", "eu.anthropic.claude-opus-4-8", "eu.anthropic.claude-opus-5",
+            "eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-sonnet-4-6",
+            "eu.anthropic.claude-sonnet-5", "eu.anthropic.claude-sonnet-5-5", "global.anthropic.claude-fable-5",
+            "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5-2", "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-haiku-5-5", "global.anthropic.claude-opus-4-5-20251101-v1:0", "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-opus-4-7", "global.anthropic.claude-opus-4-8", "global.anthropic.claude-opus-5",
+            "global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "global.anthropic.claude-sonnet-4-6",
+            "global.anthropic.claude-sonnet-5", "global.anthropic.claude-sonnet-5-5", "in.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "in.anthropic.claude-opus-5", "in.anthropic.claude-sonnet-5", "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "jp.anthropic.claude-haiku-5-5", "jp.anthropic.claude-opus-4-7", "jp.anthropic.claude-opus-4-8",
+            "jp.anthropic.claude-opus-5-5", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0", "jp.anthropic.claude-sonnet-4-6",
+            "us.anthropic.claude-fable-5", "us.anthropic.claude-fable-5-1", "us.anthropic.claude-fable-5-2",
+            "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us.anthropic.claude-haiku-5-5", "us.anthropic.claude-opus-4-1-20250805-v1:0",
+            "us.anthropic.claude-opus-4-5-20251101-v1:0", "us.anthropic.claude-opus-4-6-v1", "us.anthropic.claude-opus-4-7",
+            "us.anthropic.claude-opus-4-8", "us.anthropic.claude-opus-5", "us.anthropic.claude-opus-5-5",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-5",
+            "us.anthropic.claude-sonnet-5-5"
+          ],
+          "rule": {"kind": "fixed", "value": 3750000},
+          "source_ref": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Message.html",
+          "quote": "You can include up to 20 images. Each image's size, height, and width must be no more than 3.75 MB, 8000 px, and 8000 px, respectively.",
+          "notes": "Decimal raw-file size in the Converse Message image block. The Claude Messages InvokeModel reference gives the same per-image figure."
+        },
+        {
+          "fact": "limit.image_long_edge_px",
+          "models": [
+            "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+            "anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-4-1-20250805-v1:0",
+            "anthropic.claude-opus-4-5-20251101-v1:0", "anthropic.claude-opus-4-6-v1", "anthropic.claude-opus-4-7",
+            "anthropic.claude-opus-4-8", "anthropic.claude-opus-5", "anthropic.claude-opus-5-5",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-sonnet-4-6", "anthropic.claude-sonnet-5",
+            "anthropic.claude-sonnet-5-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", "au.anthropic.claude-haiku-5-5",
+            "au.anthropic.claude-opus-4-6-v1", "au.anthropic.claude-opus-4-7", "au.anthropic.claude-opus-4-8",
+            "au.anthropic.claude-opus-5", "au.anthropic.claude-opus-5-5", "au.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "au.anthropic.claude-sonnet-4-6", "au.anthropic.claude-sonnet-5", "au.anthropic.claude-sonnet-5-5",
+            "ca.anthropic.claude-haiku-5-5", "ca.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-opus-4-5-20251101-v1:0", "eu.anthropic.claude-opus-4-6-v1",
+            "eu.anthropic.claude-opus-4-7", "eu.anthropic.claude-opus-4-8", "eu.anthropic.claude-opus-5",
+            "eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-sonnet-4-6",
+            "eu.anthropic.claude-sonnet-5", "eu.anthropic.claude-sonnet-5-5", "global.anthropic.claude-fable-5",
+            "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5-2", "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-haiku-5-5", "global.anthropic.claude-opus-4-5-20251101-v1:0", "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-opus-4-7", "global.anthropic.claude-opus-4-8", "global.anthropic.claude-opus-5",
+            "global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "global.anthropic.claude-sonnet-4-6",
+            "global.anthropic.claude-sonnet-5", "global.anthropic.claude-sonnet-5-5", "in.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "in.anthropic.claude-opus-5", "in.anthropic.claude-sonnet-5", "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "jp.anthropic.claude-haiku-5-5", "jp.anthropic.claude-opus-4-7", "jp.anthropic.claude-opus-4-8",
+            "jp.anthropic.claude-opus-5-5", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0", "jp.anthropic.claude-sonnet-4-6",
+            "us.anthropic.claude-fable-5", "us.anthropic.claude-fable-5-1", "us.anthropic.claude-fable-5-2",
+            "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us.anthropic.claude-haiku-5-5", "us.anthropic.claude-opus-4-1-20250805-v1:0",
+            "us.anthropic.claude-opus-4-5-20251101-v1:0", "us.anthropic.claude-opus-4-6-v1", "us.anthropic.claude-opus-4-7",
+            "us.anthropic.claude-opus-4-8", "us.anthropic.claude-opus-5", "us.anthropic.claude-opus-5-5",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-5",
+            "us.anthropic.claude-sonnet-5-5"
+          ],
+          "rule": {"kind": "fixed", "value": 8000},
+          "source_ref": "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Message.html",
+          "quote": "Each image's size, height, and width must be no more than 3.75 MB, 8000 px, and 8000 px, respectively.",
+          "notes": "Claude on Bedrock. The AWS Claude Messages InvokeModel reference also states 8000 pixels."
+        },
+        {
+          "fact": "capability.image_formats",
+          "models": [
+            "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+            "anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-4-1-20250805-v1:0",
+            "anthropic.claude-opus-4-5-20251101-v1:0", "anthropic.claude-opus-4-6-v1", "anthropic.claude-opus-4-7",
+            "anthropic.claude-opus-4-8", "anthropic.claude-opus-5", "anthropic.claude-opus-5-5",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-sonnet-4-6", "anthropic.claude-sonnet-5",
+            "anthropic.claude-sonnet-5-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", "au.anthropic.claude-haiku-5-5",
+            "au.anthropic.claude-opus-4-6-v1", "au.anthropic.claude-opus-4-7", "au.anthropic.claude-opus-4-8",
+            "au.anthropic.claude-opus-5", "au.anthropic.claude-opus-5-5", "au.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "au.anthropic.claude-sonnet-4-6", "au.anthropic.claude-sonnet-5", "au.anthropic.claude-sonnet-5-5",
+            "ca.anthropic.claude-haiku-5-5", "ca.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-opus-4-5-20251101-v1:0", "eu.anthropic.claude-opus-4-6-v1",
+            "eu.anthropic.claude-opus-4-7", "eu.anthropic.claude-opus-4-8", "eu.anthropic.claude-opus-5",
+            "eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-sonnet-4-6",
+            "eu.anthropic.claude-sonnet-5", "eu.anthropic.claude-sonnet-5-5", "global.anthropic.claude-fable-5",
+            "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5-2", "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-haiku-5-5", "global.anthropic.claude-opus-4-5-20251101-v1:0", "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-opus-4-7", "global.anthropic.claude-opus-4-8", "global.anthropic.claude-opus-5",
+            "global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "global.anthropic.claude-sonnet-4-6",
+            "global.anthropic.claude-sonnet-5", "global.anthropic.claude-sonnet-5-5", "in.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "in.anthropic.claude-opus-5", "in.anthropic.claude-sonnet-5", "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "jp.anthropic.claude-haiku-5-5", "jp.anthropic.claude-opus-4-7", "jp.anthropic.claude-opus-4-8",
+            "jp.anthropic.claude-opus-5-5", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0", "jp.anthropic.claude-sonnet-4-6",
+            "us.anthropic.claude-fable-5", "us.anthropic.claude-fable-5-1", "us.anthropic.claude-fable-5-2",
+            "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us.anthropic.claude-haiku-5-5", "us.anthropic.claude-opus-4-1-20250805-v1:0",
+            "us.anthropic.claude-opus-4-5-20251101-v1:0", "us.anthropic.claude-opus-4-6-v1", "us.anthropic.claude-opus-4-7",
+            "us.anthropic.claude-opus-4-8", "us.anthropic.claude-opus-5", "us.anthropic.claude-opus-5-5",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-5",
+            "us.anthropic.claude-sonnet-5-5"
+          ],
+          "rule": {"kind": "list", "value": ["image/gif", "image/jpeg", "image/png", "image/webp"]},
+          "source_ref": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html",
+          "quote": "You can specify the following image formats. […] `image/jpeg` […] `image/png` […] `image/webp` […] `image/gif`",
+          "notes": "Claude on Bedrock. AWS Converse ImageBlock lists the same formats."
+        },
+        {
+          "fact": "capability.document_formats",
+          "models": [
+            "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+            "anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-4-1-20250805-v1:0",
+            "anthropic.claude-opus-4-5-20251101-v1:0", "anthropic.claude-opus-4-6-v1", "anthropic.claude-opus-4-7",
+            "anthropic.claude-opus-4-8", "anthropic.claude-opus-5", "anthropic.claude-opus-5-5",
+            "anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-sonnet-4-6", "anthropic.claude-sonnet-5",
+            "anthropic.claude-sonnet-5-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", "au.anthropic.claude-haiku-5-5",
+            "au.anthropic.claude-opus-4-6-v1", "au.anthropic.claude-opus-4-7", "au.anthropic.claude-opus-4-8",
+            "au.anthropic.claude-opus-5", "au.anthropic.claude-opus-5-5", "au.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            "au.anthropic.claude-sonnet-4-6", "au.anthropic.claude-sonnet-5", "au.anthropic.claude-sonnet-5-5",
+            "ca.anthropic.claude-haiku-5-5", "ca.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-opus-4-5-20251101-v1:0", "eu.anthropic.claude-opus-4-6-v1",
+            "eu.anthropic.claude-opus-4-7", "eu.anthropic.claude-opus-4-8", "eu.anthropic.claude-opus-5",
+            "eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "eu.anthropic.claude-sonnet-4-6",
+            "eu.anthropic.claude-sonnet-5", "eu.anthropic.claude-sonnet-5-5", "global.anthropic.claude-fable-5",
+            "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5-2", "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-haiku-5-5", "global.anthropic.claude-opus-4-5-20251101-v1:0", "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-opus-4-7", "global.anthropic.claude-opus-4-8", "global.anthropic.claude-opus-5",
+            "global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-4-5-20250929-v1:0", "global.anthropic.claude-sonnet-4-6",
+            "global.anthropic.claude-sonnet-5", "global.anthropic.claude-sonnet-5-5", "in.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "in.anthropic.claude-opus-5", "in.anthropic.claude-sonnet-5", "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "jp.anthropic.claude-haiku-5-5", "jp.anthropic.claude-opus-4-7", "jp.anthropic.claude-opus-4-8",
+            "jp.anthropic.claude-opus-5-5", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0", "jp.anthropic.claude-sonnet-4-6",
+            "us.anthropic.claude-fable-5", "us.anthropic.claude-fable-5-1", "us.anthropic.claude-fable-5-2",
+            "us.anthropic.claude-haiku-4-5-20251001-v1:0", "us.anthropic.claude-haiku-5-5", "us.anthropic.claude-opus-4-1-20250805-v1:0",
+            "us.anthropic.claude-opus-4-5-20251101-v1:0", "us.anthropic.claude-opus-4-6-v1", "us.anthropic.claude-opus-4-7",
+            "us.anthropic.claude-opus-4-8", "us.anthropic.claude-opus-5", "us.anthropic.claude-opus-5-5",
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-sonnet-5",
+            "us.anthropic.claude-sonnet-5-5"
+          ],
+          "rule": {"kind": "list", "value": ["application/pdf"]},
+          "source_ref": "https://docs.aws.amazon.com/bedrock/latest/userguide/inference-api-restrictions.html",
+          "quote": "For Claude 4 and subsequent versions, the 4.5 MB document size restriction doesn't apply to `PDF` format.",
+          "notes": "PDF support is stated for these Claude models through Converse. AWS lists more formats in the general DocumentBlock grammar but that is not a Claude-specific list."
+        }
+      ]
+    },
+    {
+      "provider_id": "google-vertex",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "Google Cloud publishes these values for named Gemini models. They do not inherit limits from the Gemini API or apply to partner models, Code Assist or Antigravity. The signed catalog no longer lists the Gemini 2.5 chat models; Gemini 2.5 Flash Image remains a distinct row.",
+      "limits": [
+        {
+          "fact": "limit.images_per_request",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "fixed", "value": 3000},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "Standard Gemini 3 and later models accept up to 3,000 images and PDFs combined",
+          "notes": "Standard named Gemini chat models only. Tool-specific and image-generation variants have different limits."
+        },
+        {
+          "fact": "limit.images_per_request",
+          "models": ["gemini-3-pro-image", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1"],
+          "rule": {"kind": "fixed", "value": 14},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "Maximum images per prompt: 14",
+          "notes": "Gemini image generation models named in the limit table."
+        },
+        {
+          "fact": "limit.images_per_request",
+          "models": ["gemini-2.5-flash-image"],
+          "rule": {"kind": "fixed", "value": 3},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "Maximum images per prompt: 3",
+          "notes": "Gemini 2.5 Flash Image has a lower limit than the newer image models."
+        },
+        {
+          "fact": "limit.images_per_request",
+          "models": ["gemini-omni-1.2-flash"],
+          "rule": {"kind": "fixed", "value": 10},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "Maximum images per prompt: 10",
+          "notes": "Gemini Omni 1.2 Flash has a different limit from standard Gemini chat models."
+        },
+        {
+          "fact": "limit.images_per_request.counted_kinds",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "list", "value": ["document", "image"]},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "Standard Gemini 3 and later models accept up to 3,000 images and PDFs combined",
+          "notes": "Each image and PDF contributes to the same limit; the file modes have separate constraints."
+        },
+        {
+          "fact": "limit.request_bytes",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "fixed", "value": 524288000},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "On `generateContent` and `streamGenerateContent`, each inline attachment (`inline_data`) can't exceed 256 MB on standard Gemini 3 and later models, and the total compressed HTTP or gRPC request payload can't exceed 500 MiB",
+          "notes": "500 * 1048576 bytes on GenerateContent/StreamGenerateContent. Measured on the transmitted payload; the Interactions API has different bounds."
+        },
+        {
+          "fact": "limit.image_bytes",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "fixed", "value": 256000000},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "each inline attachment (`inline_data`) can't exceed 256 MB on standard Gemini 3 and later models",
+          "notes": "Per inline image on standard Gemini models; URL and Cloud Storage transports have separate limits."
+        },
+        {
+          "fact": "limit.image_bytes",
+          "models": ["gemini-2.5-flash-image"],
+          "rule": {"kind": "fixed", "value": 7000000},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "Maximum file size per file for inline data or direct uploads through the console: 7 MB",
+          "notes": "Per inline image on Gemini 2.5 Flash Image, not all Vertex models."
+        },
+        {
+          "fact": "limit.document_pages",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "fixed", "value": 3000},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/document-understanding",
+          "quote": "Maximum number of pages per file: 3,000",
+          "notes": "Maximum per document on the listed Gemini chat models; older or non-migrated endpoints have different limits."
+        },
+        {
+          "fact": "limit.document_bytes",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "fixed", "value": 256000000},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/document-understanding",
+          "quote": "Maximum inline part size (GenerateContent API): 256 MB",
+          "notes": "Inline document bytes; other transports have different limits."
+        },
+        {
+          "fact": "capability.image_formats",
+          "models": [
+            "gemini-2.5-flash-image", "gemini-3-flash-preview", "gemini-3-pro-image",
+            "gemini-3.1-flash-image", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-image",
+            "gemini-3.1-pro-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite",
+            "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash",
+            "gemini-3.8-live", "gemini-4-argon", "gemini-4-carbon",
+            "gemini-4-hydrogen", "gemini-4-neon", "gemini-nano-banana-2.1",
+            "gemini-omni-1.2-flash"
+          ],
+          "rule": {"kind": "list", "value": ["image/heic", "image/heif", "image/jpeg", "image/png", "image/webp"]},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-understanding",
+          "quote": "`image/png` - `image/jpeg` - `image/webp` - `image/heic` - `image/heif`",
+          "notes": "Same format list in the tables for these specific Vertex models."
+        },
+        {
+          "fact": "capability.document_formats",
+          "models": [
+            "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+            "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
+            "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"
+          ],
+          "rule": {"kind": "list", "value": ["application/pdf", "text/plain"]},
+          "source_ref": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/document-understanding",
+          "quote": "`application/pdf` - `text/plain`",
+          "notes": "Document MIME types stated in the named models’ rows."
+        }
+      ]
+    },
+    {
+      "provider_id": "moonshotai",
+      "established_at_ms": 1796169600000,
+      "review_by_ms": 1801353600000,
+      "notes": "Kimi Platform Chat Completions, not OpenRouter or another gateway. Vision docs name K3 and K3.1 Pro.",
+      "limits": [
+        {
+          "fact": "limit.request_bytes",
+          "models": ["kimi-k3", "kimi-k3.1-pro"],
+          "rule": {"kind": "fixed", "value": 100000000},
+          "source_ref": "https://platform.kimi.ai/docs/guide/use-kimi-vision-model",
+          "quote": "The Vision model has no limit on the number of images, but ensure that the request body size does not exceed 100M.",
+          "notes": "100M is the documented decimal size of the whole body. The lack of a fixed image count yields no count fact."
+        },
+        {
+          "fact": "capability.image_formats",
+          "models": ["kimi-k3", "kimi-k3.1-pro"],
+          "rule": {"kind": "list", "value": [
+            "image/bmp", "image/gif", "image/heic",
+            "image/heif", "image/jpeg", "image/png",
+            "image/webp"
+          ]},
+          "source_ref": "https://platform.kimi.ai/docs/guide/use-kimi-vision-model",
+          "quote": "Images support the following formats (MIME types): […] image/jpeg […] image/png […] image/gif […] image/webp […] image/bmp […] image/heic […] image/heif",
+          "notes": "Animated GIF and WebP may be decoded and billed as video. The recommended image resolution is not a hard cap."
         }
       ]
     }

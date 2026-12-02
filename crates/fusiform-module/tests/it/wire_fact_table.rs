@@ -254,7 +254,29 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
                     attachment_fact_is_registered(key, &tabled),
                     "untabled attachment fact: {key}"
                 );
-                assert!(value.as_u64().is_some_and(|n| n > 0), "{key}: {value}");
+                match key.as_str() {
+                    "capability.image_formats"
+                    | "capability.document_formats"
+                    | "limit.images_per_request.counted_kinds" => {
+                        let list = value.as_array().unwrap();
+                        assert!(!list.is_empty(), "{key}");
+                        let strings: Vec<_> =
+                            list.iter().map(|item| item.as_str().unwrap()).collect();
+                        assert!(
+                            strings.windows(2).all(|pair| pair[0] < pair[1]),
+                            "{key}: {value}"
+                        );
+                        assert!(
+                            strings.iter().all(|item| match key.as_str() {
+                                "capability.image_formats" => item.starts_with("image/"),
+                                "capability.document_formats" => item.contains('/'),
+                                _ => matches!(*item, "document" | "image"),
+                            }),
+                            "{key}: {value}"
+                        );
+                    }
+                    _ => assert!(value.as_u64().is_some_and(|n| n > 0), "{key}: {value}"),
+                }
                 curated.push(key.clone());
             }
         }

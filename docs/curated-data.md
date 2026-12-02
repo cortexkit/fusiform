@@ -849,36 +849,39 @@ override under its provider
 
 ## Attachment limits (`attachment-limits.json`)
 
-The compiled provider table supplies five base integer facts on current
-reads: `limit.images_per_request`,
-`limit.image_bytes`, `limit.image_long_edge_px`, `limit.document_pages` and
-`limit.document_bytes`, plus the conditional family
-`limit.image_long_edge_px.above_images.<n>`. Absent base facts mean unknown,
-never unlimited; an absent conditional key means no stated condition. A vendor's
-"no limit" statement therefore produces no fact. These values are never stored
-or replayed on `at_ms` reads.
+The provider document supplies current-read integers: `limit.images_per_request`,
+`limit.image_bytes`, `limit.image_long_edge_px`, `limit.document_pages`,
+`limit.document_bytes`, and `limit.request_bytes`. It also supplies the
+conditional family `limit.image_long_edge_px.above_images.<n>` and sorted lists:
+`capability.image_formats`, `capability.document_formats`, and
+`limit.images_per_request.counted_kinds`. Absent base facts mean unknown,
+never unlimited; an absent conditional key means no stated condition. A
+vendor's "no limit" statement produces no numeric fact. These facts are not
+stored as model claims or replayed on `at_ms` reads.
 
-`limit.documents_per_request` is the name reserved for a per-request document
-count, which apps reading these limits already expect. No provider's docs state
-one yet, so it is not served and not registered in `SERVED_FACTS`. It can join the served vocabulary when a
-vendor states a document count and a real served value can be pinned in the
-golden fixture.
+`limit.documents_per_request` is reserved for a standalone document count and
+is not registered or served. `limit.images_per_request.counted_kinds` describes
+only what contributes to the accompanying image count. It does not say how
+many units each object contributes: Meta counts PDF page-images, for example.
 
-Moonshot's file-upload documentation states "Each file can be up to 100 MiB"
-([source](https://platform.kimi.ai/docs/api/files-upload)), or 104,857,600 bytes,
-but no `moonshotai` row in the embedded seed accepts PDF input. No Moonshot
-attachment evidence ships until there is an eligible row. The seed fence
-requires every shipped limit to reach at least one eligible model, so dormant
-evidence cannot silently accumulate review obligations.
+An optional nonempty `models` list narrows a limit to exact model IDs of that
+provider; without it the entry covers every eligible row. Entries for the same
+fact must have disjoint scopes. Unknown model IDs fail embedded loading and
+draft validation. A published document remains readable after a model is
+withdrawn; it can no longer join that row. Image facts require `image` in
+`capability.input_modalities`; document facts require `pdf`. A byte cap for the
+whole endpoint request does not require either modality. A `list` rule carries
+sorted, unique strings: MIME types for formats or the `image`/`document` kinds
+for a documented image-count rule.
 
-Only first-party provider ids in the table qualify. Image facts require
-`image` in the served `capability.input_modalities`; document facts require
-`pdf`. Gateways and resellers, including `google-vertex`, do not inherit the
-backend's limits. Each published value carries a first-party `source_ref`, its
-verbatim `quote`, and a review interval of exactly 60 days. Review-date and
-embedded-seed fences require the evidence to stay current and applicable.
-Aliases do not inherit attachment limits: their receiving backend differs
-from the first-party endpoint whose documentation establishes the bound.
+Resellers get only evidence for their own endpoints, never their upstream
+vendor's first-party value. AWS defers to the model provider for third-party
+requirements, so the Claude-only request cap on Bedrock cites Anthropic's
+Bedrock-specific guide. Other Bedrock facts and the Vertex AI groups cite
+their serving provider. No attachment facts are projected onto aliases. Each
+published entry has a `source_ref`, a verbatim `quote`, and a review interval
+of exactly 60 days. Tests require every published entry to reach an eligible
+model in the embedded seed, so dormant evidence cannot accumulate review obligations.
 
 Byte limits describe raw files. Decimal MB means 1,000,000 bytes; MiB means
 1,048,576. Anthropic's 10 MB base64-encoded image limit becomes 7,500,000 raw
@@ -887,7 +890,12 @@ count condition, plus any stricter bound in
 `limit.image_long_edge_px.above_images.<n>`. The condition applies when the
 request contains **more than n image and document blocks across the whole
 request, history included**. A reader unable to count must take the smaller
-of the base and conditional values. Anthropic serves base 8000 and
+of the base and conditional values. The conservative count includes documents
+even where only images count: Anthropic says “All `image` blocks in the
+request count toward this threshold” and “On Claude Models on Google Cloud
+(Google managed) and Amazon Bedrock, document blocks such as PDFs also count
+toward this threshold.” DeepSeek says its lower edge applies “when a request
+contains 15 or more images”. Anthropic serves base 8000 and
 `above_images.20` = 3000; DeepSeek serves base 8192 and `above_images.14` = 4096
 (15 or more means more than 14).
 
@@ -902,9 +910,10 @@ the registered family matches positive decimal suffixes without leading zeros.
 Anthropic's image count depends on the row's `limit.context`: exactly 200,000
 tokens gives 100 images, any other known context gives 600. Its PDF page cap
 is 100 below 1,000,000 context tokens and 600 at or above that. Missing or null
-context gives neither context-dependent fact. Whole-request byte caps,
-recommended dimensions and page-extraction truncation are not per-file limits
-and are deliberately omitted. OpenAI's 50,000,000-byte per-file PDF limit also
+context gives neither context-dependent fact. The Claude pages cap is across
+the whole request and therefore also bounds each individual PDF. Whole-request
+byte caps are separate from file limits. Recommended dimensions and
+page-extraction truncation are deliberately omitted. OpenAI's 50,000,000-byte per-file PDF limit also
 has a 50 MB combined-request limit; the per-file fact alone does not promise
 that several maximum-sized files fit in one request.
 

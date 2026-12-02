@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 const KEYS: &[&str] = &[
     "limit.images_per_request",
+    "limit.images_per_request.counted_kinds",
     "limit.documents_per_request",
     "limit.image_bytes",
     "limit.image_long_edge_px",
@@ -17,6 +18,9 @@ const KEYS: &[&str] = &[
     "limit.image_long_edge_px.above_images.14",
     "limit.document_pages",
     "limit.document_bytes",
+    "limit.request_bytes",
+    "capability.image_formats",
+    "capability.document_formats",
 ];
 const PROVIDERS: &[&str] = &[
     "anthropic",
@@ -27,6 +31,7 @@ const PROVIDERS: &[&str] = &[
     "moonshotai",
     "deepseek",
     "google-vertex",
+    "amazon-bedrock",
     "openrouter",
     "vercel",
     "opencode",
@@ -105,31 +110,53 @@ fn limits(facts: &Value) -> Value {
 }
 
 #[test]
+fn attachment_limits_request_size_and_formats_are_independently_prefix_selectable() {
+    let (store, _dir) = store();
+    for (model, expected) in [
+        (
+            "both",
+            json!({
+                "limit.request_bytes": 128000000,
+                "capability.image_formats": ["image/gif", "image/jpeg", "image/png", "image/webp"],
+                "capability.document_formats": ["application/pdf", "text/plain"]
+            }),
+        ),
+        ("text", json!({"limit.request_bytes": 128000000})),
+    ] {
+        let response = get(
+            &store,
+            json!({"provider_id":"anthropic","model_id":model,"fact_prefixes":["limit.request_bytes","capability.image_formats","capability.document_formats"]}),
+        );
+        assert_eq!(response["models"][format!("anthropic/{model}")], expected);
+    }
+}
+
+#[test]
 fn attachment_limits_match_each_first_party_provider_exactly() {
     let (store, _dir) = store();
     let response = get(&store, json!({}));
     for (provider, expected) in [
         (
             "anthropic",
-            json!({"limit.images_per_request":100,"limit.image_bytes":7500000,"limit.image_long_edge_px":8000,"limit.image_long_edge_px.above_images.20":3000,"limit.document_pages":100}),
+            json!({"limit.images_per_request":100,"limit.images_per_request.counted_kinds":["image"],"limit.image_bytes":7500000,"limit.image_long_edge_px":8000,"limit.image_long_edge_px.above_images.20":3000,"limit.document_pages":100,"limit.request_bytes":128000000,"capability.image_formats":["image/gif","image/jpeg","image/png","image/webp"],"capability.document_formats":["application/pdf","text/plain"]}),
         ),
-        (
-            "openai",
-            json!({"limit.images_per_request":1500,"limit.document_bytes":50000000}),
-        ),
+        ("openai", json!({"limit.document_bytes":50000000})),
         (
             "google",
-            json!({"limit.images_per_request":3600,"limit.document_pages":1000,"limit.document_bytes":50000000}),
+            json!({"limit.document_pages":1000,"limit.document_bytes":50000000}),
         ),
-        ("xai", json!({"limit.image_bytes":20971520})),
+        (
+            "xai",
+            json!({"limit.image_bytes":26214400,"capability.image_formats":["image/jpeg","image/png","image/vnd.microsoft.icon","image/webp"]}),
+        ),
         (
             "meta",
-            json!({"limit.images_per_request":50,"limit.image_bytes":50000000,"limit.document_bytes":50000000}),
+            json!({"limit.images_per_request":50,"limit.images_per_request.counted_kinds":["document","image"],"limit.image_bytes":50000000,"limit.document_bytes":50000000,"capability.image_formats":["image/gif","image/jpeg","image/jpg","image/png","image/webp","image/x-icon"],"capability.document_formats":["application/pdf"]}),
         ),
         ("moonshotai", json!({})),
         (
             "deepseek",
-            json!({"limit.images_per_request":600,"limit.image_bytes":33554432,"limit.image_long_edge_px":8192,"limit.image_long_edge_px.above_images.14":4096}),
+            json!({"limit.images_per_request":600,"limit.images_per_request.counted_kinds":["image"],"limit.image_bytes":33554432,"limit.image_long_edge_px":8192,"limit.image_long_edge_px.above_images.14":4096}),
         ),
     ] {
         assert_eq!(
@@ -137,19 +164,15 @@ fn attachment_limits_match_each_first_party_provider_exactly() {
             expected,
             "{provider}"
         );
-        assert_eq!(
-            limits(&response["models"][format!("{provider}/text")]),
-            json!({}),
-            "{provider}"
-        );
-        for model in ["image", "pdf"] {
+        for model in ["image", "pdf", "text"] {
             let mut expected = expected.as_object().unwrap().clone();
             expected.retain(|key, _| {
-                if model == "image" {
-                    key.starts_with("limit.image")
-                } else {
-                    key.starts_with("limit.document")
-                }
+                key == "limit.request_bytes"
+                    || (model == "image"
+                        && (key.starts_with("limit.image") || key == "capability.image_formats"))
+                    || (model == "pdf"
+                        && (key.starts_with("limit.document")
+                            || key == "capability.document_formats"))
             });
             assert_eq!(
                 limits(&response["models"][format!("{provider}/{model}")]),
@@ -157,6 +180,39 @@ fn attachment_limits_match_each_first_party_provider_exactly() {
                 "{provider}/{model}"
             );
         }
+    }
+}
+
+#[test]
+fn attachment_limits_openai_vision_count_does_not_cover_other_endpoints() {
+    let rows = [
+        ("openai", "gpt-5.4"),
+        ("openai", "gpt-image-2.6-flare"),
+        ("openai", "gpt-realtime-2.1"),
+        ("google", "gemini-omni-1.2-flash"),
+    ];
+    let (store, _dir) = super::media_catalog::v2_seed_store(&rows);
+    let reply = get(
+        &store,
+        json!({"fact_prefixes":["existence","limit.images_per_request"]}),
+    );
+    assert_eq!(
+        reply["models"]["openai/gpt-5.4"],
+        json!({
+            "existence":"present", "limit.images_per_request":1500,
+            "limit.images_per_request.counted_kinds":["image"]
+        })
+    );
+    for (provider, id) in rows[1..]
+        .iter()
+        .copied()
+        .chain([("openai", "gpt-6-luna-decisions")])
+    {
+        assert_eq!(
+            reply["models"][format!("{provider}/{id}")],
+            json!({"existence":"present"}),
+            "{provider}/{id}"
+        );
     }
 }
 
@@ -219,11 +275,15 @@ fn attachment_limits_derive_anthropic_counts_only_from_known_context() {
     ] {
         let facts = &response["models"][format!("anthropic/{model}")];
         assert_eq!(facts["limit.images_per_request"], images, "{model}");
+        assert_eq!(
+            facts["limit.images_per_request.counted_kinds"],
+            json!(["image"])
+        );
         assert_eq!(facts["limit.document_pages"], pages, "{model}");
     }
     assert_eq!(
         limits(&response["models"]["anthropic/unknown"]),
-        json!({"limit.image_bytes":7500000,"limit.image_long_edge_px":8000,"limit.image_long_edge_px.above_images.20":3000})
+        json!({"limit.image_bytes":7500000,"limit.image_long_edge_px":8000,"limit.image_long_edge_px.above_images.20":3000,"limit.request_bytes":128000000,"capability.image_formats":["image/gif","image/jpeg","image/png","image/webp"],"capability.document_formats":["application/pdf","text/plain"]})
     );
 }
 
@@ -235,7 +295,13 @@ fn attachment_limits_exclude_gateways_and_historical_reads_and_never_write() {
         store.catalog_version().unwrap(),
     );
     let current = get(&store, json!({}));
-    for provider in ["google-vertex", "openrouter", "vercel", "opencode"] {
+    for provider in [
+        "google-vertex",
+        "amazon-bedrock",
+        "openrouter",
+        "vercel",
+        "opencode",
+    ] {
         assert_eq!(
             limits(&current["models"][format!("{provider}/both")]),
             json!({}),
@@ -271,26 +337,21 @@ fn attachment_limits_exclude_gateways_and_historical_reads_and_never_write() {
 #[test]
 fn attachment_limits_survive_prefix_plane_paged_and_alias_reads() {
     let (store, _dir) = store();
-    for model in ["gemini-3.8-flash", "gemini-4-carbon"] {
-        for args in [
-            json!({"provider_id":"google","model_id":model,"fact_prefixes":["limit.images_per_request"]}),
-            json!({"provider_id":"google","model_id":model,"auth_method":"apikey","fact_prefixes":["limit.images_per_request"]}),
-            json!({"provider_id":"google","fact_prefixes":["limit.images_per_request"]}),
-            json!({"paged":true,"fact_prefixes":["limit.images_per_request"]}),
-        ] {
-            let response = get(&store, args.clone());
-            assert_eq!(
-                response["models"][format!("google/{model}")],
-                json!({"limit.images_per_request":3600}),
-                "{args}"
-            );
-            for facts in response["models"].as_object().unwrap().values() {
-                assert!(facts
-                    .as_object()
-                    .unwrap()
-                    .keys()
-                    .all(|key| key == "limit.images_per_request"));
-            }
+    let counted = "limit.images_per_request.counted_kinds";
+    for args in [
+        json!({"provider_id":"anthropic","model_id":"claude-sonnet-5-5","fact_prefixes":[counted]}),
+        json!({"provider_id":"anthropic","model_id":"claude-sonnet-5-5","auth_method":"apikey","fact_prefixes":[counted]}),
+        json!({"provider_id":"anthropic","fact_prefixes":[counted]}),
+        json!({"paged":true,"fact_prefixes":[counted]}),
+    ] {
+        let response = get(&store, args.clone());
+        assert_eq!(
+            response["models"]["anthropic/claude-sonnet-5-5"],
+            json!({(counted):["image"]}),
+            "{args}"
+        );
+        for facts in response["models"].as_object().unwrap().values() {
+            assert!(facts.as_object().unwrap().keys().all(|key| key == counted));
         }
     }
     let response = get(
@@ -309,16 +370,14 @@ fn attachment_limits_survive_prefix_plane_paged_and_alias_reads() {
     ] {
         let response = get(
             &store,
-            json!({"provider_id":"google","model_id":model,"fact_prefixes":["limit.image", "limit.document"]}),
+            json!({"provider_id":"google","model_id":model,"fact_prefixes":KEYS}),
         );
         let facts = response["models"][format!("google/{model}")]
             .as_object()
             .cloned()
             .unwrap_or_default();
         assert!(
-            facts
-                .keys()
-                .all(|key| !key.starts_with("limit.image") && !key.starts_with("limit.document")),
+            facts.keys().all(|key| !KEYS.contains(&key.as_str())),
             "{model}: {facts:?}"
         );
         assert!(

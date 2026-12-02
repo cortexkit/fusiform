@@ -5,6 +5,67 @@ use fusiform_release::{
 use serde_json::{Value, json};
 
 #[test]
+fn published_attachment_limits_validate_scoped_model_membership_and_new_facts() {
+    let rule = |fact: &str, model: &str, kind: &str, value: Value| {
+        json!({
+            "fact":fact, "models":[model], "rule":{"kind":kind,"value":value},
+            "source_ref":"https://developers.openai.com/api/docs/guides/images-vision",
+            "quote":"source quote", "notes":"source notes",
+        })
+    };
+    let mut docs = std::collections::BTreeMap::from([(
+        "attachment-limits".into(),
+        json!({"schema":"attachment-limits/v1", "providers":[{
+            "provider_id":"openai", "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+            "notes":"endpoint evidence", "limits":[
+                rule("limit.request_bytes", "a", "fixed", json!(123)),
+                rule("limit.request_bytes", "b", "fixed", json!(456)),
+                rule("limit.images_per_request", "a", "fixed", json!(9)),
+                rule("limit.images_per_request.counted_kinds", "a", "list", json!(["image"])),
+                rule("capability.image_formats", "a", "list", json!(["image/jpeg", "image/png"])),
+                rule("capability.document_formats", "a", "list", json!(["application/pdf"])),
+            ],
+        }]}),
+    )]);
+    let upstream = Upstream::from([
+        (
+            "openai".into(),
+            ProviderFacts {
+                models: ["a", "b"]
+                    .map(|id| (id.to_owned(), Default::default()))
+                    .into(),
+                provider: Default::default(),
+            },
+        ),
+        (
+            "other".into(),
+            ProviderFacts {
+                models: [("foreign".into(), Default::default())].into(),
+                provider: Default::default(),
+            },
+        ),
+    ]);
+    validate_published(&docs, &upstream).unwrap();
+
+    docs.get_mut("attachment-limits").unwrap()["providers"][0]["limits"][1]["models"] =
+        json!(["a"]);
+    assert!(
+        validate_published(&docs, &upstream)
+            .unwrap_err()
+            .contains("invalid or duplicate attachment limits: openai")
+    );
+
+    docs.get_mut("attachment-limits").unwrap()["providers"][0]["limits"][1]["models"] =
+        json!(["foreign"]);
+    assert!(
+        validate_published(&docs, &upstream)
+            .unwrap_err()
+            .contains("unknown attachment limits model: openai/foreign")
+    );
+    validate_received(&docs).expect("signed documents remain readable after a model vanishes");
+}
+
+#[test]
 fn published_login_methods_accept_live_aliases_but_not_retired_unknown_or_curated_ids() {
     let alias = json!({
         "provider_id": "p", "model_id": "alias",

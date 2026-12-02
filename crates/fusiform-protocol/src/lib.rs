@@ -1324,32 +1324,52 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "limit.images_per_request",
         class: FactClass::Advisory,
-        note: "documented integer image count per request, on image-input rows of first-party providers; current reads only. Absent means unknown, never unlimited.",
+        note: "documented integer image count per request, on image-input rows whose serving provider states the bound; current reads only. Absent means unknown, never unlimited.",
+    },
+    ServedFact {
+        key: "limit.images_per_request.counted_kinds",
+        class: FactClass::Advisory,
+        note: "sorted list of image and/or document kinds the provider says count toward limit.images_per_request, only where that count is served on current reads. Absent means not stated.",
     },
     ServedFact {
         key: "limit.image_bytes",
         class: FactClass::Advisory,
-        note: "documented integer raw-file byte limit per image, on image-input rows of first-party providers; current reads only. Absent means unknown, never unlimited.",
+        note: "documented integer raw-file byte limit per image, on image-input rows whose serving provider states the bound; current reads only. Absent means unknown, never unlimited.",
     },
     ServedFact {
         key: "limit.image_long_edge_px",
         class: FactClass::Advisory,
-        note: "documented integer image long-edge limit in pixels with no count condition, on image-input rows of first-party providers; current reads only. Check limit.image_long_edge_px.above_images.<n> for stricter bounds. Absent means unknown, never unlimited.",
+        note: "documented integer image long-edge limit in pixels with no count condition, on image-input rows whose serving provider states the bound; current reads only. Check limit.image_long_edge_px.above_images.<n> for stricter bounds. Absent means unknown, never unlimited.",
     },
     ServedFact {
         key: "limit.image_long_edge_px.above_images.<n>",
         class: FactClass::Advisory,
-        note: "documented stricter integer image long-edge limit in pixels when more than n image and document blocks occur across the whole request, history included; n is a positive decimal integer without leading zeros. Image-input rows of first-party providers, current reads only, never aliases or gateways. Absent means no stated condition. A reader unable to count must take the smaller of the base and conditional values.",
+        note: "documented stricter integer image long-edge limit in pixels when more than n image and document blocks occur across the whole request, history included; n is a positive decimal integer without leading zeros. The count conservatively includes documents even on providers that count only images. Current reads only on documented image-input rows, never aliases. Absent means no stated condition. A reader unable to count must take the smaller of the base and conditional values.",
     },
     ServedFact {
         key: "limit.document_pages",
         class: FactClass::Advisory,
-        note: "documented integer page limit per document, on PDF-input rows of first-party providers; current reads only. Absent means unknown, never unlimited.",
+        note: "documented integer page limit per document, on PDF-input rows whose serving provider states the bound; current reads only. Absent means unknown, never unlimited.",
     },
     ServedFact {
         key: "limit.document_bytes",
         class: FactClass::Advisory,
-        note: "documented integer raw-file byte limit per document, on PDF-input rows of first-party providers; current reads only. Absent means unknown, never unlimited.",
+        note: "documented integer raw-file byte limit per document, on PDF-input rows whose serving provider states the bound; current reads only. Absent means unknown, never unlimited.",
+    },
+    ServedFact {
+        key: "limit.request_bytes",
+        class: FactClass::Advisory,
+        note: "documented integer byte limit on the whole request body for this model at its serving endpoint; current reads only. Absent means unknown, never unlimited.",
+    },
+    ServedFact {
+        key: "capability.image_formats",
+        class: FactClass::Advisory,
+        note: "sorted list of documented MIME types for input images on image-input rows; current reads only. Absent means unknown, not an empty list.",
+    },
+    ServedFact {
+        key: "capability.document_formats",
+        class: FactClass::Advisory,
+        note: "sorted list of documented MIME types for input documents on PDF-input rows; current reads only. Absent means unknown, not an empty list.",
     },
     ServedFact {
         key: "limit.output_audio_tokens_per_second",

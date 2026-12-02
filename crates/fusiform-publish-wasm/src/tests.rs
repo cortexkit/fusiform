@@ -68,6 +68,58 @@ fn publish_index_and_replayed_index_agree_by_hash() {
 }
 
 #[test]
+fn release_builder_accepts_attachment_request_formats_and_counted_kinds() {
+    let curation = |formats: Value| {
+        let mut curation: Value =
+            serde_json::from_slice(include_bytes!("../fixtures/curation.json")).unwrap();
+        let entry = |key: &str, kind: &str, value: Value| {
+            json!({
+                "fact":key, "models":["test-model"], "rule":{"kind":kind,"value":value},
+                "source_ref":"https://developers.openai.com/api/docs/guides/images-vision",
+                "quote":"source quote", "notes":"source notes",
+            })
+        };
+        curation["vendor_facts"]["attachment-limits"] = json!({
+            "schema":"attachment-limits/v1", "providers":[{
+                "provider_id":"openai", "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+                "notes":"endpoint evidence", "limits":[
+                    entry("limit.request_bytes", "fixed", json!(123)),
+                    entry("limit.images_per_request", "fixed", json!(9)),
+                    entry("limit.images_per_request.counted_kinds", "list", json!(["image"])),
+                    entry("capability.image_formats", "list", formats),
+                    entry("capability.document_formats", "list", json!(["application/pdf"])),
+                ],
+            }],
+        });
+        canonical_json(&curation)
+    };
+    let empty = FactIndex::from_snapshot_upstream(&Default::default())
+        .unwrap()
+        .to_bytes();
+    let (summary, _) = publish_step(MODELS, &empty, EVIDENCE, 0).unwrap();
+    fusiform_release::build_release(
+        &summary,
+        &curation(json!(["image/jpeg", "image/png"])),
+        &[],
+        1,
+        1,
+        0,
+    )
+    .unwrap();
+    let error = fusiform_release::build_release(
+        &summary,
+        &curation(json!(["image/png", "image/jpeg"])),
+        &[],
+        1,
+        1,
+        0,
+    )
+    .unwrap_err();
+    assert_eq!(error.class, "invalid_curation");
+    assert!(error.detail.contains("attachment-limits"));
+}
+
+#[test]
 fn release_builder_refuses_a_diff_from_a_stale_index() {
     use fusiform_release::{ReleaseEnvelope, build_release};
 

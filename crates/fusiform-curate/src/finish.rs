@@ -65,7 +65,12 @@ pub fn derive_row_facts(
                     .iter()
                     .find(|alias| alias.model == *identity);
                 if alias.is_none() {
-                    crate::attachment_limits::apply(current.attachment_limits, provider, facts);
+                    crate::attachment_limits::apply(
+                        current.attachment_limits,
+                        provider,
+                        model,
+                        facts,
+                    );
                     crate::temperature_ranges::apply(current.temperature_ranges, provider, facts);
                 }
                 // A curated model can state a more specific conversion than

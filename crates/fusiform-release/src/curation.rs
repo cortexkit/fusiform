@@ -100,7 +100,20 @@ fn validate_vendor_documents(
         let doc = raw.to_string();
         let rejects = match document_kind(name)? {
             ModelAliases => continue,
-            AttachmentLimits => curate::attachment_limits::load(&doc).1,
+            AttachmentLimits => match upstream {
+                Some(upstream) => {
+                    curate::attachment_limits::load_where(&doc, |provider, model| {
+                        upstream
+                            .get(provider)
+                            .is_some_and(|row| row.models.contains_key(model))
+                            || curated
+                                .models
+                                .contains_key(&(provider.to_owned(), model.to_owned()))
+                    })
+                    .1
+                }
+                None => curate::attachment_limits::load_stored(&doc).1,
+            },
             BillingPlanes => curate::billing_planes::load_reporting_rejects(&doc).1,
             CacheLifetimes => curate::cache_lifetimes::load_reporting_rejects(&doc).1,
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(&doc).1,

@@ -179,7 +179,11 @@ impl PublishedCuration {
         Ok(Self {
             aliases,
             retired_aliases,
-            attachment_limits: load(&docs, "attachment-limits", curate::attachment_limits::load)?,
+            attachment_limits: load(
+                &docs,
+                "attachment-limits",
+                curate::attachment_limits::load_stored,
+            )?,
             billing_planes: load(
                 &docs,
                 "billing-planes",
@@ -1270,8 +1274,8 @@ mod tests {
         let mut upstream = Upstream::new();
         let aliases =
             curate::aliases::load_reporting_rejects(&documents["model-aliases"].to_string()).0;
-        // The shipped login-methods and quota-pools documents name upstream
-        // rows; this stand-in upstream must carry each of them.
+        // The stand-in catalog must include the model identities named by
+        // shipped documents so their draft membership checks can run.
         let login_ids = documents["login-methods"]["models"]
             .as_array()
             .unwrap()
@@ -1292,7 +1296,26 @@ mod tests {
                 (provider.to_owned(), model.to_owned())
             })
             .collect::<Vec<_>>();
-        for id in login_ids.chain(pool_ids) {
+        let attachment_ids = documents["attachment-limits"]["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|row| {
+                let provider = row["provider_id"].as_str().unwrap();
+                row["limits"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|limit| {
+                        limit
+                            .get("models")
+                            .map(|ids| ids.as_array().unwrap())
+                            .into_iter()
+                            .flatten()
+                    })
+                    .map(move |id| (provider.to_owned(), id.as_str().unwrap().to_owned()))
+            });
+        for id in login_ids.chain(pool_ids).chain(attachment_ids) {
             if aliases.contains_key(&id) {
                 continue;
             }

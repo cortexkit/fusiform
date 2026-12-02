@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "fusiform-protocol"
-version = "0.92.0"
+version = "0.93.0"
 dependencies = [
  "serde",
  "serde_json",

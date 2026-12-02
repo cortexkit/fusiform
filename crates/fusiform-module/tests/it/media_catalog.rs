@@ -149,7 +149,7 @@ fn realtime_audio_is_priced_on_a_fresh_v2_store() {
         "capability.reasoning":true, "capability.tool_call":true,
         "capability.structured_output":false, "capability.temperature":false,
         "capability.reasoning_options":[{"type":"effort","values":["minimal","low","medium","high","xhigh"]}],
-        "limit.context":128000, "limit.output":32000, "limit.images_per_request":1500,
+        "limit.context":128000, "limit.output":32000,
         "rate.input":price(4_000_000_000,9), "rate.cache_read":price(400_000_000,9),
         "rate.output":price(24_000_000_000,9), "rate.input_audio":price(32_000_000_000,9),
         "rate.cached_input_audio":price(400_000_000,9), "rate.output_audio":price(64_000_000_000,9),
@@ -162,6 +162,7 @@ fn realtime_audio_is_priced_on_a_fresh_v2_store() {
             "{key}"
         );
     }
+    assert!(!response.models["openai/gpt-realtime-2.1"].contains_key("limit.images_per_request"));
 }
 
 #[test]
@@ -228,7 +229,6 @@ fn flare_keeps_its_images_protocol_and_rates_on_v2() {
             "existence":"present", "model.name":"GPT Image 2.6 Flare", "model.type":"image",
             "model.lineage":"gpt",
             "capability.input_modalities":["image","text"], "capability.output_modalities":["image"],
-            "limit.images_per_request":1500,
             "capability.temperature":false,
             "rate.input":price(5,0), "rate.cache_read":price(125,2),
             "rate.input_image":price(8,0), "rate.output_image":price(30,0),
@@ -249,7 +249,6 @@ fn omni_keeps_its_interactions_protocol_and_media_facts_on_v2() {
             "model.lineage":"gemini",
             "capability.input_modalities":["image","text","video"], "capability.output_modalities":["text","video"],
             "capability.aspect_ratios":["9:16","16:9"], "capability.output_audio":true,
-            "limit.images_per_request":3600,
             "limit.output_duration_ms":15000,
             "limit.temperature_min":0.0, "limit.temperature_max":2.0,
             "rate.input":price(150,2), "rate.output":price(9,0), "rate.output_video":price(12,0),

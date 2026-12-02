@@ -1,11 +1,24 @@
 //! The embedded attachment limits document and its local adapter.
 
 pub use fusiform_curate::attachment_limits::*;
+use serde_json::Value;
 use std::sync::OnceLock;
-#[cfg(test)]
-use {serde_json::Value, std::collections::BTreeMap};
 
 const DATA: &str = include_str!("../data/attachment-limits.json");
+
+fn seed() -> Value {
+    serde_json::from_str(include_str!("../data/models-dev-seed.json")).expect("valid embedded seed")
+}
+
+fn load(text: &str) -> (Sources, Vec<String>) {
+    let seed = seed();
+    load_where(text, |provider, model| {
+        seed[provider]["models"].get(model).is_some()
+            || crate::curated_models::models()
+                .contains_key(&(provider.to_owned(), model.to_owned()))
+    })
+}
+
 pub fn sources() -> &'static Sources {
     static ROWS: OnceLock<Sources> = OnceLock::new();
     ROWS.get_or_init(|| load(DATA).0)
@@ -15,18 +28,20 @@ pub fn sources() -> &'static Sources {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::BTreeMap;
 
     #[test]
     fn shipped_attachment_limits_load_without_rejects() {
         let (rows, rejects) = load(DATA);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 6);
-        assert_eq!(rows.values().map(|row| row.limits.len()).sum::<usize>(), 16);
+        assert_eq!(rows.len(), 9);
+        assert_eq!(rows.values().map(|row| row.limits.len()).sum::<usize>(), 51);
     }
 
     #[test]
     fn malformed_or_duplicate_attachment_evidence_is_rejected() {
         let doc: Value = serde_json::from_str(DATA).unwrap();
+        let valid_providers = doc["providers"].as_array().unwrap().len() - 1;
         for (field, value) in [
             ("provider_id", json!("openrouter")),
             ("established_at_ms", json!(0)),
@@ -37,7 +52,7 @@ mod tests {
             let mut bad = doc.clone();
             bad["providers"][0][field] = value;
             let (rows, rejects) = load(&bad.to_string());
-            assert_eq!(rows.len(), 5, "{field}");
+            assert_eq!(rows.len(), valid_providers, "{field}");
             assert_eq!(rejects.len(), 1, "{field}");
         }
         for (field, value) in [
@@ -60,11 +75,14 @@ mod tests {
             ("source_ref", json!("http://platform.claude.com/vision")),
             ("quote", json!("")),
             ("notes", json!("")),
+            ("models", Value::Null),
+            ("models", json!([])),
+            ("models", json!(["claude-sonnet-5-5", "claude-sonnet-5-5"])),
         ] {
             let mut bad = doc.clone();
             bad["providers"][0]["limits"][0][field] = value;
             let (rows, rejects) = load(&bad.to_string());
-            assert_eq!(rows.len(), 5, "{field}");
+            assert_eq!(rows.len(), valid_providers, "{field}");
             assert_eq!(rejects.len(), 1, "{field}");
         }
         let mut bad = doc.clone();
@@ -89,6 +107,7 @@ mod tests {
     #[test]
     fn image_count_attachment_rules_require_stricter_quoted_unique_conditions() {
         let doc: Value = serde_json::from_str(DATA).unwrap();
+        let valid_providers = doc["providers"].as_array().unwrap().len() - 1;
         for rule in [
             json!({"kind":"image_count","value":0,"conditions":[{"above_images":20,"value":3000,"quote":"sourced"}]}),
             json!({"kind":"image_count","value":8000,"conditions":[]}),
@@ -102,13 +121,13 @@ mod tests {
             json!({"kind":"image_count","value":8000,"conditions":[{"above_images":20,"value":3000,"quote":"sourced"},{"above_images":20,"value":2000,"quote":"sourced"}]}),
         ] {
             let mut bad = doc.clone();
-            bad["providers"][0]["limits"][1]["rule"] = rule.clone();
+            bad["providers"][0]["limits"][2]["rule"] = rule.clone();
             let (rows, rejects) = load(&bad.to_string());
-            assert_eq!(rows.len(), 5, "{rule}");
+            assert_eq!(rows.len(), valid_providers, "{rule}");
             assert_eq!(rejects.len(), 1, "{rule}");
         }
         let mut bad = doc;
-        bad["providers"][0]["limits"][0]["rule"] = bad["providers"][0]["limits"][1]["rule"].clone();
+        bad["providers"][0]["limits"][0]["rule"] = bad["providers"][0]["limits"][2]["rule"].clone();
         assert_eq!(load(&bad.to_string()).1.len(), 1);
     }
 
@@ -133,10 +152,6 @@ mod tests {
         assert!(overdue[0].contains("or remove"));
     }
 
-    fn seed() -> Value {
-        serde_json::from_str(include_str!("../data/models-dev-seed.json")).unwrap()
-    }
-
     #[test]
     fn every_attachment_limit_has_eligible_rows_in_the_embedded_seed() {
         let unused = unused_rows(sources(), &seed());
@@ -154,12 +169,15 @@ mod tests {
             model["modalities"]["input"] = json!(["text"]);
         }
         let unused = unused_rows(sources(), &seed);
-        assert_eq!(unused.len(), 4, "{unused:?}");
+        assert_eq!(unused.len(), 7, "{unused:?}");
         for key in [
             "limit.images_per_request",
+            "limit.images_per_request.counted_kinds",
             "limit.image_bytes",
             "limit.image_long_edge_px",
             "limit.document_pages",
+            "capability.image_formats",
+            "capability.document_formats",
         ] {
             assert!(unused
                 .iter()
@@ -177,8 +195,9 @@ mod tests {
             if let Some(context) = context {
                 facts.insert("limit.context".into(), context);
             }
-            apply(sources(), "anthropic", &mut facts);
+            apply(sources(), "anthropic", "claude-sonnet-5-5", &mut facts);
             assert!(!facts.contains_key("limit.images_per_request"));
+            assert!(!facts.contains_key("limit.images_per_request.counted_kinds"));
             assert!(!facts.contains_key("limit.document_pages"));
             assert_eq!(facts["limit.image_bytes"], 7500000);
         }
@@ -196,9 +215,31 @@ mod tests {
             if let Some(modalities) = modalities {
                 facts.insert("capability.input_modalities".into(), modalities);
             }
-            apply(sources(), "anthropic", &mut facts);
-            assert!(KEYS.iter().all(|key| !facts.contains_key(*key)));
+            apply(sources(), "anthropic", "claude-sonnet-5-5", &mut facts);
+            assert!(KEYS
+                .iter()
+                .filter(|&&key| key != "limit.request_bytes")
+                .all(|key| !facts.contains_key(*key)));
             assert!(facts.keys().all(|key| !key.contains(".above_images.")));
+        }
+    }
+
+    #[test]
+    fn attachment_rule_lists_reject_unsorted_duplicate_empty_or_wrong_kind_values() {
+        let doc: Value = serde_json::from_str(DATA).unwrap();
+        for (index, value) in [
+            (1, json!(["image", "document"])),
+            (1, json!(["image", "image"])),
+            (1, json!(["pdf"])),
+            (1, json!([])),
+            (6, json!(["application/pdf"])),
+            (6, json!(["image/*"])),
+            (7, json!(["not-a-mime-type"])),
+            (7, json!(["text/plain; charset=utf-8"])),
+        ] {
+            let mut bad = doc.clone();
+            bad["providers"][0]["limits"][index]["rule"]["value"] = value.clone();
+            assert_eq!(load(&bad.to_string()).1.len(), 1, "{value}");
         }
     }
 }

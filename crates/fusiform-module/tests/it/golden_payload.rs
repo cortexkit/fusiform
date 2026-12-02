@@ -671,21 +671,19 @@ pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Va
 }
 
 #[test]
-fn current_cache_lifetime_models_keep_the_original_golden_bytes() {
+fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     use sha2::{Digest, Sha256};
     let cases = render_cache_lifetimes();
-    // Pin current vectors independently of the dated cases. Models.dev v2 adds
-    // model types and model-origin API/SDK facts; the cache prices are unchanged.
-    // Re-pinned when both rows began serving the sourced
-    // `capability.preserved_reasoning` addition and its disclosure.
+    // Pin current vectors independently of the dated cases. The new attachment
+    // facts affect these current rows, not their cache lifetimes or prices.
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
-            "2925357528074945f6cdcfba7bcf9d4e651371ef5bfc029c8818975f7bbdbb45",
+            "395cd365304ecd28c508b3647f8b76192072762a1716057f5f282963e183bcf0",
         ),
         (
             "openai/gpt-6.1-sol",
-            "09883ec0cd448e81a0b2c54b45db933b57d02e0a3e00f6f9ea9be8c438a72771",
+            "830280134808905e4a2b155ca32f4b6bddccc99db46b624f3e981962b096ebdb",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
@@ -702,31 +700,73 @@ fn current_cache_lifetime_models_keep_the_original_golden_bytes() {
 
 pub(super) fn render_attachment_limits() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = super::cache_lifetimes::store(None);
+    let (partners, _partner_dir) = super::media_catalog::v2_seed_store(&[
+        ("amazon-bedrock", "global.anthropic.claude-opus-5-5"),
+        ("google-vertex", "gemini-4-carbon"),
+        ("google-vertex", "gemini-2.5-flash-image"),
+    ]);
     let mut cases = serde_json::Map::new();
-    for (label, provider, model) in [
+    let mut record = |store: &CatalogStore, label: &str, arguments: Value| {
+        let request = serde_json::json!({"name":"catalog.get", "arguments":arguments});
+        let response = serve_tool_call(store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+        cases.insert(label.into(), json!({"request":request,"response":response}));
+    };
+    for (label, provider, model, prefixes) in [
         (
             "catalog.get — first-party attachment bounds",
             "anthropic",
             "claude-opus-5-5",
+            &[
+                "limit.images_per_request",
+                "limit.image_bytes",
+                "limit.image_long_edge_px",
+                "limit.document_pages",
+                "limit.document_bytes",
+            ][..],
         ),
         (
             "catalog.get — a per-document byte bound",
             "openai",
             "gpt-5.4",
+            &[
+                "limit.images_per_request",
+                "limit.image_bytes",
+                "limit.image_long_edge_px",
+                "limit.document_pages",
+                "limit.document_bytes",
+            ][..],
+        ),
+        (
+            "catalog.get — Anthropic Messages request bytes",
+            "anthropic",
+            "claude-opus-5-5",
+            &["limit.request_bytes"][..],
+        ),
+        (
+            "catalog.get — both attachment format lists",
+            "anthropic",
+            "claude-opus-5-5",
+            &["capability.image_formats", "capability.document_formats"][..],
         ),
     ] {
-        let request = serde_json::json!({
-            "name":"catalog.get",
-            "arguments":{"provider_id":provider,"model_id":model,"fact_prefixes":fusiform_module::attachment_limits::KEYS}
-        });
-        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
-        let mut response = serde_json::to_value(response).unwrap();
-        response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
-        cases.insert(
-            label.into(),
-            serde_json::json!({"request":request,"response":response}),
+        record(
+            &store,
+            label,
+            json!({"provider_id":provider,"model_id":model,"fact_prefixes":prefixes}),
         );
     }
+    record(
+        &partners,
+        "catalog.get — Claude attachment bounds on Bedrock",
+        json!({"provider_id":"amazon-bedrock", "model_id":"global.anthropic.claude-opus-5-5", "fact_prefixes":fusiform_module::attachment_limits::KEYS}),
+    );
+    record(
+        &partners,
+        "catalog.get — model-scoped Vertex image counts",
+        json!({"provider_id":"google-vertex", "fact_prefixes":["limit.images_per_request"]}),
+    );
     cases
 }
 
@@ -2405,7 +2445,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (serde_json::to_string(&served_history).unwrap(), 5),
         (
             serde_json::to_string(&render_attachment_limits()).unwrap(),
-            2,
+            6,
         ),
         (serde_json::to_string(&render_temperature()).unwrap(), 6),
         (
@@ -3730,6 +3770,7 @@ fn attachment_bound_cases_pin_values_and_gateway_absence() {
         *anthropic,
         serde_json::json!({
             "limit.images_per_request":600,
+            "limit.images_per_request.counted_kinds":["image"],
             "limit.image_bytes":7500000,
             "limit.image_long_edge_px":8000,
             "limit.image_long_edge_px.above_images.20":3000,
@@ -3740,7 +3781,36 @@ fn attachment_bound_cases_pin_values_and_gateway_absence() {
         &golden["catalog.get — a per-document byte bound"]["response"]["models"]["openai/gpt-5.4"];
     assert_eq!(
         *openai,
-        serde_json::json!({"limit.images_per_request":1500,"limit.document_bytes":50000000})
+        serde_json::json!({"limit.images_per_request":1500,"limit.images_per_request.counted_kinds":["image"],"limit.document_bytes":50000000})
+    );
+    let request = &golden["catalog.get — Anthropic Messages request bytes"]["response"]["models"];
+    assert_eq!(
+        request["anthropic/claude-opus-5-5"],
+        json!({"limit.request_bytes":128000000})
+    );
+    let formats = &golden["catalog.get — both attachment format lists"]["response"]["models"];
+    assert_eq!(
+        formats["anthropic/claude-opus-5-5"],
+        json!({
+            "capability.image_formats":["image/gif", "image/jpeg", "image/png", "image/webp"],
+            "capability.document_formats":["application/pdf", "text/plain"]
+        })
+    );
+    let bedrock = &golden["catalog.get — Claude attachment bounds on Bedrock"]["response"]
+        ["models"]["amazon-bedrock/global.anthropic.claude-opus-5-5"];
+    assert_eq!(bedrock["limit.request_bytes"], 20000000);
+    assert_eq!(bedrock["limit.image_bytes"], 3750000);
+    assert!(bedrock.get("limit.images_per_request").is_none());
+    let vertex = &golden["catalog.get — model-scoped Vertex image counts"]["response"]["models"];
+    assert_eq!(
+        vertex["google-vertex/gemini-4-carbon"],
+        json!({
+            "limit.images_per_request":3000,"limit.images_per_request.counted_kinds":["document", "image"]
+        })
+    );
+    assert_eq!(
+        vertex["google-vertex/gemini-2.5-flash-image"],
+        json!({"limit.images_per_request":3})
     );
     let gateway = &golden["catalog.get — a gateway without attachment bounds"]["response"]
         ["models"]["anyapi/anthropic/claude-opus-4-6"];
