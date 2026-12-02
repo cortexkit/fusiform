@@ -350,7 +350,7 @@ fn validate_received_with(
             continue;
         }
         let doc = project(name, kind, raw, &mut out, |text| match kind {
-            AttachmentLimits => curate::attachment_limits::load(text).1,
+            AttachmentLimits => curate::attachment_limits::load_stored(text).1,
             BillingPlanes => curate::billing_planes::load_reporting_rejects(text).1,
             CacheLifetimes => curate::cache_lifetimes::load_reporting_rejects(text).1,
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(text).1,
