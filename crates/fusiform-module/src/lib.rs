@@ -612,6 +612,8 @@ pub fn manifest() -> ModuleManifest {
     // `consumes` is the builder's default. Fusiform requests no consumer roles,
     // and an explicit empty vec would assert nothing the default does not.
     ModuleManifest::builder(MODULE_ID.to_string(), env!("CARGO_PKG_VERSION").to_string())
+        .display_name(Some("Model Catalog".to_owned()))
+        .expect("valid module display name")
         .protocol_ver(PROTOCOL_VERSION)
         // Declared because it is TRUE, not because a signature demanded it.
         //
