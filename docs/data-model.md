@@ -56,9 +56,11 @@ does not create.
 | 13 | `quality_grade_era.kind`, separating media judgments and withdrawals by task |
 | 14 | `quality_grade_era.graded_effort`, effort grade and workload judgment eras (including exclusion), local override eras, consumer cursors and document eras, and nullable plan metadata |
 | 15 | `decision` kind in `quality_grade_era` and `override_grade_era`, with all existing grade rows and ids preserved |
+| 16 | nullable `store_release.curation_skips_json` for replaying curation after a reader upgrade |
 
 A store whose recorded schema version is newer than the running binary's chain
-is refused at open, and the error names the store's version
+is refused at open, and the error names the store's version. To roll back to a
+reader that does not know the new schema, restore the pre-migration database copy
 (`schema_doc::a_store_written_by_a_newer_binary_is_refused`). Migrations 4, 6,
 7, 8, 9, 10, 11, 12, 13 and 15 are tested against stores that already hold rows
 (`schema_doc::the_artifact_table_arrives_on_a_populated_store`,
@@ -411,7 +413,8 @@ after migration, and runs `quick_check`.
 Migration v8 imports the frozen former grade file exactly
 once, retaining its original grading time; it never imports again on reopen.
 Live writes append through the writer fence and advance the catalog version
-in that same transaction. No grade row is updated or deleted. The store write
+in that same transaction. The only exception for published grades is the
+reader-upgrade replay described below. The store write
 fence names the one grade/withdrawal INSERT and verifies every caller of the
 shared version-advance helper holds the fence.
 
@@ -435,14 +438,27 @@ separate from published history.
 
 ### Published store
 
-`store_release` is an append-only cursor: each applied release keeps its
-number, signed state and curation hashes, and local application time. It is
-updated in the same writer transaction as the release's era rows and the local
-catalog version. The first transaction checks that every catalog data table
+`store_release` records each applied release's number, signed state and
+curation hashes, and local application time. The cursor advances in the same
+writer transaction as the release's era rows and the local catalog version.
+The first transaction checks that every catalog data table
 is empty and preserves row IDs and foreign keys from `/v1/history/base.json`.
 The snapshot's signed history attestation covers the hash of that file.
 The managed store creates these tables without importing embedded history.
 It obtains published history from verified releases.
+
+`store_release.curation_skips_json` is null unless the reader skipped entries.
+It holds the reader revision, a count and bounded sample of skips, and the
+highest row ID in each curation-derived table before applying that release.
+Startup restores the latest skip report for `catalog.status` and health.
+On a reader revision change, the consumer verifies the signed archive even
+if the applied release is still the head. It then uses the earliest skip as
+the replay watermark. This is the only exception to append-only era history:
+upgrade replay removes only curation-derived rows with IDs above the recorded
+high-water marks and rebuilds those tails from the verified releases. IDs,
+not effective dates, distinguish those rows because plan prices can be
+backdated. The rebuild and skip-marker refresh commit together. Upstream
+observations and eras, local judgments, and earlier curation rows are untouched.
 
 `store_document_era` stores revisions of vendor documents without their own
 era table. The consumer writes plan prices, curated models, fact overrides
@@ -544,7 +560,7 @@ same guarded price calculation. Derived TTL rates are never stored as upstream
   newest `id` breaking ties. Before a key's first era, or after a tombstone,
   no lifetime facts or TTL rates are added. The provider/model/boundary/id
   index supports this lookup. One fenced INSERT writes rules and tombstones;
-  history is never updated or deleted.
+  only reader-upgrade replay can replace a published curation tail.
 - A failed boot recording is logged and non-fatal: historical reads retain the
   last stored rules, while current reads are unaffected. Billing-plane reads
   remain current-only.

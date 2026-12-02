@@ -2357,7 +2357,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 13;
+    let individually_inserted_cases = 14;
     for (text, expected) in [
         (
             GOLDEN.to_string(),
@@ -2461,6 +2461,11 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         ),
         (
             serde_json::json!({"legacy_archive_status":render_status_case(StatusCase::LegacyArchive, None)})
+                .to_string(),
+            1,
+        ),
+        (
+            serde_json::json!({"curation_skipped_status":render_status_case(StatusCase::CurationSkipped, None)})
                 .to_string(),
             1,
         ),

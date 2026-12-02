@@ -19,7 +19,7 @@ use fusiform_release::{
     history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash, Head,
     HeadBody, HistoryFile, ReceivedCuration, ReleaseEnvelope, Upstream,
 };
-use fusiform_store::{CatalogStore, StoreRelease};
+use fusiform_store::{CatalogStore, CurationRebuild, CurationSkip, ReleaseArrival, StoreRelease};
 use reqwest::{StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -80,6 +80,7 @@ type Progress = Arc<dyn Fn() + Send + Sync>;
 
 struct Replay {
     cursor: Option<StoreRelease>,
+    rebuild_from: Option<u64>,
     current: Verified,
     last_observation: i64,
     arrivals: BufWriter<File>,
@@ -94,10 +95,12 @@ impl Replay {
         current: Verified,
         last_observation: i64,
         rules: ReaderRules,
+        rebuild_from: Option<u64>,
     ) -> Result<Self, ReplayError> {
         Self::check_cursor(cursor.as_ref(), &current).map_err(ReplayError::Verification)?;
         let mut replay = Self {
             cursor,
+            rebuild_from,
             current,
             last_observation,
             rules,
@@ -108,7 +111,7 @@ impl Replay {
                     .map_err(ReplayError::Other)?,
             ),
         };
-        if replay.cursor.is_none() {
+        if replay.cursor.is_none() || rebuild_from == Some(1) {
             let first = translate::arrival(
                 None,
                 None,
@@ -118,12 +121,7 @@ impl Replay {
                 &mut replay.last_observation,
             )
             .map_err(ReplayError::Other)?;
-            replay.record_skips();
-            step(
-                "write release replay spool",
-                first.spool(&mut replay.arrivals),
-            )
-            .map_err(ReplayError::Other)?;
+            replay.spool(first)?;
         }
         Ok(replay)
     }
@@ -148,36 +146,51 @@ impl Replay {
             .map_err(ReplayError::Verification)?;
         Self::check_cursor(self.cursor.as_ref(), &self.current)
             .map_err(ReplayError::Verification)?;
-        if self
+        let append_upstream = self
             .cursor
             .as_ref()
-            .is_none_or(|cursor| self.current.envelope.release > cursor.release)
+            .is_none_or(|cursor| self.current.envelope.release > cursor.release);
+        if append_upstream
+            || self
+                .rebuild_from
+                .is_some_and(|first| self.current.envelope.release >= first)
         {
             let arrival = translate::arrival(
                 Some(previous_observed_at_ms),
                 before.as_ref(),
                 &self.current,
-                &release.change.upstream,
+                if append_upstream {
+                    &release.change.upstream
+                } else {
+                    &[]
+                },
                 release.change.curation_set.is_some(),
                 &mut self.last_observation,
             )
             .map_err(ReplayError::Other)?;
-            self.record_skips();
-            step(
-                "write release replay spool",
-                arrival.spool(&mut self.arrivals),
-            )
-            .map_err(ReplayError::Other)?;
+            self.spool(arrival)?;
         }
         Ok(())
     }
 
-    fn record_skips(&mut self) {
+    fn spool(&mut self, arrival: ReleaseArrival) -> Result<(), ReplayError> {
         let release = self.current.envelope.release;
-        if let Some(report) = self.current.curation.skip_report(release) {
+        let skip = if let Some(report) = self.current.curation.skip_report(release) {
             self.skip_warnings.push((release, report.count));
+            let skip = CurationSkip {
+                reader_revision: self.rules.revision(),
+                report: step("encode curation skip report", serde_json::to_value(&report))?,
+            };
             self.last_skips = Some(report);
-        }
+            Some(skip)
+        } else {
+            None
+        };
+        step(
+            "write release replay spool",
+            arrival.spool(&mut self.arrivals, skip),
+        )
+        .map_err(ReplayError::Other)
     }
 }
 
@@ -416,6 +429,7 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         cursor: Option<StoreRelease>,
         progress: &Progress,
+        rebuild_from: Option<u64>,
     ) -> Result<(Replay, Option<BufReader<File>>), String> {
         let path = format!("v1/snapshots/{snapshot_number}");
         let snapshot = self.snapshot(snapshot_number).await?;
@@ -465,7 +479,7 @@ impl StorePoller {
                 )?,
                 None => observation_watermark(&store)?,
             };
-            let replay = Replay::new(cursor, first, last_observation, rules)?;
+            let replay = Replay::new(cursor, first, last_observation, rules, rebuild_from)?;
             Ok::<_, String>((replay, tables))
         })
         .await?;
@@ -523,10 +537,34 @@ impl StorePoller {
     ) -> Result<u64, String> {
         let head = self.head().await?;
         let cursor_store = Arc::clone(store);
-        let cursor = blocking("read store cursor", move || {
-            step("read store cursor", cursor_store.latest_store_release())
+        let (cursor, skips) = blocking("read store cursor", move || {
+            Ok::<_, String>((
+                step("read store cursor", cursor_store.latest_store_release())?,
+                step(
+                    "read curation skip markers",
+                    cursor_store.curation_skip_state(),
+                )?,
+            ))
         })
         .await?;
+        let rebuild = skips
+            .as_ref()
+            .zip(cursor.as_ref())
+            .and_then(|(skips, cursor)| {
+                (skips.reader_revision != self.rules.revision()).then(|| CurationRebuild {
+                    first_release: skips.first_release,
+                    cursor: cursor.clone(),
+                })
+            });
+        let persisted_report = skips
+            .filter(|_| rebuild.is_none())
+            .map(|skips| {
+                step(
+                    "decode curation skip report",
+                    serde_json::from_value(skips.latest_report),
+                )
+            })
+            .transpose()?;
         let applied = cursor.as_ref().map_or(0, |cursor| cursor.release);
         if applied > head.release.get() {
             return Err(format!("{HEAD_PATH}: store head moved backwards"));
@@ -534,13 +572,16 @@ impl StorePoller {
         if applied == head.release.get() {
             if cursor
                 .as_ref()
-                .is_some_and(|cursor| cursor.state_hash == head.state_hash.to_string())
+                .is_none_or(|cursor| cursor.state_hash != head.state_hash.to_string())
             {
+                return Err(format!(
+                    "{HEAD_PATH}: same release has a different state hash"
+                ));
+            }
+            if rebuild.is_none() {
+                self.last_skips = persisted_report;
                 return Ok(applied);
             }
-            return Err(format!(
-                "{HEAD_PATH}: same release has a different state hash"
-            ));
         }
         let progress: Progress = Arc::new(progress);
         let rules = self.rules;
@@ -548,7 +589,7 @@ impl StorePoller {
             .verified
             .as_ref()
             .zip(cursor.as_ref())
-            .filter(|(old, cursor)| old.matches_cursor(cursor))
+            .filter(|(old, cursor)| rebuild.is_none() && old.matches_cursor(cursor))
         {
             let store = Arc::clone(store);
             let retained = Arc::clone(retained);
@@ -556,7 +597,7 @@ impl StorePoller {
             let replay = blocking("start retained store replay", move || {
                 let last_observation = observation_watermark(&store)?;
                 let current = retained.decode().map_err(ReplayError::Verification)?;
-                Replay::new(Some(cursor), current, last_observation, rules)
+                Replay::new(Some(cursor), current, last_observation, rules, None)
             })
             .await;
             let warm = match replay {
@@ -583,7 +624,7 @@ impl StorePoller {
             None => {
                 let (replay, base) = if let Some(cursor) = cursor
                     .as_ref()
-                    .filter(|cursor| cursor.release >= head.latest_snapshot)
+                    .filter(|cursor| rebuild.is_none() && cursor.release >= head.latest_snapshot)
                 {
                     let snapshot = self.snapshot(head.latest_snapshot).await?;
                     let keys = Arc::clone(&self.keys);
@@ -595,17 +636,24 @@ impl StorePoller {
                     let replay = blocking("start snapshot replay", move || {
                         let current = Verified::from_snapshot(snapshot, &keys, rules)?;
                         let last_observation = observation_watermark(&store)?;
-                        let replay = Replay::new(Some(cursor), current, last_observation, rules)?;
+                        let replay =
+                            Replay::new(Some(cursor), current, last_observation, rules, None)?;
                         stamp();
                         Ok::<_, String>(replay)
                     })
                     .await?;
                     (replay, None)
                 } else {
-                    // With no usable anchor, reproduce the signed archive so
-                    // releases newer than the cursor still add their historical rows.
-                    self.history(head.latest_snapshot, store, cursor, &progress)
-                        .await?
+                    // Reproduce the signed archive to recover release history
+                    // before the snapshot, including the first skip on upgrade.
+                    self.history(
+                        head.latest_snapshot,
+                        store,
+                        cursor,
+                        &progress,
+                        rebuild.as_ref().map(|plan| plan.first_release),
+                    )
+                    .await?
                 };
                 let replay = self
                     .suffix(replay, &head, &progress)
@@ -633,7 +681,12 @@ impl StorePoller {
                 step("rewind release replay spool", arrivals.rewind())?;
                 step(
                     "commit verified store history",
-                    store.apply_spooled_store_releases(base, BufReader::new(arrivals), release),
+                    store.apply_spooled_store_releases(
+                        base,
+                        BufReader::new(arrivals),
+                        release,
+                        rebuild,
+                    ),
                 )?;
                 Ok::<_, String>((retained, skip_warnings, last_skips))
             })
@@ -644,9 +697,7 @@ impl StorePoller {
                 "WARN fusiform: skipped {count} unrecognized curation entries in release {release}"
             );
         }
-        if let Some(report) = last_skips {
-            self.last_skips = Some(report);
-        }
+        self.last_skips = last_skips.or(persisted_report);
         Ok(release)
     }
 
@@ -671,9 +722,7 @@ impl StorePoller {
                 .await
             {
                 Ok(release) => {
-                    if let Some(report) = &self.last_skips {
-                        signals.record_curation_skipped(report.clone());
-                    }
+                    signals.set_curation_skipped(self.last_skips.clone());
                     if signals.store_applied_release() != Some(release) {
                         signals.record_store_applied_release(release);
                         signals.poll_recorded();

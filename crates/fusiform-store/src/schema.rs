@@ -18,10 +18,11 @@
 //! - **No `is_current` flag.** Currency is `MAX(boundary_at)` for a fact, which
 //!   cannot disagree with itself. A flag needs a write on every change and is
 //!   wrong from the moment one of those writes is missed.
-//! - **No update or delete, anywhere.** A retirement is an era row with a
+//! - **Era history is append-only.** A retirement is an era row with a
 //!   tombstone value, and a correction is an era row with `Corrected` extent.
 //!   The wrong value stays visible, because a consumer that derived something
-//!   from it needs to find it.
+//!   from it needs to find it. Reader-upgrade replay can replace the tail of
+//!   history derived from signed curation releases; it never rewrites upstream eras.
 
 use cortexkit_store::Migration;
 
@@ -93,6 +94,11 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 15,
         statements: include_str!("schema-v15.sql"),
+    },
+    Migration {
+        version: 16,
+        statements: "ALTER TABLE store_release ADD COLUMN curation_skips_json TEXT \
+                     CHECK (curation_skips_json IS NULL OR json_valid(curation_skips_json));",
     },
 ];
 

@@ -193,7 +193,7 @@ fn cache_lifetime_v12_backfills_populated_v11_and_reopen_preserves_history() {
         )
         .unwrap();
     assert!(outcome.store_ahead());
-    assert_eq!((outcome.recorded, outcome.chain_max), (15, 11));
+    assert_eq!((outcome.recorded, outcome.chain_max), (16, 11));
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn decommission_v11_import_on_populated_v10_and_reopen() {
         )
         .unwrap();
     assert!(outcome.store_ahead());
-    assert_eq!((outcome.recorded, outcome.chain_max), (15, 10));
+    assert_eq!((outcome.recorded, outcome.chain_max), (16, 10));
     let conn = rusqlite::Connection::open(dir.path().join("marks.db")).unwrap();
     for value in ["2", "-1", "'not-a-boolean'"] {
         assert!(conn.execute(&format!("INSERT INTO model_mark_era (model, decommissioned, marked_by, reason, recorded_at_ms) VALUES ('test/invalid', {value}, 'operator', 'invalid', 1)"), []).is_err());
@@ -457,7 +457,7 @@ fn quality_grade_v8_reopen_never_reimports_and_v7_reports_store_ahead() {
         outcome.store_ahead(),
         "the v7 binary's existing refusal guard must reject a newer store"
     );
-    assert_eq!(outcome.recorded, 15);
+    assert_eq!(outcome.recorded, 16);
     assert_eq!(outcome.chain_max, 7);
 }
 
@@ -544,7 +544,7 @@ fn fact_override_v9_migrates_populated_v8_and_older_binaries_refuse_it() {
         outcome.store_ahead(),
         "the existing v8 refusal guard must reject a newer store"
     );
-    assert_eq!((outcome.recorded, outcome.chain_max), (15, 8));
+    assert_eq!((outcome.recorded, outcome.chain_max), (16, 8));
     let outcome = old
         .migrate(
             fusiform_store::schema::NAMESPACE,
@@ -552,7 +552,7 @@ fn fact_override_v9_migrates_populated_v8_and_older_binaries_refuse_it() {
         )
         .unwrap();
     assert!(outcome.store_ahead(), "v9 must also refuse a newer store");
-    assert_eq!((outcome.recorded, outcome.chain_max), (15, 9));
+    assert_eq!((outcome.recorded, outcome.chain_max), (16, 9));
 }
 
 #[test]
@@ -972,6 +972,37 @@ fn the_artifact_table_arrives_on_a_populated_store() {
         reason.contains("findings/"),
         "the reason names the evidence rather than summarising it: {reason}"
     );
+}
+
+#[test]
+fn curation_skip_markers_arrive_without_changing_existing_release_rows() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let (v16, previous) = fusiform_store::schema::MIGRATIONS.split_last().unwrap();
+    assert_eq!((previous.last().unwrap().version, v16.version), (15, 16));
+    for migration in previous {
+        db.execute_batch(migration.statements).unwrap();
+    }
+    let state = "a".repeat(64);
+    let curation = "b".repeat(64);
+    db.execute(
+        "INSERT INTO store_release (release, state_hash, curation_hash, applied_at_ms) VALUES (9, ?1, ?2, 1000)",
+        rusqlite::params![state, curation],
+    ).unwrap();
+
+    db.execute_batch(v16.statements).unwrap();
+
+    let kept: (i64, String, String, i64, Option<String>) = db.query_row(
+        "SELECT release, state_hash, curation_hash, applied_at_ms, curation_skips_json FROM store_release",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    ).unwrap();
+    assert_eq!(kept, (9, state, curation, 1000, None));
+    assert!(db
+        .execute(
+            "UPDATE store_release SET curation_skips_json = 'not json'",
+            []
+        )
+        .is_err());
 }
 
 /// A store written by a newer binary is refused rather than served from.

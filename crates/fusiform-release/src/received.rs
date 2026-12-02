@@ -313,7 +313,8 @@ pub fn validate_received(documents: &Documents) -> Result<ReceivedDocuments, Str
     validate_received_with(documents, |_| true)
 }
 
-/// The predicate allows testing a reader whose override vocabulary is older.
+/// The predicate lets tests model a reader that recognizes an older set of
+/// fact-override keys.
 /// The ordinary loader still validates every row the reader claims to know.
 fn validate_received_with(
     documents: &Documents,

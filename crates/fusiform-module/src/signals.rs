@@ -333,8 +333,14 @@ impl Signals {
     }
 
     pub fn record_curation_skipped(&self, report: fusiform_protocol::CurationSkippedWire) {
-        self.curation_skipped
-            .store(Some(std::sync::Arc::new(report)));
+        self.set_curation_skipped(Some(report));
+    }
+
+    pub(crate) fn set_curation_skipped(
+        &self,
+        report: Option<fusiform_protocol::CurationSkippedWire>,
+    ) {
+        self.curation_skipped.store(report.map(std::sync::Arc::new));
     }
 
     pub(crate) fn curation_skipped(
@@ -468,6 +474,24 @@ impl Signals {
     /// here is not fatal because the loop will write its own values shortly, but
     /// it must not silently pass as a fresh install.
     pub fn adopt_from_store(&self, store: &CatalogStore, source: fusiform_core::SourceId) {
+        if self.store_url().is_some() {
+            let report = store
+                .curation_skip_state()
+                .map_err(|error| error.to_string())
+                .and_then(|state| {
+                    state
+                        .map(|state| serde_json::from_value(state.latest_report))
+                        .transpose()
+                        .map_err(|error| error.to_string())
+                });
+            match report {
+                Ok(report) => self.set_curation_skipped(report),
+                Err(e) => {
+                    self.adoption_failed();
+                    eprintln!("fusiform: could not read curation skips from the store: {e}");
+                }
+            }
+        }
         match store.catalog_counts(source, None) {
             Ok((models, priced)) => {
                 self.set_model_counts(models, priced);

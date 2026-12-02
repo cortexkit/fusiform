@@ -29,6 +29,17 @@ pub const STORE_HISTORY_TABLES: &[&str] = &[
 ];
 
 const DOCUMENT_TABLE: &str = "store_document_era";
+const CURATION_TABLES: &[&str] = &[
+    "quality_grade_era",
+    "model_mark_era",
+    "fact_override_era",
+    "curated_model_era",
+    "cache_lifetime_era",
+    "plan_price_era",
+    "effort_grade_era",
+    "workload_effort_era",
+    DOCUMENT_TABLE,
+];
 const LOCAL_TABLES: &[&str] = &[
     "override_grade_era",
     "override_mark_era",
@@ -55,6 +66,36 @@ pub struct ReleaseArrival {
 }
 
 #[derive(Deserialize, Serialize)]
+pub struct CurationSkip {
+    pub reader_revision: u32,
+    pub report: Value,
+}
+
+pub struct CurationSkipState {
+    pub first_release: u64,
+    pub reader_revision: u32,
+    pub latest_report: Value,
+}
+
+#[derive(Clone)]
+pub struct CurationRebuild {
+    pub first_release: u64,
+    pub cursor: StoreRelease,
+}
+
+#[derive(Deserialize, Serialize)]
+struct SkipMarker {
+    skip: CurationSkip,
+    high_water: BTreeMap<String, i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct SpooledArrival<A> {
+    arrival: A,
+    skip: Option<CurationSkip>,
+}
+
+#[derive(Deserialize, Serialize)]
 pub struct ReleaseObservation {
     pub id: i64,
     pub at: Timestamp,
@@ -65,8 +106,14 @@ pub struct ReleaseObservation {
 
 impl ReleaseArrival {
     /// Append to an ephemeral replay spool, not to the published store format.
-    pub fn spool(&self, mut writer: impl Write) -> std::io::Result<()> {
-        serde_json::to_writer(&mut writer, self)?;
+    pub fn spool(&self, mut writer: impl Write, skip: Option<CurationSkip>) -> std::io::Result<()> {
+        serde_json::to_writer(
+            &mut writer,
+            &SpooledArrival {
+                arrival: self,
+                skip,
+            },
+        )?;
         writer.write_all(b"\n")
     }
 }
@@ -172,6 +219,47 @@ pub(super) fn cursor(conn: &Connection) -> rusqlite::Result<Option<StoreRelease>
             })
         },
     ).optional()
+}
+
+fn read_skip_marker(
+    conn: &Connection,
+    newest: bool,
+) -> rusqlite::Result<Option<(u64, SkipMarker)>> {
+    let order = if newest { "DESC" } else { "ASC" };
+    conn.query_row(
+        &format!(
+            "SELECT release, curation_skips_json FROM store_release \
+                  WHERE curation_skips_json IS NOT NULL ORDER BY release {order} LIMIT 1"
+        ),
+        [],
+        |row| {
+            let stored: i64 = row.get(0)?;
+            let release = u64::try_from(stored)
+                .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, stored))?;
+            let json: String = row.get(1)?;
+            let marker = serde_json::from_str(&json).map_err(|error| {
+                invalid(format!("release {release}: invalid skip marker: {error}"))
+            })?;
+            Ok((release, marker))
+        },
+    )
+    .optional()
+}
+
+fn encode_skip_marker(conn: &Connection, skip: &CurationSkip) -> rusqlite::Result<String> {
+    let high_water = CURATION_TABLES
+        .iter()
+        .map(|&table| {
+            let id: i64 = conn.query_row(
+                &format!("SELECT COALESCE(MAX(id), 0) FROM {table}"),
+                [],
+                |row| row.get(0),
+            )?;
+            Ok((table, id))
+        })
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+    serde_json::to_string(&json!({"skip": skip, "high_water": high_water}))
+        .map_err(|error| invalid(format!("encode curation skip marker: {error}")))
 }
 
 fn history_read_error(error: serde_json::Error) -> CatalogError {
@@ -387,6 +475,21 @@ impl CatalogStore {
         self.raw_conn(cursor)
     }
 
+    pub fn curation_skip_state(&self) -> Result<Option<CurationSkipState>, CatalogError> {
+        self.raw_conn(|conn| {
+            let Some((first_release, first)) = read_skip_marker(conn, false)? else {
+                return Ok(None);
+            };
+            let reader_revision = first.skip.reader_revision;
+            let (_, latest) = read_skip_marker(conn, true)?.unwrap_or((first_release, first));
+            Ok(Some(CurationSkipState {
+                first_release,
+                reader_revision,
+                latest_report: latest.skip.report,
+            }))
+        })
+    }
+
     pub fn latest_observation_id(&self) -> Result<i64, CatalogError> {
         self.raw_conn(|conn| {
             conn.query_row("SELECT COALESCE(MAX(id),0) FROM observation", [], |r| {
@@ -404,7 +507,13 @@ impl CatalogStore {
     ) -> Result<(), CatalogError> {
         self.apply_releases(
             base.map(|base| move |writer: &mut RowWriter<'_>| write_tables(writer, base, None)),
-            arrivals.iter().map(Ok),
+            arrivals.iter().map(|arrival| {
+                Ok(SpooledArrival {
+                    arrival,
+                    skip: None,
+                })
+            }),
+            None,
             None,
         )
     }
@@ -429,7 +538,13 @@ impl CatalogStore {
     ) -> Result<(), CatalogError> {
         self.apply_releases(
             Some(|writer: &mut RowWriter<'_>| write_streamed_base(input, writer)),
-            arrivals.iter().map(Ok),
+            arrivals.iter().map(|arrival| {
+                Ok(SpooledArrival {
+                    arrival,
+                    skip: None,
+                })
+            }),
+            None,
             None,
         )
     }
@@ -441,14 +556,16 @@ impl CatalogStore {
         base: Option<impl Read + Seek>,
         spool: impl Read,
         head_release: u64,
+        rebuild: Option<CurationRebuild>,
     ) -> Result<(), CatalogError> {
         let arrivals = serde_json::Deserializer::from_reader(spool)
-            .into_iter::<ReleaseArrival>()
+            .into_iter::<SpooledArrival<ReleaseArrival>>()
             .map(|entry| entry.map_err(|err| invalid(format!("read replay spool: {err}"))));
         self.apply_releases(
             base.map(|input| move |writer: &mut RowWriter<'_>| write_streamed_base(input, writer)),
             arrivals,
             Some(head_release),
+            rebuild,
         )
     }
 
@@ -490,8 +607,11 @@ impl CatalogStore {
     fn apply_releases(
         &self,
         write_base: Option<impl FnOnce(&mut RowWriter<'_>) -> rusqlite::Result<()>>,
-        arrivals: impl IntoIterator<Item = rusqlite::Result<impl Borrow<ReleaseArrival>>>,
+        arrivals: impl IntoIterator<
+            Item = rusqlite::Result<SpooledArrival<impl Borrow<ReleaseArrival>>>,
+        >,
         head_release: Option<u64>,
+        rebuild: Option<CurationRebuild>,
     ) -> Result<(), CatalogError> {
         let rates_version = self.inner.with_conn_fenced(|tx| {
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
@@ -515,11 +635,32 @@ impl CatalogStore {
                 require_empty_history(tx)?;
                 write_base(&mut writer)?;
             }
-            let mut previous = current.as_ref().map_or(0, |r| r.release);
-            let mut previous_curation = current.map(|r| r.curation_hash);
+            let applied = current.as_ref().map_or(0, |r| r.release);
+            let mut previous = applied;
+            let mut previous_curation = current.as_ref().map(|r| r.curation_hash.clone());
+            if let Some(rebuild) = rebuild {
+                if current.as_ref() != Some(&rebuild.cursor) {
+                    return Err(invalid("store cursor changed during curation replay"));
+                }
+                let Some((first, marker)) = read_skip_marker(tx, false)? else {
+                    return Err(invalid("curation replay no longer has a skip marker"));
+                };
+                if first != rebuild.first_release {
+                    return Err(invalid("curation replay watermark changed"));
+                }
+                // Only an upgrade replay deletes curation-derived eras, and
+                // only the rows with IDs above each table's recorded high-water
+                // mark. Vendor dates can precede the release that added a row.
+                for &table in CURATION_TABLES {
+                    let id = marker.high_water.get(table).filter(|&&id| id >= 0)
+                        .ok_or_else(|| invalid(format!("curation replay has no valid high-water ID for {table}")))?;
+                    tx.execute(&format!("DELETE FROM {table} WHERE id > ?1"), [id])?;
+                }
+                previous = first - 1;
+            }
             let mut rates_version = None;
-            for arrival in arrivals {
-                let arrival = arrival?;
+            for entry in arrivals {
+                let SpooledArrival { arrival, skip } = entry?;
                 let arrival = arrival.borrow();
                 let release = &arrival.release;
                 if previous.checked_add(1) != Some(release.release) {
@@ -527,19 +668,39 @@ impl CatalogStore {
                 }
                 let stored_release = i64::try_from(release.release)
                     .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-                write_tables(&mut writer, &arrival.rows, Some(arrival))?;
-                let upstream_rates_changed = write_upstream_eras(&mut writer, arrival)?;
-                tx.execute("INSERT INTO store_release (release, state_hash, curation_hash, applied_at_ms) VALUES (?1, ?2, ?3, ?4)",
-                    params![stored_release, release.state_hash, release.curation_hash, release.applied_at_ms])?;
-                let issued = advance_catalog_version_in(tx, None, Timestamp(release.applied_at_ms))?;
-                // Release one installs the base and has no prior curation hash.
-                if previous_curation.as_deref() != Some(release.curation_hash.as_str())
-                    || upstream_rates_changed
-                    || arrival.rows.get("era").into_iter().flatten().any(|row| {
-                        row.get("fact_key").and_then(Value::as_str).is_some_and(is_rate_relevant_fact)
-                    })
-                {
-                    rates_version = Some(issued);
+                let marker = skip.as_ref().map(|skip| encode_skip_marker(tx, skip)).transpose()?;
+                let replacing = release.release <= applied;
+                let upstream_rates_changed = if replacing {
+                    if arrival.upstream.is_some() || !arrival.rows.keys().all(|table| CURATION_TABLES.contains(&table.as_str())) {
+                        return Err(invalid("curation replay cannot rewrite upstream history"));
+                    }
+                    let matched = tx.execute("UPDATE store_release SET curation_skips_json = ?1 \
+                        WHERE release = ?2 AND state_hash = ?3 AND curation_hash = ?4",
+                        params![marker, stored_release, release.state_hash, release.curation_hash])?;
+                    if matched != 1 {
+                        return Err(invalid(format!("curation replay does not match applied release {stored_release}")));
+                    }
+                    write_tables(&mut writer, &arrival.rows, Some(arrival))?;
+                    false
+                } else {
+                    write_tables(&mut writer, &arrival.rows, Some(arrival))?;
+                    let upstream_rates_changed = write_upstream_eras(&mut writer, arrival)?;
+                    tx.execute("INSERT INTO store_release (release, state_hash, curation_hash, applied_at_ms, curation_skips_json) \
+                        VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![stored_release, release.state_hash, release.curation_hash, release.applied_at_ms, marker])?;
+                    upstream_rates_changed
+                };
+                if release.release >= applied {
+                    let issued = advance_catalog_version_in(tx, None, Timestamp(release.applied_at_ms))?;
+                    // Release one installs the base and has no prior curation hash.
+                    if replacing || previous_curation.as_deref() != Some(release.curation_hash.as_str())
+                        || upstream_rates_changed
+                        || arrival.rows.get("era").into_iter().flatten().any(|row| {
+                            row.get("fact_key").and_then(Value::as_str).is_some_and(is_rate_relevant_fact)
+                        })
+                    {
+                        rates_version = Some(issued);
+                    }
                 }
                 previous = release.release;
                 previous_curation = Some(release.curation_hash.clone());
@@ -772,9 +933,9 @@ mod tests {
         assert_empty();
 
         let mut spool = Vec::new();
-        arrival(1).spool(&mut spool).unwrap();
+        arrival(1).spool(&mut spool, None).unwrap();
         let error = store
-            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2)
+            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2, None)
             .unwrap_err();
         assert!(error
             .to_string()
@@ -782,7 +943,7 @@ mod tests {
         assert_empty();
         spool.extend_from_slice(b"{");
         let error = store
-            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2)
+            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2, None)
             .unwrap_err();
         assert!(error.to_string().contains("read replay spool"));
         assert_empty();

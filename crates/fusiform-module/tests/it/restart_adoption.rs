@@ -335,6 +335,7 @@ fn the_metric_names_are_pinned() {
     // restart, and the prefix says so.
     // Catalog history is adopted; the timestamped page check is re-measured.
     let expected = [
+        "curation_skipped_count",
         "failures_ever",
         "last_failure_age_ms",
         "last_failure_class",

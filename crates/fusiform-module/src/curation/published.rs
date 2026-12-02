@@ -252,8 +252,8 @@ fn load_aliases(
     doc: &str,
     recorded_at: impl FnOnce() -> Result<i64, String>,
 ) -> Result<(curate::aliases::Aliases, RetiredAliases), String> {
-    // Older consumers kept legacy alias documents verbatim. Apply the same
-    // projection on read until a verified release replaces that stored era.
+    // Older consumers kept legacy alias documents verbatim. Filter unsupported
+    // rows on read until a verified release replaces the stored alias document.
     let raw = serde_json::from_str(doc).map_err(|error| format!("model-aliases: {error}"))?;
     let projected =
         fusiform_release::validate_received(&Documents::from([("model-aliases".into(), raw)]))?;

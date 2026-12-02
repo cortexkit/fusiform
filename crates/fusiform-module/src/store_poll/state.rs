@@ -10,6 +10,9 @@ use super::{step, ReleaseKeys};
 pub(super) type SignedRelease = Release<Value>;
 pub(super) type SignedSnapshot = Snapshot<Value>;
 
+// Bump when a loader changes which signed curation rows it understands.
+const CURATION_READER_REVISION: u32 = 1;
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct ReaderRules {
     #[cfg(test)]
@@ -17,6 +20,14 @@ pub(super) struct ReaderRules {
 }
 
 impl ReaderRules {
+    pub(super) fn revision(self) -> u32 {
+        #[cfg(test)]
+        if self.unknown_override.is_some() {
+            return 0;
+        }
+        CURATION_READER_REVISION
+    }
+
     fn project(self, raw: &Value) -> Result<ReceivedCuration, String> {
         #[cfg(test)]
         let knows_override = |key: &str| self.unknown_override != Some(key);

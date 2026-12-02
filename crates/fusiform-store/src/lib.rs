@@ -32,7 +32,8 @@ pub mod schema;
 pub mod serve;
 mod store_consumer;
 pub use store_consumer::{
-    ImportedTables, ReleaseArrival, ReleaseObservation, StoreRelease, STORE_HISTORY_TABLES,
+    CurationRebuild, CurationSkip, CurationSkipState, ImportedTables, ReleaseArrival,
+    ReleaseObservation, StoreRelease, STORE_HISTORY_TABLES,
 };
 
 #[cfg(test)]

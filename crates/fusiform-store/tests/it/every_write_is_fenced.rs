@@ -445,6 +445,8 @@ fn no_write_escapes_the_fence() {
     //   INSERT INTO {table}                   (store_consumer.rs: allowlisted history or release data)
     //   INSERT INTO {table}                   (store_consumer.rs: temporary snapshot documents and plan rows)
     //   INSERT INTO store_release             (store_consumer.rs: verified release cursor)
+    //   UPDATE store_release                  (store_consumer.rs: refresh curation skip markers on upgrade replay)
+    //   DELETE FROM {table}                   (store_consumer.rs: truncate an allowlisted curation tail on upgrade replay)
     //   INSERT INTO override_grade_era       (local_overrides.rs: grade or withdrawal)
     //   INSERT INTO override_mark_era        (local_overrides.rs: mark, restore or withdrawal)
     //   INSERT INTO override_effort_grade_era (local_overrides.rs: effort grade or withdrawal)
@@ -473,8 +475,8 @@ fn no_write_escapes_the_fence() {
     // list that quietly became wrong, which is worse than no list — a reader
     // checking the guard against three sites concludes it is complete.
     assert_eq!(
-        writes_seen, 17,
-        "the write detector found {writes_seen} write sites; seventeen are enumerated \
+        writes_seen, 19,
+        "the write detector found {writes_seen} write sites; nineteen are enumerated \
          above. If you ADDED a write, add it to that list and update this number \
          — the list is how the next reader checks this guard, and a stale list \
          is worse than none. If you added nothing, either WRITE_KEYWORDS has \
