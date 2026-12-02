@@ -674,16 +674,17 @@ pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Va
 fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     use sha2::{Digest, Sha256};
     let cases = render_cache_lifetimes();
-    // Pin current vectors independently of the dated cases. The new attachment
-    // facts affect these current rows, not their cache lifetimes or prices.
+    // Pin current vectors independently of the dated cases. Removing inferred
+    // limit.images_per_request.counted_kinds changed the current bytes, not
+    // their cache lifetimes or prices.
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
-            "395cd365304ecd28c508b3647f8b76192072762a1716057f5f282963e183bcf0",
+            "60629de7b682eb1279b4c97536cbf86c6c23e8c853338dceaafd9ea5b557019f",
         ),
         (
             "openai/gpt-6.1-sol",
-            "830280134808905e4a2b155ca32f4b6bddccc99db46b624f3e981962b096ebdb",
+            "a23e05d0e0c37e9be526b7364b5c3f3953c1f182a6c69307059efbf003f300b5",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
@@ -3770,7 +3771,6 @@ fn attachment_bound_cases_pin_values_and_gateway_absence() {
         *anthropic,
         serde_json::json!({
             "limit.images_per_request":600,
-            "limit.images_per_request.counted_kinds":["image"],
             "limit.image_bytes":7500000,
             "limit.image_long_edge_px":8000,
             "limit.image_long_edge_px.above_images.20":3000,
@@ -3781,7 +3781,7 @@ fn attachment_bound_cases_pin_values_and_gateway_absence() {
         &golden["catalog.get — a per-document byte bound"]["response"]["models"]["openai/gpt-5.4"];
     assert_eq!(
         *openai,
-        serde_json::json!({"limit.images_per_request":1500,"limit.images_per_request.counted_kinds":["image"],"limit.document_bytes":50000000})
+        serde_json::json!({"limit.images_per_request":1500,"limit.document_bytes":50000000})
     );
     let request = &golden["catalog.get — Anthropic Messages request bytes"]["response"]["models"];
     assert_eq!(

@@ -138,7 +138,7 @@ fn attachment_limits_match_each_first_party_provider_exactly() {
     for (provider, expected) in [
         (
             "anthropic",
-            json!({"limit.images_per_request":100,"limit.images_per_request.counted_kinds":["image"],"limit.image_bytes":7500000,"limit.image_long_edge_px":8000,"limit.image_long_edge_px.above_images.20":3000,"limit.document_pages":100,"limit.request_bytes":128000000,"capability.image_formats":["image/gif","image/jpeg","image/png","image/webp"],"capability.document_formats":["application/pdf","text/plain"]}),
+            json!({"limit.images_per_request":100,"limit.image_bytes":7500000,"limit.image_long_edge_px":8000,"limit.image_long_edge_px.above_images.20":3000,"limit.document_pages":100,"limit.request_bytes":128000000,"capability.image_formats":["image/gif","image/jpeg","image/png","image/webp"],"capability.document_formats":["application/pdf","text/plain"]}),
         ),
         ("openai", json!({"limit.document_bytes":50000000})),
         (
@@ -156,7 +156,7 @@ fn attachment_limits_match_each_first_party_provider_exactly() {
         ("moonshotai", json!({})),
         (
             "deepseek",
-            json!({"limit.images_per_request":600,"limit.images_per_request.counted_kinds":["image"],"limit.image_bytes":33554432,"limit.image_long_edge_px":8192,"limit.image_long_edge_px.above_images.14":4096}),
+            json!({"limit.images_per_request":600,"limit.image_bytes":33554432,"limit.image_long_edge_px":8192,"limit.image_long_edge_px.above_images.14":4096}),
         ),
     ] {
         assert_eq!(
@@ -199,8 +199,7 @@ fn attachment_limits_openai_vision_count_does_not_cover_other_endpoints() {
     assert_eq!(
         reply["models"]["openai/gpt-5.4"],
         json!({
-            "existence":"present", "limit.images_per_request":1500,
-            "limit.images_per_request.counted_kinds":["image"]
+            "existence":"present", "limit.images_per_request":1500
         })
     );
     for (provider, id) in rows[1..]
@@ -275,9 +274,13 @@ fn attachment_limits_derive_anthropic_counts_only_from_known_context() {
     ] {
         let facts = &response["models"][format!("anthropic/{model}")];
         assert_eq!(facts["limit.images_per_request"], images, "{model}");
-        assert_eq!(
-            facts["limit.images_per_request.counted_kinds"],
-            json!(["image"])
+        // Documents count toward Anthropic's cap too, and its page doesn't
+        // say so, so no counted kinds are served: a reader counts both.
+        assert!(
+            facts
+                .get("limit.images_per_request.counted_kinds")
+                .is_none(),
+            "{model}"
         );
         assert_eq!(facts["limit.document_pages"], pages, "{model}");
     }
@@ -337,7 +340,7 @@ fn attachment_limits_exclude_gateways_and_historical_reads_and_never_write() {
 #[test]
 fn attachment_limits_survive_prefix_plane_paged_and_alias_reads() {
     let (store, _dir) = store();
-    let counted = "limit.images_per_request.counted_kinds";
+    let counted = "limit.request_bytes";
     for args in [
         json!({"provider_id":"anthropic","model_id":"claude-sonnet-5-5","fact_prefixes":[counted]}),
         json!({"provider_id":"anthropic","model_id":"claude-sonnet-5-5","auth_method":"apikey","fact_prefixes":[counted]}),
@@ -347,7 +350,7 @@ fn attachment_limits_survive_prefix_plane_paged_and_alias_reads() {
         let response = get(&store, args.clone());
         assert_eq!(
             response["models"]["anthropic/claude-sonnet-5-5"],
-            json!({(counted):["image"]}),
+            json!({(counted):128000000}),
             "{args}"
         );
         for facts in response["models"].as_object().unwrap().values() {

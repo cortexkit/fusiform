@@ -30,12 +30,28 @@ mod tests {
     use serde_json::json;
     use std::collections::BTreeMap;
 
+    fn rule_mut<'a>(doc: &'a mut Value, provider_id: &str, fact: &str) -> &'a mut Value {
+        let provider = doc["providers"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|row| row["provider_id"] == provider_id)
+            .unwrap();
+        let limit = provider["limits"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|row| row["fact"] == fact)
+            .unwrap();
+        &mut limit["rule"]
+    }
+
     #[test]
     fn shipped_attachment_limits_load_without_rejects() {
         let (rows, rejects) = load(DATA);
         assert!(rejects.is_empty(), "{rejects:?}");
         assert_eq!(rows.len(), 9);
-        assert_eq!(rows.values().map(|row| row.limits.len()).sum::<usize>(), 51);
+        assert_eq!(rows.values().map(|row| row.limits.len()).sum::<usize>(), 48);
     }
 
     #[test]
@@ -106,6 +122,7 @@ mod tests {
 
     #[test]
     fn image_count_attachment_rules_require_stricter_quoted_unique_conditions() {
+        let fact = "limit.image_long_edge_px";
         let doc: Value = serde_json::from_str(DATA).unwrap();
         let valid_providers = doc["providers"].as_array().unwrap().len() - 1;
         for rule in [
@@ -121,13 +138,14 @@ mod tests {
             json!({"kind":"image_count","value":8000,"conditions":[{"above_images":20,"value":3000,"quote":"sourced"},{"above_images":20,"value":2000,"quote":"sourced"}]}),
         ] {
             let mut bad = doc.clone();
-            bad["providers"][0]["limits"][2]["rule"] = rule.clone();
+            *rule_mut(&mut bad, "anthropic", fact) = rule.clone();
             let (rows, rejects) = load(&bad.to_string());
             assert_eq!(rows.len(), valid_providers, "{rule}");
             assert_eq!(rejects.len(), 1, "{rule}");
         }
         let mut bad = doc;
-        bad["providers"][0]["limits"][0]["rule"] = bad["providers"][0]["limits"][2]["rule"].clone();
+        let image_count_rule = rule_mut(&mut bad, "anthropic", fact).clone();
+        *rule_mut(&mut bad, "anthropic", "limit.images_per_request") = image_count_rule;
         assert_eq!(load(&bad.to_string()).1.len(), 1);
     }
 
@@ -169,10 +187,9 @@ mod tests {
             model["modalities"]["input"] = json!(["text"]);
         }
         let unused = unused_rows(sources(), &seed);
-        assert_eq!(unused.len(), 7, "{unused:?}");
+        assert_eq!(unused.len(), 6, "{unused:?}");
         for key in [
             "limit.images_per_request",
-            "limit.images_per_request.counted_kinds",
             "limit.image_bytes",
             "limit.image_long_edge_px",
             "limit.document_pages",
@@ -227,18 +244,31 @@ mod tests {
     #[test]
     fn attachment_rule_lists_reject_unsorted_duplicate_empty_or_wrong_kind_values() {
         let doc: Value = serde_json::from_str(DATA).unwrap();
-        for (index, value) in [
-            (1, json!(["image", "document"])),
-            (1, json!(["image", "image"])),
-            (1, json!(["pdf"])),
-            (1, json!([])),
-            (6, json!(["application/pdf"])),
-            (6, json!(["image/*"])),
-            (7, json!(["not-a-mime-type"])),
-            (7, json!(["text/plain; charset=utf-8"])),
+        let counted_kinds = "limit.images_per_request.counted_kinds";
+        for (provider, fact, value) in [
+            ("meta", counted_kinds, json!(["image", "document"])),
+            ("meta", counted_kinds, json!(["image", "image"])),
+            ("meta", counted_kinds, json!(["pdf"])),
+            ("meta", counted_kinds, json!([])),
+            (
+                "anthropic",
+                "capability.image_formats",
+                json!(["application/pdf"]),
+            ),
+            ("anthropic", "capability.image_formats", json!(["image/*"])),
+            (
+                "anthropic",
+                "capability.document_formats",
+                json!(["not-a-mime-type"]),
+            ),
+            (
+                "anthropic",
+                "capability.document_formats",
+                json!(["text/plain; charset=utf-8"]),
+            ),
         ] {
             let mut bad = doc.clone();
-            bad["providers"][0]["limits"][index]["rule"]["value"] = value.clone();
+            rule_mut(&mut bad, provider, fact)["value"] = value.clone();
             assert_eq!(load(&bad.to_string()).1.len(), 1, "{value}");
         }
     }

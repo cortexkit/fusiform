@@ -5,7 +5,7 @@
       "provider_id": "anthropic",
       "established_at_ms": 1796169600000,
       "review_by_ms": 1801353600000,
-      "notes": "Claude Messages API only. The 128 MB Messages limit is for the whole body, including when it contains PDFs. No separate document count or per-document byte limit is stated.",
+      "notes": "Claude Messages API only. The 128 MB Messages limit is for the whole body, including when it contains PDFs. No separate document count or per-document byte limit is stated. No counted_kinds is served: the vision page says 'up to 600 images' without saying whether documents count, and a live over-limit request on 2026-12-02 was refused with 'too many images and documents: 601 + 0 > 600', so documents count toward the same cap. Absent counted_kinds tells a reader to count both kinds.",
       "limits": [
         {
           "fact": "limit.images_per_request",
@@ -13,13 +13,6 @@
           "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision",
           "quote": "Up to 600 for each API request (100 for models with a 200k-token context window) and 20 for each turn on claude.ai.",
           "notes": "Exactly 200000 context tokens gives 100 images; every other known context gives 600. Unknown context supplies no count."
-        },
-        {
-          "fact": "limit.images_per_request.counted_kinds",
-          "rule": {"kind": "list", "value": ["image"]},
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/vision#request-limits",
-          "quote": "Although the API supports up to 600 images for each request,",
-          "notes": "The 100/600 cap is the maximum number of images. The separate dimension threshold has its own counting rule."
         },
         {
           "fact": "limit.image_long_edge_px",
@@ -103,29 +96,6 @@
           "source_ref": "https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements",
           "quote": "Up to 1,500 images per request",
           "notes": "Image count, not a payload byte allowance."
-        },
-        {
-          "fact": "limit.images_per_request.counted_kinds",
-          "models": [
-            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
-            "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
-            "gpt-4o-mini", "gpt-5", "gpt-5-mini",
-            "gpt-5-nano", "gpt-5-pro", "gpt-5.1",
-            "gpt-5.2", "gpt-5.2-pro", "gpt-5.3-codex",
-            "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano",
-            "gpt-5.4-pro", "gpt-5.5", "gpt-5.5-pro",
-            "gpt-5.6", "gpt-5.6-cyber", "gpt-5.6-luna",
-            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra",
-            "gpt-6-astra-healthcare", "gpt-6-cyber", "gpt-6-luna",
-            "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-sol-healthcare",
-            "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-astra-healthcare",
-            "gpt-6.2-sol", "gpt-6.2-sol-healthcare", "gpt-daybreak-blue-latest",
-            "gpt-daybreak-red-latest", "o3", "o3-pro"
-          ],
-          "rule": {"kind": "list", "value": ["image"]},
-          "source_ref": "https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements",
-          "quote": "| Image count | Up to 1,500 images per request |",
-          "notes": "The image count is specified separately from the file input limits."
         },
         {
           "fact": "limit.document_bytes",
@@ -392,13 +362,6 @@
           "source_ref": "https://api-docs.deepseek.com/guides/vision.md",
           "quote": "| Max images per request | 600 |",
           "notes": "Per-request image count."
-        },
-        {
-          "fact": "limit.images_per_request.counted_kinds",
-          "rule": {"kind": "list", "value": ["image"]},
-          "source_ref": "https://api-docs.deepseek.com/guides/vision.md#limits",
-          "quote": "| Max images per request | 600 |",
-          "notes": "The limit counts images, not other file content."
         },
         {
           "fact": "limit.image_bytes",

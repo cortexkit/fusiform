@@ -70,9 +70,6 @@
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 64000,
           "limit.request_bytes": 128000000,
           "limit.temperature_max": 1.0,
@@ -276,9 +273,6 @@
           "limit.image_long_edge_px": 8192,
           "limit.image_long_edge_px.above_images.14": 4096,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 393216,
           "limit.request_bytes": 50331648,
           "limit.temperature_max": 2,
@@ -601,9 +595,6 @@
           "limit.context": 1050000,
           "limit.document_bytes": 50000000,
           "limit.images_per_request": 1500,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 512000000,
           "model.canonical_id": null,
@@ -1172,9 +1163,6 @@
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 128000000,
           "model.canonical_id": "anthropic/claude-opus-5-5",
@@ -4614,10 +4602,7 @@
       "models": {
         "openai/gpt-5.4": {
           "limit.document_bytes": 50000000,
-          "limit.images_per_request": 1500,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ]
+          "limit.images_per_request": 1500
         }
       },
       "resolved_at_ms": -1,
@@ -5817,9 +5802,6 @@
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 128000000,
           "model.canonical_id": "anthropic/claude-opus-5-5",
@@ -6702,9 +6684,6 @@
           "limit.context": 1050000,
           "limit.document_bytes": 50000000,
           "limit.images_per_request": 1500,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 512000000,
           "model.canonical_id": "openai/gpt-6.1-sol",
@@ -7444,10 +7423,7 @@
           "limit.image_bytes": 7500000,
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
-          "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ]
+          "limit.images_per_request": 600
         }
       },
       "resolved_at_ms": -1,
@@ -8114,9 +8090,6 @@
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 64000,
           "limit.request_bytes": 128000000,
           "limit.temperature_max": 1.0,
@@ -9297,9 +9270,6 @@
           "limit.context": 1050000,
           "limit.document_bytes": 50000000,
           "limit.images_per_request": 1500,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 512000000,
           "model.canonical_id": "openai/gpt-6.1-sol",
@@ -13971,9 +13941,6 @@
           "limit.context": 1050000,
           "limit.document_bytes": 50000000,
           "limit.images_per_request": 1500,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 512000000,
           "model.canonical_id": null,
@@ -14904,9 +14871,6 @@
           "limit.context": 1050000,
           "limit.document_bytes": 50000000,
           "limit.images_per_request": 1500,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 128000,
           "limit.request_bytes": 512000000,
           "model.canonical_id": null,
@@ -15201,9 +15165,6 @@
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 64000,
           "limit.request_bytes": 128000000,
           "limit.temperature_max": 1.0,
@@ -16589,9 +16550,6 @@
           "limit.image_long_edge_px": 8000,
           "limit.image_long_edge_px.above_images.20": 3000,
           "limit.images_per_request": 600,
-          "limit.images_per_request.counted_kinds": [
-            "image"
-          ],
           "limit.output": 64000,
           "limit.request_bytes": 128000000,
           "limit.temperature_max": 1.0,
