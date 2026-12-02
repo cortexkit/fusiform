@@ -1244,6 +1244,7 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | Field | Meaning |
 | --- | --- |
 | `store` | signed store delivery status; older producers may omit it |
+| `curation_skipped` | omitted when no curation was skipped; otherwise `count`, the `release` where skips were last seen, and up to ten `entries` with `document`, `entry` and `reason` |
 | `legacy_store_moved_to` | optional archive filename; present only in the process that moved aside a legacy database |
 | `catalog_version` | §3; a cursor to compare, not a snapshot identity |
 | `rates_version` | rate change cursor in milliseconds; compare with a previous reply, not a snapshot identity |
@@ -1268,6 +1269,12 @@ reported. `last_error`, when present, is the same store poll error text health
 reports. A successful store poll clears it. Health also reports
 `store_applied_release`, null until the release is known and
 restored from the local store on startup.
+
+An older reader can apply a verified release without applying a curation row
+it cannot interpret. Unknown documents are ignored; an unreadable envelope of
+a document the reader knows still prevents application. Skips do not change
+health status. The `curation_skipped_count` health metric is the same count
+reported by `catalog.status`, or zero when there is no skip report.
 
 Each poll carries `observed_at_ms`, `outcome`, and when set `failure_class`,
 `detail`, `duration_ms`, and `changes` (`eras`, `models_arrived`,

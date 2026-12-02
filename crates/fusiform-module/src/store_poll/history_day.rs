@@ -2,13 +2,15 @@
 
 use std::{fmt, io::Read};
 
-use fusiform_release::{history_day_start_ms, Release};
+use fusiform_release::history_day_start_ms;
 use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
+
+use super::SignedRelease;
 
 pub(super) fn read(
     input: impl Read,
     day: &str,
-    mut apply: impl FnMut(Release) -> Result<(), String>,
+    mut apply: impl FnMut(SignedRelease) -> Result<(), String>,
 ) -> Result<(), String> {
     let start = history_day_start_ms(day).ok_or("invalid history day date")?;
     let mut json = serde_json::Deserializer::from_reader(input);
@@ -62,7 +64,7 @@ impl<'de> Visitor<'de> for Day<'_> {
 
 struct Releases<'a> {
     start: i64,
-    apply: &'a mut dyn FnMut(Release) -> Result<(), String>,
+    apply: &'a mut dyn FnMut(SignedRelease) -> Result<(), String>,
 }
 
 impl<'de> DeserializeSeed<'de> for Releases<'_> {
@@ -82,7 +84,7 @@ impl<'de> Visitor<'de> for Releases<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         let mut empty = true;
-        while let Some(release) = seq.next_element::<Release>()? {
+        while let Some(release) = seq.next_element::<SignedRelease>()? {
             empty = false;
             if release.envelope.release == 1 {
                 return Err(de::Error::custom("release 1 belongs in history/base.json"));

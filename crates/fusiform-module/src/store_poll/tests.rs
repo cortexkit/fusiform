@@ -7,7 +7,9 @@ use std::{
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use fusiform_release::{canonical_json, sha256, sign_envelope, sign_head, SigningKey};
+use fusiform_release::{
+    canonical_json, sha256, sign_envelope, sign_head, Release, SigningKey, Snapshot,
+};
 use serde_json::{json, Value};
 
 use super::*;
@@ -118,6 +120,148 @@ fn next_named_release(snapshot: &mut Snapshot, key: &SigningKey) -> Release {
         signatures: sign_envelope(envelope, KID, key).unwrap(),
         change,
     }
+}
+
+#[tokio::test]
+async fn store_poll_applies_signed_releases_past_an_unknown_override_key() {
+    use subc_client_rs::HandlerOutcome;
+    use subc_protocol::session::HealthStatus;
+
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let files = Arc::new(Mutex::new(BTreeMap::from([
+        ("/v1/head".into(), signed_head(&snapshot, 2, &key)),
+        ("/v1/snapshots/2".into(), SNAPSHOT.to_vec()),
+        ("/v1/releases/1".into(), FIRST.to_vec()),
+        ("/v1/history/base.json".into(), BASE.to_vec()),
+        ("/v1/history/days/2026-11-19.json".into(), DAY.to_vec()),
+    ])));
+    let url = server(Arc::clone(&files));
+    let make_poller = || {
+        let mut poller = StorePoller::new(
+            url.clone(),
+            BTreeMap::from([(KID.into(), key.verifying_key())]),
+        )
+        .unwrap();
+        poller.rules.unknown_override = Some("capability.preserved_reasoning");
+        poller
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let open = |name: &str| {
+        poll_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: name.into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join(name).to_string_lossy().into_owned(),
+            },
+        })
+    };
+    let store = open("existing.db");
+    let mut poller = make_poller();
+    assert_eq!(poller.poll(&store).await.unwrap(), 2);
+
+    let envelope = &mut snapshot.envelope;
+    envelope.parent = Some(envelope.release);
+    envelope.release += 1;
+    envelope.published_at_ms += 120_000;
+    let at = envelope.published_at_ms;
+    let override_row = |fact_key, value| {
+        json!({
+            "provider_id":"zeta", "model_id":"mini", "fact_key":fact_key,
+            "value":value, "replaces":null, "reason":"Fixture override",
+            "source_ref":"https://example.test/fixture", "quote":"Fixture quote",
+            "established_by":"fusiform", "established_at_ms":at,
+            "review_by_ms":at + 60 * 86_400_000_i64,
+        })
+    };
+    let set = &mut snapshot.state.curation_set;
+    set.version += 1;
+    set.vendor_facts.insert(
+        "fact-overrides".into(),
+        json!({"schema":"fact-overrides/v1","overrides":[
+            override_row("model.status", json!("deprecated")),
+            override_row("capability.preserved_reasoning", json!(true))
+        ]}),
+    );
+    let change = fusiform_release::Change {
+        upstream: Vec::new(),
+        curation_set: Some(set.clone()),
+    };
+    envelope.curation_version = set.version;
+    envelope.curation_hash = set.curation_hash();
+    envelope.state_hash =
+        fusiform_release::state_hash(envelope.curation_hash, envelope.upstream_hash);
+    envelope.change_hash = change.change_hash();
+    let added_override = Release {
+        envelope: envelope.clone(),
+        signatures: sign_envelope(envelope, KID, &key).unwrap(),
+        change,
+    };
+    let followed = next_named_release(&mut snapshot, &key);
+    files.lock().unwrap().extend([
+        (
+            "/v1/releases/3".into(),
+            serde_json::to_vec(&added_override).unwrap(),
+        ),
+        (
+            "/v1/releases/4".into(),
+            serde_json::to_vec(&followed).unwrap(),
+        ),
+        ("/v1/head".into(), signed_head(&snapshot, 2, &key)),
+    ]);
+    let fresh = open("fresh.db");
+    assert_eq!(poller.poll(&store).await.unwrap(), 4);
+    assert_eq!(make_poller().poll(&fresh).await.unwrap(), 4);
+    for store in [&store, &fresh] {
+        for at_ms in [Some(at), None] {
+            let request = json!({"provider_id":"zeta","model_id":"mini","at_ms":at_ms});
+            let response =
+                crate::route::serve_catalog_get(store, &serde_json::to_vec(&request).unwrap())
+                    .unwrap();
+            let row = &response.models["zeta/mini"];
+            assert_eq!(row["model.status"], "deprecated");
+            assert!(!row.contains_key("capability.preserved_reasoning"));
+        }
+        assert_eq!(
+            model_name_at(store, followed.envelope.upstream_observed_at_ms),
+            "Mini 4"
+        );
+    }
+
+    let signals = Arc::new(Signals::for_store(url.to_string()));
+    signals.store_opened();
+    let (done, ready) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(poller.run(
+        store.clone(),
+        signals.clone(),
+        move || done.send(()).unwrap(),
+        false,
+    ));
+    tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let health = crate::health::report(&signals, crate::route::now_ms());
+    assert_eq!(health.status, HealthStatus::Ok);
+    assert_eq!(health.metrics.unwrap()["curation_skipped_count"], 1);
+    let status =
+        crate::serve_request(store, signals, br#"{"name":"catalog.status"}"#.to_vec()).await;
+    let HandlerOutcome::Response(bytes) = status else {
+        panic!("expected status: {status:?}")
+    };
+    let status: fusiform_protocol::StatusResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(status.store.unwrap().release, Some(4));
+    let skipped = status.curation_skipped.unwrap();
+    assert_eq!((skipped.count, skipped.release), (1, 4));
+    assert_eq!(skipped.entries[0].document, "fact-overrides");
+    assert_eq!(
+        skipped.entries[0].entry,
+        "zeta/mini capability.preserved_reasoning"
+    );
+    assert!(skipped.entries[0].reason.contains("unknown fact key"));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -658,7 +802,7 @@ fn store_poll_writes_the_same_model_eras_as_direct_ingest() {
         index = step.index;
         let change = Change {
             upstream: step.ops,
-            curation_set: (i == 0).then(|| curation.clone()),
+            curation_set: (i == 0).then(|| serde_json::to_value(&curation).unwrap()),
         };
         let curation_hash = curation.curation_hash();
         let envelope = ReleaseEnvelope {
@@ -682,10 +826,15 @@ fn store_poll_writes_the_same_model_eras_as_direct_ingest() {
             .as_ref()
             .map(|previous| previous.envelope.upstream_observed_at_ms);
         let (next, before) = if let Some(mut previous) = previous.take() {
-            let before = previous.advance(&release, &keys).unwrap();
+            let before = previous
+                .advance(&release, &keys, ReaderRules::default())
+                .unwrap();
             (previous, before)
         } else {
-            (Verified::first(release.clone(), &keys).unwrap(), None)
+            (
+                Verified::first(release.clone(), &keys, ReaderRules::default()).unwrap(),
+                None,
+            )
         };
         let arrival = translate::arrival(
             previous_at,

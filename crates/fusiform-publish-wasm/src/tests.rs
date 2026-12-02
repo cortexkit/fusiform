@@ -115,7 +115,7 @@ fn release_builder_refuses_a_diff_from_a_stale_index() {
 }
 
 #[test]
-fn release_with_decision_grade_replays_but_unknown_kind_is_refused() {
+fn release_reader_skips_an_unknown_grade_kind_that_the_publisher_refuses() {
     use fusiform_release::{Release, SigningKey, build_release, sign_envelope, state_hash};
 
     let first: Release = decode_json(
@@ -159,24 +159,34 @@ fn release_with_decision_grade_replays_but_unknown_kind_is_refused() {
         next.unwrap()
     );
 
-    // Re-sign the bad grade so replay has to inspect the kind itself, not just
-    // reject a mismatched signature or hash.
     let mut invalid = second;
     curation
         .kind_grades
         .insert("zeta/mini".into(), [("bogus".into(), 83.into())].into());
+    let failure = build_release(
+        &summary,
+        &serde_json::to_vec(&curation).unwrap(),
+        &serde_json::to_vec(&first.envelope).unwrap(),
+        2,
+        time,
+        time,
+    )
+    .unwrap_err();
+    assert!(
+        failure.detail.contains("invalid task grade for zeta/mini"),
+        "{failure}"
+    );
+
+    // A newer publisher may sign a kind this consumer does not recognize.
     let envelope = &mut invalid.envelope;
     envelope.curation_hash = curation.curation_hash();
     envelope.state_hash = state_hash(envelope.curation_hash, envelope.upstream_hash);
     invalid.change.curation_set = Some(curation);
     envelope.change_hash = invalid.change.change_hash();
     invalid.signatures = sign_envelope(envelope, kid, &key).unwrap();
-    let failure = consumer::check_chain(&[first, invalid], &keys)
-        .expect_err("publisher chain checker replayed a signed bogus task grade");
-    assert!(
-        failure.contains("invalid task grade for zeta/mini"),
-        "{failure}"
-    );
+    let state =
+        fusiform_module::store_poll::verify_chain_for_tests(&[first, invalid], &keys).unwrap();
+    assert!(!state.curation_set.kind_grades.contains_key("zeta/mini"));
 }
 
 #[test]

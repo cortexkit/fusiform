@@ -84,6 +84,7 @@ pub struct Signals {
     /// Zero until a release is known. Adopted from the store at startup, so
     /// the metric describes the catalog rather than resetting per process.
     store_applied_release: AtomicU64,
+    curation_skipped: arc_swap::ArcSwapOption<fusiform_protocol::CurationSkippedWire>,
     /// Advances once per poll that committed to SQLite: a direct observation
     /// or failure, or a store release batch.
     ///
@@ -217,6 +218,7 @@ impl Signals {
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
+            curation_skipped: arc_swap::ArcSwapOption::empty(),
             polls_recorded: AtomicU64::new(0),
             consecutive_unpersisted_polls: AtomicU64::new(0),
             attempts: AtomicU64::new(0),
@@ -328,6 +330,17 @@ impl Signals {
         let release = self.store_applied_release.load(Ordering::Relaxed);
         // Persisted release numbers start at one.
         (release != 0).then_some(release)
+    }
+
+    pub fn record_curation_skipped(&self, report: fusiform_protocol::CurationSkippedWire) {
+        self.curation_skipped
+            .store(Some(std::sync::Arc::new(report)));
+    }
+
+    pub(crate) fn curation_skipped(
+        &self,
+    ) -> Option<std::sync::Arc<fusiform_protocol::CurationSkippedWire>> {
+        self.curation_skipped.load_full()
     }
 
     /// Stamp only acknowledged publications, never queued attempts.

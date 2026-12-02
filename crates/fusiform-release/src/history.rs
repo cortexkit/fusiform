@@ -86,7 +86,7 @@ pub fn history_day_bytes(day: &str, releases_jsonl: &[u8]) -> Result<Vec<u8>, Ar
     for line in releases.lines() {
         let Release {
             envelope, change, ..
-        } = serde_json::from_str(line)
+        }: Release = serde_json::from_str(line)
             .map_err(|err| ArtifactRefusal::new("invalid_history_release", err))?;
         if envelope.release == 1 {
             return Err(ArtifactRefusal::new(

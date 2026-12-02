@@ -1,10 +1,29 @@
 use std::collections::BTreeMap;
 
-use fusiform_release::{Release, Snapshot, State};
+use fusiform_release::{
+    decode_curation, validate_plan_model_membership, CurationSet, State, Upstream,
+};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::{check_head, step, StorePoller, Verified};
+use super::{check_head, step, SignedRelease, SignedSnapshot, StorePoller, Verified};
+
+fn authoring_curation(raw: &serde_json::Value) -> Result<CurationSet, String> {
+    let bytes = serde_json::to_vec(raw).expect("signed curation is JSON");
+    step(
+        "read signed curation for authoring",
+        decode_curation(&bytes),
+    )
+    .map(|(set, _)| set)
+}
+
+fn authoring_plan_membership(set: &CurationSet, upstream: &Upstream) -> Result<(), String> {
+    validate_plan_model_membership(&set.vendor_facts, |provider, model| {
+        upstream
+            .get(provider)
+            .is_some_and(|row| row.models.contains_key(model))
+    })
+}
 
 /// Verified upstream facts and curation at the signed head, without importing
 /// historical rows into SQLite.
@@ -26,7 +45,7 @@ impl StorePoller {
         let head = self.head().await?;
         let path = format!("v1/snapshots/{}", head.latest_snapshot);
         let bytes = step(&path, self.response(&path).await?.bytes().await)?;
-        let snapshot: Snapshot = step(&path, serde_json::from_slice(&bytes))?;
+        let snapshot: SignedSnapshot = step(&path, serde_json::from_slice(&bytes))?;
         if snapshot.envelope.release != head.latest_snapshot {
             return Err(format!("{path}: envelope names a different release"));
         }
@@ -42,15 +61,18 @@ impl StorePoller {
         let raw: SnapshotDocuments = step(&path, serde_json::from_slice(&bytes))?;
         let mut documents = raw.state.curation_set.vendor_facts;
         drop(bytes);
-        let mut current = Verified::from_snapshot(snapshot, &self.keys)?;
+        let signed_curation = snapshot.state.curation_set.clone();
+        let mut current = Verified::from_snapshot(snapshot, &self.keys, self.rules)?;
+        let mut curation = authoring_curation(&signed_curation)?;
 
         // Release 1 is the one anchor whose full change is known without replaying history.
         if head.latest_snapshot == 1 {
-            let release: Release = self.json("v1/releases/1").await?;
-            let first = Verified::first(release, &self.keys)?;
+            let release: SignedRelease = self.json("v1/releases/1").await?;
+            let first = Verified::first(release, &self.keys, self.rules)?;
             if first.envelope != current.envelope {
                 return Err("release 1 does not reproduce the snapshot envelope".into());
             }
+            authoring_plan_membership(&curation, &first.upstream)?;
             current = first;
         }
 
@@ -65,12 +87,18 @@ impl StorePoller {
         for number in head.latest_snapshot + 1..=head.release.get() {
             let path = format!("v1/releases/{number}");
             let bytes = step(&path, self.response(&path).await?.bytes().await)?;
-            let release: Release = step(&path, serde_json::from_slice(&bytes))?;
+            let release: SignedRelease = step(&path, serde_json::from_slice(&bytes))?;
             if release.envelope.release != number {
                 return Err(format!("{path}: wrong release number"));
             }
-            current.advance(&release, &self.keys)?;
-            if release.change.curation_set.is_some() {
+            current.advance(&release, &self.keys, self.rules)?;
+            if let Some(raw) = &release.change.curation_set {
+                let next = authoring_curation(raw)?;
+                if next.vendor_facts.get("plan-prices") != curation.vendor_facts.get("plan-prices")
+                {
+                    authoring_plan_membership(&next, &current.upstream)?;
+                }
+                curation = next;
                 let raw: ReleaseDocuments = step(&path, serde_json::from_slice(&bytes))?;
                 documents = raw.change.curation_set.vendor_facts;
             }
@@ -78,7 +106,10 @@ impl StorePoller {
         check_head(&current.envelope, &head)?;
         Ok(VerifiedStoreHead {
             release: head.release.get(),
-            state: current.state,
+            state: State {
+                upstream: current.upstream,
+                curation_set: curation,
+            },
             vendor_documents: documents,
         })
     }

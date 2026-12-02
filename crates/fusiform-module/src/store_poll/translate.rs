@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fusiform_core::Timestamp;
-use fusiform_release::{ChangeOp, CurationSet};
+use fusiform_release::{ChangeOp, CurationSet, ReceivedCuration};
 use fusiform_store::{FactKey, ImportedTables, ReleaseArrival, ReleaseObservation, StoreRelease};
 use serde_json::{json, Value};
 
@@ -16,7 +16,7 @@ fn add(rows: &mut ImportedTables, table: &str, row: Value) {
 
 pub(super) fn arrival(
     previous_observed_at_ms: Option<i64>,
-    before: Option<&CurationSet>,
+    before: Option<&ReceivedCuration>,
     next: &Verified,
     operations: &[ChangeOp],
     curation_changed: bool,
@@ -70,7 +70,6 @@ pub(super) fn arrival(
                     .into_iter()
                     .map(|(provider, model)| {
                         let facts = next
-                            .state
                             .upstream
                             .get(provider)
                             .and_then(|provider| provider.models.get(model))
@@ -96,17 +95,12 @@ pub(super) fn arrival(
         }
     }
     if curation_changed {
-        let curation = &next.state.curation_set;
+        let curation = &next.curation;
         let at = release.published_at_ms;
         if let Some(before) = before {
-            quality_rows(&mut rows, before, curation, at);
+            quality_rows(&mut rows, &before.set, &curation.set, at);
         }
-        crate::curation::document_rows(
-            &mut rows,
-            before.map(|p| &p.vendor_facts),
-            &curation.vendor_facts,
-            at,
-        )?;
+        crate::curation::received_document_rows(&mut rows, before, curation, at)?;
     }
     Ok(ReleaseArrival {
         published_at_ms: release.published_at_ms,

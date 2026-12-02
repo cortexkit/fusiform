@@ -89,20 +89,21 @@ fn required_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Release {
+pub struct Release<C = CurationSet> {
     pub envelope: ReleaseEnvelope,
-    pub change: Change,
+    pub change: Change<C>,
     pub signatures: Signatures,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Change {
+#[serde(bound(deserialize = "C: Deserialize<'de>"))]
+pub struct Change<C = CurationSet> {
     pub upstream: Vec<ChangeOp>,
     #[serde(deserialize_with = "required_nullable")]
-    pub curation_set: Option<CurationSet>,
+    pub curation_set: Option<C>,
 }
 
-impl Change {
+impl<C: Serialize> Change<C> {
     pub fn change_hash(&self) -> Hash {
         let mut digest = crate::hash::DigestWriter::default();
         self.write_canonical(&mut digest)
@@ -255,9 +256,9 @@ impl fmt::Display for InvalidLatestSnapshot {
 impl std::error::Error for InvalidLatestSnapshot {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Snapshot {
+pub struct Snapshot<C = CurationSet> {
     pub envelope: ReleaseEnvelope,
-    pub state: State,
+    pub state: State<C>,
     /// Carried over from the release at this envelope.
     pub signatures: Signatures,
     /// Optional only so the first format samples, written before history was
@@ -268,9 +269,9 @@ pub struct Snapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct State {
+pub struct State<C = CurationSet> {
     pub upstream: Upstream,
-    pub curation_set: CurationSet,
+    pub curation_set: C,
 }
 
 pub type Upstream = BTreeMap<String, ProviderFacts>;

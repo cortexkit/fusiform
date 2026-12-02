@@ -400,6 +400,15 @@ fn every_response_type_round_trips() {
         }),
         source: "models.dev".into(),
         store: None,
+        curation_skipped: Some(fusiform_protocol::CurationSkippedWire {
+            count: 3,
+            release: 7,
+            entries: vec![fusiform_protocol::CurationSkipWire {
+                document: "fact-overrides".into(),
+                entry: "provider/model capability.future".into(),
+                reason: "unknown fact key".into(),
+            }],
+        }),
         legacy_store_moved_to: Some("store.models-dev-20231114T221320Z.db".into()),
         catalog_version: 7,
         rates_version: 6,

@@ -6,16 +6,19 @@ mod artifacts;
 mod curation;
 mod hash;
 mod history;
+mod received;
 mod signing;
 mod vendor_documents;
 mod wire;
 
 pub use artifacts::*;
-pub use curation::{
-    validate_judgments, validate_plan_model_membership, validate_published, validate_received,
-};
+pub use curation::{validate_judgments, validate_plan_model_membership, validate_published};
 pub use hash::*;
 pub use history::*;
+pub use received::{
+    CurationSkips, ReceivedCuration, ReceivedDocuments, project_received_curation,
+    validate_received,
+};
 pub use signing::*;
 pub use vendor_documents::VendorDocument;
 pub use wire::*;

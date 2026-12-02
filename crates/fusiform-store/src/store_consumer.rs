@@ -561,12 +561,26 @@ impl CatalogStore {
         document: &str,
         at: i64,
     ) -> Result<Option<String>, CatalogError> {
+        Ok(self
+            .store_document_record_at(document, at)?
+            .map(|(doc, _)| doc))
+    }
+
+    pub fn store_document_record_at(
+        &self,
+        document: &str,
+        at: i64,
+    ) -> Result<Option<(String, i64)>, CatalogError> {
         self.raw_conn(|conn| {
             Ok(conn.query_row(
-                "SELECT document_json FROM store_document_era WHERE document = ?1 AND recorded_at_ms <= ?2 \
+                "SELECT document_json, recorded_at_ms FROM store_document_era WHERE document = ?1 AND recorded_at_ms <= ?2 \
                  ORDER BY recorded_at_ms DESC, id DESC LIMIT 1",
                 params![document, at],
-                |row| row.get::<_, Option<String>>(0),
+                |row| {
+                    let doc: Option<String> = row.get(0)?;
+                    let at = row.get(1)?;
+                    Ok(doc.map(|doc| (doc, at)))
+                },
             ).optional()?.flatten())
         })
     }

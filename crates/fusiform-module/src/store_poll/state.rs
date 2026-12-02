@@ -1,38 +1,73 @@
 use fusiform_release::{
-    state_hash, upstream_state_hash, validate_judgments, validate_plan_model_membership,
-    validate_received, validate_upstream_key, verify_envelope, ChangeOp, ProviderFacts, Release,
-    ReleaseEnvelope, Snapshot, State, Upstream,
+    fact_hash, project_received_curation, state_hash, upstream_state_hash, validate_upstream_key,
+    verify_envelope, ChangeOp, Hash, ProviderFacts, ReceivedCuration, Release, ReleaseEnvelope,
+    Snapshot, Upstream,
 };
+use serde_json::Value;
 
 use super::{step, ReleaseKeys};
 
-pub(super) struct Verified {
-    pub envelope: ReleaseEnvelope,
-    pub state: State,
+pub(super) type SignedRelease = Release<Value>;
+pub(super) type SignedSnapshot = Snapshot<Value>;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct ReaderRules {
+    #[cfg(test)]
+    pub(super) unknown_override: Option<&'static str>,
 }
 
-pub(super) fn verify_snapshot(snapshot: &Snapshot, keys: &ReleaseKeys) -> Result<(), String> {
+impl ReaderRules {
+    fn project(self, raw: &Value) -> Result<ReceivedCuration, String> {
+        #[cfg(test)]
+        let knows_override = |key: &str| self.unknown_override != Some(key);
+        #[cfg(not(test))]
+        let knows_override = |_: &str| true;
+        project_received_curation(raw, knows_override)
+    }
+}
+
+pub(super) struct Verified {
+    pub envelope: ReleaseEnvelope,
+    pub upstream: Upstream,
+    pub curation: ReceivedCuration,
+}
+
+pub(super) fn verify_snapshot(snapshot: &SignedSnapshot, keys: &ReleaseKeys) -> Result<(), String> {
     step(
         "snapshot envelope signature",
         verify_envelope(&snapshot.envelope, &snapshot.signatures, keys),
     )?;
-    check_state(&snapshot.envelope, &snapshot.state)
+    check_state(
+        &snapshot.envelope,
+        &snapshot.state.upstream,
+        snapshot.state.curation_set["version"].as_u64(),
+        fact_hash(&snapshot.state.curation_set),
+    )
 }
 
 impl Verified {
-    pub(super) fn from_snapshot(snapshot: Snapshot, keys: &ReleaseKeys) -> Result<Self, String> {
+    pub(super) fn from_snapshot(
+        snapshot: SignedSnapshot,
+        keys: &ReleaseKeys,
+        rules: ReaderRules,
+    ) -> Result<Self, String> {
         verify_snapshot(&snapshot, keys)?;
         Ok(Self {
             envelope: snapshot.envelope,
-            state: snapshot.state,
+            upstream: snapshot.state.upstream,
+            curation: rules.project(&snapshot.state.curation_set)?,
         })
     }
 
-    pub(super) fn first(release: Release, keys: &ReleaseKeys) -> Result<Self, String> {
+    pub(super) fn first(
+        release: SignedRelease,
+        keys: &ReleaseKeys,
+        rules: ReaderRules,
+    ) -> Result<Self, String> {
         let name = format!("verify release {}", release.envelope.release);
         step(
             &name,
-            (|| {
+            (|| -> Result<Self, String> {
                 verify_change(None, &release, keys)?;
                 let mut upstream = Upstream::new();
                 apply_ops(&mut upstream, &release.change.upstream)?;
@@ -40,43 +75,49 @@ impl Verified {
                     .change
                     .curation_set
                     .ok_or("release 1 must carry its curation set")?;
-                Self::build(
-                    release.envelope,
-                    State {
-                        upstream,
-                        curation_set,
-                    },
-                    true,
-                )
+                check_state(
+                    &release.envelope,
+                    &upstream,
+                    curation_set["version"].as_u64(),
+                    fact_hash(&curation_set),
+                )?;
+                let mut curation = rules.project(&curation_set)?;
+                resolve_plan_members(&mut curation, None, &upstream);
+                Ok(Self {
+                    envelope: release.envelope,
+                    upstream,
+                    curation,
+                })
             })(),
         )
     }
 
     pub(super) fn advance(
         &mut self,
-        release: &Release,
+        release: &SignedRelease,
         keys: &ReleaseKeys,
-    ) -> Result<Option<fusiform_release::CurationSet>, String> {
+        rules: ReaderRules,
+    ) -> Result<Option<ReceivedCuration>, String> {
         // The caller discards the replay on error, so there is no need to
         // clone the complete upstream just to verify the next state.
         let mut verify = || -> Result<_, String> {
             verify_change(Some(self), release, keys)?;
-            let previous_curation = match &release.change.curation_set {
-                Some(set) if set.version <= self.state.curation_set.version => {
-                    return Err("curation version does not advance".into());
-                }
-                Some(set) => Some(std::mem::replace(&mut self.state.curation_set, set.clone())),
-                None => None,
-            };
-            apply_ops(&mut self.state.upstream, &release.change.upstream)?;
-            check_state(&release.envelope, &self.state)?;
-            if let Some(previous) = &previous_curation {
-                validate_curation(&self.state)?;
-                let documents = &self.state.curation_set.vendor_facts;
-                if documents.get("plan-prices") != previous.vendor_facts.get("plan-prices") {
-                    validate_plan_models(&self.state)?;
-                }
+            let raw = release.change.curation_set.as_ref();
+            let previous_version = self.curation.set.version;
+            let version = raw.map_or(Some(previous_version), |set| set["version"].as_u64());
+            if raw.is_some() && version.is_some_and(|version| version <= previous_version) {
+                return Err("curation version does not advance".into());
             }
+            let curation_hash = raw.map_or(self.envelope.curation_hash, fact_hash);
+            apply_ops(&mut self.upstream, &release.change.upstream)?;
+            check_state(&release.envelope, &self.upstream, version, curation_hash)?;
+            let previous_curation = raw
+                .map(|raw| -> Result<_, String> {
+                    let mut curation = rules.project(raw)?;
+                    resolve_plan_members(&mut curation, Some(&self.curation), &self.upstream);
+                    Ok(std::mem::replace(&mut self.curation, curation))
+                })
+                .transpose()?;
             self.envelope = release.envelope.clone();
             Ok(previous_curation)
         };
@@ -85,38 +126,23 @@ impl Verified {
             verify(),
         )
     }
-
-    fn build(
-        envelope: ReleaseEnvelope,
-        state: State,
-        curation_changed: bool,
-    ) -> Result<Self, String> {
-        check_state(&envelope, &state)?;
-        if curation_changed {
-            validate_curation(&state)?;
-            validate_plan_models(&state)?;
-        }
-        Ok(Self { envelope, state })
-    }
 }
 
-fn validate_curation(state: &State) -> Result<(), String> {
-    validate_judgments(&state.curation_set)?;
-    validate_received(&state.curation_set.vendor_facts)
-}
-
-fn validate_plan_models(state: &State) -> Result<(), String> {
-    validate_plan_model_membership(&state.curation_set.vendor_facts, |provider, model| {
-        state
-            .upstream
+fn resolve_plan_members(
+    curation: &mut ReceivedCuration,
+    before: Option<&ReceivedCuration>,
+    upstream: &Upstream,
+) {
+    curation.resolve_plan_members(before, |provider, model| {
+        upstream
             .get(provider)
             .is_some_and(|row| row.models.contains_key(model))
-    })
+    });
 }
 
 fn verify_change(
     previous: Option<&Verified>,
-    release: &Release,
+    release: &SignedRelease,
     keys: &ReleaseKeys,
 ) -> Result<(), String> {
     let Release {
@@ -149,15 +175,19 @@ fn verify_change(
     Ok(())
 }
 
-fn check_state(envelope: &ReleaseEnvelope, state: &State) -> Result<(), String> {
-    if state.curation_set.version != envelope.curation_version {
+fn check_state(
+    envelope: &ReleaseEnvelope,
+    upstream: &Upstream,
+    curation_version: Option<u64>,
+    curation: Hash,
+) -> Result<(), String> {
+    if curation_version != Some(envelope.curation_version) {
         return Err("curation version does not match envelope".into());
     }
-    let upstream = upstream_state_hash(&state.upstream);
+    let upstream = upstream_state_hash(upstream);
     if upstream != envelope.upstream_hash {
         return Err("upstream_hash does not match verified state".into());
     }
-    let curation = state.curation_set.curation_hash();
     if curation != envelope.curation_hash {
         return Err("curation_hash does not match verified state".into());
     }

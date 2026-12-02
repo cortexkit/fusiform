@@ -2,11 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use fusiform_curate as curate;
-use fusiform_release::VendorDocument;
-use fusiform_store::ImportedTables;
+use fusiform_release::{ReceivedCuration, VendorDocument};
+use fusiform_store::{ImportedTables, CURATED_MODELS_FILE, CURATED_MODEL_UNREADABLE};
 use serde_json::{json, Value};
 
 type Documents = BTreeMap<String, Value>;
+type RetiredAliases = BTreeMap<(String, String), curate::aliases::RetiredAlias>;
 
 #[cfg(test)]
 thread_local! {
@@ -21,7 +22,7 @@ static CURRENT_CURATION: ParsedCurationCache = Mutex::new(None);
 #[derive(Default)]
 pub(crate) struct PublishedCuration {
     aliases: curate::aliases::Aliases,
-    retired_aliases: BTreeMap<(String, String), curate::aliases::RetiredAlias>,
+    retired_aliases: RetiredAliases,
     attachment_limits: curate::attachment_limits::Sources,
     billing_planes: curate::billing_planes::Planes,
     cache_lifetimes: curate::cache_lifetimes::Rules,
@@ -48,14 +49,11 @@ impl PublishedCuration {
     ) -> Result<Self, String> {
         let mut out = Self::default();
         if let Some(identity) = alias_candidate {
-            if let Some(doc) = store
-                .store_document_at("model-aliases", at)
+            if let Some((doc, recorded_at)) = store
+                .store_document_record_at("model-aliases", at)
                 .map_err(|e| e.to_string())?
             {
-                let mut aliases = accepted(
-                    "model-aliases",
-                    curate::aliases::load_stored_reporting_rejects(&doc),
-                )?;
+                let (mut aliases, _) = load_aliases(&doc, || Ok(recorded_at))?;
                 if let Some(alias) = aliases.remove(&identity) {
                     out.aliases.insert(identity, alias);
                 }
@@ -135,22 +133,28 @@ impl PublishedCuration {
                 .map_or_else(|| Ok(T::default()), |doc| accepted(name, f(doc)))
         }
         let at = at.unwrap_or(i64::MAX);
-        let curated_models = curate::curated_models::Table {
-            models: store
-                .curated_models_at(at, None)
-                .map_err(|err| err.to_string())?
-                .into_iter()
-                .filter_map(|era| {
-                    era.claim.map(|row| {
-                        (
-                            (era.provider_id, era.model_id),
-                            crate::curated_models::from_store(row),
-                        )
-                    })
-                })
-                .collect(),
-            held: BTreeMap::new(),
-        };
+        let mut curated_models = curate::curated_models::Table::default();
+        for era in store
+            .curated_models_at(at, None)
+            .map_err(|err| err.to_string())?
+        {
+            let key = (era.provider_id, era.model_id);
+            if let Some(row) = era.claim {
+                curated_models
+                    .models
+                    .insert(key, crate::curated_models::from_store(row));
+            } else if era.tombstone_reason.as_deref() == Some(CURATED_MODEL_UNREADABLE) {
+                curated_models.held.insert(
+                    key.clone(),
+                    curate::curated_models::HeldModel {
+                        provider_id: key.0,
+                        model_id: key.1,
+                        held_since_ms: era.boundary_at_ms,
+                        reason: CURATED_MODEL_UNREADABLE.into(),
+                    },
+                );
+            }
+        }
         let wire_corrections = load(
             &docs,
             "wire-corrections",
@@ -159,27 +163,22 @@ impl PublishedCuration {
         let login_methods = load(&docs, "login-methods", |doc| {
             // The publisher checked these identities against its catalog. A
             // later withdrawal must not invalidate a signed document on reload.
-            let mut models = json!({});
-            if let Ok(raw) = serde_json::from_str::<Value>(doc) {
-                for row in raw["models"].as_array().into_iter().flatten() {
-                    if let (Some(provider), Some(model)) =
-                        (row["provider_id"].as_str(), row["model_id"].as_str())
-                    {
-                        models[provider]["models"][model] = json!({});
-                    }
-                }
-            }
-            curate::login_methods::load_with(doc, &models, &curated_models.models)
+            curate::login_methods::load_where(doc, &curated_models.models, |_, _| true)
         })?;
+        let (aliases, retired_aliases) = if let Some(doc) = docs.get("model-aliases") {
+            load_aliases(doc, || {
+                store
+                    .store_document_record_at("model-aliases", at)
+                    .map_err(|error| error.to_string())?
+                    .map(|(_, at)| at)
+                    .ok_or_else(|| "stored aliases have no publication boundary".into())
+            })?
+        } else {
+            Default::default()
+        };
         Ok(Self {
-            aliases: load(
-                &docs,
-                "model-aliases",
-                curate::aliases::load_stored_reporting_rejects,
-            )?,
-            retired_aliases: docs
-                .get("model-aliases")
-                .map_or_else(BTreeMap::new, |doc| curate::aliases::load_retired(doc)),
+            aliases,
+            retired_aliases,
             attachment_limits: load(&docs, "attachment-limits", curate::attachment_limits::load)?,
             billing_planes: load(
                 &docs,
@@ -249,6 +248,45 @@ impl PublishedCuration {
     }
 }
 
+fn load_aliases(
+    doc: &str,
+    recorded_at: impl FnOnce() -> Result<i64, String>,
+) -> Result<(curate::aliases::Aliases, RetiredAliases), String> {
+    // Older consumers kept legacy alias documents verbatim. Apply the same
+    // projection on read until a verified release replaces that stored era.
+    let raw = serde_json::from_str(doc).map_err(|error| format!("model-aliases: {error}"))?;
+    let projected =
+        fusiform_release::validate_received(&Documents::from([("model-aliases".into(), raw)]))?;
+    let doc = projected.documents["model-aliases"].to_string();
+    let aliases = accepted(
+        "model-aliases",
+        curate::aliases::load_reporting_rejects(&doc),
+    )?;
+    let mut retired = curate::aliases::load_retired(&doc);
+    if !projected.retired_aliases.is_empty() {
+        let at = recorded_at()?;
+        retired.extend(
+            projected
+                .retired_aliases
+                .into_iter()
+                .map(|(provider, model)| {
+                    (
+                        (provider.clone(), model.clone()),
+                        curate::aliases::RetiredAlias {
+                            provider_id: provider,
+                            model_id: model,
+                            retired_at_ms: at,
+                            reason: CURATED_MODEL_UNREADABLE.into(),
+                            successor: None,
+                            successor_source_ref: None,
+                        },
+                    )
+                }),
+        );
+    }
+    Ok((aliases, retired))
+}
+
 fn document_kind(name: &str) -> Result<VendorDocument, String> {
     VendorDocument::from_name(name)
         .ok_or_else(|| format!("unrecognized published vendor document {name:?}"))
@@ -277,6 +315,58 @@ fn dedicated_table(document: VendorDocument) -> Option<&'static str> {
         VendorDocument::CacheLifetimes => Some("cache_lifetime_era"),
         _ => None,
     }
+}
+
+pub(crate) fn received_document_rows(
+    out: &mut ImportedTables,
+    previous: Option<&ReceivedCuration>,
+    current: &ReceivedCuration,
+    at: i64,
+) -> Result<(), String> {
+    let old_docs = previous.map(|before| &before.set.vendor_facts);
+    let docs = &current.set.vendor_facts;
+    document_rows(out, old_docs, docs, at)?;
+
+    let empty = BTreeSet::new();
+    let old_aliases = previous.map_or(&empty, |before| &before.retired_aliases);
+    let aliases = &current.retired_aliases;
+    if aliases != old_aliases
+        || (!aliases.is_empty()
+            && old_docs.and_then(|d| d.get("model-aliases")) != docs.get("model-aliases"))
+    {
+        let mut doc = docs.get("model-aliases").cloned();
+        if let Some(doc) = &mut doc {
+            if doc.get("retired").is_none() {
+                doc["retired"] = json!([]);
+            }
+            let retired = doc["retired"]
+                .as_array_mut()
+                .expect("validated retired alias array");
+            for (provider, model) in aliases {
+                retired.push(json!({"provider_id":provider,"model_id":model,
+                    "retired_at_ms":at,"reason":CURATED_MODEL_UNREADABLE}));
+            }
+        }
+        let rows = out.entry("store_document_era".into()).or_default();
+        rows.retain(|row| row["document"] != "model-aliases");
+        rows.push(json!({"document":"model-aliases","document_json":doc.map(|doc| doc.to_string()),"recorded_at_ms":at})
+            .as_object().unwrap().clone());
+    }
+
+    let before = previous.map_or(&empty, |before| &before.retired_models);
+    for (provider, model) in current.retired_models.difference(before) {
+        let rows = out.entry("curated_model_era".into()).or_default();
+        rows.retain(|row| row["provider_id"] != *provider || row["model_id"] != *model);
+        rows.push(
+            json!({"provider_id":provider,"model_id":model,"boundary_at_ms":at,
+            "source_ref":CURATED_MODELS_FILE,"established_at_ms":at,
+            "tombstone_reason":CURATED_MODEL_UNREADABLE})
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn document_rows(
@@ -962,6 +1052,80 @@ mod tests {
             .contains("unrecognized published vendor document"));
     }
 
+    fn skipped_identity_is_visible_as_retired(name: &str, doc: Value) {
+        let docs = Documents::from([(name.into(), doc)]);
+        assert!(validate_published(&docs, &Upstream::new()).is_err());
+        let at = 2000;
+        let raw = json!({"version":1,"approved_at_ms":null,"approved_drafts":[],
+            "grades":{},"effort_grades":{},"kind_grades":{},"workload_efforts":{},
+            "decommissioned":{},"vendor_facts":docs});
+        let curation = fusiform_release::project_received_curation(&raw, |_| true).unwrap();
+        assert_eq!(curation.skips.report(1).unwrap().count, 1);
+        let mut rows = ImportedTables::new();
+        received_document_rows(&mut rows, None, &curation, at).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: name.into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        store
+            .apply_store_releases(
+                Some(&ImportedTables::new()),
+                &[ReleaseArrival {
+                    published_at_ms: at,
+                    release: StoreRelease {
+                        release: 1,
+                        state_hash: "a".repeat(64),
+                        curation_hash: "b".repeat(64),
+                        applied_at_ms: at,
+                    },
+                    rows,
+                    upstream: None,
+                }],
+            )
+            .unwrap();
+        let read = |params: &[u8]| crate::route::serve_catalog_get(&store, params).unwrap();
+        assert!(!read(br#"{}"#).models.contains_key("p/future"));
+        let visible = read(br#"{"include_retired":true}"#);
+        assert_eq!(
+            visible.models["p/future"],
+            BTreeMap::from([("existence".into(), json!("absent"))])
+        );
+        let named = read(br#"{"provider_id":"p","model_id":"future"}"#);
+        assert_eq!(named.retired[0].retired_at_ms, at);
+        let paged = read(br#"{"include_retired":true,"paged":true}"#);
+        assert_eq!(paged.models["p/future"], visible.models["p/future"]);
+    }
+
+    #[test]
+    fn a_skipped_alias_row_is_served_as_retired() {
+        skipped_identity_is_visible_as_retired(
+            "model-aliases",
+            json!({"aliases":[{
+                "provider_id":"p","model_id":"future","target":{"provider_id":"p","model_id":"target"},
+                "basis":"Fixture alias","source_ref":"https://example.test/fixture", "established_at_ms":1,
+                "review_by_ms":1 + 60 * 86_400_000_i64,"limit_output":{"value":1024}
+            }]}),
+        );
+    }
+
+    #[test]
+    fn a_skipped_curated_model_row_is_served_as_retired() {
+        skipped_identity_is_visible_as_retired(
+            "curated-models",
+            json!({"models":[{
+                "provider_id":"p","model_id":"future","auth_methods":["apikey"],
+                "source_ref":"https://example.test/fixture","established_at_ms":1,
+                "review_by_ms":1 + 60 * 86_400_000_i64,"facts":{"model.name":"Fixture"},"future_scope":"beta"
+            }]}),
+        );
+    }
+
     #[test]
     fn stored_wire_curation_ignores_retired_completeness_when_serving() {
         use fusiform_core::{BoundaryKind, SourceId, Timestamp};
@@ -1069,12 +1233,16 @@ mod tests {
         assert!(validate_published(&documents, &upstream)
             .unwrap_err()
             .contains("openai/withdrawn: row is neither an upstream model nor a current alias"));
-        // Leniency covers only identities the allowlist itself names.
         let typo = BTreeMap::from([(
             "login-methods".into(),
             json!({"models": [row("served"), {"provider_id": "openai"}]}),
         )]);
-        assert!(validate_received(&typo).is_err());
+        let received = validate_received(&typo).unwrap();
+        assert_eq!(
+            received.documents["login-methods"]["models"],
+            json!([row("served")])
+        );
+        assert_eq!(received.skips.report(96).unwrap().count, 1);
     }
 
     #[test]

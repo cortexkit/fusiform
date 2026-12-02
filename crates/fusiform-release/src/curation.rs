@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use fusiform_curate as curate;
 use serde_json::Value;
 
-use crate::{CurationSet, Upstream, VendorDocument};
+use crate::{CurationSet, EffortGrade, Grade, Upstream, VendorDocument, WorkloadEffort};
 
 type Documents = BTreeMap<String, Value>;
 
@@ -60,9 +60,8 @@ pub fn validate_plan_model_membership(
     .map_err(|err| format!("plan-prices: {err}"))
 }
 
-/// Check vendor documents from a stored release without enforcing newer
-/// authoring rules for retired fields or requiring current upstream models.
-pub fn validate_received(documents: &Documents) -> Result<(), String> {
+/// Check the publisher's already-stored documents without reauthoring them.
+pub(crate) fn validate_stored_documents(documents: &Documents) -> Result<(), String> {
     validate_vendor_documents(documents, None, true)
 }
 
@@ -199,57 +198,80 @@ pub fn validate_judgments(set: &CurationSet) -> Result<(), String> {
         .map(|model| (model, false))
         .chain(set.kind_grades.keys().map(|model| (model, true)));
     for (model, task) in model_keys {
-        if model.is_empty()
-            || !task && model.starts_with("local:")
-            || model.chars().any(|c| c.is_control() || c.is_whitespace())
-        {
+        if !valid_model_key(model, task) {
             return Err(format!("invalid published model key {model:?}"));
         }
     }
-    let valid_number =
-        |number: &serde_json::Number| number.as_f64().is_some_and(|n| n > 0.0 && n.is_finite());
     for (model, grade) in &set.grades {
-        if grade
-            .graded_effort
-            .as_deref()
-            .is_some_and(|effort| effort.trim().is_empty())
-            || !valid_number(&grade.elo)
-            || !valid_number(&grade.eq)
-        {
+        if !valid_chat_grade(grade) {
             return Err(format!("invalid chat grade for {model}"));
         }
     }
     for (model, efforts) in &set.effort_grades {
-        if efforts.iter().any(|(effort, grade)| {
-            effort.trim().is_empty() || !valid_number(&grade.elo) || !valid_number(&grade.eq)
-        }) {
+        if efforts
+            .iter()
+            .any(|(effort, grade)| !valid_effort_grade(effort, grade))
+        {
             return Err(format!("invalid effort grade for {model}"));
         }
     }
     for (model, kinds) in &set.kind_grades {
-        if kinds.iter().any(|(kind, grade)| {
-            !matches!(
-                kind.as_str(),
-                "transcription" | "speech" | "image" | "video" | "search" | "decision"
-            ) || !valid_number(grade)
-        }) {
+        if kinds
+            .iter()
+            .any(|(kind, grade)| !valid_task_grade(kind, grade))
+        {
             return Err(format!("invalid task grade for {model}"));
         }
     }
     for (model, workloads) in &set.workload_efforts {
-        if workloads.iter().any(|(name, effort)| {
-            !fusiform_protocol::WORKLOADS.contains(&name.as_str())
-                || effort
-                    .default
-                    .as_deref()
-                    .is_some_and(|effort| effort.trim().is_empty())
-                || effort
-                    .minimum
-                    .as_deref()
-                    .is_some_and(|effort| effort.trim().is_empty())
-        }) {
+        if workloads
+            .iter()
+            .any(|(name, effort)| !valid_workload(name, effort))
+        {
             return Err(format!("invalid workload effort for {model}"));
         }
     }
     Ok(())
+}
+
+pub(crate) fn valid_model_key(model: &str, task: bool) -> bool {
+    !model.is_empty()
+        && (task || !model.starts_with("local:"))
+        && !model.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn valid_number(number: &serde_json::Number) -> bool {
+    number.as_f64().is_some_and(|n| n > 0.0 && n.is_finite())
+}
+
+pub(crate) fn valid_chat_grade(grade: &Grade) -> bool {
+    grade
+        .graded_effort
+        .as_deref()
+        .is_none_or(|effort| !effort.trim().is_empty())
+        && valid_number(&grade.elo)
+        && valid_number(&grade.eq)
+}
+
+pub(crate) fn valid_effort_grade(effort: &str, grade: &EffortGrade) -> bool {
+    !effort.trim().is_empty() && valid_number(&grade.elo) && valid_number(&grade.eq)
+}
+
+pub(crate) fn valid_task_grade(kind: &str, grade: &serde_json::Number) -> bool {
+    matches!(
+        kind,
+        "transcription" | "speech" | "image" | "video" | "search" | "decision"
+    ) && valid_number(grade)
+}
+
+pub(crate) fn valid_workload(name: &str, effort: &WorkloadEffort) -> bool {
+    fusiform_protocol::WORKLOADS.contains(&name)
+        && effort
+            .default
+            .as_deref()
+            .is_none_or(|effort| !effort.trim().is_empty())
+        && effort
+            .minimum
+            .as_deref()
+            .is_none_or(|effort| !effort.trim().is_empty())
 }

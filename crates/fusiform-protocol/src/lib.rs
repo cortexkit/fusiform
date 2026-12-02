@@ -2513,6 +2513,24 @@ pub struct StoreStatusWire {
     pub last_error: Option<String>,
 }
 
+/// A sample of curation the reader did not apply from a verified release.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CurationSkipWire {
+    pub document: String,
+    pub entry: String,
+    pub reason: String,
+}
+
+/// Curation skipped in the most recent verified release with unreadable entries.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CurationSkippedWire {
+    /// Total skipped entries, including any not included in the sample.
+    pub count: usize,
+    pub release: u64,
+    /// At most ten entries.
+    pub entries: Vec<CurationSkipWire>,
+}
+
 /// A `catalog.status` response: what fusiform has been doing.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusResponse {
@@ -2520,6 +2538,9 @@ pub struct StatusResponse {
     /// Signed release delivery status, omitted by older producers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store: Option<StoreStatusWire>,
+    /// Trusted curation this reader did not understand, omitted when none was skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curation_skipped: Option<CurationSkippedWire>,
     /// Archived database filename, present only in the process that moved it aside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_store_moved_to: Option<String>,

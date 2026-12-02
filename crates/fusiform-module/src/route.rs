@@ -545,6 +545,7 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
     Ok(StatusResponse {
         source: source.as_str().to_string(),
         store: None,
+        curation_skipped: None,
         legacy_store_moved_to: None,
         bus_published_version: None,
         bus_publish_failures: 0,

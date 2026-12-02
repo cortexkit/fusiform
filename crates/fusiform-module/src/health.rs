@@ -267,6 +267,7 @@ fn metrics(signals: &Signals, now_ms: i64) -> serde_json::Value {
         // that within a minute of the sentence being written.
         "process_attempt_age_ms": signals.attempt_age_ms(now_ms),
         "store_applied_release": signals.store_applied_release(),
+        "curation_skipped_count": signals.curation_skipped().map_or(0, |report| report.count),
         "process_store_poll_failures": signals.store_poll_failures(),
         "process_store_poll_error": signals.store_poll_error().as_deref(),
     })

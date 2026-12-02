@@ -49,7 +49,7 @@ fn generate() -> BTreeMap<&'static str, Vec<u8>> {
     let curation_hash = curation.curation_hash();
     let state_hash = state_hash(curation_hash, upstream_hash);
 
-    let change = Change {
+    let change: Change = Change {
         upstream: vec![
             ChangeOp::SetProvider {
                 provider: "alpha".into(),

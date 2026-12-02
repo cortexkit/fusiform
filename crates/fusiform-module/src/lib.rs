@@ -116,6 +116,10 @@ pub async fn serve_catalog_request(
                     applied_at_ms,
                     last_error: signals.store_poll_error().map(|error| (*error).clone()),
                 });
+                if !built_in_snapshot {
+                    status.curation_skipped =
+                        signals.curation_skipped().map(|report| (*report).clone());
+                }
             }
             status.bus_published_version = signals.bus_published_version();
             status.bus_publish_failures = signals.bus_publish_failures();

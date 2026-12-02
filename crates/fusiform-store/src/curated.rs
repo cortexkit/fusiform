@@ -42,6 +42,7 @@ pub struct CuratedModelEra {
     /// The claim in force from the boundary, or `None` for a tombstone: from
     /// the boundary fusiform serves no curated row for this id.
     pub claim: Option<NewCuratedModel>,
+    pub tombstone_reason: Option<String>,
 }
 
 /// The reason every tombstone carries.
@@ -53,6 +54,9 @@ pub const CURATED_MODEL_NOT_SERVED: &str = "no longer served by fusiform's curat
 
 /// What a tombstone cites, since no vendor page stands behind an absence.
 pub const CURATED_MODELS_FILE: &str = "crates/fusiform-module/data/curated-models.json";
+
+/// A verified release named this model but this reader could not apply its row.
+pub const CURATED_MODEL_UNREADABLE: &str = "unrecognized published curation row";
 
 /// The part of a stored row the boot diff compares: facts and the login
 /// allowlist. Provenance is left out on purpose (see `append_curated_models`).
@@ -92,10 +96,11 @@ struct RawEra {
     established_by: Option<String>,
     established_at_ms: i64,
     review_by_ms: Option<i64>,
+    tombstone_reason: Option<String>,
 }
 
 const RAW_COLUMNS: &str = "provider_id, model_id, boundary_at_ms, facts_json, auth_methods_json, \
-     source_ref, established_by, established_at_ms, review_by_ms";
+     source_ref, established_by, established_at_ms, review_by_ms, tombstone_reason";
 
 fn raw_era(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawEra> {
     Ok(RawEra {
@@ -108,6 +113,7 @@ fn raw_era(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawEra> {
         established_by: r.get(6)?,
         established_at_ms: r.get(7)?,
         review_by_ms: r.get(8)?,
+        tombstone_reason: r.get(9)?,
     })
 }
 
@@ -133,6 +139,7 @@ impl RawEra {
             model_id: self.model_id,
             boundary_at_ms: self.boundary_at_ms,
             claim,
+            tombstone_reason: self.tombstone_reason,
         })
     }
 }

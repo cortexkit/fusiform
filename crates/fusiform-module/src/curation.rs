@@ -9,6 +9,7 @@ use serde_json::Value;
 mod published;
 pub use fusiform_release::validate_published;
 pub(crate) use published::document_rows;
+pub(crate) use published::received_document_rows;
 pub(crate) use published::PublishedCuration;
 
 /// Record the bundled documents so an offline snapshot uses the same readers

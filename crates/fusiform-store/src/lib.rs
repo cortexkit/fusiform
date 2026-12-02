@@ -51,6 +51,7 @@ use rusqlite::{params, OptionalExtension};
 pub use cache_lifetimes::{CacheLifetimeEra, NewCacheLifetime};
 pub use curated::{
     CuratedModelEra, NewCuratedModel, CURATED_MODELS_FILE, CURATED_MODEL_NOT_SERVED,
+    CURATED_MODEL_UNREADABLE,
 };
 pub use fact_overrides::{FactOverrideEra, NewFactOverride};
 pub use quality::{ModelMarkEra, QualityGrade, QualityGradeEra};

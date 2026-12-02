@@ -3,11 +3,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::curation::validate_new_release_documents;
+use crate::curation::{validate_new_release_documents, validate_stored_documents};
 use crate::{
     Change, ChangeOp, CurationSet, Hash, ReleaseEnvelope, ReleaseFormat, fact_hash, state_hash,
-    upstream_hash_sorted, validate_judgments, validate_received, validate_upstream_key,
-    write_canonical_json,
+    upstream_hash_sorted, validate_judgments, validate_upstream_key, write_canonical_json,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,7 +36,7 @@ impl std::error::Error for ArtifactRefusal {}
 /// a floating-point representation or silently dropping unrecognized fields.
 pub fn decode_curation(raw: &[u8]) -> Result<(CurationSet, Hash), ArtifactRefusal> {
     let (curation, hash) = parse_curation(raw)?;
-    validate_received(&curation.vendor_facts)
+    validate_stored_documents(&curation.vendor_facts)
         .map_err(|err| ArtifactRefusal::new("invalid_curation", err))?;
     Ok((curation, hash))
 }
@@ -111,7 +110,7 @@ pub fn build_release(
     let validate_documents = if parent.as_ref().is_some_and(|prior| {
         prior.curation_version == version && prior.curation_hash == curation_hash
     }) {
-        validate_received
+        validate_stored_documents
     } else {
         validate_new_release_documents
     };

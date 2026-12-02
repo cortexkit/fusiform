@@ -127,6 +127,122 @@ fn refuses_unknown_vendor_document() {
 }
 
 #[test]
+fn received_unknown_document_is_counted_without_applying_it() {
+    let docs = [(
+        "future-document".into(),
+        json!({"schema":"future-document/v1"}),
+    )]
+    .into();
+    assert!(validate_published(&docs, &Upstream::new()).is_err());
+    let received = validate_received(&docs).unwrap();
+    assert!(received.documents.is_empty());
+    let report = received.skips.report(8).unwrap();
+    assert_eq!(report.count, 1);
+    assert_eq!(report.entries[0].document, "future-document");
+}
+
+#[test]
+fn received_unknown_field_discards_the_whole_row() {
+    let known = json!({"provider_id":"p","model_id":"known", "fact_key":"model.status",
+        "value":"deprecated","replaces":null,"reason":"Fixture override",
+        "source_ref":"https://example.test/fixture","quote":"Fixture quote",
+        "established_by":"fusiform","established_at_ms":1,"review_by_ms":1 + 60 * 86_400_000_i64});
+    let mut future = known.clone();
+    future["model_id"] = json!("future");
+    future["only_during"] = json!("migration");
+    let docs = [(
+        "fact-overrides".into(),
+        json!({"overrides":[known, future]}),
+    )]
+    .into();
+    assert!(
+        validate_published(&docs, &Upstream::new())
+            .unwrap_err()
+            .contains("only_during")
+    );
+    check_refusal(|set| set["vendor_facts"] = json!(docs), "only_during");
+    let received = validate_received(&docs).unwrap();
+    assert_eq!(
+        received.documents["fact-overrides"]["overrides"],
+        json!([known])
+    );
+    let report = received.skips.report(9).unwrap();
+    assert_eq!(report.count, 1);
+    assert_eq!(report.entries[0].entry, "p/future model.status");
+    assert!(report.entries[0].reason.contains("only_during"));
+}
+
+#[test]
+fn received_unknown_enum_does_not_keep_the_rest_of_a_plan_cell() {
+    let mut doc = plan_with_model_speed_tier();
+    doc["cells"][0]["model_service_tiers"][0]["mode"] = json!("future-speed");
+    let docs = [("plan-prices".into(), doc)].into();
+    assert!(
+        validate_published(&docs, &Upstream::new())
+            .unwrap_err()
+            .contains("unknown variant")
+    );
+    let received = validate_received(&docs).unwrap();
+    assert_eq!(received.documents["plan-prices"]["cells"], json!([]));
+    assert_eq!(received.skips.report(9).unwrap().count, 1);
+}
+
+#[test]
+fn received_unknown_fact_key_does_not_apply() {
+    let doc = json!({"overrides":[{
+        "provider_id":"p","model_id":"m","fact_key":"capability.future_reasoning",
+        "value":true,"replaces":null,"reason":"Fixture override",
+        "source_ref":"https://example.test/fixture","quote":"Fixture quote",
+        "established_by":"fusiform","established_at_ms":1,"review_by_ms":1 + 60 * 86_400_000_i64
+    }]});
+    let docs = [("fact-overrides".into(), doc)].into();
+    assert!(validate_published(&docs, &Upstream::new()).is_err());
+    let received = validate_received(&docs).unwrap();
+    assert_eq!(received.documents["fact-overrides"]["overrides"], json!([]));
+    assert_eq!(
+        received.skips.report(9).unwrap().entries[0].entry,
+        "p/m capability.future_reasoning"
+    );
+}
+
+#[test]
+fn received_bad_known_document_envelope_is_not_skipped() {
+    for raw in [
+        json!({"overrides":[], "schema":"fact-overrides/v2"}),
+        json!({}),
+        json!({"overrides":null}),
+    ] {
+        let docs = [("fact-overrides".into(), raw)].into();
+        assert!(
+            validate_received(&docs)
+                .unwrap_err()
+                .starts_with("fact-overrides:")
+        );
+    }
+}
+
+#[test]
+fn received_judgments_keep_known_siblings_and_skip_unreadable_values() {
+    let first: Release = serde_json::from_slice(include_bytes!(
+        "../fixtures/release-format-v1/chain/release-1.json"
+    ))
+    .unwrap();
+    let mut set = serde_json::to_value(first.change.curation_set.unwrap()).unwrap();
+    set["kind_grades"]["p/m"] = json!({"speech":73, "future":11});
+    set["workload_efforts"]["p/m"] =
+        json!({"reason":{"default":"high"}, "future":{"default":"low"}});
+    set["grades"]["future"] = json!({"elo":"unranked", "eq":44});
+    assert!(decode_curation(&canonical_json(&set)).is_err());
+    let received = fusiform_release::project_received_curation(&set, |_| true).unwrap();
+    assert_eq!(received.set.kind_grades["p/m"].len(), 1);
+    assert_eq!(received.set.kind_grades["p/m"]["speech"].as_u64(), Some(73));
+    assert_eq!(received.set.workload_efforts["p/m"].len(), 1);
+    assert!(received.set.grades.contains_key("mini"));
+    assert!(!received.set.grades.contains_key("future"));
+    assert_eq!(received.skips.report(9).unwrap().count, 3);
+}
+
+#[test]
 fn refuses_malformed_curated_providers() {
     check_refusal(
         |set| {
@@ -193,12 +309,12 @@ fn plan_model_speed_tiers_reject_bad_entries_in_drafts_and_signed_curation() {
         let mut invalid = original.clone();
         invalid["cells"][0]["model_service_tiers"][0][key] = value;
         let docs = docs(invalid);
-        for error in [
-            validate_published(&docs, &upstream).unwrap_err(),
-            validate_received(&docs).unwrap_err(),
-        ] {
-            assert!(error.contains(reason), "{key}: {error}");
-        }
+        let error = validate_published(&docs, &upstream).unwrap_err();
+        assert!(error.contains(reason), "{key}: {error}");
+        check_refusal(|set| set["vendor_facts"] = json!(docs), reason);
+        let received = validate_received(&docs).unwrap();
+        assert_eq!(received.documents["plan-prices"]["cells"], json!([]));
+        assert_eq!(received.skips.report(9).unwrap().count, 1);
     }
 
     let mut duplicate = original.clone();
@@ -206,20 +322,18 @@ fn plan_model_speed_tiers_reject_bad_entries_in_drafts_and_signed_curation() {
         .as_array_mut()
         .unwrap();
     entries.push(entries[0].clone());
-    assert!(
-        validate_received(&docs(duplicate))
-            .unwrap_err()
-            .contains("more than once")
+    check_refusal(
+        |set| set["vendor_facts"] = json!(docs(duplicate)),
+        "more than once",
     );
 
     let mut refusal = original.clone();
     let cell = refusal["cells"][0].as_object_mut().unwrap();
     cell.remove("price");
     cell.insert("refusal_reason".into(), json!("Not a plan key"));
-    assert!(
-        validate_received(&docs(refusal))
-            .unwrap_err()
-            .contains("known, priced plan")
+    check_refusal(
+        |set| set["vendor_facts"] = json!(docs(refusal)),
+        "known, priced plan",
     );
 
     let mut unknown = original;
@@ -230,6 +344,31 @@ fn plan_model_speed_tiers_reject_bad_entries_in_drafts_and_signed_curation() {
             .unwrap_err()
             .contains("unknown catalog model")
     );
+}
+
+#[test]
+fn received_plan_resolves_members_only_when_its_signed_document_changes() {
+    let first: Release = serde_json::from_slice(include_bytes!(
+        "../fixtures/release-format-v1/chain/release-1.json"
+    ))
+    .unwrap();
+    let mut set = serde_json::to_value(first.change.curation_set.unwrap()).unwrap();
+    let mut pricing = plan_with_model_speed_tier();
+    pricing["cells"][0]["model_service_tiers"][0]["models"] = json!(["p/m", "p/unknown"]);
+    set["vendor_facts"]["plan-prices"] = pricing.clone();
+    let mut before = fusiform_release::project_received_curation(&set, |_| true).unwrap();
+    before.resolve_plan_members(None, |_, model| model == "m");
+    let cell = &before.set.vendor_facts["plan-prices"]["cells"][0];
+    assert_eq!(cell["price"], pricing["cells"][0]["price"]);
+    assert_eq!(cell["model_service_tiers"][0]["models"], json!(["p/m"]));
+    let report = before.skip_report(1).unwrap();
+    assert_eq!(report.count, 1);
+    assert_eq!(report.entries[0].reason, "model not known to this build");
+
+    let mut after = fusiform_release::project_received_curation(&set, |_| true).unwrap();
+    after.resolve_plan_members(Some(&before), |_, _| panic!("unchanged plan rechecked"));
+    assert_eq!(after.set.vendor_facts, before.set.vendor_facts);
+    assert_eq!(after.skip_report(2).unwrap().entries, report.entries);
 }
 
 #[test]

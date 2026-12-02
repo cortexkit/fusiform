@@ -539,6 +539,10 @@ fn render_all() -> String {
         "catalog.status — previous models.dev database archived".into(),
         render_status_case(StatusCase::LegacyArchive, None),
     );
+    ordinary.as_object_mut().unwrap().insert(
+        "catalog.status — older reader skipped curation".into(),
+        render_status_case(StatusCase::CurationSkipped, None),
+    );
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
     text.push('\n');
     text
@@ -1386,6 +1390,7 @@ enum StatusCase {
     AppliedRelease,
     SeedFallback,
     LegacyArchive,
+    CurationSkipped,
 }
 
 fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json::Value {
@@ -1404,7 +1409,7 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
             path: dir.path().join("status.db").to_string_lossy().into_owned(),
         },
     };
-    let store = if matches!(case, StatusCase::AppliedRelease | StatusCase::LegacyArchive) {
+    let store = if !matches!(case, StatusCase::SeedFallback) {
         let store = CatalogStore::open_for_store(&descriptor).unwrap();
         store
             .apply_store_releases(
@@ -1432,6 +1437,17 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
     signals.store_poll_result(poll_error.map(str::to_owned));
     if matches!(case, StatusCase::LegacyArchive) {
         signals.record_legacy_store_moved_to("store.models-dev-20231114T221320Z.db".into());
+    }
+    if matches!(case, StatusCase::CurationSkipped) {
+        signals.record_curation_skipped(fusiform_protocol::CurationSkippedWire {
+            count: 1,
+            release: 1,
+            entries: vec![fusiform_protocol::CurationSkipWire {
+                document: "fact-overrides".into(),
+                entry: "provider/model capability.future".into(),
+                reason: "unknown fact key".into(),
+            }],
+        });
     }
     let request = json!({"name":"catalog.status","arguments":{"polls":0}});
     let outcome = tokio::runtime::Builder::new_current_thread()
