@@ -104,6 +104,16 @@
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 6x | 3x* / 6x\n* For GPT-6.2 Astra and GPT-6.2 Sol, eligible overages paid with purchased credits and eligible Enterprise pay-as-you-go usage cost 3x the Standard rate through February 28, 2027. Both cost 6x starting March 1, 2027 (Pacific time). Included usage stays at 6x throughout.\nPro $200 subscribers can use Ultrafast with Sol. Pro $500 subscribers can use it with either model",
           "established_at_ms": 1795996800000,
           "review_by_ms": 1803801600000
+        },
+        {
+          "mode": "fast",
+          "models": ["openai/gpt-6-astra", "openai/gpt-6-luna", "openai/gpt-6-sol", "openai/gpt-6.1-sol", "openai/gpt-6.1-terra"],
+          "included_usage_rate": {"units": 25, "exponent": 1},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
+          "established_at_ms": 1795996800000,
+          "review_by_ms": 1798588800000
         }
       ],
       "service_tiers": {
@@ -149,6 +159,16 @@
           "credit_rate": {"units": 2, "exponent": 0},
           "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
+          "established_at_ms": 1795996800000,
+          "review_by_ms": 1798588800000
+        },
+        {
+          "mode": "fast",
+          "models": ["openai/gpt-6-astra", "openai/gpt-6-luna", "openai/gpt-6-sol", "openai/gpt-6.1-sol", "openai/gpt-6.1-terra"],
+          "included_usage_rate": {"units": 25, "exponent": 1},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
           "established_at_ms": 1795996800000,
           "review_by_ms": 1798588800000
         }
@@ -202,6 +222,26 @@
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 6x | 3x* / 6x\n* For GPT-6.2 Astra and GPT-6.2 Sol, eligible overages paid with purchased credits and eligible Enterprise pay-as-you-go usage cost 3x the Standard rate through February 28, 2027. Both cost 6x starting March 1, 2027 (Pacific time). Included usage stays at 6x throughout.\nPro $200 subscribers can use Ultrafast with Sol. Pro $500 subscribers can use it with either model",
           "established_at_ms": 1795996800000,
           "review_by_ms": 1803801600000
+        },
+        {
+          "mode": "fast",
+          "models": ["openai/gpt-6-astra", "openai/gpt-6-luna", "openai/gpt-6-sol", "openai/gpt-6.1-sol", "openai/gpt-6.1-terra"],
+          "included_usage_rate": {"units": 25, "exponent": 1},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
+          "established_at_ms": 1795996800000,
+          "review_by_ms": 1798588800000
+        },
+        {
+          "mode": "ultrafast",
+          "models": ["openai/gpt-6-astra", "openai/gpt-6.1-sol"],
+          "included_usage_rate": {"units": 8, "exponent": 0},
+          "credit_rate": {"units": 6, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
+          "established_at_ms": 1795996800000,
+          "review_by_ms": 1798588800000
         }
       ],
       "service_tiers": {
@@ -239,6 +279,16 @@
           "credit_rate": {"units": 2, "exponent": 0},
           "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
+          "established_at_ms": 1795996800000,
+          "review_by_ms": 1798588800000
+        },
+        {
+          "mode": "fast",
+          "models": ["openai/gpt-6-astra", "openai/gpt-6-luna", "openai/gpt-6-sol", "openai/gpt-6.1-sol", "openai/gpt-6.1-terra"],
+          "included_usage_rate": {"units": 25, "exponent": 1},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
           "established_at_ms": 1795996800000,
           "review_by_ms": 1798588800000
         }

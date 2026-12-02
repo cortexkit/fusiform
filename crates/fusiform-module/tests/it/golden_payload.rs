@@ -2049,7 +2049,21 @@ fn plan_model_speed_tiers_are_served_at_their_effective_date() {
     let entries = current["service_tier_models"]
         .as_array()
         .expect("the current reply serves model speed tiers at the top level");
-    assert_eq!(entries.len(), 6);
+    assert_eq!(entries.len(), 11);
+    // Older GPT-6 models carry their own entries: OpenAI prices their speed
+    // tiers differently from GPT-6.2, and Ultrafast reaches only two of them.
+    let older_ultrafast = entries
+        .iter()
+        .find(|row| {
+            row["tier"] == "pro_500"
+                && row["mode"] == "ultrafast"
+                && row["models"] == json!(["openai/gpt-6-astra", "openai/gpt-6.1-sol"])
+        })
+        .expect("Pro 500 lists Ultrafast for GPT-6 Astra and GPT-6.1 Sol");
+    assert_eq!(
+        older_ultrafast["included_usage_rate"],
+        json!({"units":8,"exponent":0})
+    );
     for tier in ["plus", "pro_100", "pro_200", "pro_500"] {
         let fast = entries
             .iter()
