@@ -334,11 +334,18 @@ fn build_plan(
     for row in tables.curated_models.held.values() {
         identities.insert(row.provider_id.clone());
     }
+    // An unpriced open-weight row can inherit a creator's rates from a
+    // different provider. A creator change can resize any reseller's rows.
+    let creator_changed = tables
+        .creators
+        .values()
+        .any(|creator| changed.contains_key(creator));
     // Marks, judgments (including overrides), and curation can change shared
     // disclosures or joins, so a change to any of them invalidates all sizes.
     // Old replay snapshots also cannot lend measurements across the replay.
     let reusable = previous.filter(|p| {
-        p.shared_watermarks == shared_watermarks
+        !creator_changed
+            && p.shared_watermarks == shared_watermarks
             && p.key.latest_model_mark_id == key.latest_model_mark_id
             && p.key.catalog_version >= shared_watermarks.0
             && p.past_all_boundaries()
@@ -582,6 +589,142 @@ mod tests {
             page = read(&reused, next.clone());
         }
         assert_eq!(page_count, 2);
+    }
+
+    #[test]
+    fn creator_rate_release_repacks_reseller_page() {
+        use fusiform_store::{ReleaseArrival, StoreRelease};
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("creator.db").to_string_lossy().into(),
+            },
+        })
+        .unwrap();
+        let era = |provider: &str, key: &str, value: serde_json::Value, at: i64| {
+            json!({"source":"models.dev", "provider_id":provider, "model_id":"m",
+                "fact_key":key, "value_json":value.to_string(), "boundary_at_ms":at,
+                "boundary_kind":"asserted"})
+            .as_object()
+            .unwrap()
+            .clone()
+        };
+        let release = |number, at, rows| ReleaseArrival {
+            published_at_ms: at,
+            release: StoreRelease {
+                release: number,
+                state_hash: format!("{number:064x}"),
+                curation_hash: "a".repeat(64),
+                applied_at_ms: at,
+            },
+            rows,
+            upstream: None,
+        };
+        let priced = json!({"state":"priced", "currency":"USD", "exponent":9, "units":300000000,
+            "unit_provenance":{"kind":"assumed_by_policy", "policy":"models-dev-usd-v1"}});
+        let zero = json!({"state":"stated_zero"});
+        let origin = json!({"creators":[{"family":"glm", "creator_provider_id":"zai"}]});
+        let document = json!({"document":"model-creators", "document_json":origin.to_string(),
+            "recorded_at_ms":1000});
+        store
+            .apply_store_releases(
+                Some(&Default::default()),
+                &[release(
+                    1,
+                    1000,
+                    [
+                        (
+                            "store_document_era".into(),
+                            vec![document.as_object().unwrap().clone()],
+                        ),
+                        (
+                            "era".into(),
+                            vec![
+                                era("a-reseller", "existence", json!("present"), 1000),
+                                era("a-reseller", "model.family", json!("glm"), 1000),
+                                era("a-reseller", "model.open_weights", json!(true), 1000),
+                                era("zai", "existence", json!("present"), 1000),
+                                era("zai", "rate.input", priced.clone(), 1000),
+                            ],
+                        ),
+                    ]
+                    .into(),
+                )],
+            )
+            .unwrap();
+        let oversized = Mutex::new(None);
+        let read = |cache: &PagePlanCache, budget| {
+            // Start before both providers with a fixed cursor time so complete
+            // serialized pages from independent renders can be compared.
+            let cursor = PageCursor {
+                catalog_version: store.catalog_version().unwrap(),
+                resolved_at_ms: 3000,
+                provider: "0".into(),
+                dated: false,
+            };
+            let request = CatalogGetRequest {
+                paged: true,
+                fact_prefixes: Some(vec!["rate.".into()]),
+                ..Default::default()
+            };
+            store
+                .with_read_snapshot(|| {
+                    serve_planned_page(
+                        cache,
+                        &store,
+                        request,
+                        SourceId::ModelsDev,
+                        Some(&cursor),
+                        (budget, usize::MAX),
+                        &oversized,
+                    )
+                })
+                .unwrap()
+                .unwrap()
+        };
+        let old = read(&PagePlanCache::new(), usize::MAX);
+        assert_eq!(
+            old.models["a-reseller/m"]["rate.input"]["inherited_from"]["provider_id"],
+            "zai"
+        );
+        let shrink = compact_size(&priced).unwrap() - compact_size(&zero).unwrap();
+        // Both models fit after both rates shrink, but not if only the
+        // creator's measured contribution shrinks.
+        let budget = compact_size(&old).unwrap() - shrink - 1;
+        let reused = PagePlanCache::new();
+        assert!(read(&reused, budget).next_page_token.is_some());
+        store
+            .apply_store_releases(
+                None,
+                &[release(
+                    2,
+                    2000,
+                    [("era".into(), vec![era("zai", "rate.input", zero, 2000)])].into(),
+                )],
+            )
+            .unwrap();
+
+        let fresh = read(&PagePlanCache::new(), budget);
+        assert_eq!(
+            fresh.models["a-reseller/m"]["rate.input"]["state"],
+            "stated_zero"
+        );
+        assert_eq!(fresh.models.len(), 2);
+        assert!(fresh.next_page_token.is_none());
+        let cached = read(&reused, budget);
+        assert_eq!(
+            cached.next_page_token, fresh.next_page_token,
+            "creator rate must repack the reseller page"
+        );
+        assert_eq!(
+            serde_json::to_vec(&cached).unwrap(),
+            serde_json::to_vec(&fresh).unwrap()
+        );
     }
 
     #[test]
