@@ -17,7 +17,7 @@ members = ["crates/fusiform-core",
 [workspace.dependencies]
 fusiform-testkit = { path = "crates/fusiform-testkit" }
 subc-client-rs = "0.47.2"
-subc-config = "0.1.13"
+subc-config = "0.1.14"
 subc-protocol = "0.39"
 subc-transport = "0.19"
 

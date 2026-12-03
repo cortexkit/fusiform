@@ -48,6 +48,7 @@ use fusiform_module::store_poll::StorePoller;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let process_start = Instant::now();
     // Answered BEFORE any argument validation, and before the subc connection
     // arg is required.

@@ -238,10 +238,28 @@ fn observation_watermark(store: &CatalogStore) -> Result<i64, String> {
     )
 }
 
+/// TLS for catalog HTTP clients, shared by the reader and publisher tooling.
+pub fn catalog_tls_config() -> rustls::ClientConfig {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("the AWS-LC provider supports the default TLS versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    // Reqwest is built without HTTP/2.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config
+}
+
 impl StorePoller {
     pub fn new(url: Url, keys: ReleaseKeys) -> Result<Self, reqwest::Error> {
         Ok(Self {
             client: reqwest::Client::builder()
+                .use_preconfigured_tls(catalog_tls_config())
                 .timeout(Duration::from_secs(90))
                 .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
                 .build()?,

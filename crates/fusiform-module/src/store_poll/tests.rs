@@ -25,6 +25,19 @@ const SNAPSHOT: &[u8] =
     include_bytes!("../../../fusiform-release/fixtures/release-format-v1/chain/snapshot.json");
 const KID: &str = "release-format-v1-test-key";
 
+#[test]
+fn catalog_tls_prefers_hybrid_with_x25519_fallback() {
+    use rustls::NamedGroup::{X25519, X25519MLKEM768};
+
+    let config = catalog_tls_config();
+    let groups = &config.crypto_provider().kx_groups;
+    assert_eq!(
+        groups.first().map(|group| group.name()),
+        Some(X25519MLKEM768)
+    );
+    assert!(groups.iter().any(|group| group.name() == X25519));
+}
+
 fn poll_store(descriptor: &StorageDescriptor) -> Arc<CatalogStore> {
     Arc::new(CatalogStore::open_for_store(descriptor).unwrap())
 }

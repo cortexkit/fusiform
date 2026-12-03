@@ -30,15 +30,14 @@ arc-swap = "1"
 
 async-trait = { workspace = true }
 blake3 = { workspace = true }
-# Matching the version and feature set every other fetching module in the fleet
-# uses: rustls rather than the platform TLS stack, so a module's behaviour does
-# not depend on which machine built it.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 sha2 = "0.10"
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync"] }
+webpki-roots = "1"
 
 [dev-dependencies]
 fusiform-publish = { path = "../fusiform-publish" }

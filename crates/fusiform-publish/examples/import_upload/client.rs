@@ -10,6 +10,7 @@ use std::{
 };
 
 use async_compression::tokio::bufread::GzipEncoder;
+use fusiform_module::store_poll::catalog_tls_config;
 use fusiform_release::{Hash, Head, decode_release_public_key, verify_head};
 use reqwest::{
     Body, Client, Response, StatusCode, Url,
@@ -116,6 +117,7 @@ async fn run_authenticated(
         .map_err(|_| "invalid MODELS_IMPORT_TOKEN")?;
     auth.set_sensitive(true);
     let mut builder = Client::builder()
+        .use_preconfigured_tls(catalog_tls_config())
         .redirect(Policy::none())
         .timeout(Duration::from_secs(10 * 60));
     if loopback_http {
