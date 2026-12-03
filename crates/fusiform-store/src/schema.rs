@@ -100,6 +100,10 @@ pub const MIGRATIONS: &[Migration] = &[
         statements: "ALTER TABLE store_release ADD COLUMN curation_skips_json TEXT \
                      CHECK (curation_skips_json IS NULL OR json_valid(curation_skips_json));",
     },
+    Migration {
+        version: 17,
+        statements: "ALTER TABLE plan_price_era ADD COLUMN name TEXT;",
+    },
 ];
 
 pub(crate) fn migrations_without_embedded_data() -> Vec<Migration> {

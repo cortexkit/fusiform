@@ -420,12 +420,12 @@ fn resolve_plan_boundary(
     let previous = conn
         .query_row(
             "SELECT minor_units, exponent, currency, period, refusal_reason, quota_value_json, \
-                    service_tiers_json, concurrency_json FROM plan_price_era \
+                    service_tiers_json, concurrency_json, name FROM plan_price_era \
              WHERE provider_id = ?1 AND tier = ?2 AND boundary_at_ms = ?3 \
              ORDER BY id DESC LIMIT 1",
             params![field("provider_id"), field("tier"), field("boundary_at_ms")],
             |row| {
-                (0..8)
+                (0..9)
                     .map(|i| row.get::<_, Sql>(i))
                     .collect::<rusqlite::Result<Vec<_>>>()
             },
@@ -442,7 +442,12 @@ fn resolve_plan_boundary(
         "refusal_reason",
     ];
     if claim.into_iter().map(field).eq(previous[..5].iter()) {
-        let metadata = ["quota_value_json", "service_tiers_json", "concurrency_json"];
+        let metadata = [
+            "quota_value_json",
+            "service_tiers_json",
+            "concurrency_json",
+            "name",
+        ];
         if metadata.into_iter().map(field).eq(previous[5..].iter()) {
             return Ok(false);
         }

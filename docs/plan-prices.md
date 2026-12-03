@@ -35,6 +35,8 @@ Each row in `prices`:
 | Field | Present | Meaning |
 | --- | --- | --- |
 | `provider_id`, `tier` | always | the key |
+| `provider_name` | when known to the catalog | the same display label as `provider.name` in `catalog.get`, at the read instant |
+| `name` | when curated for the selected era | what the vendor calls the plan, without the company name |
 | `price` | priced rows only | `minor_units`, `exponent`, `currency`, `period`; the amount is `minor_units × 10^-exponent` |
 | `refusal_reason` | refusal rows only | why there is no price |
 | `quota_value` | when curated, priced rows only | §5 |
@@ -58,8 +60,13 @@ Rules:
    (`route::an_uncurated_provider_is_refused_rather_than_empty`).
 4. Rows serve with their provenance
    (`route::plan_prices_serves_rows_with_their_provenance`).
-5. A dated read returns the price and plan metadata in force at `at_ms`,
-   including when reading the built-in snapshot offline.
+5. A dated read returns the price and plan metadata, including `name`, in force
+   at `at_ms`. A name-only revision of the current signed claim takes effect at
+   publication and does not change the price's start date. The built-in snapshot
+   has no rename history: its names apply from snapshot capture or the start of a
+   later price era, whichever is later. Earlier reads leave `name` absent.
+   A reader can fall back to `tier` when `name` is absent and to `provider_id`
+   when `provider_name` is absent.
 
 ## 2. Matching a tier
 
@@ -70,8 +77,8 @@ different vendors.
 
 ## 3. Tier vocabulary
 
-`tier` is the vendor's own name for a subscription tier as written on its
-pricing page, for example `pro_200` for OpenAI's "Pro 200". It is not the plan
+`tier` is the stable key for a vendor subscription tier, for example `max_20x`
+for the Anthropic plan now called "Ultra". It is not the plan
 string a vendor's API reports for an account. Those vocabularies do not map one
 to one: an API may report the same string for several tiers. Mapping an account
 to its tier is the consumer's job. Where an API string could name several
@@ -225,7 +232,7 @@ for dated reads that select those eras.
 
 `plan-prices.json` has schema `plan-prices/v1`, a `cells` array, and the
 `unit_policy` and `tier_vocabulary` statements served above. Each cell:
-`provider_id`, `tier`, either `price` or `refusal_reason`, optional
+`provider_id`, `tier`, `name` where known, either `price` or `refusal_reason`, optional
 `quota_value`, `service_tiers`, `model_service_tiers` and `concurrency`,
 `boundary_at_ms`, `established_by`, `established_at_ms`,
 `review_by_ms`, `source_ref`, and an optional free-text `note` that is not
@@ -236,6 +243,10 @@ Load rules (rejected rows are reported with their cell index):
 - every provenance field is required;
 - a cell with neither a price nor a refusal, or with both, is rejected;
 - a price missing any of its four parts is rejected;
+- a present `name` must be a non-empty, trimmed string of at most 128 characters;
+- a new priced cell must have a sourced `name`, except for OpenAI's `pro_100`,
+  `pro_200` and `pro_500`, whose mapping to current names is not established.
+  Refusal cells and previously signed documents can omit it;
 - the same `(provider_id, tier, boundary_at_ms)` twice is rejected, because one
   copy would be silently ignored.
 

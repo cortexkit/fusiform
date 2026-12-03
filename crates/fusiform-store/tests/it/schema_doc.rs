@@ -193,7 +193,7 @@ fn cache_lifetime_v12_backfills_populated_v11_and_reopen_preserves_history() {
         )
         .unwrap();
     assert!(outcome.store_ahead());
-    assert_eq!((outcome.recorded, outcome.chain_max), (16, 11));
+    assert_eq!((outcome.recorded, outcome.chain_max), (17, 11));
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn decommission_v11_import_on_populated_v10_and_reopen() {
         )
         .unwrap();
     assert!(outcome.store_ahead());
-    assert_eq!((outcome.recorded, outcome.chain_max), (16, 10));
+    assert_eq!((outcome.recorded, outcome.chain_max), (17, 10));
     let conn = rusqlite::Connection::open(dir.path().join("marks.db")).unwrap();
     for value in ["2", "-1", "'not-a-boolean'"] {
         assert!(conn.execute(&format!("INSERT INTO model_mark_era (model, decommissioned, marked_by, reason, recorded_at_ms) VALUES ('test/invalid', {value}, 'operator', 'invalid', 1)"), []).is_err());
@@ -457,7 +457,7 @@ fn quality_grade_v8_reopen_never_reimports_and_v7_reports_store_ahead() {
         outcome.store_ahead(),
         "the v7 binary's existing refusal guard must reject a newer store"
     );
-    assert_eq!(outcome.recorded, 16);
+    assert_eq!(outcome.recorded, 17);
     assert_eq!(outcome.chain_max, 7);
 }
 
@@ -544,7 +544,7 @@ fn fact_override_v9_migrates_populated_v8_and_older_binaries_refuse_it() {
         outcome.store_ahead(),
         "the existing v8 refusal guard must reject a newer store"
     );
-    assert_eq!((outcome.recorded, outcome.chain_max), (16, 8));
+    assert_eq!((outcome.recorded, outcome.chain_max), (17, 8));
     let outcome = old
         .migrate(
             fusiform_store::schema::NAMESPACE,
@@ -552,7 +552,7 @@ fn fact_override_v9_migrates_populated_v8_and_older_binaries_refuse_it() {
         )
         .unwrap();
     assert!(outcome.store_ahead(), "v9 must also refuse a newer store");
-    assert_eq!((outcome.recorded, outcome.chain_max), (16, 9));
+    assert_eq!((outcome.recorded, outcome.chain_max), (17, 9));
 }
 
 #[test]
@@ -977,9 +977,8 @@ fn the_artifact_table_arrives_on_a_populated_store() {
 #[test]
 fn curation_skip_markers_arrive_without_changing_existing_release_rows() {
     let db = rusqlite::Connection::open_in_memory().unwrap();
-    let (v16, previous) = fusiform_store::schema::MIGRATIONS.split_last().unwrap();
-    assert_eq!((previous.last().unwrap().version, v16.version), (15, 16));
-    for migration in previous {
+    let chain = fusiform_store::schema::MIGRATIONS;
+    for migration in chain.iter().filter(|migration| migration.version < 16) {
         db.execute_batch(migration.statements).unwrap();
     }
     let state = "a".repeat(64);
@@ -989,6 +988,10 @@ fn curation_skip_markers_arrive_without_changing_existing_release_rows() {
         rusqlite::params![state, curation],
     ).unwrap();
 
+    let v16 = chain
+        .iter()
+        .find(|migration| migration.version == 16)
+        .unwrap();
     db.execute_batch(v16.statements).unwrap();
 
     let kept: (i64, String, String, i64, Option<String>) = db.query_row(
@@ -1003,6 +1006,32 @@ fn curation_skip_markers_arrive_without_changing_existing_release_rows() {
             []
         )
         .is_err());
+}
+
+#[test]
+fn plan_name_migration_keeps_legacy_plan_price_rows() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let chain = fusiform_store::schema::MIGRATIONS;
+    for migration in chain.iter().filter(|migration| migration.version < 17) {
+        db.execute_batch(migration.statements).unwrap();
+    }
+    db.execute_batch(
+        "INSERT INTO plan_price_era (provider_id, tier, minor_units, exponent, currency, period, \
+          boundary_kind, boundary_at_ms, established_by, established_at_ms, review_by_ms, source_ref) \
+         VALUES ('provider', 'pro', 1000, 2, 'USD', 'month', 'asserted', 1000, 'test', 1000, 5000, 'price page');",
+    ).unwrap();
+    let v17 = chain
+        .iter()
+        .find(|migration| migration.version == 17)
+        .unwrap();
+    db.execute_batch(v17.statements).unwrap();
+
+    let row: (i64, i64, Option<String>) = db.query_row(
+        "SELECT minor_units, boundary_at_ms, name FROM plan_price_era WHERE provider_id = 'provider'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    ).unwrap();
+    assert_eq!(row, (1000, 1000, None));
 }
 
 /// A store written by a newer binary is refused rather than served from.
@@ -1388,6 +1417,7 @@ fn re_applying_the_curated_file_is_a_no_op() {
     let store = fusiform_store::CatalogStore::open(&descriptor).expect("open");
 
     let row = |units: Option<i64>, by: &str| fusiform_store::NewPlanPrice {
+        name: None,
         provider_id: "anthropic".to_string(),
         tier: "max_20x".to_string(),
         minor_units: units,
@@ -1465,6 +1495,7 @@ fn a_key_dropped_from_the_file_is_tombstoned() {
     let store = fusiform_store::CatalogStore::open(&descriptor).expect("open");
 
     let row = |tier: &str, units: i64| fusiform_store::NewPlanPrice {
+        name: None,
         provider_id: "acme".to_string(),
         tier: tier.to_string(),
         minor_units: Some(units),
@@ -1554,6 +1585,7 @@ fn the_shipped_file_retires_openais_old_pro_tier_keys() {
         .map(|cell| {
             let price = &cell["price"];
             fusiform_store::NewPlanPrice {
+                name: None,
                 provider_id: cell["provider_id"].as_str().unwrap().into(),
                 tier: cell["tier"].as_str().unwrap().into(),
                 minor_units: price["minor_units"].as_i64(),

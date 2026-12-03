@@ -57,6 +57,7 @@ does not create.
 | 14 | `quality_grade_era.graded_effort`, effort grade and workload judgment eras (including exclusion), local override eras, consumer cursors and document eras, and nullable plan metadata |
 | 15 | `decision` kind in `quality_grade_era` and `override_grade_era`, with all existing grade rows and ids preserved |
 | 16 | nullable `store_release.curation_skips_json` for replaying curation after a reader upgrade |
+| 17 | nullable `plan_price_era.name` for dated display names; existing rows keep no name |
 
 A store whose recorded schema version is newer than the running binary's chain
 is refused at open, and the error names the store's version. To roll back to a
@@ -338,7 +339,10 @@ removes its latest boundary but retains an earlier one for the same tier, the
 retained claim takes effect again at publication; statements about earlier
 instants are unchanged. Removing only a non-latest boundary does not change the
 current claim. A metadata-only edit of the current claim takes effect at
-publication without restating the vendor's effective price date.
+publication without restating the vendor's effective price date. `name` is
+such metadata: the plan label follows the selected era without becoming part
+of the price claim's identity. The built-in snapshot first applies names at
+capture, leaving older price eras unnamed.
 
 ## 7a. Curated model rows
 

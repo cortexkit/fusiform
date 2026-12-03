@@ -374,7 +374,7 @@ fn validate_received_with(
             ModelAliases => alias_rejects(text),
             ModelCreators => curate::creators::parse_document(text).1,
             ModelLineage => curate::model_lineage::load_reporting_rejects(text).1,
-            PlanPrices => curate::plan_prices::load_reporting_rejects(text).1,
+            PlanPrices => curate::plan_prices::load_stored_reporting_rejects(text).1,
             QuotaPools => curate::quota_pools::load_stored_reporting_rejects(text).1,
             SpeedTwins => curate::speed_twins::load_reporting_rejects(text).1,
             TemperatureRanges => curate::temperature_ranges::load_reporting_rejects(text).1,

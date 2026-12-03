@@ -16987,6 +16987,7 @@
           "boundary_at_ms": 1791504000000,
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
+          "name": "Plus",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -16994,6 +16995,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Plus account is measured.",
             "review_by_ms": 1797552000000,
@@ -17028,6 +17030,7 @@
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
           "review_by_ms": 1797552000000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
@@ -17044,6 +17047,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
             "review_by_ms": 1797552000000,
@@ -17084,6 +17088,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1795996800000,
             "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
@@ -17136,6 +17141,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Pro 500 account is measured.",
             "review_by_ms": 1797552000000,
@@ -17440,6 +17446,7 @@
           "boundary_at_ms": 1791504000000,
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
+          "name": "Plus",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -17447,6 +17454,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Plus account is measured.",
             "review_by_ms": 1797552000000,
@@ -17481,6 +17489,7 @@
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
           "review_by_ms": 1797552000000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
@@ -17497,6 +17506,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
             "review_by_ms": 1797552000000,
@@ -17537,6 +17547,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1795996800000,
             "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
@@ -17589,6 +17600,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Pro 500 account is measured.",
             "review_by_ms": 1797552000000,
@@ -17648,6 +17660,7 @@
           "boundary_at_ms": 1791504000000,
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
+          "name": "Plus",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -17655,6 +17668,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Plus account is measured.",
             "review_by_ms": 1797552000000,
@@ -17689,6 +17703,7 @@
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
           "review_by_ms": 1797552000000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
@@ -17705,6 +17720,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
             "review_by_ms": 1797552000000,
@@ -17745,6 +17761,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1795996800000,
             "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
@@ -17797,6 +17814,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Pro 500 account is measured.",
             "review_by_ms": 1797552000000,
@@ -18098,6 +18116,7 @@
           "boundary_at_ms": 1789689600000,
           "established_at_ms": 1789776000000,
           "established_by": "fusiform",
+          "name": "Ultra",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18105,6 +18124,7 @@
             "period": "month"
           },
           "provider_id": "anthropic",
+          "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
             "review_by_ms": 1796774400000,
@@ -18118,6 +18138,7 @@
           "boundary_at_ms": 1789689600000,
           "established_at_ms": 1789776000000,
           "established_by": "fusiform",
+          "name": "Max",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18125,6 +18146,7 @@
             "period": "month"
           },
           "provider_id": "anthropic",
+          "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
             "review_by_ms": 1797552000000,
@@ -18138,6 +18160,7 @@
           "boundary_at_ms": 1789689600000,
           "established_at_ms": 1789776000000,
           "established_by": "fusiform",
+          "name": "Pro",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18145,6 +18168,7 @@
             "period": "month"
           },
           "provider_id": "anthropic",
+          "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "No Pro account is measured.",
             "review_by_ms": 1797552000000,
@@ -18158,6 +18182,7 @@
           "boundary_at_ms": 1792886400000,
           "established_at_ms": 1792886400000,
           "established_by": "fusiform",
+          "name": "AI Ultra 5x",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18165,6 +18190,7 @@
             "period": "month"
           },
           "provider_id": "google",
+          "provider_name": "Google",
           "quota_value": {
             "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
             "review_by_ms": 1798070400000,
@@ -18178,6 +18204,7 @@
           "boundary_at_ms": 1793145600000,
           "established_at_ms": 1793145600000,
           "established_by": "fusiform",
+          "name": "Allegro",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18214,6 +18241,7 @@
           "boundary_at_ms": 1791849600000,
           "established_at_ms": 1791849600000,
           "established_by": "fusiform",
+          "name": "Power Usage",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18234,6 +18262,7 @@
           "boundary_at_ms": 1794614400000,
           "established_at_ms": 1794614400000,
           "established_by": "fusiform",
+          "name": "free plan",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18254,6 +18283,7 @@
           "boundary_at_ms": 1791504000000,
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
+          "name": "Plus",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18261,6 +18291,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Plus account is measured.",
             "review_by_ms": 1797552000000,
@@ -18295,6 +18326,7 @@
           "established_at_ms": 1791504000000,
           "established_by": "fusiform",
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
           "review_by_ms": 1797552000000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
@@ -18311,6 +18343,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
             "review_by_ms": 1797552000000,
@@ -18351,6 +18384,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1795996800000,
             "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
@@ -18403,6 +18437,7 @@
             "period": "month"
           },
           "provider_id": "openai",
+          "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "No Pro 500 account is measured.",
             "review_by_ms": 1797552000000,
@@ -18447,6 +18482,7 @@
           "boundary_at_ms": 1792627200000,
           "established_at_ms": 1792627200000,
           "established_by": "fusiform",
+          "name": "Go",
           "price": {
             "currency": "USD",
             "exponent": 2,
@@ -18454,6 +18490,7 @@
             "period": "month"
           },
           "provider_id": "opencode-go",
+          "provider_name": "OpenCode Go",
           "quota_value": {
             "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
             "review_by_ms": 1797811200000,
@@ -18467,6 +18504,7 @@
           "boundary_at_ms": 1795478400000,
           "established_at_ms": 1795478400000,
           "established_by": "fusiform",
+          "name": "Premium",
           "price": {
             "currency": "USD",
             "exponent": 2,

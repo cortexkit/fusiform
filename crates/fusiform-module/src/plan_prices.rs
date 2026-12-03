@@ -88,6 +88,7 @@ pub fn store_rows(rows: &[PlanPrice]) -> Vec<fusiform_store::NewPlanPrice> {
         .map(|r| fusiform_store::NewPlanPrice {
             provider_id: r.provider_id.clone(),
             tier: r.tier.clone(),
+            name: r.name.clone(),
             minor_units: r.price.as_ref().map(|a| a.minor_units),
             exponent: r.price.as_ref().map(|a| a.exponent),
             currency: r.price.as_ref().map(|a| a.currency.clone()),
@@ -315,7 +316,7 @@ mod tests {
 
     fn quota_document(quota: serde_json::Value) -> serde_json::Value {
         serde_json::json!({"cells": [{
-            "provider_id": "acme", "tier": "pro",
+            "provider_id": "acme", "tier": "pro", "name": "Pro",
             "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
             "quota_value": quota,
             "boundary_at_ms": 1, "established_by": "reader", "established_at_ms": 2,
@@ -902,7 +903,7 @@ mod tests {
         static ROWS: OnceLock<Vec<PlanPrice>> = OnceLock::new();
         ROWS.get_or_init(|| {
             let doc = r#"{"cells":[
-                {"provider_id":"acme","tier":"pro",
+                {"provider_id":"acme","tier":"pro","name":"Pro",
                  "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
                  "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
                  "review_by_ms":3,"source_ref":"s"},
@@ -932,6 +933,20 @@ mod tests {
             !rows.is_empty(),
             "and it must contain rows — an empty file would satisfy the assertion \
              above while proving nothing"
+        );
+        let unnamed: std::collections::BTreeSet<_> = rows
+            .iter()
+            .filter(|row| row.price.is_some() && row.name.is_none())
+            .map(|row| (row.provider_id.as_str(), row.tier.as_str()))
+            .collect();
+        assert_eq!(
+            unnamed,
+            [
+                ("openai", "pro_100"),
+                ("openai", "pro_200"),
+                ("openai", "pro_500")
+            ]
+            .into()
         );
     }
 
@@ -989,11 +1004,11 @@ mod tests {
         );
 
         let twice = r#"{"cells":[
-            {"provider_id":"a","tier":"t",
+            {"provider_id":"a","tier":"t","name":"Tier",
              "price":{"minor_units":1,"exponent":2,"currency":"USD","period":"month"},
              "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
              "review_by_ms":3,"source_ref":"s"},
-            {"provider_id":"a","tier":"t",
+            {"provider_id":"a","tier":"t","name":"Tier",
              "price":{"minor_units":9,"exponent":2,"currency":"USD","period":"month"},
              "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
              "review_by_ms":3,"source_ref":"s"}
@@ -1008,7 +1023,7 @@ mod tests {
 
         // CONTROL: a well-formed row must still load. Without this arm every
         // assertion above passes against a loader that rejects everything.
-        let good = r#"{"cells":[{"provider_id":"anthropic","tier":"pro",
+        let good = r#"{"cells":[{"provider_id":"anthropic","tier":"pro","name":"Pro",
             "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
             "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
             "review_by_ms":3,"source_ref":"s"}]}"#;
@@ -1047,7 +1062,7 @@ mod tests {
     /// moment they are least inclined to read carefully.
     #[test]
     fn an_overdue_row_fires_and_the_message_is_actionable() {
-        let doc = r#"{"cells":[{"provider_id":"acme","tier":"pro",
+        let doc = r#"{"cells":[{"provider_id":"acme","tier":"pro","name":"Pro",
             "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
             "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
             "review_by_ms":1000,"source_ref":"https://example/pricing"}]}"#;
@@ -1248,7 +1263,7 @@ mod tests {
              "refusal_reason":"tier observed, no published price at this source",
              "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
              "review_by_ms":3,"source_ref":"https://example/pricing"},
-            {"provider_id":"acme","tier":"pro",
+            {"provider_id":"acme","tier":"pro","name":"Pro",
              "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
              "boundary_at_ms":1,"established_by":"x","established_at_ms":2,
              "review_by_ms":3,"source_ref":"https://example/pricing"}

@@ -29,7 +29,7 @@ pub fn validate_plan_model_membership(
     };
     let plans = accepted(
         "plan-prices",
-        curate::plan_prices::load_reporting_rejects(&doc.to_string()),
+        curate::plan_prices::load_stored_reporting_rejects(&doc.to_string()),
     )?;
     if plans.iter().all(|plan| plan.model_service_tiers.is_empty()) {
         return Ok(());
@@ -153,7 +153,8 @@ fn validate_vendor_documents(
             }
             WireCorrections => curate::wire_corrections::load_reporting_rejects(&doc).1,
             WireFamilies => curate::wire_families::load_reporting_rejects(&doc).1,
-            PlanPrices => curate::plan_prices::load_reporting_rejects(&doc).1,
+            PlanPrices if upstream.is_some() => curate::plan_prices::load_reporting_rejects(&doc).1,
+            PlanPrices => curate::plan_prices::load_stored_reporting_rejects(&doc).1,
             QuotaPools => match upstream {
                 Some(upstream) => {
                     let retired = documents

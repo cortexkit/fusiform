@@ -54,7 +54,10 @@ pub fn load_snapshot_curation(
         }
     }
     let mut rows = fusiform_store::ImportedTables::new();
-    for (at, docs) in eras {
+    for (at, mut docs) in eras {
+        if let Some(plan_prices) = docs.remove("plan-prices") {
+            published::snapshot_plan_price_rows(&mut rows, &plan_prices, at)?;
+        }
         document_rows(&mut rows, None, &docs, at)?;
     }
     store.append_snapshot_documents(&rows)?;

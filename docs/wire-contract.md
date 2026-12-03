@@ -1375,11 +1375,20 @@ The storage rules are in [`data-model.md`](data-model.md) §6.
 
 ## 9. `plan.prices`
 
-Curated subscription list prices. Both modes serve current prices; signed-store
-mode also accepts `at_ms`. `boundary_at_ms` is the start of the current price
-claim, not the publication time of a metadata-only revision. A dated read uses
+Curated subscription list prices. Both signed-store and built-in snapshot reads
+accept `at_ms`. `boundary_at_ms` is the start of the current price claim, not
+the publication time of a metadata-only revision. A dated read uses
 only metadata revisions in force at the requested instant. See
 [`plan-prices.md`](plan-prices.md) for the complete row contract.
+
+Starting with `fusiform-protocol` 0.94, a row may include `provider_name` and
+`name`. `provider_name` is the catalog's `provider.name` label at the read
+instant; it is omitted if the catalog has no label. `name` is the plan label
+curated for the selected era. An older era can have a different name or no name.
+Name-only signed changes take effect at publication; built-in snapshot names
+are never applied before the snapshot capture time.
+When a label is absent, use `provider_id` or `tier` respectively for display.
+Neither label is part of the row key.
 
 Each priced row may carry plan-wide `service_tiers`, independent of `quota_value`:
 

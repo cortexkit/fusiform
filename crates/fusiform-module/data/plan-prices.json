@@ -9,6 +9,7 @@
     {
       "provider_id": "anthropic",
       "tier": "max_20x",
+      "name": "Ultra",
       "quota_value": {
         "state": "not_established",
         "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
@@ -30,6 +31,7 @@
     {
       "provider_id": "anthropic",
       "tier": "max_5x",
+      "name": "Max",
       "quota_value": {
         "state": "not_established",
         "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
@@ -51,6 +53,7 @@
     {
       "provider_id": "anthropic",
       "tier": "pro",
+      "name": "Pro",
       "quota_value": {
         "state": "not_established",
         "refusal_reason": "No Pro account is measured.",
@@ -271,6 +274,7 @@
     {
       "provider_id": "openai",
       "tier": "plus",
+      "name": "Plus",
       "model_service_tiers": [
         {
           "mode": "fast",
@@ -317,6 +321,7 @@
     {
       "provider_id": "meta",
       "tier": "power_usage",
+      "name": "Power Usage",
       "price": {"minor_units": 5000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
@@ -333,6 +338,7 @@
     {
       "provider_id": "opencode-go",
       "tier": "go",
+      "name": "Go",
       "price": {"minor_units": 1000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
@@ -349,6 +355,7 @@
     {
       "provider_id": "google",
       "tier": "ultra_5x",
+      "name": "AI Ultra 5x",
       "price": {"minor_units": 9999, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
@@ -365,6 +372,7 @@
     {
       "provider_id": "kimi-code-plan-global",
       "tier": "allegro",
+      "name": "Allegro",
       "service_tiers": {
         "state": "established",
         "tiers": [{"tier": "fast", "included_usage_rate": {"units": 2, "exponent": 0}}],
@@ -389,6 +397,7 @@
     {
       "provider_id": "ollama-cloud",
       "tier": "free",
+      "name": "free plan",
       "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
@@ -405,6 +414,7 @@
     {
       "provider_id": "xai",
       "tier": "premium",
+      "name": "Premium",
       "price": {
         "minor_units": 3000,
         "exponent": 2,

@@ -1970,6 +1970,7 @@ fn outcome_columns(outcome: &ObservationOutcome) -> (&'static str, Option<&'stat
 pub struct NewPlanPrice {
     pub provider_id: String,
     pub tier: String,
+    pub name: Option<String>,
     /// `None` with a `refusal_reason` is a positive claim: the tier was
     /// observed and the source publishes no price for it.
     pub minor_units: Option<i64>,
@@ -1988,15 +1989,16 @@ pub struct NewPlanPrice {
     pub refusal_reason: Option<String>,
 }
 
-/// The claim a plan-price row currently makes: price, period, refusal.
+/// Values compared when appending a curated plan: price, refusal and name.
 ///
 /// Named rather than an inline tuple because it is the thing the ingest
 /// COMPARES, and its membership is the diff's definition of "changed". Reading
-/// the bare tuple at the comparison site says nothing about why those five
+/// the bare tuple at the comparison site says nothing about why these
 /// fields and not the provenance ones beside them.
 type HeldPlanPrice = (
     Option<i64>,
     Option<i32>,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -2071,21 +2073,31 @@ impl CatalogStore {
                 // unchanged is the same one a reader would be served.
                 let held: Option<HeldPlanPrice> = tx
                     .query_row(
-                        "SELECT minor_units, exponent, currency, period, refusal_reason \
+                        "SELECT minor_units, exponent, currency, period, refusal_reason, name \
                          FROM plan_price_era \
                          WHERE provider_id = ?1 AND tier = ?2 AND boundary_at_ms <= ?3 \
                          ORDER BY id DESC LIMIT 1",
                         params![row.provider_id, row.tier, row.boundary_at_ms],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                        |r| {
+                            Ok((
+                                r.get(0)?,
+                                r.get(1)?,
+                                r.get(2)?,
+                                r.get(3)?,
+                                r.get(4)?,
+                                r.get(5)?,
+                            ))
+                        },
                     )
                     .optional()?;
 
-                if let Some((units, exponent, currency, period, refusal)) = held {
+                if let Some((units, exponent, currency, period, refusal, name)) = held {
                     let unchanged = units == row.minor_units
                         && exponent == row.exponent
                         && currency == row.currency
                         && period == row.period
-                        && refusal == row.refusal_reason;
+                        && refusal == row.refusal_reason
+                        && name == row.name;
                     if unchanged {
                         continue;
                     }
@@ -2096,8 +2108,8 @@ impl CatalogStore {
                      INTO plan_price_era \
                      (provider_id, tier, minor_units, exponent, currency, period, \
                       boundary_kind, boundary_at_ms, established_by, \
-                      established_at_ms, review_by_ms, source_ref, refusal_reason) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'asserted', ?7, ?8, ?9, ?10, ?11, ?12)",
+                       established_at_ms, review_by_ms, source_ref, refusal_reason, name) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'asserted', ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         row.provider_id,
                         row.tier,
@@ -2111,6 +2123,7 @@ impl CatalogStore {
                         row.review_by_ms,
                         row.source_ref,
                         row.refusal_reason,
+                        row.name,
                     ],
                 )?;
                 written += 1;
@@ -2236,7 +2249,7 @@ impl CatalogStore {
                             ) \
                           ORDER BY origin.boundary_at_ms, origin.id LIMIT 1), established_by, established_at_ms, \
                          review_by_ms, source_ref, refusal_reason, \
-                         quota_value_json, service_tiers_json, concurrency_json \
+                          quota_value_json, service_tiers_json, concurrency_json, name \
                  FROM plan_price_era p \
                  WHERE boundary_at_ms <= ?1 \
                    AND (?2 IS NULL OR provider_id = ?2) \
@@ -2252,7 +2265,8 @@ impl CatalogStore {
                 .query_map(params![at_ms, provider_id], |r| {
                      let price = NewPlanPrice {
                         provider_id: r.get(0)?,
-                        tier: r.get(1)?,
+                         tier: r.get(1)?,
+                         name: r.get(15)?,
                         minor_units: r.get(2)?,
                         exponent: r.get(3)?,
                         currency: r.get(4)?,

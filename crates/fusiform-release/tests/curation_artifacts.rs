@@ -324,7 +324,7 @@ fn refuses_rejected_plan_price_row() {
 
 fn plan_with_model_speed_tier() -> Value {
     json!({"cells": [{
-        "provider_id": "p", "tier": "pro", "boundary_at_ms": 1000,
+        "provider_id": "p", "tier": "pro", "name": "Pro", "boundary_at_ms": 1000,
         "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
         "source_ref": "https://example.test/prices", "established_by": "fixture",
         "established_at_ms": 1000, "review_by_ms": 2000,
@@ -452,10 +452,15 @@ fn plan_model_speed_tiers_remain_optional_for_production_chain_documents() {
                 .all(|cell| cell.get("model_service_tiers").is_none())
         );
         let docs = std::collections::BTreeMap::from([("plan-prices".into(), document.clone())]);
-        validate_received(&docs)
+        let received = validate_received(&docs)
             .unwrap_or_else(|e| panic!("production release {first_release}: {e}"));
-        validate_published(&docs, &Upstream::default())
-            .unwrap_or_else(|e| panic!("production release {first_release}: {e}"));
+        assert_eq!(received.documents, docs);
+        assert!(received.skips.report(first_release).is_none());
+        assert!(
+            validate_published(&docs, &Upstream::default())
+                .unwrap_err()
+                .contains("a priced cell requires name")
+        );
     }
 }
 

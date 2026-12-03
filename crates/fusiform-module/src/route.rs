@@ -2931,7 +2931,6 @@ thread_local! {
 }
 
 /// Serve the curated subscription prices.
-///
 fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResponse, RouteError> {
     let request: PlanPricesRequest = serde_json::from_slice(args)
         .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?;
@@ -2964,6 +2963,16 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         }
     }
 
+    let provider_names = rows
+        .iter()
+        .map(|(row, _)| row.provider_id.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|id| {
+            read_provider_name(store, SourceId::ModelsDev, id, Some(Timestamp(now)))
+                .map(|name| (id.to_owned(), name))
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
     let mut service_tier_models = Vec::new();
     Ok(PlanPricesResponse {
         prices: rows
@@ -2987,6 +2996,8 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
                     quota_value: parse_plan_meta(quota)?,
                     service_tiers,
                     concurrency: parse_plan_meta(caps)?,
+                    provider_name: provider_names.get(&r.provider_id).cloned().flatten(),
+                    name: r.name,
                     provider_id: r.provider_id,
                     tier: r.tier,
                     price: match (r.minor_units, r.exponent, r.currency, r.period) {

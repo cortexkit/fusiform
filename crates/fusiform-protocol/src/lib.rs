@@ -153,13 +153,19 @@ pub struct PlanPricesRequest {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanPriceWire {
     pub provider_id: String,
-    /// The provider's own tier string, unnormalised.
+    /// The catalog's provider name, omitted when none is recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_name: Option<String>,
+    /// The exact key for the provider's tier, independent of its display name.
     ///
     /// Never canonicalised, because the same string names plans an order of
     /// magnitude apart across vendors. Match it EXACTLY: a renamed tier may be
     /// a repriced plan, so falling back to a similar string would inherit a
     /// price that may no longer apply.
     pub tier: String,
+    /// The vendor's plan name for this era, omitted when not curated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Absent when `refusal_reason` is set, and the two are exclusive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<PlanAmount>,

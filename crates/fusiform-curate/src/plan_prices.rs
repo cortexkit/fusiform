@@ -5,6 +5,8 @@
 pub struct PlanPrice {
     pub provider_id: String,
     pub tier: String,
+    /// The vendor's current display name, independent of the tier key.
+    pub name: Option<String>,
     /// `None` means the tier was observed and no price is published for it at
     /// `source_ref`. That is a claim rather than a gap, which is why
     /// `refusal_reason` is required alongside it.
@@ -93,6 +95,24 @@ pub struct Amount {
 /// rows separately lets the embedded catalog keep serving usable prices and
 /// report defects with their source positions.
 pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
+    load(doc, true)
+}
+
+/// Signed documents can predate plan names; a name they do carry must be valid.
+pub fn load_stored_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
+    load(doc, false)
+}
+
+// OpenAI has not published a crosswalk from these keys to its current plan names.
+const PRICED_KEYS_WITHOUT_A_SOURCED_NAME: &[(&str, &str)] = &[
+    ("openai", "pro_100"),
+    ("openai", "pro_200"),
+    ("openai", "pro_500"),
+];
+
+const MAX_NAME_CHARS: usize = 128;
+
+fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
     let mut rows = Vec::new();
     let mut rejects = Vec::new();
 
@@ -186,6 +206,32 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
             })
         };
 
+        let name = match cell.get("name") {
+            Some(value) => match value.as_str() {
+                Some(name)
+                    if !name.is_empty()
+                        && name.trim() == name
+                        && name.chars().count() <= MAX_NAME_CHARS =>
+                {
+                    Some(name.to_owned())
+                }
+                _ => {
+                    rejects.push(at(&format!(
+                        "name must be a non-empty, trimmed string of at most {MAX_NAME_CHARS} characters"
+                    )));
+                    continue;
+                }
+            },
+            None if require_names
+                && price.is_some()
+                && !PRICED_KEYS_WITHOUT_A_SOURCED_NAME.contains(&(provider_id, tier)) =>
+            {
+                rejects.push(at("a priced cell requires name"));
+                continue;
+            }
+            None => None,
+        };
+
         // The same cell twice is a contradiction in an AUTHORED artifact, and
         // it is refused here rather than by a unique index in the store.
         //
@@ -260,6 +306,7 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
         rows.push(PlanPrice {
             provider_id: provider_id.to_string(),
             tier: tier.to_string(),
+            name,
             price,
             quota_value,
             service_tiers,
@@ -515,3 +562,60 @@ fn parse_concurrency(
     Ok(value)
 }
 use fusiform_protocol::{QuotaDecimal, ServiceTier, ServiceTierModelWire};
+
+#[cfg(test)]
+mod tests {
+    use super::{load_reporting_rejects, load_stored_reporting_rejects};
+    use serde_json::{json, Value};
+
+    fn priced_document(provider: &str, tier: &str) -> Value {
+        json!({"cells": [{
+            "provider_id": provider, "tier": tier,
+            "price": {"minor_units": 100, "exponent": 2, "currency": "USD", "period": "month"},
+            "boundary_at_ms": 1, "established_at_ms": 1, "review_by_ms": 2,
+            "established_by": "test", "source_ref": "https://example.test/plan",
+        }]})
+    }
+
+    #[test]
+    fn plan_price_names_are_required_on_priced_cells() {
+        for (provider, tier) in [
+            ("anthropic", "pro_100"),
+            ("openai", "plus"),
+            ("openai", "pro"),
+        ] {
+            let doc = priced_document(provider, tier).to_string();
+            let (rows, rejects) = load_reporting_rejects(&doc);
+            assert!(rows.is_empty());
+            assert_eq!(rejects, ["cell 0: a priced cell requires name"]);
+            let (stored, rejects) = load_stored_reporting_rejects(&doc);
+            assert!(rejects.is_empty());
+            assert_eq!(stored.len(), 1);
+            assert_eq!(stored[0].name, None);
+        }
+    }
+
+    #[test]
+    fn plan_price_names_are_validated_even_in_previously_signed_documents() {
+        let mut doc = priced_document("openai", "pro_100");
+        for invalid in [
+            Value::Null,
+            json!(""),
+            json!(" Pro"),
+            json!("Pro "),
+            json!("é".repeat(129)),
+        ] {
+            doc["cells"][0]["name"] = invalid;
+            let text = doc.to_string();
+            for load in [load_reporting_rejects, load_stored_reporting_rejects] {
+                let (rows, rejects) = load(&text);
+                assert!(rows.is_empty());
+                assert_eq!(rejects, ["cell 0: name must be a non-empty, trimmed string of at most 128 characters"]);
+            }
+        }
+        doc["cells"][0]["name"] = json!("Pro Max");
+        let (rows, rejects) = load_stored_reporting_rejects(&doc.to_string());
+        assert!(rejects.is_empty());
+        assert_eq!(rows[0].name.as_deref(), Some("Pro Max"));
+    }
+}

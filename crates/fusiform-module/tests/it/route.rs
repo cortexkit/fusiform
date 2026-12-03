@@ -2676,13 +2676,13 @@ fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
         "established_at_ms":1, "review_by_ms":5_184_000_001i64
     });
     let mut doc = serde_json::json!({"cells":[{
-        "provider_id":"acme", "tier":"pro",
+        "provider_id":"acme", "tier":"pro", "name":"Pro",
         "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
         "concurrency":cap,
         "boundary_at_ms":1, "established_by":"reader", "established_at_ms":2,
         "review_by_ms":9_000_000_000_000i64, "source_ref":"price page"
     }, {
-        "provider_id":"acme", "tier":"other",
+        "provider_id":"acme", "tier":"other", "name":"Other",
         "price":{"minor_units":1000,"exponent":2,"currency":"USD","period":"month"},
         "boundary_at_ms":1, "established_by":"reader", "established_at_ms":2,
         "review_by_ms":9_000_000_000_000i64, "source_ref":"price page"
@@ -2711,6 +2711,7 @@ fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
     };
     let served = serve();
     assert_eq!(served.len(), 2);
+    assert!(served.iter().all(|row| row.get("provider_name").is_none()));
     assert_eq!(
         served.iter().find(|r| r["tier"] == "pro").unwrap()["concurrency"],
         cap
@@ -2987,6 +2988,7 @@ fn plan_prices_serves_rows_with_their_provenance() {
             fusiform_store::NewPlanPrice {
                 provider_id: "anthropic".to_string(),
                 tier: "max_20x".to_string(),
+                name: None,
                 minor_units: Some(20000),
                 exponent: Some(2),
                 currency: Some("USD".to_string()),
@@ -3001,6 +3003,7 @@ fn plan_prices_serves_rows_with_their_provenance() {
             fusiform_store::NewPlanPrice {
                 provider_id: "openai".to_string(),
                 tier: "pro".to_string(),
+                name: None,
                 minor_units: None,
                 exponent: None,
                 currency: None,
@@ -3099,6 +3102,69 @@ fn plan_prices_serves_rows_with_their_provenance() {
     };
     assert_eq!(r.prices.len(), 1, "the filter must actually narrow");
     assert_eq!(r.prices[0].provider_id, "anthropic");
+}
+
+#[test]
+fn plan_prices_use_snapshot_capture_for_undated_names() {
+    let f = fixture();
+    let capture = fusiform_module::seed::meta().unwrap().fetched_at_ms;
+    let read = |at_ms| {
+        let call = serde_json::json!({"name":"plan.prices", "arguments":{
+            "provider_id":"anthropic", "at_ms":at_ms
+        }});
+        let ToolResponse::PlanPrices(reply) =
+            serve_tool_call(&f.store, &serde_json::to_vec(&call).unwrap()).unwrap()
+        else {
+            panic!("wrong response arm");
+        };
+        reply
+            .prices
+            .into_iter()
+            .find(|row| row.tier == "max_20x")
+            .unwrap()
+    };
+    let before = read(capture - 1);
+    let at = read(capture);
+    assert_eq!(before.name, None);
+    assert_eq!(at.name.as_deref(), Some("Ultra"));
+    assert_eq!(at.price, before.price);
+    assert_eq!(at.boundary_at_ms, before.boundary_at_ms);
+}
+
+#[test]
+fn plan_price_names_use_the_catalog_provider_name() {
+    let mut document: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
+    document["anthropic"]["name"] = "A different catalog name".into();
+    let f = fixture_from(&serde_json::to_vec(&document).unwrap());
+    let rows = fusiform_module::plan_prices::rows();
+    f.store
+        .append_plan_prices(&fusiform_module::plan_prices::store_rows(rows))
+        .unwrap();
+
+    let ToolResponse::PlanPrices(reply) = serve_tool_call(
+        &f.store,
+        br#"{"name":"plan.prices","arguments":{"provider_id":"anthropic","at_ms":4000000000000}}"#,
+    )
+    .unwrap() else {
+        panic!("wrong response arm");
+    };
+    assert_eq!(reply.prices.len(), 3);
+    let catalog = get(
+        &f,
+        r#"{"provider_id":"anthropic","model_id":"claude-sonnet-4-5","at_ms":4000000000000}"#,
+    );
+    let catalog = serde_json::to_value(catalog).unwrap();
+    let provider = &catalog["models"]["anthropic/claude-sonnet-4-5"]["provider.name"];
+    assert_eq!(provider, "A different catalog name");
+    for row in reply.prices {
+        assert_eq!(
+            &serde_json::to_value(&row).unwrap()["provider_name"],
+            provider
+        );
+        if row.tier == "max_20x" {
+            assert_eq!(row.name.as_deref(), Some("Ultra"));
+        }
+    }
 }
 
 /// A provider nobody has curated is REFUSED, not answered with an empty list.

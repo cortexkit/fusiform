@@ -471,22 +471,54 @@ fn plan_price_claims(doc: Option<&Value>) -> Result<Plans, String> {
     let Some(doc) = doc else { return Ok(plans) };
     let prices = accepted(
         "plan-prices",
-        crate::plan_prices::load_reporting_rejects(&doc.to_string()),
+        fusiform_curate::plan_prices::load_stored_reporting_rejects(&doc.to_string()),
     )?;
     for (plan, row) in prices.iter().zip(crate::plan_prices::store_rows(&prices)) {
         let key = (row.provider_id.clone(), row.tier.clone());
-        let value = json!({"provider_id":row.provider_id,"tier":row.tier,"minor_units":row.minor_units,"exponent":row.exponent,
+        let mut value = json!({"provider_id":row.provider_id,"tier":row.tier,"minor_units":row.minor_units,"exponent":row.exponent,
             "currency":row.currency,"period":row.period,"boundary_kind":"asserted","boundary_at_ms":row.boundary_at_ms,"established_by":row.established_by,
             "established_at_ms":row.established_at_ms,"review_by_ms":row.review_by_ms,"source_ref":row.source_ref,"refusal_reason":row.refusal_reason,
             "quota_value_json":plan.quota_value.as_ref().map(|v| json!(v).to_string()),
             "service_tiers_json":crate::plan_prices::service_tiers_json(plan),
             "concurrency_json":plan.concurrency.as_ref().map(|v| json!(v).to_string())});
+        if let Some(name) = row.name {
+            value["name"] = json!(name);
+        }
         plans
             .entry(key)
             .or_default()
             .insert(row.boundary_at_ms, value);
     }
     Ok(plans)
+}
+
+pub(super) fn snapshot_plan_price_rows(
+    out: &mut ImportedTables,
+    document: &Value,
+    capture: i64,
+) -> Result<(), String> {
+    let rows = out.entry("plan_price_era".into()).or_default();
+    for claims in plan_price_claims(Some(document))?.into_values() {
+        // The built-in snapshot has no rename history. Keep older prices but
+        // introduce the name at capture, without advancing any future price era.
+        let current = claims
+            .range(..=capture)
+            .next_back()
+            .filter(|(at, row)| **at < capture && row.get("name").is_some())
+            .map(|(_, row)| row.clone());
+        for (at, row) in claims {
+            let mut row = row.as_object().unwrap().clone();
+            if at < capture {
+                row.remove("name");
+            }
+            rows.push(row);
+        }
+        if let Some(mut row) = current {
+            row["boundary_at_ms"] = json!(capture);
+            rows.push(row.as_object().unwrap().clone());
+        }
+    }
+    Ok(())
 }
 
 fn plan_price_changes(
@@ -591,6 +623,9 @@ fn tombstone(table: &str, previous: &Value) -> Value {
         row[column] = Value::Null;
     }
     if table == "plan_price_era" {
+        row.as_object_mut()
+            .expect("plan row is an object")
+            .remove("name");
         row["refusal_reason"] = json!(fusiform_store::UNCURATED);
     }
     if matches!(table, "fact_override_era" | "curated_model_era") {
@@ -1541,6 +1576,80 @@ mod tests {
     }
 
     #[test]
+    fn plan_names_follow_dated_price_eras() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_string_lossy().into_owned(),
+            },
+        })
+        .unwrap();
+        let base = ImportedTables::new();
+        let mut previous = None;
+        for (index, name) in [None, Some("Original label"), Some("Renamed"), None]
+            .into_iter()
+            .enumerate()
+        {
+            let release = index as u64 + 1;
+            let at = 3000 + release as i64;
+            let mut cell = json!({"provider_id":"provider","tier":"pro", "boundary_at_ms":1000,
+                "established_by":"operator", "source_ref":"https://example.test/prices",
+                "established_at_ms":1000, "review_by_ms":6000,
+                "price":{"currency":"USD","exponent":2,"period":"month","minor_units":200}});
+            if let Some(name) = name {
+                cell["name"] = json!(name);
+            }
+            let docs = if release < 4 {
+                Documents::from([("plan-prices".into(), json!({"cells":[cell]}))])
+            } else {
+                Documents::new()
+            };
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, previous.as_ref(), &docs, at).unwrap();
+            assert_eq!(rows["plan_price_era"].len(), 1);
+            store
+                .apply_store_releases(
+                    (release == 1).then_some(&base),
+                    &[ReleaseArrival {
+                        published_at_ms: at,
+                        release: StoreRelease {
+                            release,
+                            state_hash: format!("{release:064x}"),
+                            curation_hash: format!("{release:064x}"),
+                            applied_at_ms: at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+            assert_eq!(store.catalog_version().unwrap(), at);
+            assert_eq!(store.rates_version(), 3000 + release);
+            previous = Some(docs);
+        }
+
+        for (at, expected) in [
+            (3001, None),
+            (3002, Some("Original label")),
+            (3003, Some("Renamed")),
+        ] {
+            let rows = store.plan_prices_at(at, Some("provider")).unwrap();
+            assert_eq!(rows[0].name.as_deref(), expected);
+            assert_eq!(rows[0].minor_units, Some(200));
+            assert_eq!(rows[0].boundary_at_ms, 1000, "a rename is not a reprice");
+        }
+        let withdrawn = store.plan_prices_at(3004, Some("provider")).unwrap();
+        assert_eq!(
+            withdrawn[0].refusal_reason.as_deref(),
+            Some(fusiform_store::UNCURATED)
+        );
+        assert_eq!(withdrawn[0].name, None);
+    }
+
+    #[test]
     fn plan_backfills_and_document_withdrawals_keep_effective_history() {
         let dir = tempfile::tempdir().unwrap();
         let store = CatalogStore::open_for_store(&StorageDescriptor {
@@ -1553,7 +1662,7 @@ mod tests {
         })
         .unwrap();
         let cell = |boundary, amount| {
-            json!({"provider_id":"provider","tier":"pro", "boundary_at_ms":boundary,
+            json!({"provider_id":"provider","tier":"pro","name":"Pro", "boundary_at_ms":boundary,
                 "established_by":"operator", "source_ref":"https://example.test/prices",
                 "established_at_ms":3000, "review_by_ms":6000,
                 "price":{"currency":"USD","exponent":2,"period":"month","minor_units":amount}})
@@ -1669,7 +1778,7 @@ mod tests {
         let cells: Vec<_> = prices
             .iter()
             .map(|(boundary, amount)| {
-                json!({"provider_id":"provider","tier":"pro", "boundary_at_ms":boundary,
+                json!({"provider_id":"provider","tier":"pro","name":"Pro", "boundary_at_ms":boundary,
                 "established_by":"operator", "source_ref":"https://example.test/prices",
                 "established_at_ms":3000, "review_by_ms":6000,
                 "price":{"currency":"USD","exponent":2,"period":"month","minor_units":amount}})

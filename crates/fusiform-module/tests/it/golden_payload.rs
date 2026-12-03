@@ -2018,6 +2018,7 @@ fn render_plan_quota_pools() -> serde_json::Map<String, serde_json::Value> {
     })
     .unwrap();
     let rows = ["google", "openai"].map(|provider_id| fusiform_store::NewPlanPrice {
+        name: None,
         provider_id: provider_id.into(),
         tier: "fixture".into(),
         minor_units: Some(2000),
