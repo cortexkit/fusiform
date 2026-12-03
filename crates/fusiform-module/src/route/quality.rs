@@ -220,27 +220,19 @@ pub(super) fn grades(
     if request.model.is_some() && request.prefix.is_some() {
         return Err(RouteError::bad_request("model and prefix are exclusive"));
     }
-    let read = || grade_rows(store, request.model.as_deref());
+    let read = || grade_rows(store, request.model.as_deref(), request.prefix.as_deref());
     let rows = store
         .with_read_snapshot(read)
         .map_err(|e| store_error(&e))??;
     Ok(QualityGradesResponse {
-        grades: rows
-            .into_iter()
-            .filter(|row| {
-                request
-                    .prefix
-                    .as_ref()
-                    .is_none_or(|prefix| row.model.starts_with(prefix))
-            })
-            .map(wire)
-            .collect(),
+        grades: rows.into_iter().map(wire).collect(),
     })
 }
 
 fn grade_rows(
     store: &CatalogStore,
     model: Option<&str>,
+    prefix: Option<&str>,
 ) -> Result<Vec<QualityGradeEra>, RouteError> {
     if let Some(model) = model {
         let mut history = store
@@ -264,8 +256,12 @@ fn grade_rows(
         return Ok(history);
     }
 
-    let published = store.quality_grades().map_err(|e| store_error(&e))?;
-    let local = store.local_quality_grades().map_err(|e| store_error(&e))?;
+    let published = store
+        .quality_grades_with_prefix(prefix)
+        .map_err(|e| store_error(&e))?;
+    let local = store
+        .local_quality_grades_with_prefix(prefix)
+        .map_err(|e| store_error(&e))?;
     let by_key: std::collections::BTreeMap<_, _> = published
         .into_iter()
         .chain(local)

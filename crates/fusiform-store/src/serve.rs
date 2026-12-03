@@ -325,7 +325,83 @@ pub const UNCERTAIN_FACTS_SQL: &str =
 /// observed changed)`.
 pub type UncertaintyByFact = BTreeMap<(String, String, FactKey), (Timestamp, Timestamp)>;
 
+#[derive(Clone, Copy)]
+pub struct CatalogAggregates {
+    pub catalog_version: i64,
+    pub era_count: i64,
+    pub newest_era_boundary: Option<Timestamp>,
+    pub model_count: usize,
+    pub models_priced: usize,
+    pub failure_history: (i64, Option<Timestamp>, Option<fusiform_core::FailureClass>),
+}
+
+#[derive(PartialEq, Eq)]
+struct AggregateKey {
+    source: SourceId,
+    catalog_version: i64,
+    observation_id: i64,
+    era_id: i64,
+}
+
+pub(crate) struct CachedCatalogAggregates {
+    key: AggregateKey,
+    summary: CatalogAggregates,
+    stable_after: Option<i64>,
+}
+
 impl CatalogStore {
+    /// Source-wide counts shared by status and persisted health adoption.
+    pub fn catalog_aggregates(&self, source: SourceId) -> Result<CatalogAggregates, CatalogError> {
+        self.with_read_snapshot(|| {
+            let key = AggregateKey {
+                source,
+                catalog_version: self.catalog_version()?,
+                // A failed poll can change the summary without a catalog change.
+                observation_id: self.latest_observation_id()?,
+                // Seed and other bare era writes need not advance the version.
+                era_id: self.latest_era_id()?,
+            };
+            let mut slot = self.aggregates.lock().unwrap_or_else(|e| e.into_inner());
+            let at = now_ms();
+            if let Some(cached) = slot.as_ref().filter(|cached| {
+                cached.key == key && cached.stable_after.is_none_or(|bound| at > bound)
+            }) {
+                return Ok(cached.summary);
+            }
+            let (era_count, newest, corrected_until): (i64, Option<i64>, Option<i64>) = self
+                .raw_conn(|conn| {
+                    conn.query_row(
+                        "SELECT COUNT(*), MAX(boundary_at_ms), \
+                         (SELECT MAX(affected_until_ms) FROM era \
+                          WHERE source = ?1 AND boundary_kind = 'corrected') \
+                         FROM era WHERE source = ?1",
+                        [source.as_str()],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                })?;
+            let (model_count, models_priced) = self.catalog_counts(source, Some(Timestamp(at)))?;
+            let summary = CatalogAggregates {
+                catalog_version: key.catalog_version,
+                era_count,
+                newest_era_boundary: newest.map(Timestamp),
+                model_count,
+                models_priced,
+                failure_history: self.failure_history(source)?,
+            };
+            // The clock alone can cross an asserted era or a correction window.
+            // Do not cache a count taken before all stored boundaries are past.
+            let stable_after = newest.max(corrected_until);
+            if stable_after.is_none_or(|bound| at > bound) {
+                *slot = Some(CachedCatalogAggregates {
+                    key,
+                    summary,
+                    stable_after,
+                });
+            }
+            Ok(summary)
+        })?
+    }
+
     /// Provider identities only, including providers with disclosure-only rows.
     pub fn catalog_providers(&self, source: SourceId) -> Result<Vec<String>, CatalogError> {
         self.raw_conn(|conn| {
@@ -335,6 +411,42 @@ impl CatalogStore {
             let rows = stmt.query_map(params![source.as_str()], |r| r.get(0))?;
             rows.collect()
         })
+    }
+
+    /// Provider identities and their newest boundaries, or just those changed
+    /// since an earlier snapshot of the append-only upstream history.
+    pub fn page_provider_boundaries(
+        &self,
+        source: SourceId,
+        after_era_id: Option<i64>,
+    ) -> Result<BTreeMap<String, i64>, CatalogError> {
+        self.raw_conn(|conn| {
+            let source = source.as_str();
+            let (sql, args): (_, &[&dyn rusqlite::ToSql]) = match &after_era_id {
+                Some(id) => (
+                    // Seek by rowid instead of walking the entire source index.
+                    "SELECT provider_id, MAX(boundary_at_ms) FROM era NOT INDEXED \
+                     WHERE source = ?1 AND id > ?2 GROUP BY provider_id",
+                    &[&source, id],
+                ),
+                None => (
+                    "SELECT provider_id, MAX(boundary_at_ms) FROM era \
+                     WHERE source = ?1 GROUP BY provider_id",
+                    &[&source],
+                ),
+            };
+            let mut stmt = conn.prepare_cached(sql)?;
+            let rows = stmt.query_map(args, |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+    }
+
+    pub fn newest_correction_end(&self, source: SourceId) -> Result<Option<i64>, CatalogError> {
+        self.raw_conn(|conn| conn.query_row(
+            "SELECT MAX(affected_until_ms) FROM era WHERE source = ?1 AND boundary_kind = 'corrected'",
+            [source.as_str()],
+            |r| r.get(0),
+        ))
     }
 
     /// Present and priced model totals, with the same withholding as a snapshot.

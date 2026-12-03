@@ -47,7 +47,7 @@ mod local_overrides;
 mod page_plan;
 mod quality;
 mod quality_efforts;
-use page_plan::{serve_planned_page, PageRender, ProviderRange};
+use page_plan::{serve_planned_page, PageRender, ProviderRange, PAGE_PLANS};
 
 #[cfg(test)]
 #[path = "route/canonical_link_tests.rs"]
@@ -507,17 +507,23 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
             .map_err(|e| RouteError::bad_request(format!("request did not parse: {e}")))?
     };
     let source = parse_source(request.source.as_deref())?;
+    let rates_version = store.rates_version();
+    store
+        .with_read_snapshot(|| status_snapshot(store, source, request, rates_version))
+        .map_err(|e| store_error(&e))?
+}
 
+fn status_snapshot(
+    store: &CatalogStore,
+    source: SourceId,
+    request: StatusRequest,
+    rates_version: u64,
+) -> Result<StatusResponse, RouteError> {
     let polls = store
         .recent_observations(source, request.polls.unwrap_or(10))
         .map_err(|e| store_error(&e))?;
-    let era_count = store.era_count(source).map_err(|e| store_error(&e))?;
-    let rates_version = store.rates_version();
-    let catalog_version = store.catalog_version().map_err(|e| store_error(&e))?;
-
-    // Count visible existence and rate facts without materializing their values.
-    let (model_count, models_priced) = store
-        .catalog_counts(source, None)
+    let summary = store
+        .catalog_aggregates(source)
         .map_err(|e| store_error(&e))?;
 
     // Failed polls across the whole history, not just the poll window.
@@ -529,8 +535,7 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
     // The DISTANCE is derived per response rather than described in a comment,
     // because it moves with every poll. This comment used to say "about forty
     // polls back"; by 2026-08-17 the real answer was 196.
-    let (failures_ever, last_failure_at, last_failure_class) =
-        store.failure_history(source).map_err(|e| store_error(&e))?;
+    let (failures_ever, last_failure_at, last_failure_class) = summary.failure_history;
     let failures = last_failure_at.map(|at| fusiform_protocol::FailureHistoryWire {
         ever: failures_ever,
         last_at_ms: at.0,
@@ -550,7 +555,7 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
         bus_published_version: None,
         bus_publish_failures: 0,
         bus_last_error: None,
-        catalog_version,
+        catalog_version: summary.catalog_version,
         rates_version,
         failures,
         // Read from the contract table rather than collected from the snapshot.
@@ -564,15 +569,15 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
             .iter()
             .map(|f| f.key.to_string())
             .collect(),
-        model_count,
-        models_priced: Some(models_priced),
+        model_count: summary.model_count,
+        models_priced: Some(summary.models_priced),
         // The same read `refuse_before_the_record` uses, so the bound a
         // consumer is told and the bound it is refused at are one value.
         history_begins_at_ms: store
             .record_begins_at(source)
             .map_err(|e| store_error(&e))?
             .map(|t| t.0),
-        era_count,
+        era_count: summary.era_count,
         recent_polls: polls
             .into_iter()
             .map(|p| StatusPoll {
@@ -760,6 +765,16 @@ struct WholeCatalogKey {
 }
 
 impl WholeCatalogKey {
+    fn same_page_shape(&self, other: &Self) -> bool {
+        self.store_instance == other.store_instance
+            && self.source == other.source
+            && self.at_ms == other.at_ms
+            && self.fact_prefixes == other.fact_prefixes
+            && self.include_retired == other.include_retired
+            && self.frame_limit == other.frame_limit
+            && self.timestamp_width == other.timestamp_width
+    }
+
     fn new(
         store: &CatalogStore,
         request: &CatalogGetRequest,
@@ -937,12 +952,12 @@ fn serve_catalog_get_snapshot(
 
     if request.paged && page.is_none() {
         return serve_planned_page(
+            &PAGE_PLANS,
             store,
             request,
             source,
             cursor.as_ref(),
-            page_budget,
-            frame_limit,
+            (page_budget, frame_limit),
             oversized,
         );
     }
@@ -1774,6 +1789,7 @@ const DISCLOSURE_HEADERS: [&str; 12] = [
 const PAGE_COLLECTIONS: usize = DISCLOSURE_HEADERS.len() + 1;
 const OVERRIDES_INDEX: usize = PAGE_COLLECTIONS - 1;
 
+#[derive(Clone)]
 struct ProviderContribution {
     bytes: usize,
     present: [bool; PAGE_COLLECTIONS],

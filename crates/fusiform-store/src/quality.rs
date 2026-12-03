@@ -1,6 +1,53 @@
 //! Operator quality judgments have their own append-only history, not upstream eras.
 
 use crate::{CatalogError, CatalogStore};
+use rusqlite::{Connection, ToSql};
+
+fn prefix_end(prefix: &str) -> Option<String> {
+    // UTF-8 byte order is scalar order. Advance the last scalar that can
+    // grow and discard its suffix, skipping the surrogate gap.
+    prefix.char_indices().rev().find_map(|(i, c)| {
+        let next = if c == '\u{d7ff}' {
+            '\u{e000}'
+        } else {
+            char::from_u32(u32::from(c) + 1)?
+        };
+        let mut end = prefix[..i].to_owned();
+        end.push(next);
+        Some(end)
+    })
+}
+
+pub(crate) fn current_grades(
+    conn: &Connection,
+    prefix: Option<&str>,
+    local: bool,
+) -> rusqlite::Result<Vec<QualityGradeEra>> {
+    let table = if local {
+        "override_grade_era"
+    } else {
+        "quality_grade_era"
+    };
+    let mut sql = format!(
+        "SELECT id, model, elo, eq, graded_by, reason, recorded_at_ms, grade, kind, graded_effort \
+         FROM {table} q WHERE withdrawn = 0 \
+         AND id = (SELECT MAX(id) FROM {table} WHERE model = q.model AND kind IS q.kind)"
+    );
+    let end = prefix.and_then(prefix_end);
+    let mut args: Vec<&dyn ToSql> = Vec::new();
+    if let Some(prefix) = prefix.as_ref().filter(|s| !s.is_empty()) {
+        sql.push_str(" AND q.model >= ?1 COLLATE BINARY");
+        args.push(prefix);
+        if let Some(end) = &end {
+            sql.push_str(" AND q.model < ?2 COLLATE BINARY");
+            args.push(end);
+        }
+    }
+    sql.push_str(" ORDER BY model, kind");
+    conn.prepare(&sql)?
+        .query_map(args.as_slice(), decode)?
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
@@ -147,16 +194,15 @@ impl CatalogStore {
 
     /// Current, non-withdrawn grades, read through the pool without a writer lease.
     pub fn quality_grades(&self) -> Result<Vec<QualityGradeEra>, CatalogError> {
-        self.raw_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, model, elo, eq, graded_by, reason, recorded_at_ms, grade, kind, graded_effort \
-                 FROM quality_grade_era q WHERE withdrawn = 0 \
-                 AND id = (SELECT MAX(id) FROM quality_grade_era WHERE model = q.model AND kind IS q.kind) \
-                 ORDER BY model, kind",
-            )?;
-            let rows = stmt.query_map([], decode)?.collect();
-            rows
-        })
+        self.quality_grades_with_prefix(None)
+    }
+
+    /// Current published grades restricted to an exact, case-sensitive model prefix.
+    pub fn quality_grades_with_prefix(
+        &self,
+        prefix: Option<&str>,
+    ) -> Result<Vec<QualityGradeEra>, CatalogError> {
+        self.raw_conn(|conn| current_grades(conn, prefix, false))
     }
 
     /// A model's full history, including withdrawals, in insertion order.

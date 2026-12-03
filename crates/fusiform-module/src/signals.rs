@@ -495,7 +495,13 @@ impl Signals {
                 }
             }
         }
-        match store.catalog_counts(source, None) {
+        // A failed summary read must not stop adoption of the metrics that can
+        // still be read independently.
+        let summary = store.catalog_aggregates(source).ok();
+        match summary.map_or_else(
+            || store.catalog_counts(source, None),
+            |s| Ok((s.model_count, s.models_priced)),
+        ) {
             Ok((models, priced)) => {
                 self.set_model_counts(models, priced);
             }
@@ -540,7 +546,10 @@ impl Signals {
         // of the same shape, one adopted across a restart and one not, so
         // production reported `last_write_age_ms: null` — never written —
         // beside a store holding 68,000 eras.
-        match store.newest_era_boundary(source) {
+        match summary.map_or_else(
+            || store.newest_era_boundary(source),
+            |s| Ok(s.newest_era_boundary),
+        ) {
             Ok(Some(at)) => self.adopt_last_write(at.0),
             // No eras at all, so null is then the true answer.
             Ok(None) => {}
@@ -574,7 +583,7 @@ impl Signals {
         // instrument rather than an experiment: AN INSTRUMENT THAT ONLY READS
         // DURING THE EVENT IS ONLY AS GOOD AS THE ODDS SOMEONE IS LOOKING AT
         // THE RIGHT MOMENT.
-        match store.failure_history(source) {
+        match summary.map_or_else(|| store.failure_history(source), |s| Ok(s.failure_history)) {
             Ok((count, at, class)) => {
                 // The class of the last failure, even after the streak cleared.
                 //

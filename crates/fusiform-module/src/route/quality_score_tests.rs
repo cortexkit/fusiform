@@ -923,6 +923,66 @@ fn store_mode_marks_list_and_history_follow_local_decommission() {
 }
 
 #[test]
+fn quality_grade_prefix_is_binary_in_both_inputs() {
+    let (store, dir) = fixture_in_mode(false, true);
+    let db = rusqlite::Connection::open(dir.path().join("quality.db")).unwrap();
+    let insert = |table: &str, model: &str, elo: &str| {
+        db.execute(
+            &format!("INSERT INTO {table} (model, elo, eq, withdrawn, graded_by, reason, recorded_at_ms) \
+                      VALUES (?1, ?2, '42', 0, 'operator', 'fixture', 1000)"),
+            [model, elo],
+        ).unwrap();
+    };
+    let tables = [
+        ("quality_grade_era", "published"),
+        ("override_grade_era", "local"),
+    ];
+    let stems = [
+        "Case/%_[",
+        "case/%_[",
+        "Case/xx[",
+        "nul\0x",
+        "nul\0y",
+        "\u{d7ff}",
+        "\u{e000}",
+        "\u{10ffff}",
+    ];
+    let mut keys = Vec::new();
+    for (table, suffix) in tables {
+        for stem in stems {
+            let key = format!("{stem}/{suffix}");
+            insert(table, &key, "21");
+            keys.push(key);
+        }
+    }
+    keys.sort();
+    let read = |prefix| {
+        let body = serde_json::to_vec(&json!({"prefix":prefix})).unwrap();
+        super::quality::grades(&store, &body)
+            .unwrap()
+            .grades
+            .into_iter()
+            .map(|row| row.model)
+            .collect::<Vec<_>>()
+    };
+    for prefix in ["", "Case/%_[", "nul\0x", "\u{d7ff}", "\u{10ffff}"] {
+        assert_eq!(
+            read(prefix),
+            keys.iter()
+                .filter(|key| key.starts_with(prefix))
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+    }
+
+    // The SQL restriction must run before either table's rows are decoded.
+    for (table, _) in tables {
+        insert(table, "unrelated/bad-number", "not a number");
+    }
+    assert_eq!(read("Case/%_["), ["Case/%_[/local", "Case/%_[/published"]);
+}
+
+#[test]
 fn store_mode_grade_refresh_and_history_follow_local_writes() {
     let (store, dir) = fixture_in_mode(false, true);
     let db = rusqlite::Connection::open(dir.path().join("quality.db")).unwrap();
