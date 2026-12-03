@@ -2,6 +2,7 @@
 
 mod current;
 mod history_day;
+mod retained;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -17,16 +18,17 @@ use std::{
 use fusiform_protocol::CurationSkippedWire;
 use fusiform_release::{
     history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash, Head,
-    HeadBody, HistoryFile, ReceivedCuration, ReleaseEnvelope, Upstream,
+    HeadBody, HistoryFile, ReleaseEnvelope,
 };
 use fusiform_store::{CatalogStore, CurationRebuild, CurationSkip, ReleaseArrival, StoreRelease};
 use reqwest::{StatusCode, Url};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{settings::ReleaseKeys, signals::Signals};
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;
+use retained::{Current, Retained};
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
 
 /// Run the same signature checks and state transitions as the daemon poller.
@@ -81,7 +83,7 @@ type Progress = Arc<dyn Fn() + Send + Sync>;
 struct Replay {
     cursor: Option<StoreRelease>,
     rebuild_from: Option<u64>,
-    current: Verified,
+    current: Current,
     last_observation: i64,
     arrivals: BufWriter<File>,
     rules: ReaderRules,
@@ -92,12 +94,13 @@ struct Replay {
 impl Replay {
     fn new(
         cursor: Option<StoreRelease>,
-        current: Verified,
+        current: Current,
         last_observation: i64,
         rules: ReaderRules,
         rebuild_from: Option<u64>,
     ) -> Result<Self, ReplayError> {
-        Self::check_cursor(cursor.as_ref(), &current).map_err(ReplayError::Verification)?;
+        Self::check_cursor(cursor.as_ref(), current.envelope())
+            .map_err(ReplayError::Verification)?;
         let mut replay = Self {
             cursor,
             rebuild_from,
@@ -115,7 +118,7 @@ impl Replay {
             let first = translate::arrival(
                 None,
                 None,
-                &replay.current,
+                replay.current.arrival_state(),
                 &[],
                 true,
                 &mut replay.last_observation,
@@ -126,8 +129,10 @@ impl Replay {
         Ok(replay)
     }
 
-    fn check_cursor(cursor: Option<&StoreRelease>, verified: &Verified) -> Result<(), String> {
-        let envelope = &verified.envelope;
+    fn check_cursor(
+        cursor: Option<&StoreRelease>,
+        envelope: &ReleaseEnvelope,
+    ) -> Result<(), String> {
         if cursor.is_some_and(|cursor| {
             cursor.release == envelope.release
                 && (cursor.state_hash != envelope.state_hash.to_string()
@@ -139,26 +144,27 @@ impl Replay {
     }
 
     fn advance(&mut self, release: SignedRelease, keys: &ReleaseKeys) -> Result<(), ReplayError> {
-        let previous_observed_at_ms = self.current.envelope.upstream_observed_at_ms;
+        let previous_observed_at_ms = self.current.envelope().upstream_observed_at_ms;
         let before = self
             .current
             .advance(&release, keys, self.rules)
             .map_err(ReplayError::Verification)?;
-        Self::check_cursor(self.cursor.as_ref(), &self.current)
+        Self::check_cursor(self.cursor.as_ref(), self.current.envelope())
             .map_err(ReplayError::Verification)?;
+        let release_number = self.current.envelope().release;
         let append_upstream = self
             .cursor
             .as_ref()
-            .is_none_or(|cursor| self.current.envelope.release > cursor.release);
+            .is_none_or(|cursor| release_number > cursor.release);
         if append_upstream
             || self
                 .rebuild_from
-                .is_some_and(|first| self.current.envelope.release >= first)
+                .is_some_and(|first| release_number >= first)
         {
             let arrival = translate::arrival(
                 Some(previous_observed_at_ms),
                 before.as_ref(),
-                &self.current,
+                self.current.arrival_state(),
                 if append_upstream {
                     &release.change.upstream
                 } else {
@@ -170,12 +176,13 @@ impl Replay {
             .map_err(ReplayError::Other)?;
             self.spool(arrival)?;
         }
-        Ok(())
+        self.current.finish_release().map_err(ReplayError::Other)
     }
 
     fn spool(&mut self, arrival: ReleaseArrival) -> Result<(), ReplayError> {
-        let release = self.current.envelope.release;
-        let skip = if let Some(report) = self.current.curation.skip_report(release) {
+        let current = self.current.arrival_state();
+        let release = current.envelope.release;
+        let skip = if let Some(report) = current.curation.skip_report(release) {
             self.skip_warnings.push((release, report.count));
             let skip = CurationSkip {
                 reader_revision: self.rules.revision(),
@@ -191,52 +198,6 @@ impl Replay {
             arrival.spool(&mut self.arrivals, skip),
         )
         .map_err(ReplayError::Other)
-    }
-}
-
-// Keep only the consumer's verified state between polls, without the heap
-// overhead of the maps and individual facts in the decoded tree.
-struct Retained {
-    envelope: ReleaseEnvelope,
-    bytes: Box<[u8]>,
-}
-
-#[derive(Deserialize, Serialize)]
-struct RetainedState {
-    upstream: Upstream,
-    curation: ReceivedCuration,
-}
-
-impl Retained {
-    fn matches_cursor(&self, cursor: &StoreRelease) -> bool {
-        self.envelope.release == cursor.release
-            && self.envelope.state_hash.to_string() == cursor.state_hash
-            && self.envelope.curation_hash.to_string() == cursor.curation_hash
-    }
-
-    fn encode(
-        Verified {
-            envelope,
-            upstream,
-            curation,
-        }: Verified,
-    ) -> Result<Self, String> {
-        let state = RetainedState { upstream, curation };
-        let bytes =
-            step("encode verified store state", serde_json::to_vec(&state))?.into_boxed_slice();
-        Ok(Self { envelope, bytes })
-    }
-
-    fn decode(&self) -> Result<Verified, String> {
-        let RetainedState { upstream, curation } = step(
-            "decode verified store state",
-            serde_json::from_slice(&self.bytes),
-        )?;
-        Ok(Verified {
-            envelope: self.envelope.clone(),
-            upstream,
-            curation,
-        })
     }
 }
 
@@ -384,7 +345,7 @@ impl StorePoller {
         head: &HeadBody,
         progress: &Progress,
     ) -> Result<Option<Replay>, ReplayError> {
-        for number in replay.current.envelope.release + 1..=head.release.get() {
+        for number in replay.current.envelope().release + 1..=head.release.get() {
             let file = format!("v1/releases/{number}");
             let url = step(&file, self.url.join(&file)).map_err(ReplayError::Other)?;
             let response = self.fetch(url).await;
@@ -419,7 +380,7 @@ impl StorePoller {
             })
             .await?;
         }
-        check_head(&replay.current.envelope, head).map_err(ReplayError::Verification)?;
+        check_head(replay.current.envelope(), head).map_err(ReplayError::Verification)?;
         Ok(Some(replay))
     }
 
@@ -479,7 +440,13 @@ impl StorePoller {
                 )?,
                 None => observation_watermark(&store)?,
             };
-            let replay = Replay::new(cursor, first, last_observation, rules, rebuild_from)?;
+            let replay = Replay::new(
+                cursor,
+                Current::Full(first),
+                last_observation,
+                rules,
+                rebuild_from,
+            )?;
             Ok::<_, String>((replay, tables))
         })
         .await?;
@@ -507,10 +474,10 @@ impl StorePoller {
             })
             .await?;
         }
-        if replay.current.envelope.release != snapshot_number {
+        if replay.current.envelope().release != snapshot_number {
             return Err("snapshot history does not end at the attested release".into());
         }
-        if replay.current.envelope != envelope {
+        if replay.current.envelope() != &envelope {
             return Err("verified history does not reproduce the snapshot envelope".into());
         }
         Ok((replay, tables))
@@ -596,7 +563,7 @@ impl StorePoller {
             let cursor = cursor.clone();
             let replay = blocking("start retained store replay", move || {
                 let last_observation = observation_watermark(&store)?;
-                let current = retained.decode().map_err(ReplayError::Verification)?;
+                let current = retained.start_replay().map_err(ReplayError::Verification)?;
                 Replay::new(Some(cursor), current, last_observation, rules, None)
             })
             .await;
@@ -636,8 +603,13 @@ impl StorePoller {
                     let replay = blocking("start snapshot replay", move || {
                         let current = Verified::from_snapshot(snapshot, &keys, rules)?;
                         let last_observation = observation_watermark(&store)?;
-                        let replay =
-                            Replay::new(Some(cursor), current, last_observation, rules, None)?;
+                        let replay = Replay::new(
+                            Some(cursor),
+                            Current::Full(current),
+                            last_observation,
+                            rules,
+                            None,
+                        )?;
                         stamp();
                         Ok::<_, String>(replay)
                     })
@@ -676,7 +648,7 @@ impl StorePoller {
                     last_skips,
                     ..
                 } = replay;
-                let retained = Retained::encode(current)?;
+                let retained = current.into_retained()?;
                 let mut arrivals = step("flush release replay spool", arrivals.into_inner())?;
                 step("rewind release replay spool", arrivals.rewind())?;
                 step(

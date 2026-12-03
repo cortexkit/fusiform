@@ -1026,7 +1026,7 @@ fn store_poll_writes_the_same_model_eras_as_direct_ingest() {
         let arrival = translate::arrival(
             previous_at,
             before.as_ref(),
-            &next,
+            (&next).into(),
             &release.change.upstream,
             i == 0,
             &mut last_observation,
@@ -1431,6 +1431,193 @@ async fn store_poll_verifies_attested_history_and_keeps_last_good_release() {
 }
 
 #[tokio::test]
+async fn store_poll_partitioned_warm_applies_match_full_replay() {
+    use fusiform_release::{state_hash, upstream_state_hash, Change, ChangeOp, ProviderFacts};
+
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let files = Arc::new(Mutex::new(archive_files(&snapshot, &key)));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let url = server_with_requests(Arc::clone(&files), Arc::clone(&requests));
+    let poller = || {
+        StorePoller::new(
+            url.clone(),
+            BTreeMap::from([(KID.into(), key.verifying_key())]),
+        )
+        .unwrap()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let warm_store = poll_store(&descriptor(&dir, "warm.db"));
+    let full_store = poll_store(&descriptor(&dir, "full.db"));
+    let mut warm = poller();
+    assert_eq!(warm.poll(&warm_store).await.unwrap(), 2);
+    assert_eq!(poller().poll(&full_store).await.unwrap(), 2);
+
+    let plan = |provider: &str, at: i64| {
+        json!({"cells": [{
+            "provider_id": provider, "tier": "pro", "name": "Pro", "boundary_at_ms": at,
+            "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
+            "source_ref": "https://example.test/prices", "established_by": "fixture",
+            "established_at_ms": at, "review_by_ms": at + 86_400_000,
+            "model_service_tiers": [{
+                "mode": "fast", "models": [format!("{provider}/mini"), format!("{provider}/missing")],
+                "included_usage_rate": {"units": 2, "exponent": 0},
+                "source_ref": "https://example.test/prices", "quote": "Synthetic model rate",
+                "established_at_ms": at, "review_by_ms": at + 86_400_000,
+            }]
+        }]})
+    };
+    let rows = |db: &str, table: &str| {
+        let db = rusqlite::Connection::open(dir.path().join(db)).unwrap();
+        let mut query = db
+            .prepare(&format!("SELECT * FROM {table} ORDER BY id"))
+            .unwrap();
+        let width = query.column_count();
+        query
+            .query_map([], |row| {
+                (0..width)
+                    .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+
+    for (number, add, remove, plan_provider) in [
+        (3, &["aardvark", "omega"][..], None, None),
+        (4, &[][..], Some("aardvark"), Some("omega")),
+        (5, &[][..], Some("omega"), None),
+        (6, &[][..], None, Some("zeta")),
+    ] {
+        let mut ops = Vec::new();
+        for &provider in add {
+            let name = json!(format!("{provider} Mini"));
+            snapshot.state.upstream.insert(
+                provider.into(),
+                ProviderFacts {
+                    provider: BTreeMap::from([("provider.name".into(), json!(provider))]),
+                    models: BTreeMap::from([(
+                        "mini".into(),
+                        BTreeMap::from([("model.name".into(), name.clone())]),
+                    )]),
+                },
+            );
+            ops.extend([
+                ChangeOp::SetProvider {
+                    provider: provider.into(),
+                    fact: "provider.name".into(),
+                    value: json!(provider),
+                },
+                ChangeOp::Set {
+                    provider: provider.into(),
+                    model: "mini".into(),
+                    fact: "model.name".into(),
+                    value: name,
+                },
+            ]);
+        }
+        if let Some(provider) = remove {
+            snapshot.state.upstream.remove(provider).unwrap();
+            ops.extend([
+                ChangeOp::RemoveProvider {
+                    provider: provider.into(),
+                    fact: "provider.name".into(),
+                },
+                ChangeOp::Remove {
+                    provider: provider.into(),
+                    model: "mini".into(),
+                    fact: "model.name".into(),
+                },
+            ]);
+        }
+        let envelope = &mut snapshot.envelope;
+        envelope.parent = Some(envelope.release);
+        envelope.release = number;
+        envelope.published_at_ms += 120_000;
+        if !ops.is_empty() {
+            envelope.upstream_observed_at_ms += 120_000;
+        }
+        let curation_set = plan_provider.map(|provider| {
+            let set = &mut snapshot.state.curation_set;
+            set.version += 1;
+            set.vendor_facts.insert(
+                "plan-prices".into(),
+                plan(provider, envelope.published_at_ms),
+            );
+            set.clone()
+        });
+        let change = Change {
+            upstream: ops,
+            curation_set,
+        };
+        envelope.upstream_hash = upstream_state_hash(&snapshot.state.upstream);
+        envelope.curation_hash = snapshot.state.curation_set.curation_hash();
+        envelope.curation_version = snapshot.state.curation_set.version;
+        envelope.state_hash = state_hash(envelope.curation_hash, envelope.upstream_hash);
+        envelope.change_hash = change.change_hash();
+        let release = Release {
+            signatures: sign_envelope(envelope, KID, &key).unwrap(),
+            envelope: envelope.clone(),
+            change,
+        };
+        let release_path = format!("/v1/releases/{number}");
+        files.lock().unwrap().extend([
+            (release_path.clone(), serde_json::to_vec(&release).unwrap()),
+            ("/v1/head".into(), signed_head(&snapshot, 2, &key)),
+        ]);
+
+        requests.lock().unwrap().clear();
+        assert_eq!(warm.poll(&warm_store).await.unwrap(), number);
+        assert_eq!(
+            *requests.lock().unwrap(),
+            ["/v1/head".to_owned(), release_path]
+        );
+        let mut full = poller();
+        assert_eq!(full.poll(&full_store).await.unwrap(), number);
+        let decode = |poller: &StorePoller| poller.verified.as_ref().unwrap().decode_for_test();
+        let (warm_state, full_state) = (decode(&warm), decode(&full));
+        assert_eq!(warm_state.envelope, full_state.envelope);
+        assert_eq!(warm_state.envelope, snapshot.envelope);
+        assert_eq!(warm_state.upstream, full_state.upstream);
+        assert_eq!(warm_state.upstream, snapshot.state.upstream);
+        assert_eq!(
+            serde_json::to_vec(&warm_state.curation).unwrap(),
+            serde_json::to_vec(&full_state.curation).unwrap()
+        );
+        if number >= 4 {
+            let doc = &warm_state.curation.set.vendor_facts["plan-prices"];
+            let member = if number == 6 {
+                "zeta/mini"
+            } else {
+                "omega/mini"
+            };
+            assert_eq!(
+                doc["cells"][0]["model_service_tiers"][0]["models"],
+                json!([member])
+            );
+        }
+        for table in ["observation", "era", "plan_price_era"] {
+            assert_eq!(
+                rows("warm.db", table),
+                rows("full.db", table),
+                "release {number}, {table}"
+            );
+        }
+        let served = |store: &CatalogStore| {
+            let request = json!({"at_ms": snapshot.envelope.published_at_ms});
+            let mut response =
+                crate::route::serve_catalog_get(store, &serde_json::to_vec(&request).unwrap())
+                    .unwrap();
+            // Separate databases can commit at different wall-clock times.
+            response.catalog_version = 0;
+            serde_json::to_vec(&response).unwrap()
+        };
+        assert_eq!(served(&warm_store), served(&full_store));
+    }
+}
+
+#[tokio::test]
 async fn store_poll_keeps_one_state_and_refuses_tampered_bytes() {
     let key = SigningKey::from_bytes(&[42; 32]);
     let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
@@ -1456,7 +1643,7 @@ async fn store_poll_keeps_one_state_and_refuses_tampered_bytes() {
     )
     .unwrap();
     assert_eq!(poller.poll(&store).await.unwrap(), 2);
-    let bytes_at_bootstrap = poller.verified.as_ref().unwrap().bytes.len();
+    let bytes_at_bootstrap = poller.verified.as_ref().unwrap().encoded_len();
     let publish = |snapshot: &mut Snapshot, number| {
         let release = next_named_release(snapshot, &key);
         assert_eq!(release.envelope.release, number);
@@ -1471,7 +1658,7 @@ async fn store_poll_keeps_one_state_and_refuses_tampered_bytes() {
         publish(&mut snapshot, number);
         assert_eq!(poller.poll(&store).await.unwrap(), number);
         assert_eq!(
-            poller.verified.as_ref().unwrap().bytes.len(),
+            poller.verified.as_ref().unwrap().encoded_len(),
             bytes_at_bootstrap
         );
     }
@@ -1488,15 +1675,22 @@ async fn store_poll_keeps_one_state_and_refuses_tampered_bytes() {
     );
     files.lock().unwrap().insert(path.into(), release);
 
-    // Broken JSON cannot recreate verified state from the retained copy.
+    // The incoming operation overwrites this fact, so the final upstream hash
+    // alone would accept the release despite the corrupted anchor.
     Arc::get_mut(poller.verified.as_mut().unwrap())
         .unwrap()
-        .bytes = Box::from(&b"{"[..]);
+        .tamper_provider("zeta", |provider| {
+            provider
+                .models
+                .get_mut("mini")
+                .unwrap()
+                .insert("model.name".into(), json!("Tampered"));
+        });
     assert!(poller
         .poll(&store)
         .await
         .unwrap_err()
-        .contains("decode verified store state"));
+        .contains("retained blob digest mismatch"));
     assert_eq!(store.catalog_version().unwrap(), version);
     assert_eq!(store.latest_store_release().unwrap().unwrap().release, 32);
 

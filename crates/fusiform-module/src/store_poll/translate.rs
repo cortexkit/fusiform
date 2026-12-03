@@ -1,11 +1,28 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fusiform_core::Timestamp;
-use fusiform_release::{ChangeOp, CurationSet, ReceivedCuration};
+use fusiform_release::{ChangeOp, CurationSet, ReceivedCuration, ReleaseEnvelope, Upstream};
 use fusiform_store::{FactKey, ImportedTables, ReleaseArrival, ReleaseObservation, StoreRelease};
 use serde_json::{json, Value};
 
-use super::state::Verified;
+use super::state::{ReplayUpstream, Verified};
+
+pub(super) struct ArrivalState<'a> {
+    pub envelope: &'a ReleaseEnvelope,
+    pub curation: &'a ReceivedCuration,
+    // Warm replay holds only the providers touched by the current release.
+    upstream: &'a Upstream,
+}
+
+impl<'a, U: ReplayUpstream> From<&'a Verified<U>> for ArrivalState<'a> {
+    fn from(verified: &'a Verified<U>) -> Self {
+        Self {
+            envelope: &verified.envelope,
+            curation: &verified.curation,
+            upstream: verified.upstream.arriving_providers(),
+        }
+    }
+}
 
 fn add(rows: &mut ImportedTables, table: &str, row: Value) {
     let Value::Object(row) = row else {
@@ -17,14 +34,14 @@ fn add(rows: &mut ImportedTables, table: &str, row: Value) {
 pub(super) fn arrival(
     previous_observed_at_ms: Option<i64>,
     before: Option<&ReceivedCuration>,
-    next: &Verified,
+    next: ArrivalState<'_>,
     operations: &[ChangeOp],
     curation_changed: bool,
     last_observation: &mut i64,
 ) -> Result<ReleaseArrival, String> {
     let mut rows = ImportedTables::new();
     let mut upstream = None;
-    let release = &next.envelope;
+    let release = next.envelope;
     if let Some(previous_observed_at_ms) = previous_observed_at_ms {
         if !operations.is_empty() {
             *last_observation = last_observation
@@ -95,7 +112,7 @@ pub(super) fn arrival(
         }
     }
     if curation_changed {
-        let curation = &next.curation;
+        let curation = next.curation;
         let at = release.published_at_ms;
         if let Some(before) = before {
             quality_rows(&mut rows, &before.set, &curation.set, at);

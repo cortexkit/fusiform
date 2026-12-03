@@ -194,6 +194,13 @@ impl UpstreamHasher {
         write_fact_line(&mut self.0, key, hash).expect("writing to the hasher cannot fail");
     }
 
+    /// Add a complete provider. Callers must supply providers in ascending id order.
+    pub fn add_provider(&mut self, id: &str, provider: &crate::ProviderFacts) {
+        for (key, value) in crate::wire::provider_facts(id, provider) {
+            self.add_sorted(key, fact_hash(value));
+        }
+    }
+
     pub fn finish(self) -> Hash {
         self.0.finish()
     }

@@ -37,10 +37,37 @@ impl ReaderRules {
     }
 }
 
-pub(super) struct Verified {
+pub(super) struct Verified<U = Upstream> {
     pub envelope: ReleaseEnvelope,
-    pub upstream: Upstream,
+    pub upstream: U,
     pub curation: ReceivedCuration,
+}
+
+pub(super) trait ReplayUpstream {
+    fn apply(&mut self, ops: &[ChangeOp]) -> Result<(), String>;
+    fn hash(&self) -> Result<Hash, String>;
+    fn has_model(&self, provider: &str, model: &str) -> Result<bool, String>;
+    fn arriving_providers(&self) -> &Upstream;
+}
+
+impl ReplayUpstream for Upstream {
+    fn apply(&mut self, ops: &[ChangeOp]) -> Result<(), String> {
+        apply_ops(self, ops)
+    }
+
+    fn hash(&self) -> Result<Hash, String> {
+        Ok(upstream_state_hash(self))
+    }
+
+    fn has_model(&self, provider: &str, model: &str) -> Result<bool, String> {
+        Ok(self
+            .get(provider)
+            .is_some_and(|row| row.models.contains_key(model)))
+    }
+
+    fn arriving_providers(&self) -> &Upstream {
+        self
+    }
 }
 
 pub(super) fn verify_snapshot(snapshot: &SignedSnapshot, keys: &ReleaseKeys) -> Result<(), String> {
@@ -50,7 +77,7 @@ pub(super) fn verify_snapshot(snapshot: &SignedSnapshot, keys: &ReleaseKeys) -> 
     )?;
     check_state(
         &snapshot.envelope,
-        &snapshot.state.upstream,
+        || snapshot.state.upstream.hash(),
         snapshot.state.curation_set["version"].as_u64(),
         fact_hash(&snapshot.state.curation_set),
     )
@@ -88,12 +115,12 @@ impl Verified {
                     .ok_or("release 1 must carry its curation set")?;
                 check_state(
                     &release.envelope,
-                    &upstream,
+                    || upstream.hash(),
                     curation_set["version"].as_u64(),
                     fact_hash(&curation_set),
                 )?;
                 let mut curation = rules.project(&curation_set)?;
-                resolve_plan_members(&mut curation, None, &upstream);
+                resolve_plan_members(&mut curation, None, &upstream)?;
                 Ok(Self {
                     envelope: release.envelope,
                     upstream,
@@ -102,7 +129,9 @@ impl Verified {
             })(),
         )
     }
+}
 
+impl<U: ReplayUpstream> Verified<U> {
     pub(super) fn advance(
         &mut self,
         release: &SignedRelease,
@@ -112,7 +141,7 @@ impl Verified {
         // The caller discards the replay on error, so there is no need to
         // clone the complete upstream just to verify the next state.
         let mut verify = || -> Result<_, String> {
-            verify_change(Some(self), release, keys)?;
+            verify_change(Some(&self.envelope), release, keys)?;
             let raw = release.change.curation_set.as_ref();
             let previous_version = self.curation.set.version;
             let version = raw.map_or(Some(previous_version), |set| set["version"].as_u64());
@@ -120,12 +149,17 @@ impl Verified {
                 return Err("curation version does not advance".into());
             }
             let curation_hash = raw.map_or(self.envelope.curation_hash, fact_hash);
-            apply_ops(&mut self.upstream, &release.change.upstream)?;
-            check_state(&release.envelope, &self.upstream, version, curation_hash)?;
+            self.upstream.apply(&release.change.upstream)?;
+            check_state(
+                &release.envelope,
+                || self.upstream.hash(),
+                version,
+                curation_hash,
+            )?;
             let previous_curation = raw
                 .map(|raw| -> Result<_, String> {
                     let mut curation = rules.project(raw)?;
-                    resolve_plan_members(&mut curation, Some(&self.curation), &self.upstream);
+                    resolve_plan_members(&mut curation, Some(&self.curation), &self.upstream)?;
                     Ok(std::mem::replace(&mut self.curation, curation))
                 })
                 .transpose()?;
@@ -142,17 +176,26 @@ impl Verified {
 fn resolve_plan_members(
     curation: &mut ReceivedCuration,
     before: Option<&ReceivedCuration>,
-    upstream: &Upstream,
-) {
+    upstream: &impl ReplayUpstream,
+) -> Result<(), String> {
+    let mut error = None;
     curation.resolve_plan_members(before, |provider, model| {
-        upstream
-            .get(provider)
-            .is_some_and(|row| row.models.contains_key(model))
+        if error.is_some() {
+            return false;
+        }
+        match upstream.has_model(provider, model) {
+            Ok(known) => known,
+            Err(detail) => {
+                error = Some(detail);
+                false
+            }
+        }
     });
+    error.map_or(Ok(()), Err)
 }
 
 fn verify_change(
-    previous: Option<&Verified>,
+    previous: Option<&ReleaseEnvelope>,
     release: &SignedRelease,
     keys: &ReleaseKeys,
 ) -> Result<(), String> {
@@ -162,7 +205,7 @@ fn verify_change(
         signatures,
     } = release;
     verify_envelope(envelope, signatures, keys).map_err(|e| e.to_string())?;
-    if envelope.parent != previous.map(|p| p.envelope.release) {
+    if envelope.parent != previous.map(|p| p.release) {
         return Err("parent does not match the verified chain".into());
     }
     if change.change_hash() != envelope.change_hash {
@@ -178,9 +221,9 @@ fn verify_change(
     {
         return Err("upstream operations are not strictly sorted".into());
     }
-    if previous.is_some_and(|previous| {
-        !envelope.chronology_follows(&previous.envelope, !change.upstream.is_empty())
-    }) {
+    if previous
+        .is_some_and(|previous| !envelope.chronology_follows(previous, !change.upstream.is_empty()))
+    {
         return Err("release times do not advance the verified chain".into());
     }
     Ok(())
@@ -188,14 +231,14 @@ fn verify_change(
 
 fn check_state(
     envelope: &ReleaseEnvelope,
-    upstream: &Upstream,
+    upstream: impl FnOnce() -> Result<Hash, String>,
     curation_version: Option<u64>,
     curation: Hash,
 ) -> Result<(), String> {
     if curation_version != Some(envelope.curation_version) {
         return Err("curation version does not match envelope".into());
     }
-    let upstream = upstream_state_hash(upstream);
+    let upstream = upstream()?;
     if upstream != envelope.upstream_hash {
         return Err("upstream_hash does not match verified state".into());
     }
@@ -216,65 +259,75 @@ fn empty_provider() -> ProviderFacts {
 }
 
 fn apply_ops(upstream: &mut Upstream, ops: &[ChangeOp]) -> Result<(), String> {
-    for group in ops.chunk_by(|left, right| left.key().0 == right.key().0) {
-        let provider = group[0].key().0;
-        let had_models = upstream
-            .get(provider)
-            .is_some_and(|row| !row.models.is_empty());
-        let adds_model = group.iter().any(|op| matches!(op, ChangeOp::Set { .. }));
-        for op in group {
-            let key = op.key();
-            validate_upstream_key(key)?;
-            let (_, model, key) = key;
-            match op {
-                ChangeOp::Set {
-                    model, fact, value, ..
-                } => {
-                    let row = upstream
-                        .entry(provider.to_owned())
-                        .or_insert_with(empty_provider);
-                    row.models
-                        .entry(model.clone())
-                        .or_default()
-                        .insert(fact.clone(), value.clone());
-                }
-                ChangeOp::SetProvider { fact, value, .. } => {
-                    if !had_models && !adds_model {
-                        return Err(format!("set_provider names provider {provider:?} with no existing or incoming models"));
-                    }
-                    let row = upstream
-                        .entry(provider.to_owned())
-                        .or_insert_with(empty_provider);
-                    row.provider.insert(fact.clone(), value.clone());
-                }
-                ChangeOp::Remove { .. } | ChangeOp::RemoveProvider { .. } => {
-                    let missing = || format!("cannot remove missing upstream key {:?}", op.key());
-                    let row = upstream.get_mut(provider).ok_or_else(missing)?;
-                    let facts = match model {
-                        Some(model) => row.models.get_mut(model).ok_or_else(missing)?,
-                        None => &mut row.provider,
-                    };
-                    facts.remove(key).ok_or_else(missing)?;
-                    if facts.is_empty() {
-                        if let Some(model) = model {
-                            row.models.remove(model);
-                        }
-                    }
-                }
-            }
-        }
-        // A batch can remove one model and add another for the same provider.
-        // Only reject an orphan if the provider still has no models afterward.
-        if let Some(row) = upstream.get(provider).filter(|row| row.models.is_empty()) {
-            if !row.provider.is_empty() {
-                return Err(format!(
-                    "change leaves provider facts without models for {provider:?}"
-                ));
-            }
-            upstream.remove(provider);
+    for (provider, group) in provider_groups(ops) {
+        if let Some(row) = apply_provider_ops(provider, upstream.remove(provider), group)? {
+            upstream.insert(provider.to_owned(), row);
         }
     }
     Ok(())
+}
+
+pub(super) fn provider_groups(ops: &[ChangeOp]) -> impl Iterator<Item = (&str, &[ChangeOp])> {
+    ops.chunk_by(|left, right| left.key().0 == right.key().0)
+        .map(|group| (group[0].key().0, group))
+}
+
+pub(super) fn apply_provider_ops(
+    provider: &str,
+    mut row: Option<ProviderFacts>,
+    group: &[ChangeOp],
+) -> Result<Option<ProviderFacts>, String> {
+    let had_models = row.as_ref().is_some_and(|row| !row.models.is_empty());
+    let adds_model = group.iter().any(|op| matches!(op, ChangeOp::Set { .. }));
+    for op in group {
+        let key = op.key();
+        validate_upstream_key(key)?;
+        let (_, model, key) = key;
+        match op {
+            ChangeOp::Set {
+                model, fact, value, ..
+            } => {
+                row.get_or_insert_with(empty_provider)
+                    .models
+                    .entry(model.clone())
+                    .or_default()
+                    .insert(fact.clone(), value.clone());
+            }
+            ChangeOp::SetProvider { fact, value, .. } => {
+                if !had_models && !adds_model {
+                    return Err(format!("set_provider names provider {provider:?} with no existing or incoming models"));
+                }
+                row.get_or_insert_with(empty_provider)
+                    .provider
+                    .insert(fact.clone(), value.clone());
+            }
+            ChangeOp::Remove { .. } | ChangeOp::RemoveProvider { .. } => {
+                let missing = || format!("cannot remove missing upstream key {:?}", op.key());
+                let row = row.as_mut().ok_or_else(missing)?;
+                let facts = match model {
+                    Some(model) => row.models.get_mut(model).ok_or_else(missing)?,
+                    None => &mut row.provider,
+                };
+                facts.remove(key).ok_or_else(missing)?;
+                if facts.is_empty() {
+                    if let Some(model) = model {
+                        row.models.remove(model);
+                    }
+                }
+            }
+        }
+    }
+    // A batch can remove one model and add another for the same provider.
+    // Only reject an orphan if the provider still has no models afterward.
+    if let Some(row) = row.as_ref().filter(|row| row.models.is_empty()) {
+        if !row.provider.is_empty() {
+            return Err(format!(
+                "change leaves provider facts without models for {provider:?}"
+            ));
+        }
+        return Ok(None);
+    }
+    Ok(row)
 }
 
 #[cfg(test)]

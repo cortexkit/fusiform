@@ -80,7 +80,7 @@ impl ReceivedCuration {
     pub fn resolve_plan_members(
         &mut self,
         previous: Option<&Self>,
-        known_upstream: impl Fn(&str, &str) -> bool,
+        mut known_upstream: impl FnMut(&str, &str) -> bool,
     ) {
         let docs = &mut self.set.vendor_facts;
         if let Some(previous) = previous.filter(|previous| previous.plan_hash == self.plan_hash) {

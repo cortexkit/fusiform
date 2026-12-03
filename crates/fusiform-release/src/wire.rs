@@ -285,19 +285,25 @@ pub struct ProviderFacts {
 
 /// Iterate a snapshot's facts in upstream hash order, borrowing the values.
 pub fn upstream_facts(upstream: &Upstream) -> impl Iterator<Item = (FactKeyRef<'_>, &Value)> {
-    upstream.iter().flat_map(|(id, provider)| {
-        let id = id.as_str();
-        let provider_facts = provider
-            .provider
+    upstream
+        .iter()
+        .flat_map(|(id, provider)| provider_facts(id, provider))
+}
+
+pub(crate) fn provider_facts<'a>(
+    id: &'a str,
+    provider: &'a ProviderFacts,
+) -> impl Iterator<Item = (FactKeyRef<'a>, &'a Value)> {
+    let provider_facts = provider
+        .provider
+        .iter()
+        .map(move |(key, value)| ((id, None, key.as_str()), value));
+    let model_facts = provider.models.iter().flat_map(move |(model, facts)| {
+        facts
             .iter()
-            .map(move |(key, value)| ((id, None, key.as_str()), value));
-        let model_facts = provider.models.iter().flat_map(move |(model, facts)| {
-            facts
-                .iter()
-                .map(move |(key, value)| ((id, Some(model.as_str()), key.as_str()), value))
-        });
-        provider_facts.chain(model_facts)
-    })
+            .map(move |(key, value)| ((id, Some(model.as_str()), key.as_str()), value))
+    });
+    provider_facts.chain(model_facts)
 }
 
 /// Compute the upstream hash of a full snapshot without flattening its values.
