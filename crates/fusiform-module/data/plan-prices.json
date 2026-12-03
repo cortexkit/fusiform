@@ -397,14 +397,14 @@
     {
       "provider_id": "ollama-cloud",
       "tier": "free",
-      "name": "free plan",
+      "name": "Free",
       "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
         "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
         "review_by_ms": 1799798400000
       },
-      "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
+      "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). The display label 'Free' capitalises the plan name as used in 'the free plan', without the descriptive word 'plan'. A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
       "boundary_at_ms": 1794614400000,
       "established_by": "fusiform",
       "established_at_ms": 1794614400000,

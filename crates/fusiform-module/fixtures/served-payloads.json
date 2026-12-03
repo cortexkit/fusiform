@@ -18262,7 +18262,7 @@
           "boundary_at_ms": 1794614400000,
           "established_at_ms": 1794614400000,
           "established_by": "fusiform",
-          "name": "free plan",
+          "name": "Free",
           "price": {
             "currency": "USD",
             "exponent": 2,
