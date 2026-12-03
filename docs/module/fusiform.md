@@ -74,13 +74,23 @@ A setting it does not know, or a value it cannot use, stops it at start with a m
 
 ### `/source`
 
-The signed catalog to read: `mode`, `url` and `keys`. Without the file or this setting, it reads the official catalog, `https://models.cortexkit.io`, and trusts only that catalog's signing key, `models-1`.
+The signed catalog to read. Without the file or this setting, it reads the official catalog, `https://models.cortexkit.io`, and trusts only that catalog's signing key, `models-1`. Change it only to read a catalog you run yourself. Your agents then use the prices, limits and endpoint facts from that catalog.
 
-- `mode` must be `store`. The old `models_dev` mode was removed. A file that still names it is refused, with a message that tells you to delete the file.
-- `url` is the catalog's HTTP or HTTPS base address, without a user name, password, query or fragment.
-- `keys` lists the signing keys to trust, each with a key ID (`kid`) and a public key (`public_key`). A release signed with any other key is refused.
+### `/source/mode`
 
-Change this only to read a catalog you run yourself. Your agents then use the prices, limits and endpoint facts from that catalog.
+Must be `store`. The old `models_dev` mode was removed. A file that still names it is refused, with a message that tells you to delete the file.
+
+### `/source/url`
+
+The catalog's HTTP or HTTPS base address, without a user name, password, query or fragment.
+
+### `/source/keys/kid`
+
+The key ID of one signing key to trust. `/source/keys` is a list, and each entry has a key ID and a public key. IDs must not repeat, and the list must not be empty.
+
+### `/source/keys/public_key`
+
+The public key that goes with that key ID. A release signed with a key that is not in the list is refused.
 
 ## Commands
 
@@ -96,7 +106,7 @@ Change this only to read a catalog you run yourself. Your agents then use the pr
 
 ## Troubleshooting
 
-`ck doctor` and `ck health` show Model Catalog's health. It reports **degraded** when it can still answer but something needs a look:
+`ck doctor` checks that its program is installed and that it runs healthy. `ck health fusiform` gives its status. It reports **degraded** when it can still answer but something needs a look:
 
 - **"published head was last verified N minutes ago" or "N consecutive published store poll failures".** It can't reach the online catalog. Check the network. The last good catalog keeps serving.
 - **"waiting for verified store head".** It has just started, or has not reached the online catalog yet.
