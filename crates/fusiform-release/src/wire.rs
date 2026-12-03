@@ -256,9 +256,9 @@ impl fmt::Display for InvalidLatestSnapshot {
 impl std::error::Error for InvalidLatestSnapshot {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Snapshot<C = CurationSet> {
+pub struct Snapshot<C = CurationSet, U = Upstream> {
     pub envelope: ReleaseEnvelope,
-    pub state: State<C>,
+    pub state: State<C, U>,
     /// Carried over from the release at this envelope.
     pub signatures: Signatures,
     /// Optional only so the first format samples, written before history was
@@ -269,8 +269,8 @@ pub struct Snapshot<C = CurationSet> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct State<C = CurationSet> {
-    pub upstream: Upstream,
+pub struct State<C = CurationSet, U = Upstream> {
+    pub upstream: U,
     pub curation_set: C,
 }
 

@@ -593,6 +593,29 @@ async fn store_poll_restart_uses_snapshot_instead_of_full_history() {
         ],
         "cold replay must start at the signed snapshot, not release 1"
     );
+
+    let bootstrap = poll_store(&descriptor(&dir, "bootstrap.db"));
+    assert_eq!(poller().poll(&bootstrap).await.unwrap(), 7);
+    let cursor = |store: &CatalogStore| {
+        let row = store.latest_store_release().unwrap().unwrap();
+        (row.release, row.state_hash, row.curation_hash)
+    };
+    let expected = (
+        snapshot.envelope.release,
+        snapshot.envelope.state_hash.to_string(),
+        snapshot.envelope.curation_hash.to_string(),
+    );
+    assert_eq!(cursor(&store), expected);
+    assert_eq!(cursor(&bootstrap), expected);
+    let served = |store: &CatalogStore| {
+        let request = json!({"at_ms": snapshot.envelope.published_at_ms});
+        let mut reply =
+            crate::route::serve_catalog_get(store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        // Catalog versions may differ with each database's commit clock.
+        reply.catalog_version = 0;
+        serde_json::to_vec(&reply).unwrap()
+    };
+    assert_eq!(served(&store), served(&bootstrap));
 }
 
 #[cfg(target_os = "linux")]
@@ -1431,7 +1454,7 @@ async fn store_poll_verifies_attested_history_and_keeps_last_good_release() {
 }
 
 #[tokio::test]
-async fn store_poll_partitioned_warm_applies_match_full_replay() {
+async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
     use fusiform_release::{state_hash, upstream_state_hash, Change, ChangeOp, ProviderFacts};
 
     let key = SigningKey::from_bytes(&[42; 32]);

@@ -1,15 +1,17 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use fusiform_release::{
-    sha256, ChangeOp, Hash, ProviderFacts, ReceivedCuration, ReleaseEnvelope, Upstream,
+    sha256, ChangeOp, Hash, ProviderFacts, ReceivedCuration, ReleaseEnvelope, Snapshot, Upstream,
     UpstreamHasher,
 };
 use fusiform_store::StoreRelease;
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{de, Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use super::{
     state::{
-        apply_provider_ops, provider_groups, ReaderRules, ReplayUpstream, SignedRelease, Verified,
+        apply_provider_ops, provider_groups, verify_snapshot, ReaderRules, ReplayUpstream,
+        SignedRelease, Verified,
     },
     step,
     translate::ArrivalState,
@@ -34,7 +36,7 @@ impl Blob {
         })
     }
 
-    fn decode<T: DeserializeOwned>(&self) -> Result<T, String> {
+    fn decode<T: de::DeserializeOwned>(&self) -> Result<T, String> {
         // Check the bytes before a changed provider or curation can replace
         // them. The projected curation cannot be hashed as signed raw JSON.
         if sha256(&self.bytes) != self.digest {
@@ -61,7 +63,7 @@ impl Retained {
     }
 
     pub(super) fn start_replay(&self) -> Result<Current, String> {
-        Ok(Current::Warm(Warm {
+        Ok(Current {
             verified: Verified {
                 envelope: self.envelope.clone(),
                 upstream: Partitioned {
@@ -71,18 +73,6 @@ impl Retained {
                 curation: self.curation.decode()?,
             },
             curation_blob: Some(self.curation.clone()),
-        }))
-    }
-
-    pub(super) fn encode(full: Verified) -> Result<Self, String> {
-        Ok(Self {
-            envelope: full.envelope,
-            providers: full
-                .upstream
-                .into_iter()
-                .map(|(id, row)| Ok((id, Blob::encode(&row)?)))
-                .collect::<Result<_, String>>()?,
-            curation: Blob::encode(&full.curation)?,
         })
     }
 }
@@ -118,12 +108,46 @@ impl Retained {
     }
 }
 
-struct Partitioned {
+pub(super) type PackedSnapshot = Snapshot<Value, Partitioned>;
+
+#[derive(Default)]
+pub(super) struct Partitioned {
     providers: BTreeMap<String, Blob>,
     touched: Upstream,
 }
 
+impl<'de> Deserialize<'de> for Partitioned {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Providers;
+
+        impl<'de> de::Visitor<'de> for Providers {
+            type Value = Partitioned;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an object of upstream providers")
+            }
+
+            fn visit_map<M: de::MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+                let mut upstream = Partitioned::default();
+                // Use the ordinary ProviderFacts decoder, but retain only its
+                // encoded blob. The map sorts arbitrary input into hash order.
+                while let Some((id, row)) = map.next_entry::<String, ProviderFacts>()? {
+                    upstream.insert(id, row).map_err(de::Error::custom)?;
+                }
+                Ok(upstream)
+            }
+        }
+
+        deserializer.deserialize_map(Providers)
+    }
+}
+
 impl Partitioned {
+    fn insert(&mut self, id: String, row: ProviderFacts) -> Result<(), String> {
+        self.providers.insert(id, Blob::encode(&row)?);
+        Ok(())
+    }
+
     fn finish_release(&mut self) -> Result<(), String> {
         for (id, row) in std::mem::take(&mut self.touched) {
             self.providers.insert(id, Blob::encode(&row)?);
@@ -180,26 +204,51 @@ impl ReplayUpstream for Partitioned {
     }
 }
 
-pub(super) enum Current {
-    Full(Verified),
-    Warm(Warm),
-}
-
-pub(super) struct Warm {
+pub(super) struct Current {
     verified: Verified<Partitioned>,
     curation_blob: Option<Blob>,
 }
 
 impl Current {
+    pub(super) fn from_snapshot(
+        snapshot: PackedSnapshot,
+        keys: &ReleaseKeys,
+        rules: ReaderRules,
+    ) -> Result<Self, String> {
+        verify_snapshot(&snapshot, keys)?;
+        Ok(Self {
+            verified: Verified {
+                envelope: snapshot.envelope,
+                upstream: snapshot.state.upstream,
+                curation: rules.project(&snapshot.state.curation_set)?,
+            },
+            curation_blob: None,
+        })
+    }
+
+    pub(super) fn first(
+        release: SignedRelease,
+        keys: &ReleaseKeys,
+        rules: ReaderRules,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            verified: Verified::first_with(
+                release,
+                keys,
+                rules,
+                Partitioned::default(),
+                Partitioned::insert,
+            )?,
+            curation_blob: None,
+        })
+    }
+
     pub(super) fn arrival_state(&self) -> ArrivalState<'_> {
-        match self {
-            Self::Full(verified) => verified.into(),
-            Self::Warm(warm) => (&warm.verified).into(),
-        }
+        (&self.verified).into()
     }
 
     pub(super) fn envelope(&self) -> &ReleaseEnvelope {
-        self.arrival_state().envelope
+        &self.verified.envelope
     }
 
     pub(super) fn advance(
@@ -208,36 +257,25 @@ impl Current {
         keys: &ReleaseKeys,
         rules: ReaderRules,
     ) -> Result<Option<ReceivedCuration>, String> {
-        match self {
-            Self::Full(verified) => verified.advance(release, keys, rules),
-            Self::Warm(warm) => {
-                let before = warm.verified.advance(release, keys, rules)?;
-                if before.is_some() {
-                    warm.curation_blob = None;
-                }
-                Ok(before)
-            }
+        let before = self.verified.advance(release, keys, rules)?;
+        if before.is_some() {
+            self.curation_blob = None;
         }
+        Ok(before)
     }
 
     pub(super) fn finish_release(&mut self) -> Result<(), String> {
-        if let Self::Warm(warm) = self {
-            warm.verified.upstream.finish_release()?;
-        }
-        Ok(())
+        self.verified.upstream.finish_release()
     }
 
     pub(super) fn into_retained(self) -> Result<Retained, String> {
-        match self {
-            Self::Full(verified) => Retained::encode(verified),
-            Self::Warm(warm) => Ok(Retained {
-                envelope: warm.verified.envelope,
-                providers: warm.verified.upstream.providers,
-                curation: match warm.curation_blob {
-                    Some(blob) => blob,
-                    None => Blob::encode(&warm.verified.curation)?,
-                },
-            }),
-        }
+        Ok(Retained {
+            envelope: self.verified.envelope,
+            providers: self.verified.upstream.providers,
+            curation: match self.curation_blob {
+                Some(blob) => blob,
+                None => Blob::encode(&self.verified.curation)?,
+            },
+        })
     }
 }

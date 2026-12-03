@@ -78,8 +78,10 @@ object named by a verified head, leaves the last verified release in force and
 is retried on the next poll. A consumer whose retained state matches its local
 cursor fetches only the missing releases. If a missing release is absent from
 its individual URL but covered by the latest snapshot, the consumer verifies
-it through the attested history instead. Full replay also reconstructs and
-verifies the state at the local cursor if no matching state was retained.
+it through the attested history instead. With no matching retained state, the
+consumer reconstructs and verifies the local cursor from the latest snapshot
+and its suffix, or from the attested history if the cursor predates the snapshot.
+It loads the snapshot's upstream facts one provider at a time.
 
 `grade`, `workload`, `decommission`, and `restore` record local
 judgments. They preview by default; add `--commit` to write and `--withdraw`

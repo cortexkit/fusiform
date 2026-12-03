@@ -1,4 +1,4 @@
-//! Peak additional live Rust allocations while applying a warm signed release.
+//! Peak additional live Rust allocations while applying warm and restarted releases.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -65,11 +65,13 @@ unsafe impl GlobalAlloc for CountLive {
 static ALLOCATOR: CountLive = CountLive;
 
 const KID: &str = "release-format-v1-test-key";
+type Files = BTreeMap<String, Arc<[u8]>>;
 
 fn publish(
-    files: &mut BTreeMap<String, Vec<u8>>,
+    files: &mut Files,
     state: &mut Snapshot,
     key: &SigningKey,
+    latest_snapshot: u64,
     ops: Vec<ChangeOp>,
 ) {
     let change: Change = Change {
@@ -89,8 +91,9 @@ fn publish(
         signatures: sign_envelope(envelope, KID, key).unwrap(),
         change,
     };
+    state.signatures = release.signatures.clone();
     let head = HeadBody {
-        latest_snapshot: 2,
+        latest_snapshot,
         release: envelope.release.try_into().unwrap(),
         state_hash: envelope.state_hash,
         published_at_ms: envelope.published_at_ms,
@@ -101,15 +104,16 @@ fn publish(
             signatures: sign_head(&head, KID, key).unwrap(),
             head,
         })
-        .unwrap(),
+        .unwrap()
+        .into(),
     );
     files.insert(
         format!("/v1/releases/{}", envelope.release),
-        serde_json::to_vec(&release).unwrap(),
+        serde_json::to_vec(&release).unwrap().into(),
     );
 }
 
-fn server(files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>) -> reqwest::Url {
+fn server(files: Arc<Mutex<Files>>) -> reqwest::Url {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -127,46 +131,50 @@ fn server(files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>) -> reqwest::Url {
                     break;
                 }
             }
-            let (status, body) =
-                body.map_or(("404 Not Found", Vec::new()), |body| ("200 OK", body));
+            let (status, body) = body
+                .as_deref()
+                .map_or(("404 Not Found", &[][..]), |body| ("200 OK", body));
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             )
             .unwrap();
-            stream.write_all(&body).unwrap();
+            stream.write_all(body).unwrap();
         }
     });
     url.parse().unwrap()
 }
 
 #[tokio::test]
-async fn warm_apply_bounds_peak_live_bytes() {
+async fn warm_and_restart_apply_bound_peak_live_bytes() {
     let key = SigningKey::from_bytes(&[42; 32]);
     let snapshot =
         include_bytes!("../../fusiform-release/fixtures/release-format-v1/chain/snapshot.json");
     let mut state: Snapshot = serde_json::from_slice(snapshot).unwrap();
     let mut files = BTreeMap::from([
-        ("/v1/snapshots/2".into(), snapshot.to_vec()),
+        ("/v1/snapshots/2".into(), snapshot.as_slice().into()),
         (
             "/v1/releases/1".into(),
             include_bytes!(
                 "../../fusiform-release/fixtures/release-format-v1/chain/release-1.json"
             )
-            .to_vec(),
+            .as_slice()
+            .into(),
         ),
         (
             "/v1/history/base.json".into(),
             include_bytes!("../../fusiform-release/fixtures/release-format-v1/chain/base.json")
-                .to_vec(),
+                .as_slice()
+                .into(),
         ),
         (
             "/v1/history/days/2026-11-19.json".into(),
             include_bytes!(
                 "../../fusiform-release/fixtures/release-format-v1/chain/days/2026-11-19.json"
             )
-            .to_vec(),
+            .as_slice()
+            .into(),
         ),
     ]);
     let mut ops = Vec::new();
@@ -201,7 +209,7 @@ async fn warm_apply_bounds_peak_live_bytes() {
         }
         state.state.upstream.insert(provider, row);
     }
-    publish(&mut files, &mut state, &key, ops);
+    publish(&mut files, &mut state, &key, 2, ops);
     let files = Arc::new(Mutex::new(files));
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(
@@ -215,48 +223,56 @@ async fn warm_apply_bounds_peak_live_bytes() {
         })
         .unwrap(),
     );
-    let mut poller = StorePoller::new(
-        server(Arc::clone(&files)),
-        BTreeMap::from([(KID.into(), key.verifying_key())]),
-    )
-    .unwrap();
-    assert_eq!(poller.poll(&store).await.unwrap(), 3);
+    let url = server(Arc::clone(&files));
+    let poller = || {
+        StorePoller::new(
+            url.clone(),
+            BTreeMap::from([(KID.into(), key.verifying_key())]),
+        )
+        .unwrap()
+    };
+    let mut warm = poller();
+    assert_eq!(warm.poll(&store).await.unwrap(), 3);
 
-    let value = json!("Renamed model");
-    state
-        .state
-        .upstream
-        .get_mut("provider-00")
+    // At restart the latest snapshot holds the large catalog, and the cursor
+    // is one release beyond it. Only the next release should reach SQLite.
+    state.history_attestation = None;
+    let latest_snapshot = serde_json::to_vec(&state).unwrap();
+    let snapshot_len = latest_snapshot.len();
+    files
+        .lock()
         .unwrap()
-        .models
-        .get_mut("model-00")
-        .unwrap()
-        .insert("model.name".into(), value.clone());
-    publish(
-        &mut files.lock().unwrap(),
-        &mut state,
-        &key,
+        .insert("/v1/snapshots/3".into(), latest_snapshot.into());
+
+    let rename = |state: &mut Snapshot, name: &str| {
+        let value = json!(name);
+        state
+            .state
+            .upstream
+            .get_mut("provider-00")
+            .unwrap()
+            .models
+            .get_mut("model-00")
+            .unwrap()
+            .insert("model.name".into(), value.clone());
         vec![ChangeOp::Set {
             provider: "provider-00".into(),
             model: "model-00".into(),
             fact: "model.name".into(),
             value,
-        }],
-    );
-    let expected_hash = state.envelope.state_hash.to_string();
-    drop(state);
-    files
-        .lock()
-        .unwrap()
-        .retain(|route, _| route == "/v1/head" || route == "/v1/releases/4");
+        }]
+    };
+
+    let ops = rename(&mut state, "Renamed model");
+    publish(&mut files.lock().unwrap(), &mut state, &key, 3, ops);
 
     let baseline = LIVE.load(SeqCst);
     PEAK.store(baseline, SeqCst);
-    assert_eq!(poller.poll(&store).await.unwrap(), 4);
+    assert_eq!(warm.poll(&store).await.unwrap(), 4);
     let increase = PEAK.load(SeqCst) - baseline;
     assert_eq!(
         store.latest_store_release().unwrap().unwrap().state_hash,
-        expected_hash
+        state.envelope.state_hash.to_string()
     );
     println!("warm apply added {increase} peak live bytes");
     // On Linux this fixture used 4.28 MiB with the full-tree replay and about
@@ -265,5 +281,36 @@ async fn warm_apply_bounds_peak_live_bytes() {
     assert!(
         increase < 1024 * 1024,
         "warm apply added {increase} peak live bytes"
+    );
+
+    drop(warm);
+    let mut restarted = poller();
+    assert_eq!(restarted.poll(&store).await.unwrap(), 4);
+    let ops = rename(&mut state, "Renamed after restart");
+    publish(&mut files.lock().unwrap(), &mut state, &key, 3, ops);
+    let expected = state.envelope;
+    drop(state.state);
+    files.lock().unwrap().retain(|route, _| {
+        matches!(
+            route.as_str(),
+            "/v1/head" | "/v1/snapshots/3" | "/v1/releases/4" | "/v1/releases/5"
+        )
+    });
+
+    let baseline = LIVE.load(SeqCst);
+    PEAK.store(baseline, SeqCst);
+    assert_eq!(restarted.poll(&store).await.unwrap(), 5);
+    let increase = PEAK.load(SeqCst) - baseline;
+    let cursor = store.latest_store_release().unwrap().unwrap();
+    assert_eq!(cursor.release, expected.release);
+    assert_eq!(cursor.state_hash, expected.state_hash.to_string());
+    assert_eq!(cursor.curation_hash, expected.curation_hash.to_string());
+    // Allow the raw HTTP body and encoded provider blobs, but only a fixed
+    // extra budget for decoding one provider, curation and runtime allocations.
+    let budget = 2 * snapshot_len + 512 * 1024;
+    println!("restart apply added {increase} peak live bytes (budget {budget})");
+    assert!(
+        increase < budget,
+        "restart apply exceeded its decoded memory budget"
     );
 }

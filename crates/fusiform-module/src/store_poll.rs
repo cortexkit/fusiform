@@ -28,7 +28,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{settings::ReleaseKeys, signals::Signals};
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;
-use retained::{Current, Retained};
+use retained::{Current, PackedSnapshot, Retained};
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
 
 /// Run the same signature checks and state transitions as the daemon poller.
@@ -396,8 +396,7 @@ impl StorePoller {
         let snapshot = self.snapshot(snapshot_number).await?;
         let keys = Arc::clone(&self.keys);
         let snapshot_path = path.clone();
-        // Keep only the signed envelope and file list; the replay builds state
-        // without retaining a second copy of the decoded snapshot state.
+        // Keep only the signed envelope and file list before replaying history.
         let (envelope, history) = blocking(&path, move || {
             state::verify_snapshot(&snapshot, &keys)?;
             let attestation = snapshot
@@ -419,7 +418,7 @@ impl StorePoller {
         let stamp = Arc::clone(progress);
         let rules = self.rules;
         let first = blocking("verify release 1", move || {
-            let first = Verified::first(first, &keys, rules)?;
+            let first = Current::first(first, &keys, rules)?;
             stamp();
             Ok::<_, String>(first)
         })
@@ -440,13 +439,7 @@ impl StorePoller {
                 )?,
                 None => observation_watermark(&store)?,
             };
-            let replay = Replay::new(
-                cursor,
-                Current::Full(first),
-                last_observation,
-                rules,
-                rebuild_from,
-            )?;
+            let replay = Replay::new(cursor, first, last_observation, rules, rebuild_from)?;
             Ok::<_, String>((replay, tables))
         })
         .await?;
@@ -483,13 +476,18 @@ impl StorePoller {
         Ok((replay, tables))
     }
 
-    async fn snapshot(&self, number: u64) -> Result<SignedSnapshot, String> {
+    async fn snapshot(&self, number: u64) -> Result<PackedSnapshot, String> {
         let path = format!("v1/snapshots/{number}");
-        let snapshot: SignedSnapshot = self.json(&path).await?;
-        if snapshot.envelope.release != number {
-            return Err(format!("{path}: envelope names a different release"));
-        }
-        Ok(snapshot)
+        let bytes = step(&path, self.response(&path).await?.bytes().await)?;
+        let label = path.clone();
+        blocking(&path, move || {
+            let snapshot: PackedSnapshot = step(&label, serde_json::from_slice(&bytes))?;
+            if snapshot.envelope.release != number {
+                return Err(format!("{label}: envelope names a different release"));
+            }
+            Ok(snapshot)
+        })
+        .await
     }
 
     /// Verify the store head and return the release now held locally.
@@ -601,15 +599,10 @@ impl StorePoller {
                     // Releases through the cursor rebuild the state and check
                     // its hashes; only newer releases enter the SQLite spool.
                     let replay = blocking("start snapshot replay", move || {
-                        let current = Verified::from_snapshot(snapshot, &keys, rules)?;
+                        let current = Current::from_snapshot(snapshot, &keys, rules)?;
                         let last_observation = observation_watermark(&store)?;
-                        let replay = Replay::new(
-                            Some(cursor),
-                            Current::Full(current),
-                            last_observation,
-                            rules,
-                            None,
-                        )?;
+                        let replay =
+                            Replay::new(Some(cursor), current, last_observation, rules, None)?;
                         stamp();
                         Ok::<_, String>(replay)
                     })

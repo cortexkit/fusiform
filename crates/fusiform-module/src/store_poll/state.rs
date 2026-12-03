@@ -1,7 +1,7 @@
 use fusiform_release::{
     fact_hash, project_received_curation, state_hash, upstream_state_hash, validate_upstream_key,
     verify_envelope, ChangeOp, Hash, ProviderFacts, ReceivedCuration, Release, ReleaseEnvelope,
-    Snapshot, Upstream,
+    Snapshot, Upstream, UpstreamHasher,
 };
 use serde_json::Value;
 
@@ -28,7 +28,7 @@ impl ReaderRules {
         CURATION_READER_REVISION
     }
 
-    fn project(self, raw: &Value) -> Result<ReceivedCuration, String> {
+    pub(super) fn project(self, raw: &Value) -> Result<ReceivedCuration, String> {
         #[cfg(test)]
         let knows_override = |key: &str| self.unknown_override != Some(key);
         #[cfg(not(test))]
@@ -70,7 +70,10 @@ impl ReplayUpstream for Upstream {
     }
 }
 
-pub(super) fn verify_snapshot(snapshot: &SignedSnapshot, keys: &ReleaseKeys) -> Result<(), String> {
+pub(super) fn verify_snapshot<U: ReplayUpstream>(
+    snapshot: &Snapshot<Value, U>,
+    keys: &ReleaseKeys,
+) -> Result<(), String> {
     step(
         "snapshot envelope signature",
         verify_envelope(&snapshot.envelope, &snapshot.signatures, keys),
@@ -102,20 +105,44 @@ impl Verified {
         keys: &ReleaseKeys,
         rules: ReaderRules,
     ) -> Result<Self, String> {
+        Self::first_with(
+            release,
+            keys,
+            rules,
+            Upstream::new(),
+            |upstream, id, row| {
+                upstream.insert(id, row);
+                Ok(())
+            },
+        )
+    }
+}
+
+impl<U: ReplayUpstream> Verified<U> {
+    pub(super) fn first_with(
+        release: SignedRelease,
+        keys: &ReleaseKeys,
+        rules: ReaderRules,
+        mut upstream: U,
+        mut insert: impl FnMut(&mut U, String, ProviderFacts) -> Result<(), String>,
+    ) -> Result<Self, String> {
         let name = format!("verify release {}", release.envelope.release);
         step(
             &name,
             (|| -> Result<Self, String> {
                 verify_change(None, &release, keys)?;
-                let mut upstream = Upstream::new();
-                apply_ops(&mut upstream, &release.change.upstream)?;
+                let mut digest = UpstreamHasher::default();
+                apply_genesis(release.change.upstream, |id, row| {
+                    digest.add_provider(&id, &row);
+                    insert(&mut upstream, id, row)
+                })?;
                 let curation_set = release
                     .change
                     .curation_set
                     .ok_or("release 1 must carry its curation set")?;
                 check_state(
                     &release.envelope,
-                    || upstream.hash(),
+                    || Ok(digest.finish()),
                     curation_set["version"].as_u64(),
                     fact_hash(&curation_set),
                 )?;
@@ -129,9 +156,7 @@ impl Verified {
             })(),
         )
     }
-}
 
-impl<U: ReplayUpstream> Verified<U> {
     pub(super) fn advance(
         &mut self,
         release: &SignedRelease,
@@ -256,6 +281,43 @@ fn empty_provider() -> ProviderFacts {
         provider: Default::default(),
         models: Default::default(),
     }
+}
+
+// Genesis starts empty and has unique, sorted keys. No removal can match a
+// prior fact, and each provider can be emitted before building the next one.
+fn apply_genesis(
+    ops: Vec<ChangeOp>,
+    mut emit: impl FnMut(String, ProviderFacts) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut remaining = ops.into_iter().peekable();
+    while let Some(first) = remaining.next() {
+        let provider = first.key().0.to_owned();
+        let mut row = empty_provider();
+        let group = std::iter::once(first).chain(std::iter::from_fn(|| {
+            remaining.next_if(|op| op.key().0 == provider)
+        }));
+        for op in group {
+            validate_upstream_key(op.key())?;
+            match op {
+                ChangeOp::Set {
+                    model, fact, value, ..
+                } => {
+                    row.models.entry(model).or_default().insert(fact, value);
+                }
+                ChangeOp::SetProvider { fact, value, .. } => {
+                    row.provider.insert(fact, value);
+                }
+                _ => return Err(format!("cannot remove missing upstream key {:?}", op.key())),
+            }
+        }
+        if row.models.is_empty() {
+            return Err(format!(
+                "set_provider names provider {provider:?} with no existing or incoming models"
+            ));
+        }
+        emit(provider, row)?;
+    }
+    Ok(())
 }
 
 fn apply_ops(upstream: &mut Upstream, ops: &[ChangeOp]) -> Result<(), String> {

@@ -10,7 +10,7 @@ use super::state::{ReplayUpstream, Verified};
 pub(super) struct ArrivalState<'a> {
     pub envelope: &'a ReleaseEnvelope,
     pub curation: &'a ReceivedCuration,
-    // Warm replay holds only the providers touched by the current release.
+    // Partitioned replay holds only the providers touched by the current release.
     upstream: &'a Upstream,
 }
 
