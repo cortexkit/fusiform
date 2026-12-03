@@ -14,6 +14,10 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 
 BINARIES = ("ck-fusiform", "ck-models")
+# The documentation site takes each module's page from its newest release,
+# under this asset name, with a checksum sidecar like the binaries'.
+MODULE_PAGE = Path("docs/module/fusiform.md")
+MODULE_PAGE_ASSET = "module-fusiform.md"
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
 TRIPLET = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
@@ -120,11 +124,17 @@ def assemble(args):
                 shutil.copyfile(path, args.output / path.name)
                 shutil.copyfile(sidecar, args.output / sidecar.name)
 
+    page = args.output / MODULE_PAGE_ASSET
+    shutil.copyfile(MODULE_PAGE, page)
+    if not page.read_text(encoding="utf-8").strip():
+        raise ValueError(f"{MODULE_PAGE}: the module page is empty")
+    (args.output / f"{MODULE_PAGE_ASSET}.sha256").write_bytes(checksum(page))
+
     manifest: dict[str, object] = {"binaries": {binary: {"reports": args.revision} for binary in BINARIES}}
     if floor is not None:
         manifest["requires_core"] = floor
     (args.output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Verified {len(archives)} ZIPs and sidecars; prepared {len(list(args.output.iterdir()))} files in {args.output}")
+    print(f"Verified {len(archives)} ZIPs and sidecars and the module page; prepared {len(list(args.output.iterdir()))} files in {args.output}")
 
 
 def main():
