@@ -15,16 +15,25 @@
 //! the module's idea of its own path can differ from the supervisor's, and the
 //! symptom is two databases where one is silently ignored.
 //!
-//! The poll loop starts only once the store is open, so there is no window in
-//! which a tick can find no store.
+//! The SDK delivers settings after HELLO_ACK. Boot the store on the first valid
+//! view, or from the file reader the SDK calls on a daemon without managed settings.
+//! The poll loop starts only once both the source and the store are ready.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, OnceLock},
+};
 
+#[cfg(test)]
+mod managed_settings_tests;
 mod seed_fallback;
 use seed_fallback::SeedFallback;
 
 use subc_client_rs::{async_trait, HandlerOutcome, ModuleHandler, RequestCtx};
-use subc_protocol::session::HealthReport;
+use subc_protocol::config::{
+    ConfigDeclareRequest, ConfigReviewReply, ConfigReviewRequest, ConfigView,
+};
+use subc_protocol::session::{HealthReport, HealthStatus};
 use subc_protocol::ModuleHelloAckBody;
 use tokio::time::Instant;
 
@@ -33,7 +42,7 @@ use fusiform_store::CatalogStore;
 use fusiform_module::enrollment;
 use fusiform_module::health;
 use fusiform_module::serve_request;
-use fusiform_module::settings::Settings;
+use fusiform_module::settings::{managed, Settings};
 use fusiform_module::signals::Signals;
 use fusiform_module::store_poll::StorePoller;
 
@@ -71,21 +80,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         return Ok(());
     }
 
-    let handler = Fusiform::with_settings(Settings::load()?, process_start);
+    let user_file = Settings::user_file()?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "the settings path must be valid Unicode")?;
+    let handler = Fusiform::new(user_file, process_start);
     subc_client_rs::serve(fusiform_module::manifest(), handler).await?;
     Ok(())
 }
 
 struct Fusiform {
     signals: Arc<Signals>,
-    /// Set once, when HELLO_ACK delivers the storage descriptor.
+    /// Captured before the SDK starts the settings session.
+    storage: OnceLock<Option<serde_json::Value>>,
+    /// Set once, when the catalog store opens.
     ///
     /// A mutex rather than a channel because the health path reads whether the
     /// store exists and must never block: it checks an atomic in `Signals`, not
     /// this. Nothing on the health path touches this lock.
     store: Mutex<Option<Arc<CatalogStore>>>,
     fallback: Arc<Mutex<Option<Arc<SeedFallback>>>>,
-    settings: Settings,
+    user_file: String,
+    running_settings: OnceLock<Settings>,
+    applied_settings: arc_swap::ArcSwapOption<Settings>,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
     #[cfg(test)]
@@ -93,14 +110,15 @@ struct Fusiform {
 }
 
 impl Fusiform {
-    fn with_settings(settings: Settings, process_start: Instant) -> Self {
-        let signals =
-            Signals::for_store(settings.source.url.clone()).with_process_start(process_start);
+    fn new(user_file: String, process_start: Instant) -> Self {
         Self {
-            signals: Arc::new(signals),
+            signals: Arc::new(Signals::new().with_process_start(process_start)),
+            storage: OnceLock::new(),
             store: Mutex::new(None),
             fallback: Arc::new(Mutex::new(None)),
-            settings,
+            user_file,
+            running_settings: OnceLock::new(),
+            applied_settings: arc_swap::ArcSwapOption::empty(),
             #[cfg(test)]
             after_store_check: None,
             #[cfg(test)]
@@ -164,7 +182,82 @@ impl ModuleHandler for Fusiform {
     }
 
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {
-        let Some(descriptor_json) = ack.storage.as_ref() else {
+        let _ = self.storage.set(ack.storage.clone());
+    }
+
+    fn config_declaration(&self) -> Option<ConfigDeclareRequest> {
+        Some(managed::declaration(&self.user_file))
+    }
+
+    async fn config_review(&self, request: ConfigReviewRequest) -> ConfigReviewReply {
+        managed::review(request)
+    }
+
+    async fn config_apply(&self, view: ConfigView) -> Result<(), Vec<String>> {
+        if view.project_id.is_some() {
+            return Err(vec!["the catalog source is user-only".into()]);
+        }
+        let settings =
+            managed::validate_effective(view.effective).map_err(|reason| vec![reason])?;
+        self.start_once(&settings).await;
+        self.applied_settings.store(Some(Arc::new(settings)));
+        Ok(())
+    }
+
+    async fn config_files(&self) {
+        match Settings::load_from(Path::new(&self.user_file)) {
+            Ok(settings) => self.start_once(&settings).await,
+            Err(error) => {
+                eprintln!("fusiform: {error}");
+                self.signals.store_startup_status(error);
+            }
+        }
+    }
+
+    async fn health(&self) -> HealthReport {
+        // Health stays independent of store I/O, including while startup runs.
+        self.settings_health(health::report(&self.signals, now_ms()))
+    }
+}
+
+impl Fusiform {
+    fn settings_health(&self, mut report: HealthReport) -> HealthReport {
+        if self
+            .applied_settings
+            .load()
+            .as_deref()
+            .is_some_and(|applied| {
+                self.running_settings
+                    .get()
+                    .is_some_and(|running| running != applied)
+            })
+        {
+            let detail = "settings changed; restart Model Catalog to use the new catalog source";
+            report.detail = Some(if report.status == HealthStatus::Ok {
+                detail.into()
+            } else {
+                report.detail.map_or_else(
+                    || detail.into(),
+                    |existing| format!("{existing}; also, {detail}"),
+                )
+            });
+            if report.status == HealthStatus::Ok {
+                report.status = HealthStatus::Degraded;
+            }
+        }
+        report
+    }
+    async fn start_once(&self, settings: &Settings) {
+        // Hold the first source for the process lifetime: later views may change
+        // the next launch, but must never retarget the running poller.
+        if self.running_settings.set(settings.clone()).is_ok() {
+            self.signals.set_store_url(settings.source.url.clone());
+            self.start_store(settings).await;
+        }
+    }
+
+    async fn start_store(&self, settings: &Settings) {
+        let Some(descriptor_json) = self.storage.get().and_then(Option::as_ref) else {
             // No managed storage configured. The module stays up and reports
             // Failing, because a fusiform that cannot persist history is
             // running but useless, and that is exactly what the health status
@@ -229,7 +322,7 @@ impl ModuleHandler for Fusiform {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
-        let fusiform_module::settings::Source { url, keys, .. } = &self.settings.source;
+        let fusiform_module::settings::Source { url, keys, .. } = &settings.source;
         let poller = fusiform_module::settings::validate_store(url, keys)
             .and_then(|(url, keys)| StorePoller::new(url, keys).map_err(|error| error.to_string()));
         let bootstrap = match store.latest_store_release() {
@@ -329,13 +422,6 @@ impl ModuleHandler for Fusiform {
             }),
         }
     }
-
-    async fn health(&self) -> HealthReport {
-        // Reads in-memory signals. No blocking lock, no disk, no subprocess:
-        // a health reply that queues behind a degraded resource is useless
-        // exactly when it is needed.
-        health::report(&self.signals, now_ms())
-    }
 }
 
 fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
@@ -361,17 +447,11 @@ mod store_boot_tests {
     use fusiform_core::{ObservationOutcome, SourceId, Timestamp};
     use fusiform_module::settings::Source;
     use fusiform_store::NewObservation;
-    use subc_protocol::session::HealthStatus;
 
     #[tokio::test]
     async fn store_cursor_read_failure_before_install_is_failing() {
         let dir = tempfile::tempdir().unwrap();
-        let mut module = Fusiform::with_settings(
-            Settings {
-                source: Source::new("https://example.test/".into(), Vec::new()),
-            },
-            Instant::now(),
-        );
+        let mut module = Fusiform::new("fusiform.jsonc".into(), Instant::now());
         module.after_store_check = Some(|store| {
             // Opening also reads the cursor. Fail only the later startup read.
             rusqlite::Connection::open(store.path())
@@ -395,6 +475,11 @@ mod store_boot_tests {
                 storage: Some(serde_json::to_value(descriptor).unwrap()),
                 machine_id: None,
                 resume_token: None,
+            })
+            .await;
+        module
+            .start_once(&Settings {
+                source: Source::new("https://example.test/".into(), Vec::new()),
             })
             .await;
 
@@ -457,15 +542,7 @@ mod store_boot_tests {
     }
 
     async fn start(descriptor: StorageDescriptor) -> Fusiform {
-        let mut module = Fusiform::with_settings(
-            Settings {
-                source: Source::new(
-                    "http://127.0.0.1:1/".into(),
-                    Settings::default().source.keys,
-                ),
-            },
-            Instant::now(),
-        );
+        let mut module = Fusiform::new("fusiform.jsonc".into(), Instant::now());
         module.move_aside_at_ms = Some(1_700_000_000_000);
         module
             .on_hello_ack(&ModuleHelloAckBody {
@@ -475,6 +552,14 @@ mod store_boot_tests {
                 storage: Some(serde_json::to_value(descriptor).unwrap()),
                 machine_id: None,
                 resume_token: None,
+            })
+            .await;
+        module
+            .start_once(&Settings {
+                source: Source::new(
+                    "http://127.0.0.1:1/".into(),
+                    Settings::default().source.keys,
+                ),
             })
             .await;
         module

@@ -39,7 +39,7 @@ Tools, as served: `catalog.get`, `catalog.history`, `catalog.status`,
 
 ### Catalog source and local judgments
 
-The daemon reads `~/.config/cortexkit/fusiform.jsonc` on macOS,
+CortexKit manages the settings file at `~/.config/cortexkit/fusiform.jsonc` on macOS,
 `${XDG_CONFIG_HOME:-$HOME/.config}/cortexkit/fusiform.jsonc` on Linux, and
 `%APPDATA%\cortexkit\fusiform.jsonc` on Windows. With no file, it reads the
 signed production store at `https://models.cortexkit.io/` using the built-in
@@ -48,9 +48,10 @@ store keep working.
 
 To select another signed store, set `source` to
 `{"mode":"store","url":"https://example.com/catalog/","keys":[{"kid":"release-key","public_key":"…"}]}`.
-Pin your store's unpadded base64url Ed25519 public key. An invalid file prevents
-startup. If the file says `"mode":"models_dev"`, delete it to use the production
-store.
+Pin your store's unpadded base64url Ed25519 public key. Invalid settings are
+refused, and a valid change takes effect when Model Catalog restarts. On older
+daemons without managed settings, Model Catalog reads the file at startup. If
+the file says `"mode":"models_dev"`, delete it to use the production store.
 
 If startup recognizes history from direct models.dev polling, it records the
 archive name and catalog version in `store.db.archive-pending` before renaming

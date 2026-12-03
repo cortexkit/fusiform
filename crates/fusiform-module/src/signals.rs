@@ -76,7 +76,7 @@ const fn decode_class(value: u64) -> Option<FailureClass> {
 /// `new()`, so the sentinel under test was never the sentinel that ships.
 #[derive(Debug)]
 pub struct Signals {
-    store_url: Option<String>,
+    store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
     /// When the poller last verified the published head, even if it wrote nothing.
     last_store_head_check_ms: AtomicI64,
@@ -213,7 +213,7 @@ struct StorePollFailure {
 impl Signals {
     pub fn new() -> Self {
         Self {
-            store_url: None,
+            store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
@@ -252,14 +252,17 @@ impl Signals {
 
     /// Keep the configured URL even while requests are served from the seed.
     pub fn for_store(url: String) -> Self {
-        Self {
-            store_url: Some(url),
-            ..Self::new()
-        }
+        let signals = Self::new();
+        signals.set_store_url(url);
+        signals
+    }
+
+    pub fn set_store_url(&self, url: String) {
+        let _ = self.store_url.set(url);
     }
 
     pub fn store_url(&self) -> Option<&str> {
-        self.store_url.as_deref()
+        self.store_url.get().map(String::as_str)
     }
 
     pub fn record_legacy_store_moved_to(&self, name: String) {

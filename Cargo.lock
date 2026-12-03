@@ -596,6 +596,7 @@ dependencies = [
  "sha2",
  "subc-client-rs",
  "subc-config",
+ "subc-jsonc",
  "subc-protocol",
  "tempfile",
  "tokio",
@@ -1816,6 +1817,15 @@ dependencies = [
  "serde_json",
  "subc-config",
  "subc-protocol",
+]
+
+[[package]]
+name = "subc-jsonc"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "379816808ce1cb008c7d56055ca0227ad7242463c7ab097c0ec201baea8e37d7"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

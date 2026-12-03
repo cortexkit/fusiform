@@ -64,13 +64,17 @@ Your own grades and marks apply only on this computer. Replies label them as you
 
 ## Settings
 
-Model Catalog needs no settings. If a settings file exists, it reads it at start:
+Model Catalog needs no settings. You can change its catalog source in CortexKit
+Settings. The daemon manages the per-user settings file:
 
 - **macOS:** `~/.config/cortexkit/fusiform.jsonc`
 - **Linux:** `$XDG_CONFIG_HOME/cortexkit/fusiform.jsonc`, or `~/.config/cortexkit/fusiform.jsonc` when `XDG_CONFIG_HOME` is not set
 - **Windows:** `%APPDATA%\cortexkit\fusiform.jsonc`
 
-A setting it does not know, or a value it cannot use, stops it at start with a message that names the file and the problem.
+Unknown settings and invalid values are refused. Restart Model Catalog to use a
+changed source; the running poller keeps its original source until then. An
+older daemon without managed settings lets Model Catalog read the same file at
+start, and an invalid file prevents its catalog store from opening.
 
 ### `/source`
 
@@ -78,7 +82,7 @@ The signed catalog to read. Without the file or this setting, it reads the offic
 
 ### `/source/mode`
 
-Must be `store`. The old `models_dev` mode was removed. A file that still names it is refused, with a message that tells you to delete the file.
+Must be `store`. The old `models_dev` mode was removed. If your file still names it, delete the file to use the official catalog.
 
 ### `/source/url`
 

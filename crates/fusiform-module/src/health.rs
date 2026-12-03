@@ -127,6 +127,7 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
             status: HealthStatus::Failing,
             detail: Some("store is not open; no read can be answered".to_string()),
             metrics: Some(metrics(signals, now_ms)),
+            summary: None,
         };
     }
 
@@ -176,6 +177,7 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
         status,
         detail: Some(detail),
         metrics: Some(metrics(signals, now_ms)),
+        summary: None,
     }
 }
 

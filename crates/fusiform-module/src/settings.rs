@@ -8,18 +8,22 @@ use fusiform_release::{decode_release_public_key, VerifyingKey};
 use reqwest::Url;
 use serde::Deserialize;
 
+pub mod managed;
+
 // Production signed catalog store and its pinned release-verification key.
 const PRODUCTION_STORE_URL: &str = "https://models.cortexkit.io/";
 const PRODUCTION_KEY_ID: &str = "models-1";
 const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U";
+const REMOVED_MODE: &str =
+    "models_dev mode has been removed; delete this file to use the production signed store";
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub source: Source,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
     #[serde(rename = "mode", deserialize_with = "store_mode")]
@@ -50,21 +54,19 @@ impl Source {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct StoreMode;
 
 fn store_mode<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<StoreMode, D::Error> {
     use serde::de::Error;
     match String::deserialize(deserializer)?.as_str() {
         "store" => Ok(StoreMode),
-        "models_dev" => Err(D::Error::custom(
-            "models_dev mode has been removed; delete this file to use the production signed store",
-        )),
+        "models_dev" => Err(D::Error::custom(REMOVED_MODE)),
         other => Err(D::Error::unknown_variant(other, &["store"])),
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PinnedKey {
     kid: String,
@@ -103,7 +105,7 @@ pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys
             return Err("store key ids must be nonempty and unique".into());
         }
         let value = decode_release_public_key(&key.public_key)
-            .map_err(|err| format!("store key {:?}: {err}", key.kid))?;
+            .map_err(|err| format!("store public key: {err}"))?;
         pinned.insert(key.kid.clone(), value);
     }
     if pinned.is_empty() {
@@ -114,6 +116,10 @@ pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys
 
 impl Settings {
     pub fn load() -> Result<Self, String> {
+        Self::load_from(&Self::user_file()?)
+    }
+
+    pub fn user_file() -> Result<PathBuf, String> {
         fn absolute_env(name: &str) -> Option<PathBuf> {
             env::var_os(name)
                 .map(PathBuf::from)
@@ -128,10 +134,10 @@ impl Settings {
                 .or_else(|| absolute_env("HOME").map(|home| home.join(".config")))
         }
         .ok_or("cannot resolve the platform configuration folder")?;
-        Self::load_from(&folder.join("cortexkit/fusiform.jsonc"))
+        Ok(folder.join("cortexkit/fusiform.jsonc"))
     }
 
-    fn load_from(path: &Path) -> Result<Self, String> {
+    pub fn load_from(path: &Path) -> Result<Self, String> {
         let contents = match fs::read_to_string(path) {
             Ok(contents) => contents,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),

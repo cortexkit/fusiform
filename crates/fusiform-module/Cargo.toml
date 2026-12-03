@@ -22,6 +22,7 @@ fusiform-store = { path = "../fusiform-store" }
 
 subc-client-rs = { workspace = true }
 subc-config = { workspace = true }
+subc-jsonc = "0.1.5"
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
 cortexkit-bus-client = "0.5.1"
