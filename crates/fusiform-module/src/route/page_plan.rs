@@ -31,14 +31,92 @@ pub(super) struct PageRender<'a> {
 struct PagePlan {
     key: WholeCatalogKey,
     budget: usize,
-    providers: Vec<(String, ProviderContribution)>,
+    providers: BTreeMap<String, MeasuredProvider>,
+    upstream_providers: BTreeSet<String>,
+    shared_watermarks: (i64, Vec<i64>),
+    stable_after: Option<i64>,
+    measured_at: i64,
     ranges: Vec<ProviderRange>,
     envelope_bytes: usize,
 }
 
-static PAGE_PLAN: Mutex<Option<Arc<PagePlan>>> = Mutex::new(None);
+#[derive(Clone)]
+struct MeasuredProvider {
+    after: Option<String>,
+    rows: Vec<(String, ProviderContribution)>,
+}
+
+const PLAN_CAPACITY: usize = 4;
+pub(super) struct PagePlanCache(Mutex<Vec<Arc<PagePlan>>>);
+pub(super) static PAGE_PLANS: PagePlanCache = PagePlanCache::new();
+
+impl PagePlanCache {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn plan(
+        &self,
+        store: &CatalogStore,
+        request: &CatalogGetRequest,
+        key: WholeCatalogKey,
+        budget: usize,
+        oversized: &Mutex<Option<OversizedCatalog>>,
+        inputs: &PageInputs<'_>,
+    ) -> Result<Arc<PagePlan>, RouteError> {
+        let shared = store
+            .page_curation_watermarks()
+            .map_err(|e| store_error(&e))?;
+        // Build under the lock so concurrent misses do not duplicate work.
+        // Every key and provider measurement comes from the same read snapshot.
+        let mut cached = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let index = cached
+            .iter()
+            .position(|p| p.budget == budget && p.key.same_page_shape(&key));
+        let previous = index.map(|i| &*cached[i]);
+        let plan = if let Some(i) = index.filter(|&i| {
+            let p = &cached[i];
+            p.key == key && p.shared_watermarks == shared && p.past_all_boundaries()
+        }) {
+            cached.remove(i)
+        } else {
+            let plan = Arc::new(build_plan(
+                store,
+                request,
+                key,
+                budget,
+                oversized,
+                inputs,
+                (previous, shared),
+            )?);
+            if let Some(i) = index {
+                cached.remove(i);
+            }
+            plan
+        };
+        if cached.len() == PLAN_CAPACITY {
+            cached.remove(0);
+        }
+        cached.push(plan.clone());
+        Ok(plan)
+    }
+}
 
 impl PagePlan {
+    fn past_all_boundaries(&self) -> bool {
+        self.key.at_ms.is_some()
+            || self
+                .stable_after
+                .is_none_or(|bound| self.measured_at > bound && now_ms() > bound)
+    }
+
+    fn last_provider(&self) -> Option<&String> {
+        self.providers
+            .values()
+            .rev()
+            .find_map(|p| p.rows.last().map(|(provider, _)| provider))
+    }
+
     fn range_after(&self, after: Option<&str>) -> Result<ProviderRange, RouteError> {
         if let Some(range) = self.ranges.iter().find(|r| r.after.as_deref() == after) {
             return Ok(range.clone());
@@ -51,7 +129,8 @@ impl PagePlan {
     fn pack_after(&self, after: Option<&str>) -> Result<ProviderRange, RouteError> {
         let remaining: Vec<_> = self
             .providers
-            .iter()
+            .values()
+            .flat_map(|p| &p.rows)
             .filter(|(p, _)| after.is_none_or(|after| p.as_str() > after))
             .collect();
         let mut estimate = PageEstimate {
@@ -91,12 +170,12 @@ impl PagePlan {
 }
 
 pub(super) fn serve_planned_page(
+    cache: &PagePlanCache,
     store: &CatalogStore,
     request: CatalogGetRequest,
     source: SourceId,
     cursor: Option<&PageCursor>,
-    budget: usize,
-    frame_limit: usize,
+    (budget, frame_limit): (usize, usize),
     oversized: &Mutex<Option<OversizedCatalog>>,
 ) -> Result<CatalogGetResponse, RouteError> {
     refuse_before_the_record(store, source, request.at_ms.map(Timestamp))?;
@@ -116,31 +195,7 @@ pub(super) fn serve_planned_page(
         tables: &tables,
         judgments: &judgments,
     };
-    let plan = {
-        // Hold the lock while building the small plan so concurrent misses do
-        // not duplicate that work. Rendered providers are dropped during the
-        // build; ordinary page reads hold the lock only to clone the Arc.
-        let mut cached = PAGE_PLAN.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(plan) = cached
-            .as_ref()
-            .filter(|p| p.key == key && p.budget == budget)
-        {
-            plan.clone()
-        } else {
-            // with_read_snapshot pins both the key and every measured provider.
-            let plan = Arc::new(build_plan(
-                store,
-                &request,
-                key,
-                budget,
-                frame_limit,
-                oversized,
-                &inputs,
-            )?);
-            *cached = Some(plan.clone());
-            plan
-        }
-    };
+    let plan = cache.plan(store, &request, key, budget, oversized, &inputs)?;
     let range = plan.range_after(cursor.map(|c| c.provider.as_str()))?;
     // The enclosing snapshot already validated the cursor. Nested range reads
     // reuse it and need no token of their own.
@@ -166,7 +221,7 @@ pub(super) fn serve_planned_page(
     let has_more = range
         .through
         .as_ref()
-        .is_some_and(|last| plan.providers.last().is_some_and(|(p, _)| p > last));
+        .is_some_and(|last| plan.last_provider().is_some_and(|p| p > last));
     response.next_page_token = if has_more {
         range.through.map(|provider| {
             page_token(
@@ -235,17 +290,37 @@ fn build_plan(
     request: &CatalogGetRequest,
     key: WholeCatalogKey,
     budget: usize,
-    frame_limit: usize,
     oversized: &Mutex<Option<OversizedCatalog>>,
     inputs: &PageInputs<'_>,
+    (previous, shared_watermarks): (Option<&PagePlan>, (i64, Vec<i64>)),
 ) -> Result<PagePlan, RouteError> {
     let source = key.source;
+    let frame_limit = key.frame_limit;
     let tables = inputs.tables;
-    let mut identities: BTreeSet<String> = store
-        .catalog_providers(source)
-        .map_err(|e| store_error(&e))?
-        .into_iter()
-        .collect();
+    let measured_at = now_ms();
+    let previous = previous.filter(|p| {
+        p.key.catalog_version <= key.catalog_version && p.key.latest_era_id <= key.latest_era_id
+    });
+    let changed = if previous.is_some_and(|p| p.key.latest_era_id == key.latest_era_id) {
+        BTreeMap::new()
+    } else {
+        store
+            .page_provider_boundaries(source, previous.map(|p| p.key.latest_era_id))
+            .map_err(|e| store_error(&e))?
+    };
+    let stable_after = previous
+        .and_then(|p| p.stable_after)
+        .max(changed.values().copied().max())
+        .max(
+            store
+                .newest_correction_end(source)
+                .map_err(|e| store_error(&e))?,
+        );
+    let mut upstream_providers = previous
+        .map(|p| p.upstream_providers.clone())
+        .unwrap_or_default();
+    upstream_providers.extend(changed.keys().cloned());
+    let mut identities = upstream_providers.clone();
     for (provider, _) in tables
         .aliases
         .keys()
@@ -259,13 +334,44 @@ fn build_plan(
     for row in tables.curated_models.held.values() {
         identities.insert(row.provider_id.clone());
     }
-    let mut providers = Vec::new();
-    let mut previous = None;
+    // Marks, judgments (including overrides), and curation can change shared
+    // disclosures or joins, so a change to any of them invalidates all sizes.
+    // Old replay snapshots also cannot lend measurements across the replay.
+    let reusable = previous.filter(|p| {
+        p.shared_watermarks == shared_watermarks
+            && p.key.latest_model_mark_id == key.latest_model_mark_id
+            && p.key.catalog_version >= shared_watermarks.0
+            && p.past_all_boundaries()
+            && (key.at_ms.is_some() || stable_after.is_none_or(|bound| measured_at > bound))
+    });
+    // An alias reads its target's upstream row as well as its own identity.
+    let changed_aliases: BTreeSet<_> = tables
+        .aliases
+        .iter()
+        .filter_map(|((provider, _), alias)| {
+            (key.at_ms.is_none() && changed.contains_key(&alias.target_provider_id))
+                .then_some(provider)
+        })
+        .collect();
+    let mut providers = BTreeMap::new();
+    let mut after = None;
     let mut raw = request.clone();
     raw.page_token = None;
     for provider in identities {
+        if let Some(measured) = reusable
+            .and_then(|p| p.providers.get(&provider))
+            .filter(|m| {
+                !changed.contains_key(&provider)
+                    && !changed_aliases.contains(&provider)
+                    && m.after == after
+            })
+        {
+            after = Some(provider.clone());
+            providers.insert(provider, measured.clone());
+            continue;
+        }
         let range = ProviderRange {
-            after: previous,
+            after: after.clone(),
             through: Some(provider.clone()),
         };
         let mut response = serve_catalog_get_request(
@@ -281,15 +387,20 @@ fn build_plan(
         )?;
         retain_range(&mut response, &range);
         let quality = QualityContribution::measure(response.quality_scores.as_ref())?;
+        let mut measured = MeasuredProvider {
+            after,
+            rows: Vec::new(),
+        };
         for (provider, rows) in partition_providers(&mut response) {
             let mut contribution = rows.contribution(quality)?;
             for row in std::mem::take(&mut response.overrides) {
                 let bytes = compact_size(&row)?;
                 contribution.overrides.push((row.key, row.fact, bytes));
             }
-            providers.push((provider, contribution));
+            measured.rows.push((provider, contribution));
         }
-        previous = Some(provider);
+        after = Some(provider.clone());
+        providers.insert(provider, measured);
     }
     let snapshot = CatalogSnapshot {
         source,
@@ -316,6 +427,10 @@ fn build_plan(
         key,
         budget,
         providers,
+        upstream_providers,
+        shared_watermarks,
+        stable_after,
+        measured_at,
         ranges: Vec::new(),
         envelope_bytes,
     };
@@ -323,11 +438,7 @@ fn build_plan(
     loop {
         let range = plan.pack_after(after.as_deref())?;
         after = range.through.clone();
-        let done = after.is_none()
-            || plan
-                .providers
-                .last()
-                .is_some_and(|(p, _)| Some(p) == after.as_ref());
+        let done = after.is_none() || plan.last_provider() == after.as_ref();
         plan.ranges.push(range);
         if done {
             break;
@@ -340,6 +451,138 @@ fn build_plan(
 mod tests {
     use super::*;
     use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+
+    #[test]
+    fn one_provider_release_remeasures_only_that_provider() {
+        use fusiform_store::{ReleaseArrival, StoreRelease};
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("release.db").to_string_lossy().into(),
+            },
+        })
+        .unwrap();
+        let era = |provider: &str, key: &str, value: &str, at: i64| {
+            json!({"source":"models.dev", "provider_id":provider, "model_id":"m",
+                "fact_key":key, "value_json":serde_json::to_string(value).unwrap(),
+                "boundary_at_ms":at, "boundary_kind":"asserted"})
+            .as_object()
+            .unwrap()
+            .clone()
+        };
+        let release = |number, at, rows| ReleaseArrival {
+            published_at_ms: at,
+            release: StoreRelease {
+                release: number,
+                state_hash: format!("{number:064x}"),
+                curation_hash: "a".repeat(64),
+                applied_at_ms: at,
+            },
+            rows: [("era".into(), rows)].into(),
+            upstream: None,
+        };
+        let family = "x".repeat(900);
+        store
+            .apply_store_releases(
+                Some(&Default::default()),
+                &[release(
+                    1,
+                    1000,
+                    vec![
+                        era("a", "existence", "present", 1000),
+                        era("b", "existence", "present", 1000),
+                        era("a", "model.family", &family, 1000),
+                        era("b", "model.family", &family, 1000),
+                    ],
+                )],
+            )
+            .unwrap();
+        let request = CatalogGetRequest {
+            at_ms: Some(3000),
+            paged: true,
+            ..Default::default()
+        };
+        let oversized = Mutex::new(None);
+        let reused = PagePlanCache::new();
+        let read = |cache: &PagePlanCache, request: CatalogGetRequest| {
+            let cursor = request
+                .page_token
+                .as_deref()
+                .map(parse_page_token)
+                .transpose()
+                .unwrap();
+            store
+                .with_read_snapshot(|| {
+                    serve_planned_page(
+                        cache,
+                        &store,
+                        request,
+                        SourceId::ModelsDev,
+                        cursor.as_ref(),
+                        (1800, usize::MAX),
+                        &oversized,
+                    )
+                })
+                .unwrap()
+                .unwrap()
+        };
+        let before = read(&reused, request.clone());
+        assert!(before.next_page_token.is_some());
+        for prefix in ["model.family", "existence", "no-match."] {
+            let mut other = request.clone();
+            other.fact_prefixes = Some(vec![prefix.to_string()]);
+            read(&reused, other);
+        }
+        CATALOG_RENDER_COUNT.with(|count| count.set(0));
+        read(&reused, request.clone());
+        assert_eq!(
+            CATALOG_RENDER_COUNT.with(|count| count.get()),
+            1,
+            "returning to the first of four shapes must not remeasure"
+        );
+        store
+            .apply_store_releases(
+                None,
+                &[release(
+                    2,
+                    2000,
+                    vec![era("a", "model.family", &"y".repeat(950), 2000)],
+                )],
+            )
+            .unwrap();
+        CATALOG_RENDER_COUNT.with(|count| count.set(0));
+        let after = read(&reused, request.clone());
+        assert_ne!(before.models, after.models);
+        assert_eq!(
+            CATALOG_RENDER_COUNT.with(|count| count.get()),
+            2,
+            "one measurement render and one final page render"
+        );
+
+        let fresh = PagePlanCache::new();
+        let mut next = request;
+        let mut page = after;
+        let mut page_count = 0;
+        loop {
+            let expected = read(&fresh, next.clone());
+            assert_eq!(
+                serde_json::to_vec(&page).unwrap(),
+                serde_json::to_vec(&expected).unwrap()
+            );
+            page_count += 1;
+            let Some(token) = page.next_page_token else {
+                break;
+            };
+            next.page_token = Some(token);
+            page = read(&reused, next.clone());
+        }
+        assert_eq!(page_count, 2);
+    }
 
     #[test]
     fn ungraded_provider_pages_do_not_pay_for_quality_disclosure() {

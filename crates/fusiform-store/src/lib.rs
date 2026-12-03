@@ -41,7 +41,7 @@ pub use store_consumer::{
 mod read_connections;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use cortexkit_store::{open_sqlite, SqliteStore, StorageBackend, StorageDescriptor, StoreError};
 use fusiform_core::{
@@ -71,6 +71,8 @@ pub struct CatalogStore {
     instance_id: u64,
     catalog_changes: tokio::sync::Notify,
     rates_version: AtomicU64,
+    aggregates: std::sync::Mutex<Option<serve::CachedCatalogAggregates>>,
+    curation_replay_version: AtomicI64,
 }
 
 static NEXT_STORE_INSTANCE: AtomicU64 = AtomicU64::new(1);
@@ -332,6 +334,8 @@ impl CatalogStore {
             instance_id: NEXT_STORE_INSTANCE.fetch_add(1, Ordering::Relaxed),
             catalog_changes: tokio::sync::Notify::new(),
             rates_version: AtomicU64::new(0),
+            aggregates: std::sync::Mutex::new(None),
+            curation_replay_version: AtomicI64::new(0),
         };
         store.record_rates_version(store.catalog_version()?);
         if store_mode && store.latest_store_release()?.is_none() {

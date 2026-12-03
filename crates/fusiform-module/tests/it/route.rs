@@ -573,6 +573,8 @@ fn history_propagates_failure_to_establish_last_change() {
 #[test]
 fn status_reports_quiet_polls_and_failures() {
     let f = fixture();
+    let status_before = fusiform_module::route::serve_status(&f.store, b"").unwrap();
+    assert!(status_before.failures.is_none());
 
     let mut observation_ids = Vec::new();
     for (at, outcome) in [
@@ -612,6 +614,13 @@ fn status_reports_quiet_polls_and_failures() {
     };
 
     assert_eq!(status.recent_polls.len(), 3);
+    assert_eq!(status.catalog_version, status_before.catalog_version);
+    assert_eq!(status.failures.as_ref().unwrap().ever, 1);
+    assert_eq!(
+        serde_json::to_vec(&status).unwrap(),
+        serde_json::to_vec(&fusiform_module::route::serve_status(&f.store, b"").unwrap()).unwrap(),
+        "cached aggregates must not change the status payload",
+    );
     // Newest first.
     assert_eq!(status.recent_polls[0].observed_at_ms, 4_000);
     assert_eq!(status.recent_polls[0].outcome, "not_modified");

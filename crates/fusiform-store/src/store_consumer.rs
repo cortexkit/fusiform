@@ -503,6 +503,26 @@ impl CatalogStore {
         })
     }
 
+    /// Watermarks for the shared inputs to catalog page packing. These tables
+    /// append, except during reader upgrades that replay published curation.
+    pub fn page_curation_watermarks(&self) -> Result<(i64, Vec<i64>), CatalogError> {
+        let watermarks = self.raw_conn(|conn| {
+            CURATION_TABLES
+                .iter()
+                .chain(LOCAL_TABLES)
+                .map(|table| {
+                    conn.prepare_cached(&format!("SELECT COALESCE(MAX(id), 0) FROM {table}"))?
+                        .query_row([], |row| row.get(0))
+                })
+                .collect::<rusqlite::Result<_>>()
+        })?;
+        Ok((
+            self.curation_replay_version
+                .load(std::sync::atomic::Ordering::Acquire),
+            watermarks,
+        ))
+    }
+
     /// Restore the base and release chain together, or append releases to the
     /// already verified cursor. Nothing from a rejected batch becomes visible.
     pub fn apply_store_releases(
@@ -643,6 +663,7 @@ impl CatalogStore {
             let applied = current.as_ref().map_or(0, |r| r.release);
             let mut previous = applied;
             let mut previous_curation = current.as_ref().map(|r| r.curation_hash.clone());
+            let replaying = rebuild.is_some();
             if let Some(rebuild) = rebuild {
                 if current.as_ref() != Some(&rebuild.cursor) {
                     return Err(invalid("store cursor changed during curation replay"));
@@ -712,6 +733,14 @@ impl CatalogStore {
             }
             if head_release.is_some_and(|head| head != previous) {
                 return Err(invalid("replay spool did not end at the verified head"));
+            }
+            if replaying {
+                let version = tx.query_row("SELECT version FROM catalog_version WHERE id = 1", [], |row| row.get(0))?;
+                // A replay can replace a row without changing its table's
+                // largest ID. Publish the barrier before commit so a reader
+                // of the new version cannot miss it. Older read snapshots
+                // may still finish, but their measurements cannot cross it.
+                self.curation_replay_version.fetch_max(version, std::sync::atomic::Ordering::Release);
             }
             Ok(rates_version)
         })?;

@@ -96,6 +96,17 @@ impl CatalogStore {
         self.raw_conn(|conn| active_grades(conn, i64::MAX))
     }
 
+    /// Current local grades restricted to an exact, case-sensitive model prefix.
+    pub fn local_quality_grades_with_prefix(
+        &self,
+        prefix: Option<&str>,
+    ) -> Result<Vec<QualityGradeEra>, CatalogError> {
+        match prefix {
+            Some(prefix) => self.raw_conn(|conn| quality::current_grades(conn, Some(prefix), true)),
+            None => self.local_quality_grades(),
+        }
+    }
+
     /// Full local grade history in insertion order, including withdrawals.
     pub fn local_quality_grade_history(
         &self,
