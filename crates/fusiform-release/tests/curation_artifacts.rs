@@ -24,6 +24,7 @@ fn published_attachment_limits_validate_scoped_model_membership_and_new_facts() 
                 rule("limit.images_per_request.counted_kinds", "a", "list", json!(["image"])),
                 rule("capability.image_formats", "a", "list", json!(["image/jpeg", "image/png"])),
                 rule("capability.document_formats", "a", "list", json!(["application/pdf"])),
+                rule("limit.document_bytes_per_request", "a", "fixed", json!(50000000)),
             ],
         }]}),
     )]);

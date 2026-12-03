@@ -18,6 +18,7 @@ const KEYS: &[&str] = &[
     "limit.image_long_edge_px.above_images.14",
     "limit.document_pages",
     "limit.document_bytes",
+    "limit.document_bytes_per_request",
     "limit.request_bytes",
     "capability.image_formats",
     "capability.document_formats",
@@ -180,6 +181,31 @@ fn attachment_limits_match_each_first_party_provider_exactly() {
                 "{provider}/{model}"
             );
         }
+    }
+}
+
+#[test]
+fn attachment_limits_openai_document_budget_stays_on_first_party_file_routes() {
+    let rows = [
+        ("openai", "gpt-6.2-sol"),
+        ("openai", "gpt-realtime-2.1"),
+        ("openrouter", "openai/gpt-6.2-sol"),
+    ];
+    let (store, _dir) = super::media_catalog::v2_seed_store(&rows);
+    let reply = get(
+        &store,
+        json!({"fact_prefixes":["existence","limit.document_bytes_per_request"]}),
+    );
+    assert_eq!(
+        reply["models"]["openai/gpt-6.2-sol"],
+        json!({"existence":"present", "limit.document_bytes_per_request":50000000})
+    );
+    for (provider, id) in &rows[1..] {
+        assert_eq!(
+            reply["models"][format!("{provider}/{id}")],
+            json!({"existence":"present"}),
+            "{provider}/{id}"
+        );
     }
 }
 

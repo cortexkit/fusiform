@@ -105,6 +105,24 @@
           "notes": "Decimal 50 MB = 50000000 bytes per file. A separate combined-request cap still applies; the per-file fact does not promise several files of this size fit together."
         },
         {
+          "fact": "limit.document_bytes_per_request",
+          "models": [
+            "chat-latest", "gpt-4.1", "gpt-4.1-mini",
+            "gpt-4o", "gpt-4o-mini", "gpt-5.3-codex",
+            "gpt-5.4", "gpt-5.5", "gpt-5.5-pro",
+            "gpt-5.6", "gpt-5.6-luna", "gpt-5.6-sol",
+            "gpt-5.6-terra", "gpt-6-astra", "gpt-6-astra-healthcare",
+            "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol",
+            "gpt-6.1-sol-healthcare", "gpt-6.1-terra", "gpt-6.2-astra",
+            "gpt-6.2-astra-healthcare", "gpt-6.2-sol", "gpt-6.2-sol-healthcare",
+            "gpt-daybreak-blue-latest", "o3"
+          ],
+          "rule": {"kind": "fixed", "value": 50000000},
+          "source_ref": "https://developers.openai.com/api/docs/guides/file-inputs#usage-considerations",
+          "quote": "The combined limit across all files in the request is 50 MB.",
+          "notes": "Decimal 50 MB = 50000000 bytes across file inputs on the named models' Responses and Chat Completions routes. Chat Completions takes only PDFs as file inputs. The guide does not say whether separate image inputs count against this budget."
+        },
+        {
           "fact": "capability.image_formats",
           "models": [
             "chat-latest", "gpt-4.1", "gpt-4.1-mini",

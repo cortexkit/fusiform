@@ -22,6 +22,8 @@ pub enum Fact {
     DocumentPages,
     #[serde(rename = "limit.document_bytes")]
     DocumentBytes,
+    #[serde(rename = "limit.document_bytes_per_request")]
+    DocumentBytesPerRequest,
     #[serde(rename = "limit.request_bytes")]
     RequestBytes,
     #[serde(rename = "capability.image_formats")]
@@ -39,6 +41,7 @@ impl Fact {
             Self::ImageLongEdgePx => "limit.image_long_edge_px",
             Self::DocumentPages => "limit.document_pages",
             Self::DocumentBytes => "limit.document_bytes",
+            Self::DocumentBytesPerRequest => "limit.document_bytes_per_request",
             Self::RequestBytes => "limit.request_bytes",
             Self::ImageFormats => "capability.image_formats",
             Self::DocumentFormats => "capability.document_formats",
@@ -52,7 +55,10 @@ impl Fact {
             | Self::ImageBytes
             | Self::ImageLongEdgePx
             | Self::ImageFormats => Some("image"),
-            Self::DocumentPages | Self::DocumentBytes | Self::DocumentFormats => Some("pdf"),
+            Self::DocumentPages
+            | Self::DocumentBytes
+            | Self::DocumentBytesPerRequest
+            | Self::DocumentFormats => Some("pdf"),
             Self::RequestBytes => None,
         }
     }
@@ -94,6 +100,7 @@ pub const KEYS: &[&str] = &[
     "limit.image_long_edge_px",
     "limit.document_pages",
     "limit.document_bytes",
+    "limit.document_bytes_per_request",
     "limit.request_bytes",
     "capability.image_formats",
     "capability.document_formats",

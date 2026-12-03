@@ -51,7 +51,7 @@ mod tests {
         let (rows, rejects) = load(DATA);
         assert!(rejects.is_empty(), "{rejects:?}");
         assert_eq!(rows.len(), 9);
-        assert_eq!(rows.values().map(|row| row.limits.len()).sum::<usize>(), 48);
+        assert_eq!(rows.values().map(|row| row.limits.len()).sum::<usize>(), 49);
     }
 
     #[test]

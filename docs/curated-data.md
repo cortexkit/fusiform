@@ -851,7 +851,8 @@ override under its provider
 
 The provider document supplies current-read integers: `limit.images_per_request`,
 `limit.image_bytes`, `limit.image_long_edge_px`, `limit.document_pages`,
-`limit.document_bytes`, and `limit.request_bytes`. It also supplies the
+`limit.document_bytes`, `limit.document_bytes_per_request`, and
+`limit.request_bytes`. It also supplies the
 conditional family `limit.image_long_edge_px.above_images.<n>` and sorted lists:
 `capability.image_formats`, `capability.document_formats`, and
 `limit.images_per_request.counted_kinds`. Absent base facts mean unknown,
@@ -913,9 +914,17 @@ is 100 below 1,000,000 context tokens and 600 at or above that. Missing or null
 context gives neither context-dependent fact. The Claude pages cap is across
 the whole request and therefore also bounds each individual PDF. Whole-request
 byte caps are separate from file limits. Recommended dimensions and
-page-extraction truncation are deliberately omitted. OpenAI's 50,000,000-byte per-file PDF limit also
-has a 50 MB combined-request limit; the per-file fact alone does not promise
-that several maximum-sized files fit in one request.
+page-extraction truncation are deliberately omitted.
+
+`limit.document_bytes` describes one file; `limit.document_bytes_per_request`
+describes the sum of document input sizes in one request. OpenAI's [file inputs
+guide](https://developers.openai.com/api/docs/guides/file-inputs#usage-considerations)
+says: “The combined limit across all files in the request is 50 MB.” The catalog
+serves 50,000,000 bytes for the named first-party PDF-input models on Responses
+and Chat Completions, where supported. Chat Completions takes only PDFs as file
+inputs. The guide does not say whether separate image inputs count against this
+limit. The combined document budget is distinct from the vision guide's
+512,000,000-byte whole-body limit.
 
 ## Temperature ranges (`temperature-ranges.json`)
 

@@ -1363,6 +1363,11 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "documented integer raw-file byte limit per document, on PDF-input rows whose serving provider states the bound; current reads only. Absent means unknown, never unlimited.",
     },
     ServedFact {
+        key: "limit.document_bytes_per_request",
+        class: FactClass::Advisory,
+        note: "documented integer raw-file byte limit across all document inputs in one request, on PDF-input rows whose serving endpoint states the bound; distinct from the per-document and whole-body limits. Current reads only. Absent means unknown, never unlimited.",
+    },
+    ServedFact {
         key: "limit.request_bytes",
         class: FactClass::Advisory,
         note: "documented integer byte limit on the whole request body for this model at its serving endpoint; current reads only. Absent means unknown, never unlimited.",

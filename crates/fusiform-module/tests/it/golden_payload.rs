@@ -674,9 +674,8 @@ pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Va
 fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     use sha2::{Digest, Sha256};
     let cases = render_cache_lifetimes();
-    // Pin current vectors independently of the dated cases. Removing inferred
-    // limit.images_per_request.counted_kinds changed the current bytes, not
-    // their cache lifetimes or prices.
+    // Pin the full current replies independently of the dated cases, including
+    // advisory limits that are only served on current reads.
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
@@ -684,7 +683,7 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
         ),
         (
             "openai/gpt-6.1-sol",
-            "a23e05d0e0c37e9be526b7364b5c3f3953c1f182a6c69307059efbf003f300b5",
+            "914b408667521ffe3b1d564da944c8354918b3d03bf754506ba81cee4d9bc3bf",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
@@ -701,6 +700,10 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
 
 pub(super) fn render_attachment_limits() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = super::cache_lifetimes::store(None);
+    let (openai, _openai_dir) = super::media_catalog::v2_seed_store(&[
+        ("openai", "gpt-6.2-sol"),
+        ("openai", "gpt-5.4-mini"),
+    ]);
     let (partners, _partner_dir) = super::media_catalog::v2_seed_store(&[
         ("amazon-bedrock", "global.anthropic.claude-opus-5-5"),
         ("google-vertex", "gemini-4-carbon"),
@@ -714,6 +717,24 @@ pub(super) fn render_attachment_limits() -> serde_json::Map<String, serde_json::
         response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
         cases.insert(label.into(), json!({"request":request,"response":response}));
     };
+    let byte_limits = &[
+        "limit.document_bytes",
+        "limit.document_bytes_per_request",
+        "limit.request_bytes",
+    ][..];
+    for (label, model) in [
+        ("catalog.get — OpenAI file input byte limits", "gpt-6.2-sol"),
+        (
+            "catalog.get — OpenAI request bytes without a file input bound",
+            "gpt-5.4-mini",
+        ),
+    ] {
+        record(
+            &openai,
+            label,
+            json!({"provider_id":"openai","model_id":model,"fact_prefixes":byte_limits}),
+        );
+    }
     for (label, provider, model, prefixes) in [
         (
             "catalog.get — first-party attachment bounds",
@@ -743,7 +764,7 @@ pub(super) fn render_attachment_limits() -> serde_json::Map<String, serde_json::
             "catalog.get — Anthropic Messages request bytes",
             "anthropic",
             "claude-opus-5-5",
-            &["limit.request_bytes"][..],
+            byte_limits,
         ),
         (
             "catalog.get — both attachment format lists",
@@ -2447,7 +2468,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (serde_json::to_string(&served_history).unwrap(), 5),
         (
             serde_json::to_string(&render_attachment_limits()).unwrap(),
-            6,
+            8,
         ),
         (serde_json::to_string(&render_temperature()).unwrap(), 6),
         (
@@ -3782,7 +3803,26 @@ fn attachment_bound_cases_pin_values_and_gateway_absence() {
         &golden["catalog.get — a per-document byte bound"]["response"]["models"]["openai/gpt-5.4"];
     assert_eq!(
         *openai,
-        serde_json::json!({"limit.images_per_request":1500,"limit.document_bytes":50000000})
+        serde_json::json!({
+            "limit.images_per_request":1500,
+            "limit.document_bytes":50000000,
+            "limit.document_bytes_per_request":50000000
+        })
+    );
+    let openai_files = &golden["catalog.get — OpenAI file input byte limits"]["response"]["models"];
+    assert_eq!(
+        openai_files["openai/gpt-6.2-sol"],
+        json!({
+            "limit.document_bytes":50000000,
+            "limit.document_bytes_per_request":50000000,
+            "limit.request_bytes":512000000
+        })
+    );
+    let openai_without_files = &golden
+        ["catalog.get — OpenAI request bytes without a file input bound"]["response"]["models"];
+    assert_eq!(
+        openai_without_files["openai/gpt-5.4-mini"],
+        json!({"limit.request_bytes":512000000})
     );
     let request = &golden["catalog.get — Anthropic Messages request bytes"]["response"]["models"];
     assert_eq!(
