@@ -35,7 +35,19 @@ if [ -n "$dirty" ]; then
 fi
 
 echo "building at $REV"
-CK_BUILD_REV="$REV" cargo build --locked --release \
+release_dir=target/release
+build=(build --locked --release)
+case "${1:-}" in
+  '') ;;
+  x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu)
+    # aws-lc-sys compiles C code. Target glibc 2.28 rather than the runner's
+    # newer glibc so the release still runs on older Linux distributions.
+    build=(zigbuild --locked --release --target "$1.2.28")
+    release_dir="target/$1/release"
+    ;;
+  *) echo "unsupported Linux release target: $1" >&2; exit 1 ;;
+esac
+CK_BUILD_REV="$REV" cargo "${build[@]}" \
   -p fusiform-module -p fusiform-cli
 
 after_rev=$(git rev-parse HEAD)
@@ -73,7 +85,7 @@ case "$(uname -s)" in
 esac
 paths=()
 for bin in ck-fusiform ck-models; do
-  built="target/release/$bin$suffix"
+  built="$release_dir/$bin$suffix"
   paths+=("$built")
   link="$probe_dir/ckdev-${bin#ck-}$suffix"
   ln "$built" "$link" 2>/dev/null || cp "$built" "$link"
@@ -97,10 +109,10 @@ echo "sha256:"
 # signs, and `codesign` has no counterpart to fall back to.
 if command -v shasum >/dev/null 2>&1; then
   shasum -a 256 "${paths[@]}" \
-    | sed 's|target/release/||'
+    | sed "s|$release_dir/||"
 elif command -v sha256sum >/dev/null 2>&1; then
   sha256sum "${paths[@]}" \
-    | sed 's|target/release/||'
+    | sed "s|$release_dir/||"
 else
   # Refuse rather than print nothing: a provenance block that silently omits
   # the hashes is worse than a failure, because the omission is invisible in

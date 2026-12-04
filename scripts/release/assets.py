@@ -19,6 +19,7 @@ BINARIES = ("ck-fusiform", "ck-models")
 MODULE_PAGE = Path("docs/module/fusiform.md")
 MODULE_PAGE_ASSET = "module-fusiform.md"
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
+GLIBC_FLOOR = (2, 28)
 TRIPLET = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 
@@ -59,6 +60,29 @@ def archive_member(archive, target, binary):
 
 def probe(path, flag):
     return subprocess.check_output([str(path), flag], text=True, timeout=15).strip()
+
+
+def check_glibc(args):
+    floor = ".".join(map(str, GLIBC_FLOOR))
+    incompatible = []
+    for binary in args.binaries:
+        version_info = subprocess.check_output(
+            ["readelf", "--wide", "--version-info", "--", str(binary)],
+            env=dict(os.environ, LC_ALL="C"), text=True,
+        )
+        # Version needs entries put Name before Flags; version definitions
+        # put Flags first and describe exports, not runtime requirements.
+        versions = re.findall(r"^\s*0x[0-9a-f]+:\s+Name: GLIBC_([0-9]+(?:\.[0-9]+)+)\s+Flags:", version_info, re.M)
+        required = max((tuple(map(int, version.split("."))) for version in versions), default=None)
+        if required is None:
+            print(f"{binary}: no GLIBC version requirements")
+            continue
+        version = ".".join(map(str, required))
+        print(f"{binary}: requires GLIBC_{version} (limit GLIBC_{floor})")
+        if required > GLIBC_FLOOR:
+            incompatible.append(f"{binary} requires GLIBC_{version}")
+    if incompatible:
+        raise ValueError(f"glibc requirement exceeds GLIBC_{floor}: {', '.join(incompatible)}")
 
 
 def verify_target(args):
@@ -157,6 +181,8 @@ def main():
     assembly.add_argument("--dry-run", action="store_true")
     assembly.add_argument("--publish-windows", action="store_true")
     commands.add_parser("check-floor")
+    glibc = commands.add_parser("check-glibc")
+    glibc.add_argument("binaries", nargs="+", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "pack":
@@ -167,6 +193,8 @@ def main():
             assemble(args)
         elif args.command == "check-floor":
             print(f"requires_core: {core_floor(dry_run=False)}")
+        elif args.command == "check-glibc":
+            check_glibc(args)
     except (BadZipFile, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"release assets: {error}\n")
 

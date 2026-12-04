@@ -67,7 +67,9 @@ and `ck-models` (with `.exe` on Windows) in `target/release/`. The scripts
 below are maintainer tools.
 
 - `scripts/release-build.sh` builds release binaries with the commit stamped
-  in and refuses a dirty tree. It runs on every platform.
+  in and refuses a dirty tree. It runs on every platform. The Linux release
+  jobs pass their GNU Rust target to use `cargo zigbuild` instead of native
+  linking, and verify that neither binary requires glibc newer than 2.28.
 - `scripts/stage.sh` prepares a signed build for a maintainer's own macOS
   placement, using the signing identity named in `FUSIFORM_SIGNING_IDENTITY`.
   It refuses on other platforms; use `scripts/release-build.sh` there.

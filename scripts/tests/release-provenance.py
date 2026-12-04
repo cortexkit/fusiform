@@ -62,6 +62,26 @@ done
         self.assertIn(f"test ({self.rev})", result.stdout)
         self.assertIn("sha256:", result.stdout)
 
+    def test_linux_release_builds_and_probes_the_glibc_2_28_target(self):
+        self.put(self.tools / "cargo", '''#!/usr/bin/env bash
+if [[ "$1 $2 $3 $4 $5" != "zigbuild --locked --release --target $RUST_TARGET.2.28" ]]; then
+  echo "expected a glibc 2.28 zigbuild, got: $*" >&2
+  exit 1
+fi
+release_dir="target/$RUST_TARGET/release"
+mkdir -p "$release_dir"
+for bin in ck-fusiform ck-models; do
+  printf '#!/bin/sh\necho "test (%s)"\n' "$CK_BUILD_REV" > "$release_dir/$bin"
+  chmod +x "$release_dir/$bin"
+done
+''')
+        for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]:
+            with self.subTest(target=target):
+                result = self.shell('bash scripts/release-build.sh "$RUST_TARGET"', RUST_TARGET=target)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                hashes = result.stdout.split("sha256:\n", 1)[1].splitlines()
+                self.assertEqual([line.split()[-1] for line in hashes], ["ck-fusiform", "ck-models"])
+
     def test_stage_refuses_and_cleans_failed_signing_or_probe(self):
         self.put(self.repo / "scripts/release-build.sh", "#!/bin/sh\nexit 0\n")
         self.git("add", "scripts/release-build.sh")
