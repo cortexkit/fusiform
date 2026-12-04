@@ -11,8 +11,9 @@ history of every fact. It runs as `ck-fusiform`, a module supervised by the
 CortexKit daemon (subc). It verifies releases from the signed catalog store at
 `https://models.cortexkit.io/`, keeps their history in SQLite, and serves current
 and point-in-time reads. The cloud publisher ingests [models.dev](https://models.dev);
-the module does not fetch models.dev directly. An operator reads it with
-`ck models`.
+the module does not fetch models.dev directly. Run `ck models --help` to list
+the commands or `ck models get --help` for the options to read the catalog.
+For example, `ck models get --model openai/gpt-6.2-sol --json` reads one model as JSON.
 
 The module enrolls its own store with the CortexKit backup module, engram: at
 every start it writes its backup descriptor, `engram-catalog.json`, beside

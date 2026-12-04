@@ -202,6 +202,100 @@ fn the_cli_answers_version_with_no_arguments_and_no_daemon() {
 }
 
 #[test]
+fn get_help_answers_without_a_daemon() {
+    let output = locked_output(
+        Command::new(env!("CARGO_BIN_EXE_ck-models"))
+            .args(["get", "--help"])
+            .env_clear(),
+    );
+    assert!(
+        output.status.success(),
+        "get --help exited {:?}: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.starts_with("Usage: ck models get "), "{help}");
+    for option in ["--provider", "--model", "--rates", "--json"] {
+        assert!(
+            help.lines()
+                .any(|line| line.trim_start().starts_with(&format!("{option} "))),
+            "missing {option}: {help}"
+        );
+    }
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn help_wins_over_other_arguments_at_each_level() {
+    let binary = env!("CARGO_BIN_EXE_ck-models");
+    for flag in ["-h", "--help"] {
+        let output = locked_output(Command::new(binary).args([flag]).env_clear());
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("ck models <verb> --help"), "{text}");
+
+        for args in [
+            ["workload", flag, "--model", "lab/model"],
+            ["workload", "--model", flag, "--json"],
+            ["workload", "--missing", "--model", flag],
+        ] {
+            let output = locked_output(Command::new(binary).args(args).env_clear());
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            assert!(output.stderr.is_empty(), "{output:?}");
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert!(text.starts_with("Usage: ck models workload "), "{text}");
+            assert!(text.contains("--default"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn usage_errors_name_the_option_and_point_to_help() {
+    let binary = env!("CARGO_BIN_EXE_ck-models");
+    for (args, names, verb) in [
+        (
+            &[
+                "get",
+                "--model",
+                "openai/gpt-6.2-astra",
+                "--provider",
+                "anthropic",
+            ][..],
+            &["--model", "--provider", "openai", "anthropic"][..],
+            " get",
+        ),
+        (
+            &["get", "--model", "openai/"][..],
+            &["--model", "empty"][..],
+            " get",
+        ),
+        (&["get", "--polls", "10"][..], &["--polls"][..], " get"),
+        (
+            &["get", "--provider"][..],
+            &["--provider", "needs a value"][..],
+            " get",
+        ),
+        (&["history", "--bogus"][..], &["--bogus"][..], " history"),
+        (&["help", "--json"][..], &["--json"][..], ""),
+    ] {
+        let output = locked_output(Command::new(binary).args(args).env_clear());
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert!(output.stdout.is_empty());
+        for name in names {
+            assert!(error.contains(name), "missing {name}: {error}");
+        }
+        assert!(
+            error
+                .trim_end()
+                .ends_with(&format!("run 'ck models{verb} --help' for usage")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn probes_are_only_recognized_at_the_command_position() {
     let binary = env!("CARGO_BIN_EXE_ck-models");
     let domain = locked_output(Command::new(binary).arg("--ck-domain"));
@@ -243,7 +337,7 @@ fn non_utf8_paths_reach_connection_handling_and_text_values_are_rejected() {
         OsStr::from_bytes(b"\xff"),
     ]));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{diagnostic}");
+    assert_eq!(output.status.code(), Some(2), "{diagnostic}");
     assert!(
         diagnostic.contains("--provider") && diagnostic.contains("UTF-8"),
         "{diagnostic}"
@@ -274,7 +368,7 @@ fn unpaired_surrogates_reach_connection_handling_but_are_rejected_in_text() {
             .arg(non_unicode),
     );
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{diagnostic}");
+    assert_eq!(output.status.code(), Some(2), "{diagnostic}");
     assert!(
         diagnostic.contains("--provider") && diagnostic.contains("UTF-8"),
         "{diagnostic}"

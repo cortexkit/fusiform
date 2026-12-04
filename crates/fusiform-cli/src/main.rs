@@ -64,77 +64,323 @@ use subc_protocol::{BindIdentity, RouteTarget};
 /// tool.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
-const USAGE: &str = "\
-usage: ck models <command> [options]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verb {
+    Status,
+    Get,
+    History,
+    PlanPrices,
+    MarkArtifact,
+    RetractArtifact,
+    Correct,
+    Grade,
+    WithdrawGrade,
+    Workload,
+    Grades,
+    Decommission,
+    Restore,
+    Marks,
+}
 
-commands:
-  status                    what fusiform has been doing: recent polls,
-                            catalog version, row counts
-  get                       read the catalog
-  history                   every recorded era for one fact
-  plan-prices               curated subscription list prices, with the source
-                            and review date behind each one
-  mark-artifact             record that one poll rewrote fusiform's own
-                            representation rather than upstream data
-  retract-artifact          take back an artifact mark
-  correct                   record that fusiform's own record was wrong over a
-                            past window (previews by default; --commit writes)
-  grade <model> --elo N --eq N [--effort E | --effort-grade E] --reason TEXT [--commit]
-                            set chat quality grades (previews by default)
-  grade <key> --kind K --grade N --reason TEXT [--commit]
-                            grade transcription, speech, image, video, search or decision engines
-  withdraw-grade <key> [--kind K | --effort-grade E] --reason TEXT [--commit]
-  workload <model> <workload> (--default E [--minimum E] | --exclude | --withdraw) --reason TEXT [--commit]
-                            withdraw that kind (or ELO/EQ), retaining history
-  grades [--model <key> | --prefix <prefix>]
-                            current grades (e.g. --prefix local:), or key history
-  decommission <model> --reason TEXT [--commit]
-                            veto routing (previews by default)
-  restore <model> --reason TEXT [--commit]
-                            remove the routing veto, retaining history
-  marks [--model <key>]      decommissioned keys, or one key's mark history
+#[derive(Clone, Copy)]
+struct OptionSpec {
+    flag: Flag,
+    name: &'static str,
+    value: Option<&'static str>,
+    summary: &'static str,
+    repeatable: bool,
+}
 
-options:
-  --provider <id>           narrow to one provider
-  --model <id>              narrow to one model (get/history require --provider)
-  --auth-method <method>    select a billing plane (get only; requires --provider)
-                            apikey, chatgpt, oauth, antigravity, gateway
-  --fact <key>              one fact for history; a repeatable selector for get
-                            (rate.input, limit.context, existence, ...)
-  --fact-prefix <prefix>    list historical keys, or select a prefix for get
-  --served                 show the dated-read timeline (history only)
-  --at <epoch-ms>           resolve the catalog at a past instant (get and
-                            plan-prices only: history returns the whole timeline)
-  --rates                   only pricing facts
-  --capabilities            only capability and limit facts
-                            get selectors combine into one list
-  --include-retired         include models the upstream stopped publishing
-  --polls <n>               how many recent polls status should show
+impl OptionSpec {
+    const fn repeatable(self, summary: &'static str) -> Self {
+        Self {
+            repeatable: true,
+            summary,
+            ..self
+        }
+    }
 
-mark-artifact options:
-  --observation <id>        the poll to mark; see `ck models status --polls N`
-  --reason <ref>            the evidence record naming the representation change
-  --commit                  write it; previews by default
+    fn matches(self, token: &str) -> bool {
+        self.name == token
+            || (self.flag == Flag::Help && token == "-h")
+            || (self.flag == Flag::Reason && token.starts_with("--reason="))
+    }
+}
 
-retract-artifact options:
-  --observation <id>        the marked poll
-  --reason <ref>            why the mark is being withdrawn
-  --commit                  write it; previews by default
+macro_rules! options {
+    ($($flag:ident $constant:ident = $name:literal $([$value:literal])? => $summary:literal;)*) => {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum Flag { $($flag),* }
 
-correct options:
-  --field <key>             a fact this correction names; repeatable
-                            (rate.input, limit.context, capability.reasoning,
-                            existence)
-  --from <epoch-ms>         start of the bad window; a LOWER bound, so when the
-                            true start is unknown use the earliest plausible
-                            instant rather than a best guess
-  --until <epoch-ms>        when the fix landed and fusiform stopped recording
-                            the bad value
-  --reason <path>           the finding document explaining the defect
-  --commit                  actually write it (without this, nothing changes)
-  --subc <path>             connection file (default: the per-user path)
-  --json                    print the raw response instead of a summary
-";
+        $(const $constant: OptionSpec = OptionSpec {
+            flag: Flag::$flag,
+            name: $name,
+            value: options!(@value $($value)?),
+            summary: $summary,
+            repeatable: false,
+        };)*
+    };
+    (@value $value:literal) => { Some($value) };
+    (@value) => { None };
+}
+
+options! {
+    Help HELP = "--help" => "Print this help.";
+    Subc SUBC = "--subc" ["path"] => "Use this SUBC connection file instead of discovering it.";
+    Json JSON = "--json" => "Print the structured reply as JSON.";
+    Provider PROVIDER = "--provider" ["id"] => "Select a provider.";
+    Model MODEL = "--model" ["key"] => "Select a model by its key.";
+    AuthMethod AUTH_METHOD = "--auth-method" ["method"] => "Select a billing plane (apikey, chatgpt, oauth, antigravity, gateway); requires a provider.";
+    Fact FACT = "--fact" ["key"] => "Show history for one fact; exclusive with --fact-prefix.";
+    FactPrefix FACT_PREFIX = "--fact-prefix" ["prefix"] => "List historical fact keys by prefix; exclusive with --fact.";
+    Served SERVED = "--served" => "Show the dated-read timeline.";
+    At AT = "--at" ["epoch-ms"] => "Resolve the read at this past instant.";
+    Rates RATES = "--rates" => "Select pricing facts; combines with other selectors.";
+    Capabilities CAPABILITIES = "--capabilities" => "Select capability and limit facts; combines with other selectors.";
+    IncludeRetired INCLUDE_RETIRED = "--include-retired" => "Include models the upstream stopped publishing.";
+    Polls POLLS = "--polls" ["n"] => "Show this many recent polls.";
+    Observation OBSERVATION = "--observation" ["id"] => "Identify the poll; see `ck models status --polls N`.";
+    Reason REASON = "--reason" ["text"] => "Explain the change or name the evidence record (also --reason=<text>).";
+    Commit COMMIT = "--commit" => "Write the change; the default is to preview it.";
+    Field FIELD = "--field" ["key"] => "Name an affected fact, e.g. rate.input; repeat to name more.";
+    From FROM = "--from" ["epoch-ms"] => "Start of the bad window; use the earliest plausible instant if uncertain.";
+    Until UNTIL = "--until" ["epoch-ms"] => "End of the bad window, when fusiform stopped recording the bad value.";
+    Elo ELO = "--elo" ["n"] => "Set the positive chat ELO score; use with --eq.";
+    Eq EQ = "--eq" ["n"] => "Set the positive chat EQ score; use with --elo.";
+    Grade GRADE = "--grade" ["n"] => "Set the positive score for --kind, instead of --elo and --eq.";
+    Kind KIND = "--kind" ["kind"] => "Select transcription, speech, image, video, search or decision.";
+    Effort EFFORT = "--effort" ["effort"] => "Name the effort used to measure a chat ELO/EQ grade.";
+    EffortGrade EFFORT_GRADE = "--effort-grade" ["effort"] => "Select a per-effort chat grade, instead of --kind or --effort.";
+    Default DEFAULT = "--default" ["effort"] => "Set the default effort for this workload.";
+    Minimum MINIMUM = "--minimum" ["effort"] => "Set the minimum effort; use with --default.";
+    Exclude EXCLUDE = "--exclude" => "Exclude the model from this workload.";
+    Withdraw WITHDRAW = "--withdraw" => "Withdraw the existing record without deleting its history.";
+    Prefix PREFIX = "--prefix" ["prefix"] => "Filter keys by prefix (e.g. local:); exclusive with --model.";
+}
+
+const PROVIDER_MODEL: OptionSpec = OptionSpec {
+    value: Some("id or provider/model"),
+    summary: "Select a model by key, or by ID with --provider.",
+    ..MODEL
+};
+
+#[derive(Clone, Copy)]
+enum Positionals {
+    None,
+    Model,
+    ModelAndWorkload,
+}
+
+struct VerbSpec {
+    name: &'static str,
+    verb: Verb,
+    summary: &'static str,
+    positionals: Positionals,
+    options: &'static [OptionSpec],
+}
+
+impl VerbSpec {
+    const fn new(
+        name: &'static str,
+        verb: Verb,
+        summary: &'static str,
+        positionals: Positionals,
+        options: &'static [OptionSpec],
+    ) -> Self {
+        Self {
+            name,
+            verb,
+            summary,
+            positionals,
+            options,
+        }
+    }
+
+    fn options(&self) -> impl Iterator<Item = OptionSpec> + '_ {
+        self.options.iter().copied().chain([SUBC, HELP])
+    }
+
+    fn option(&self, token: &str) -> Option<OptionSpec> {
+        self.options().find(|option| option.matches(token))
+    }
+}
+
+static VERBS: &[VerbSpec] = &{
+    use Positionals::{Model, ModelAndWorkload, None};
+    [
+        VerbSpec::new(
+            "status",
+            Verb::Status,
+            "Show recent polls, the catalog version, and row counts.",
+            None,
+            &[POLLS, JSON],
+        ),
+        VerbSpec::new(
+            "get",
+            Verb::Get,
+            "Read the catalog.",
+            None,
+            &[
+                PROVIDER,
+                PROVIDER_MODEL,
+                AUTH_METHOD,
+                AT,
+                FACT.repeatable("Select facts by key; repeat to combine with other selectors."),
+                FACT_PREFIX
+                    .repeatable("Select facts by prefix; repeat to combine with other selectors."),
+                RATES,
+                CAPABILITIES,
+                INCLUDE_RETIRED,
+                JSON,
+            ],
+        ),
+        VerbSpec::new(
+            "history",
+            Verb::History,
+            "Read every recorded era for one fact, or list matching historical keys.",
+            None,
+            &[PROVIDER, PROVIDER_MODEL, FACT, FACT_PREFIX, SERVED, JSON],
+        ),
+        VerbSpec::new(
+            "plan-prices",
+            Verb::PlanPrices,
+            "Read curated subscription prices with sources and review dates.",
+            None,
+            &[PROVIDER, AT, JSON],
+        ),
+        VerbSpec::new(
+            "mark-artifact",
+            Verb::MarkArtifact,
+            "Mark a poll that changed fusiform's representation, not upstream data.",
+            None,
+            &[OBSERVATION, REASON, COMMIT, JSON],
+        ),
+        VerbSpec::new(
+            "retract-artifact",
+            Verb::RetractArtifact,
+            "Take back an artifact mark.",
+            None,
+            &[OBSERVATION, REASON, COMMIT, JSON],
+        ),
+        VerbSpec::new(
+            "correct",
+            Verb::Correct,
+            "Record that fusiform's own data was wrong over a past window.",
+            None,
+            &[
+                PROVIDER,
+                PROVIDER_MODEL,
+                FIELD.repeatable(FIELD.summary),
+                FROM,
+                UNTIL,
+                REASON,
+                COMMIT,
+                JSON,
+            ],
+        ),
+        VerbSpec::new(
+            "grade",
+            Verb::Grade,
+            "Set chat or other model quality grades.",
+            Model,
+            &[
+                MODEL,
+                ELO,
+                EQ,
+                GRADE,
+                KIND,
+                EFFORT,
+                EFFORT_GRADE,
+                WITHDRAW,
+                REASON,
+                COMMIT,
+                JSON,
+            ],
+        ),
+        VerbSpec::new(
+            "withdraw-grade",
+            Verb::WithdrawGrade,
+            "Withdraw a quality grade while retaining its history.",
+            Model,
+            &[MODEL, KIND, EFFORT_GRADE, REASON, COMMIT, JSON],
+        ),
+        VerbSpec::new(
+            "workload",
+            Verb::Workload,
+            "Set, exclude, or withdraw a model's workload policy.",
+            ModelAndWorkload,
+            &[
+                MODEL, DEFAULT, MINIMUM, EXCLUDE, WITHDRAW, REASON, COMMIT, JSON,
+            ],
+        ),
+        VerbSpec::new(
+            "grades",
+            Verb::Grades,
+            "Show current grades or the history for one model key.",
+            None,
+            &[MODEL, PREFIX, JSON],
+        ),
+        VerbSpec::new(
+            "decommission",
+            Verb::Decommission,
+            "Veto routing to a model.",
+            Model,
+            &[MODEL, WITHDRAW, REASON, COMMIT, JSON],
+        ),
+        VerbSpec::new(
+            "restore",
+            Verb::Restore,
+            "Remove a model's routing veto while retaining its history.",
+            Model,
+            &[MODEL, WITHDRAW, REASON, COMMIT, JSON],
+        ),
+        VerbSpec::new(
+            "marks",
+            Verb::Marks,
+            "List decommissioned keys or the mark history for one model key.",
+            None,
+            &[MODEL, JSON],
+        ),
+    ]
+};
+
+fn top_help(out: &mut impl io::Write) -> io::Result<()> {
+    writeln!(out, "Usage: ck models <verb> [options]\n\nVerbs:")?;
+    for spec in VERBS {
+        writeln!(out, "  {:<18} {}", spec.name, spec.summary)?;
+    }
+    writeln!(out, "\nRun 'ck models <verb> --help' for usage.")
+}
+
+fn verb_help(out: &mut impl io::Write, spec: &VerbSpec) -> io::Result<()> {
+    let positionals = match spec.positionals {
+        Positionals::None => "",
+        Positionals::Model => " <model>",
+        Positionals::ModelAndWorkload => " <model> <workload>",
+    };
+    writeln!(
+        out,
+        "Usage: ck models {}{positionals} [options]\n\n{}",
+        spec.name, spec.summary
+    )?;
+    if matches!(spec.positionals, Positionals::ModelAndWorkload) {
+        writeln!(
+            out,
+            "\nWorkloads: {}. Choose --default, --exclude, or --withdraw.",
+            fusiform_protocol::WORKLOADS.join(", ")
+        )?;
+    }
+    writeln!(out, "\nOptions:")?;
+    for option in spec.options() {
+        let label = match (option.flag, option.value) {
+            (Flag::Help, _) => format!("{}, -h", option.name),
+            (_, Some(value)) => format!("{} <{value}>", option.name),
+            (_, None) => option.name.to_owned(),
+        };
+        writeln!(out, "  {label:<30} {}", option.summary)?;
+    }
+    Ok(())
+}
 
 /// The headline `ck --help` prints beside `models`.
 ///
@@ -151,7 +397,7 @@ correct options:
 /// Nothing could catch that: the string is not derived from the verb table and
 /// no test compares them, so it goes stale silently every time a verb is added.
 /// A sentence that stays true as the surface grows removes the failure mode
-/// instead of pinning it — `ck models` with no arguments prints the full list,
+/// instead of pinning it — `ck models --help` prints the full list,
 /// which is the place a complete enumeration belongs.
 const CK_DOMAIN_HEADLINE: &str = "AI model catalog: prices, limits, and their history";
 
@@ -190,18 +436,65 @@ async fn main() {
         return;
     }
 
-    if argv
-        .get(1)
-        .and_then(|arg| arg.to_str())
-        .is_some_and(|arg| matches!(arg, "--help" | "-h" | "help"))
+    let (leading_json, argv) = leading_json(&argv[1..]);
+    let Some((command, raw_options)) = argv.split_first() else {
+        let error = if leading_json {
+            "--json needs a verb"
+        } else {
+            "a verb is required"
+        };
+        usage_error(None, error);
+    };
+    if command
+        .to_str()
+        .is_some_and(|token| HELP.matches(token) || token == "help")
     {
-        finish(stdout(|out| writeln!(out, "{USAGE}")));
+        if command == "help" && (leading_json || raw_options.iter().any(|arg| arg == JSON.name)) {
+            usage_error(None, "help does not accept --json");
+        }
+        finish(stdout(|out| top_help(out)));
         return;
     }
 
-    disown_inherited_module_identity();
+    let spec = command_spec(command).unwrap_or_else(|e| usage_error(None, &e));
+    // Help wins even over incomplete or invalid options, so operators can ask
+    // for usage without first getting the command right or reaching the daemon.
+    if raw_options
+        .iter()
+        .any(|arg| arg.to_str().is_some_and(|token| HELP.matches(token)))
+    {
+        finish(stdout(|out| verb_help(out, spec)));
+        return;
+    }
+    let args = parse_options(spec, raw_options.iter().cloned(), leading_json)
+        .unwrap_or_else(|e| usage_error(Some(spec), &e));
+    let (tool, arguments) = request_for(&args).unwrap_or_else(|e| usage_error(Some(spec), &e));
 
-    finish(run(argv).await);
+    disown_inherited_module_identity();
+    finish(run(args, tool, arguments).await);
+}
+
+fn leading_json(argv: &[OsString]) -> (bool, &[OsString]) {
+    match argv {
+        [arg, rest @ ..] if arg == JSON.name => (true, rest),
+        _ => (false, argv),
+    }
+}
+
+fn command_spec(command: &OsStr) -> Result<&'static VerbSpec, String> {
+    let name = command
+        .to_str()
+        .ok_or_else(|| format!("verb {command:?} must be valid UTF-8"))?;
+    VERBS
+        .iter()
+        .find(|spec| spec.name == name)
+        .ok_or_else(|| format!("unknown verb {name:?}"))
+}
+
+fn usage_error(spec: Option<&VerbSpec>, error: &str) -> ! {
+    let verb = spec.map_or_else(String::new, |spec| format!(" {}", spec.name));
+    eprintln!("ck models: {error}; run 'ck models{verb} --help' for usage");
+    process::exit(2);
 }
 
 fn finish(result: Result<(), String>) {
@@ -259,7 +552,7 @@ fn disown_inherited_module_identity() {
 }
 
 struct Args {
-    command: String,
+    verb: Verb,
     provider: Option<String>,
     auth_method: Option<String>,
     model: Option<String>,
@@ -314,14 +607,12 @@ struct Args {
 /// which this repo has now produced three times in a day — the artifact under
 /// test has to be the thing that ships.
 fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String> {
-    validate_verb_options(args)?;
-
-    match args.command.as_str() {
-        "grade" | "withdraw-grade" | "decommission" | "restore" | "workload" => {
+    match args.verb {
+        Verb::Grade | Verb::WithdrawGrade | Verb::Decommission | Verb::Restore | Verb::Workload => {
             let model = args
                 .model
                 .as_ref()
-                .ok_or("grade, withdraw-grade, decommission and restore need a model key")?;
+                .ok_or("a positional <model> or --model <key> is required")?;
             let reason = args
                 .reason
                 .as_ref()
@@ -329,12 +620,12 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .ok_or("a nonempty --reason is required")?;
             let mut body =
                 serde_json::json!({"model":model,"reason":reason,"dry_run":!args.commit});
-            if args.command == "workload" {
+            if args.verb == Verb::Workload {
                 let workload = args
                     .workload
                     .as_deref()
                     .filter(|w| fusiform_protocol::WORKLOADS.contains(w))
-                    .ok_or("workload must be reason, code, synthesize, lookup or quick")?;
+                    .ok_or("<workload> must be reason, code, synthesize, lookup or quick")?;
                 body["workload"] = serde_json::json!(workload);
                 if args.exclude && args.withdraw {
                     return Err("--exclude cannot be combined with --withdraw".into());
@@ -376,7 +667,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 }
                 body["effort_grade"] = serde_json::json!(effort);
             }
-            if args.command == "grade" && !args.withdraw {
+            if args.verb == Verb::Grade && !args.withdraw {
                 if let Some(effort) = &args.graded_effort {
                     if args.kind.is_some() {
                         return Err("--effort cannot be combined with --kind".into());
@@ -403,21 +694,22 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                         || args.graded_effort.is_some())
                 {
                     return Err(
-                        "--withdraw cannot be combined with score values or --effort".into(),
+                        "--withdraw cannot be combined with --elo, --eq, --grade or --effort"
+                            .into(),
                     );
                 }
-                let tool = match args.command.as_str() {
-                    "decommission" => fusiform_protocol::TOOL_QUALITY_DECOMMISSION,
-                    "restore" => fusiform_protocol::TOOL_QUALITY_RESTORE,
+                let tool = match args.verb {
+                    Verb::Decommission => fusiform_protocol::TOOL_QUALITY_DECOMMISSION,
+                    Verb::Restore => fusiform_protocol::TOOL_QUALITY_RESTORE,
                     _ => fusiform_protocol::TOOL_QUALITY_WITHDRAW,
                 };
-                if args.withdraw && matches!(args.command.as_str(), "decommission" | "restore") {
+                if args.withdraw && matches!(args.verb, Verb::Decommission | Verb::Restore) {
                     body["withdraw"] = serde_json::json!(true);
                 }
                 Ok((tool, body))
             }
         }
-        "grades" => {
+        Verb::Grades => {
             if args.model.is_some() && args.prefix.is_some() {
                 return Err("--model and --prefix are exclusive".into());
             }
@@ -430,14 +722,14 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             }
             Ok((fusiform_protocol::TOOL_QUALITY_GRADES, body))
         }
-        "marks" => Ok((
+        Verb::Marks => Ok((
             fusiform_protocol::TOOL_QUALITY_MARKS,
             args.model.as_ref().map_or_else(
                 || serde_json::json!({}),
                 |model| serde_json::json!({"model":model}),
             ),
         )),
-        "status" => {
+        Verb::Status => {
             let mut a = serde_json::Map::new();
             if let Some(n) = args.polls {
                 a.insert("polls".into(), serde_json::json!(n));
@@ -447,7 +739,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 serde_json::Value::Object(a),
             ))
         }
-        "get" => {
+        Verb::Get => {
             let mut a = serde_json::Map::new();
             if let Some(p) = &args.provider {
                 a.insert("provider_id".into(), serde_json::json!(p));
@@ -474,8 +766,8 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 serde_json::Value::Object(a),
             ))
         }
-        "history" => {
-            let provider = args.provider.as_ref().ok_or("history needs --provider")?;
+        Verb::History => {
+            let provider = args.provider.as_ref().ok_or(MODEL_FORMS)?;
             let model = args.model.as_ref().ok_or("history needs --model")?;
             if args.fact.is_some() == args.fact_prefix.is_some() {
                 return Err("history needs exactly one of --fact and --fact-prefix".into());
@@ -492,8 +784,8 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             }
             Ok((fusiform_module::route::TOOL_HISTORY, body))
         }
-        "correct" => {
-            let provider = args.provider.as_ref().ok_or("correct needs --provider")?;
+        Verb::Correct => {
+            let provider = args.provider.as_ref().ok_or(MODEL_FORMS)?;
             let model = args.model.as_ref().ok_or("correct needs --model")?;
             let reason = args
                 .reason
@@ -511,7 +803,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             let fields: Vec<serde_json::Value> = args
                 .fields
                 .iter()
-                .map(|k| field_id_for_fact_key(k))
+                .map(|k| field_id_for_fact_key(k).map_err(|e| format!("--field: {e}")))
                 .collect::<Result<_, _>>()?;
 
             Ok((
@@ -527,7 +819,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 }),
             ))
         }
-        "plan-prices" => {
+        Verb::PlanPrices => {
             let mut body = serde_json::Map::new();
             // Omitted rather than sent as null: the wire fields are
             // Option-with-default, and an explicit null would reach a
@@ -543,7 +835,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 serde_json::Value::Object(body),
             ))
         }
-        "mark-artifact" => {
+        Verb::MarkArtifact => {
             let observation = args
                 .observation
                 .ok_or("mark-artifact needs --observation naming the poll")?;
@@ -562,7 +854,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 }),
             ))
         }
-        "retract-artifact" => {
+        Verb::RetractArtifact => {
             let observation = args
                 .observation
                 .ok_or("retract-artifact needs --observation naming the marked poll")?;
@@ -579,111 +871,11 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 }),
             ))
         }
-        other => Err(format!("unknown command {other:?}\n\n{USAGE}")),
     }
 }
 
-// Check applicability before building a request so no supplied flag is dropped.
-fn validate_verb_options(args: &Args) -> Result<(), String> {
-    const WRITES: &[&str] = &[
-        "correct",
-        "mark-artifact",
-        "retract-artifact",
-        "grade",
-        "withdraw-grade",
-        "decommission",
-        "restore",
-        "workload",
-    ];
-    const MODELS: &[&str] = &[
-        "get",
-        "history",
-        "correct",
-        "grade",
-        "withdraw-grade",
-        "decommission",
-        "restore",
-        "workload",
-        "grades",
-        "marks",
-    ];
-    let constraints: &[(&str, bool, &[&str])] = &[
-        (
-            "--provider",
-            args.provider.is_some(),
-            &["get", "history", "correct", "plan-prices"],
-        ),
-        ("--model", args.model.is_some(), MODELS),
-        ("--auth-method", args.auth_method.is_some(), &["get"]),
-        ("--at", args.at_ms.is_some(), &["get", "plan-prices"]),
-        (
-            "--rates and --capabilities",
-            !args.prefixes.is_empty(),
-            &["get"],
-        ),
-        ("--include-retired", args.include_retired, &["get"]),
-        ("--polls", args.polls.is_some(), &["status"]),
-        ("--fact", args.fact.is_some(), &["history"]),
-        ("--fact-prefix", args.fact_prefix.is_some(), &["history"]),
-        ("--served", args.served, &["history"]),
-        ("--field", !args.fields.is_empty(), &["correct"]),
-        ("--from", args.from_ms.is_some(), &["correct"]),
-        ("--until", args.until_ms.is_some(), &["correct"]),
-        (
-            "--observation",
-            args.observation.is_some(),
-            &["mark-artifact", "retract-artifact"],
-        ),
-        ("--reason", args.reason.is_some(), WRITES),
-        ("--commit", args.commit, WRITES),
-        ("--elo", args.elo.is_some(), &["grade"]),
-        ("--eq", args.eq.is_some(), &["grade"]),
-        ("--grade", args.grade.is_some(), &["grade"]),
-        ("--kind", args.kind.is_some(), &["grade", "withdraw-grade"]),
-        ("--effort", args.graded_effort.is_some(), &["grade"]),
-        (
-            "--effort-grade",
-            args.effort_grade.is_some(),
-            &["grade", "withdraw-grade"],
-        ),
-        ("--default", args.effort_default.is_some(), &["workload"]),
-        ("--minimum", args.effort_minimum.is_some(), &["workload"]),
-        ("--exclude", args.exclude, &["workload"]),
-        (
-            "--withdraw",
-            args.withdraw,
-            &["grade", "workload", "decommission", "restore"],
-        ),
-        ("--prefix", args.prefix.is_some(), &["grades"]),
-    ];
-    for &(flag, supplied, verbs) in constraints {
-        if supplied && !verbs.contains(&args.command.as_str()) {
-            let verbs = verbs
-                .iter()
-                .map(|verb| format!("`{verb}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(format!(
-                "{flag} applies to {verbs} only; not `{}`",
-                args.command
-            ));
-        }
-    }
-    if args.auth_method.is_some() && args.provider.is_none() {
-        return Err("--auth-method requires --provider".into());
-    }
-    if args.command == "get" && args.model.is_some() && args.provider.is_none() {
-        return Err("--model requires --provider for get".into());
-    }
-    Ok(())
-}
-
-async fn run(argv: impl IntoIterator<Item = OsString>) -> Result<(), String> {
-    let args = parse_args(argv)?;
-
-    let (tool, arguments) = request_for(&args)?;
-
-    let response = if args.command == "get" && args.provider.is_none() {
+async fn run(args: Args, tool: &str, arguments: serde_json::Value) -> Result<(), String> {
+    let response = if args.verb == Verb::Get && args.provider.is_none() {
         read_catalog_pages(arguments, |arguments| {
             call(args.connection_file.as_deref(), tool, arguments)
         })
@@ -694,25 +886,36 @@ async fn run(argv: impl IntoIterator<Item = OsString>) -> Result<(), String> {
             .map_err(|e| e.to_string())?
     };
 
-    if args.json {
-        let json = serde_json::to_string_pretty(&response).map_err(|e| e.to_string())?;
-        return stdout(|out| writeln!(out, "{json}"));
-    }
+    stdout(|out| write_reply(out, &args, &response))
+}
 
-    stdout(|out| match args.command.as_str() {
-        "status" => print_status(out, &response),
-        "get" => catalog_render::print_catalog(out, &response),
-        "history" => write!(out, "{}", render_history(&response)),
-        "correct" => print_correction(out, &response),
-        "plan-prices" => write!(out, "{}", render_plan_prices(&response)),
-        "mark-artifact" => writeln!(out, "{}", render_mark(&response)),
-        "retract-artifact" => writeln!(out, "{}", render_retraction(&response)),
-        "grade" | "withdraw-grade" | "grades" | "decommission" | "restore" | "marks"
-        | "workload" => {
-            write!(out, "{}", render_grades(&response))
+fn write_reply(
+    out: &mut impl io::Write,
+    args: &Args,
+    response: &serde_json::Value,
+) -> io::Result<()> {
+    if args.json {
+        serde_json::to_writer_pretty(&mut *out, response)?;
+        return writeln!(out);
+    }
+    match args.verb {
+        Verb::Status => print_status(out, response),
+        Verb::Get => catalog_render::print_catalog(out, response),
+        Verb::History => write!(out, "{}", render_history(response)),
+        Verb::Correct => print_correction(out, response),
+        Verb::PlanPrices => write!(out, "{}", render_plan_prices(response)),
+        Verb::MarkArtifact => writeln!(out, "{}", render_mark(response)),
+        Verb::RetractArtifact => writeln!(out, "{}", render_retraction(response)),
+        Verb::Grade
+        | Verb::WithdrawGrade
+        | Verb::Grades
+        | Verb::Decommission
+        | Verb::Restore
+        | Verb::Marks
+        | Verb::Workload => {
+            write!(out, "{}", render_grades(response))
         }
-        _ => unreachable!("the command was validated above"),
-    })
+    }
 }
 
 #[derive(Debug)]
@@ -1574,55 +1777,37 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-fn is_known_switch(token: &str) -> bool {
-    token.starts_with("--reason=")
-        || matches!(
-            token,
-            "--provider"
-                | "--auth-method"
-                | "--model"
-                | "--kind"
-                | "--effort"
-                | "--effort-grade"
-                | "--default"
-                | "--minimum"
-                | "--exclude"
-                | "--withdraw"
-                | "--prefix"
-                | "--elo"
-                | "--eq"
-                | "--grade"
-                | "--fact"
-                | "--fact-prefix"
-                | "--served"
-                | "--at"
-                | "--polls"
-                | "--field"
-                | "--from"
-                | "--until"
-                | "--reason"
-                | "--observation"
-                | "--commit"
-                | "--subc"
-                | "--rates"
-                | "--capabilities"
-                | "--include-retired"
-                | "--json"
-                | "--help"
-                | "-h"
-        )
+fn verbs_accepting(token: &str) -> impl Iterator<Item = &'static VerbSpec> + '_ {
+    VERBS
+        .iter()
+        .filter(move |spec| spec.option(token).is_some())
 }
 
-fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
-    let mut it = argv.into_iter().skip(1);
-    let command = it
-        .next()
-        .ok_or_else(|| format!("a command is required\n\n{USAGE}"))?
-        .into_string()
-        .map_err(|command| format!("command {command:?} must be valid UTF-8"))?;
+fn unknown_option(spec: &VerbSpec, token: &str) -> String {
+    let verbs: Vec<_> = verbs_accepting(token)
+        .map(|spec| format!("`{}`", spec.name))
+        .collect();
+    if verbs.is_empty() {
+        format!("unknown option {token:?}")
+    } else {
+        format!(
+            "{token} applies to {} only; not `{}`",
+            verbs.join(", "),
+            spec.name
+        )
+    }
+}
 
+fn parse_options(
+    spec: &VerbSpec,
+    mut it: impl Iterator<Item = OsString>,
+    leading_json: bool,
+) -> Result<Args, String> {
+    if leading_json && spec.option(JSON.name).is_none() {
+        return Err(unknown_option(spec, JSON.name));
+    }
     let mut args = Args {
-        command,
+        verb: spec.verb,
         provider: None,
         auth_method: None,
         model: None,
@@ -1652,144 +1837,181 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
         observation: None,
         commit: false,
         connection_file: None,
-        json: false,
+        json: leading_json,
     };
 
     let mut seen_values = BTreeSet::new();
-    while let Some(flag) = it.next() {
-        let flag = flag
+    while let Some(token) = it.next() {
+        let token = token
             .into_string()
             .map_err(|argument| format!("argument {argument:?} must be valid UTF-8"))?;
-        if let Some(reason) = flag.strip_prefix("--reason=") {
-            if !seen_values.insert("--reason".to_owned()) {
-                return Err("--reason may be supplied only once".into());
+        let Some(option) = spec.option(&token) else {
+            if !token.starts_with('-') {
+                match spec.positionals {
+                    Positionals::Model | Positionals::ModelAndWorkload if args.model.is_none() => {
+                        seen_values.insert(Flag::Model);
+                        args.model = Some(token);
+                        continue;
+                    }
+                    Positionals::ModelAndWorkload if args.workload.is_none() => {
+                        args.workload = Some(token);
+                        continue;
+                    }
+                    _ => return Err(format!("unexpected argument {token:?}")),
+                }
             }
-            args.reason = Some(reason.into());
-            continue;
-        }
-        let repeatable = flag == "--field"
-            || (args.command == "get" && matches!(flag.as_str(), "--fact" | "--fact-prefix"));
-        let mut os_value = || {
-            if !repeatable && !seen_values.insert(flag.clone()) {
+            return Err(unknown_option(spec, &token));
+        };
+        let flag = option.name;
+        let os_arg = if option.value.is_some() {
+            if !option.repeatable && !seen_values.insert(option.flag) {
                 return Err(format!("{flag} may be supplied only once"));
             }
-            let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
-            if value.to_str().is_some_and(is_known_switch) {
-                return Err(format!("{flag} needs a value before {value:?}"));
+            if let Some(inline) = token.strip_prefix("--reason=") {
+                Some(OsString::from(inline))
+            } else {
+                let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
+                if value
+                    .to_str()
+                    .is_some_and(|token| verbs_accepting(token).next().is_some())
+                {
+                    return Err(format!("{flag} needs a value before {value:?}"));
+                }
+                Some(value)
             }
-            Ok(value)
+        } else {
+            None
         };
-        if flag == "--subc" {
-            args.connection_file = Some(PathBuf::from(os_value()?));
+        if option.flag == Flag::Subc {
+            args.connection_file = os_arg.map(PathBuf::from);
             continue;
         }
-        let mut value = || {
-            os_value()?
+        let value = || {
+            os_arg
+                .expect("options taking a value have a value")
                 .into_string()
                 .map_err(|_| format!("{flag} needs a valid UTF-8 value"))
         };
-        match flag.as_str() {
-            "--provider" => args.provider = Some(value()?),
-            "--auth-method" => args.auth_method = Some(value()?),
-            "--model" => args.model = Some(value()?),
-            "--kind" => args.kind = Some(value()?),
-            "--effort" => args.graded_effort = Some(value()?),
-            "--effort-grade" => args.effort_grade = Some(value()?),
-            "--default" => args.effort_default = Some(value()?),
-            "--minimum" => args.effort_minimum = Some(value()?),
-            "--exclude" => args.exclude = true,
-            "--withdraw" => args.withdraw = true,
-            "--prefix" => args.prefix = Some(value()?),
-            "--elo" | "--eq" | "--grade" => {
+        match option.flag {
+            Flag::Help | Flag::Subc => {
+                unreachable!("help and connection paths are handled separately")
+            }
+            Flag::Provider => args.provider = Some(value()?),
+            Flag::AuthMethod => args.auth_method = Some(value()?),
+            Flag::Model => args.model = Some(value()?),
+            Flag::Kind => args.kind = Some(value()?),
+            Flag::Effort => args.graded_effort = Some(value()?),
+            Flag::EffortGrade => args.effort_grade = Some(value()?),
+            Flag::Default => args.effort_default = Some(value()?),
+            Flag::Minimum => args.effort_minimum = Some(value()?),
+            Flag::Exclude => args.exclude = true,
+            Flag::Withdraw => args.withdraw = true,
+            Flag::Prefix => args.prefix = Some(value()?),
+            Flag::Elo | Flag::Eq | Flag::Grade => {
                 let number = serde_json::from_str::<serde_json::Number>(&value()?)
                     .map_err(|e| format!("{flag} needs a number: {e}"))?;
-                if flag == "--elo" {
+                if option.flag == Flag::Elo {
                     args.elo = Some(number);
-                } else if flag == "--eq" {
+                } else if option.flag == Flag::Eq {
                     args.eq = Some(number);
                 } else {
                     args.grade = Some(number);
                 }
             }
-            "--fact" | "--fact-prefix" if args.command == "get" => {
+            Flag::Fact | Flag::FactPrefix if spec.verb == Verb::Get => {
                 add_fact_prefixes(&mut args.prefixes, [value()?]);
             }
-            "--fact" => args.fact = Some(value()?),
-            "--fact-prefix" => args.fact_prefix = Some(value()?),
-            "--served" => args.served = true,
-            "--at" => {
+            Flag::Fact => args.fact = Some(value()?),
+            Flag::FactPrefix => args.fact_prefix = Some(value()?),
+            Flag::Served => args.served = true,
+            Flag::At => {
                 let raw = value()?;
                 args.at_ms = Some(
                     raw.parse()
                         .map_err(|_| format!("--at needs epoch milliseconds, got {raw:?}"))?,
                 );
             }
-            "--polls" => {
+            Flag::Polls => {
                 let raw = value()?;
                 args.polls = Some(
                     raw.parse()
                         .map_err(|_| format!("--polls needs a number, got {raw:?}"))?,
                 );
             }
-            // Repeatable: one defect commonly touches several facts, and each
-            // --field adds to the extent rather than replacing it.
-            "--field" => args.fields.push(value()?),
-            "--from" => {
+            Flag::Field => args.fields.push(value()?),
+            Flag::From => {
                 let raw = value()?;
                 args.from_ms = Some(
                     raw.parse()
                         .map_err(|_| format!("--from needs epoch milliseconds, got {raw:?}"))?,
                 );
             }
-            "--until" => {
+            Flag::Until => {
                 let raw = value()?;
                 args.until_ms = Some(
                     raw.parse()
                         .map_err(|_| format!("--until needs epoch milliseconds, got {raw:?}"))?,
                 );
             }
-            "--reason" => args.reason = Some(value()?),
-            "--observation" => {
+            Flag::Reason => args.reason = Some(value()?),
+            Flag::Observation => {
                 args.observation = Some(
                     value()?
                         .parse()
                         .map_err(|e| format!("--observation must be an integer: {e}"))?,
                 )
             }
-            "--commit" => args.commit = true,
+            Flag::Commit => args.commit = true,
             // Prefixes come from the store's own constants, not string
             // literals here. A prefix that matches nothing returns an empty
             // catalog rather than an error, so a drifted literal would make
             // `--rates` quietly print nothing at all.
-            "--rates" => add_fact_prefixes(&mut args.prefixes, [prefix::RATE]),
-            "--capabilities" => {
+            Flag::Rates => add_fact_prefixes(&mut args.prefixes, [prefix::RATE]),
+            Flag::Capabilities => {
                 add_fact_prefixes(&mut args.prefixes, [prefix::CAPABILITY, prefix::LIMIT]);
             }
-            "--include-retired" => args.include_retired = true,
-            "--json" => args.json = true,
-            model
-                if !model.starts_with('-')
-                    && matches!(
-                        args.command.as_str(),
-                        "grade" | "withdraw-grade" | "decommission" | "restore" | "workload"
-                    )
-                    && args.model.is_none() =>
-            {
-                seen_values.insert("--model".to_owned());
-                args.model = Some(model.to_string())
-            }
-            workload
-                if !workload.starts_with('-')
-                    && args.command == "workload"
-                    && args.workload.is_none() =>
-            {
-                args.workload = Some(workload.to_string())
-            }
-            other => return Err(format!("unknown option {other:?}\n\n{USAGE}")),
+            Flag::IncludeRetired => args.include_retired = true,
+            Flag::Json => args.json = true,
         }
     }
 
+    if spec.option(PROVIDER.name).is_some() && spec.option(MODEL.name).is_some() {
+        split_model_key(&mut args)?;
+    }
+    if args.auth_method.is_some() && args.provider.is_none() {
+        return Err("--auth-method requires --provider or --model <provider>/<model>".into());
+    }
     Ok(args)
+}
+
+const MODEL_FORMS: &str = "use --model <provider>/<model> or --provider <id> --model <id>";
+
+fn split_model_key(args: &mut Args) -> Result<(), String> {
+    let Some(model) = args.model.as_deref() else {
+        return Ok(());
+    };
+    let Some((provider, id)) = model.split_once('/') else {
+        return if args.provider.is_some() {
+            Ok(())
+        } else {
+            Err(MODEL_FORMS.into())
+        };
+    };
+    if provider.is_empty() || id.is_empty() {
+        return Err(format!(
+            "--model {model:?} has an empty provider or model ID; {MODEL_FORMS}"
+        ));
+    }
+    if let Some(explicit) = &args.provider {
+        if explicit != provider {
+            return Err(format!(
+                "--provider {explicit:?} disagrees with provider {provider:?} in --model {model:?}"
+            ));
+        }
+    }
+    args.provider = Some(provider.to_owned());
+    args.model = Some(id.to_owned());
+    Ok(())
 }
 
 fn add_fact_prefixes(
@@ -2414,6 +2636,66 @@ fn render_grades(response: &serde_json::Value) -> String {
 mod tests {
     use super::catalog_render::{render_billing_plane, render_catalog_models};
 
+    fn help_text(spec: &VerbSpec) -> String {
+        let mut output = Vec::new();
+        verb_help(&mut output, spec).unwrap();
+        String::from_utf8(output).unwrap()
+    }
+
+    #[test]
+    fn every_dispatched_verb_documents_its_accepted_options() {
+        let mut top = Vec::new();
+        top_help(&mut top).unwrap();
+        let top = String::from_utf8(top).unwrap();
+        assert!(top.contains("ck models <verb> --help"));
+        for spec in VERBS {
+            assert!(top
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("{} ", spec.name))));
+            let help = help_text(spec);
+            assert!(help.starts_with(&format!("Usage: ck models {} ", spec.name)));
+            assert!(help.contains("--help, -h"));
+            for option in spec.options() {
+                assert_eq!(
+                    help.lines()
+                        .filter(|line| {
+                            line.trim_start()
+                                .split_ascii_whitespace()
+                                .next()
+                                .is_some_and(|name| name.trim_end_matches(',') == option.name)
+                        })
+                        .count(),
+                    1,
+                    "{} must list {} once: {help}",
+                    spec.name,
+                    option.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_dispatched_verb_writes_the_structured_reply_in_json_mode() {
+        let response = serde_json::json!({"result": ["test reply", 42]});
+        for spec in VERBS {
+            // Use an option with a value between possible --json positions.
+            for words in [
+                ["ck-models", "--json", spec.name, "--subc", "path"],
+                ["ck-models", spec.name, "--json", "--subc", "path"],
+                ["ck-models", spec.name, "--subc", "path", "--json"],
+            ] {
+                let args = parse_args(words.map(OsString::from)).unwrap();
+                let mut output = Vec::new();
+                write_reply(&mut output, &args, &response).unwrap();
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&output).unwrap(),
+                    response,
+                    "{words:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn verb_specific_flags_are_refused_when_unused() {
         for (argv, flag) in [
@@ -2663,7 +2945,9 @@ mod tests {
                     body,
                     serde_json::json!({"model":"openai/gpt-4.1","reason":"evaluation","dry_run":!commit})
                 );
-                assert!(USAGE.contains(&format!("{command} <model> --reason TEXT [--commit]")));
+                let help = help_text(command_spec(OsStr::new(command)).unwrap());
+                assert!(help.starts_with(&format!("Usage: ck models {command} <model> ")));
+                assert!(help.contains("--reason <text>") && help.contains("--commit"));
             }
         }
         let args = parse_args(
@@ -2801,13 +3085,13 @@ mod tests {
             assert!(request(&extra).is_err(), "{extra:?}");
         }
         for command in ["grades", "withdraw-grade", "get"] {
-            let args = super::parse_args(
+            let result = super::parse_args(
                 ["ck-fusiform", command, "--grade", "1"]
                     .iter()
                     .map(std::ffi::OsString::from),
             )
-            .unwrap();
-            assert!(super::request_for(&args).is_err());
+            .and_then(|args| super::request_for(&args));
+            assert!(result.unwrap_err().contains("--grade"));
         }
         let rendered = super::render_grades(
             &serde_json::json!({"grades":[{"model":"lab/transcribe","kind":"transcription","grade":87.5,"elo":null,"eq":null,"withdrawn":false,"graded_by":"operator","reason":"evaluation","recorded_at_ms":123}]}),
@@ -2815,7 +3099,7 @@ mod tests {
         assert!(rendered.contains("grade=87.5"), "{rendered}");
         assert!(rendered.contains("kind=transcription"), "{rendered}");
         assert!(!rendered.contains("elo="), "{rendered}");
-        assert!(super::USAGE.contains("--grade N"));
+        assert!(help_text(command_spec(OsStr::new("grade")).unwrap()).contains("--grade <n>"));
     }
 
     #[test]
@@ -3312,10 +3596,66 @@ mod tests {
 
     #[test]
     fn get_rejects_model_only_instead_of_sending_an_invalid_page_request() {
-        let args = parse_args(["ck-models", "get", "--model", "m"].map(OsString::from)).unwrap();
+        let error = parse_args(["ck-models", "get", "--model", "m"].map(OsString::from))
+            .err()
+            .unwrap();
+        assert!(error.contains("--model <provider>/<model>"));
+        assert!(error.contains("--provider <id> --model <id>"));
+    }
+
+    #[test]
+    fn provider_model_keys_split_only_at_the_first_slash() {
+        for (verb, extra) in [
+            ("get", &[][..]),
+            ("history", &["--fact", "existence"][..]),
+            (
+                "correct",
+                &[
+                    "--field",
+                    "existence",
+                    "--from",
+                    "1",
+                    "--until",
+                    "2",
+                    "--reason",
+                    "source",
+                ][..],
+            ),
+        ] {
+            let (provider, id) = ("cloudflare-workers-ai", "@cf/cloudflare/clef");
+            let key = format!("{provider}/{id}");
+            for flags in [
+                &["--model", key.as_str()][..],
+                &["--model", key.as_str(), "--provider", provider][..],
+            ] {
+                let args = parse_args(
+                    ["ck-models", verb]
+                        .into_iter()
+                        .chain(flags.iter().chain(extra).copied())
+                        .map(OsString::from),
+                )
+                .unwrap();
+                let (_, body) = request_for(&args).unwrap();
+                assert_eq!(body["provider_id"], provider);
+                assert_eq!(body["model_id"], id);
+                assert!(body.get("paged").is_none());
+            }
+        }
+        let args = parse_args(
+            [
+                "ck-models",
+                "get",
+                "--model",
+                "openai/gpt-6.2-astra",
+                "--auth-method",
+                "apikey",
+            ]
+            .map(OsString::from),
+        )
+        .unwrap();
         assert_eq!(
-            request_for(&args).unwrap_err(),
-            "--model requires --provider for get"
+            request_for(&args).unwrap().1,
+            serde_json::json!({"provider_id":"openai", "model_id":"gpt-6.2-astra", "auth_method":"apikey"})
         );
     }
 
@@ -3727,8 +4067,9 @@ mod tests {
                 .chain(argv.iter().copied())
                 .map(std::ffi::OsString::from)
                 .collect();
-            let args = parse_args(full).expect("these arguments must parse");
-            request_for(&args).expect_err("this must be refused")
+            parse_args(full)
+                .and_then(|args| request_for(&args))
+                .expect_err("this must be refused")
         };
 
         assert!(
@@ -4251,6 +4592,14 @@ mod tests {
         // A module too old to report the bus prints nothing, not a guess.
         assert_eq!(render_bus(&serde_json::json!({})), "");
     }
+}
+
+#[cfg(test)]
+fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    let argv: Vec<_> = argv.into_iter().skip(1).collect();
+    let (json, argv) = leading_json(&argv);
+    let (command, options) = argv.split_first().ok_or("a verb is required")?;
+    parse_options(command_spec(command)?, options.iter().cloned(), json)
 }
 
 #[cfg(test)]

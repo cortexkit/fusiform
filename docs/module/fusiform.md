@@ -25,8 +25,8 @@ You don't need to set anything up. Model Catalog starts with the rest of CortexK
 ```
 ck models status
 ck models get --provider anthropic --model claude-opus-5-5
-ck models get --provider openai --model gpt-6.2-sol --rates
-ck models history --provider openai --model gpt-6.2-sol --fact rate.input
+ck models get --model openai/gpt-6.2-sol --rates
+ck models history --model openai/gpt-6.2-sol --fact rate.input
 ck models plan-prices --provider openai
 ```
 
@@ -98,7 +98,9 @@ The public key that goes with that key ID. A release signed with a key that is n
 
 ## Commands
 
-`ck models` has these commands. Run `ck models` with no arguments to see every option.
+Run `ck models --help` for the command list and `ck models <verb> --help`
+for the options for that command. `-h` also works, and no daemon is needed
+to display help.
 
 - `ck models status`: recent catalog updates, catalog version, model counts, and skipped entries.
 - `ck models get`: read the catalog, for all providers, one provider or one model, now or at a past instant (`--at`), or for a sign-in method (`--auth-method`).
@@ -107,6 +109,16 @@ The public key that goes with that key ID. A release signed with a key that is n
 - `ck models grades` and `ck models marks`: current grades and decommission marks.
 - `ck models grade`, `withdraw-grade`, `workload`, `decommission`, `restore`: your own grades, workload settings and routing marks on this computer.
 - `ck models correct`, `mark-artifact`, `retract-artifact`: record that past catalog history was wrong. These are for maintainers and are rarely needed.
+
+Every command listed above accepts `--json` to print its structured reply
+instead of the human-readable summary. The `ck models help` shortcut prints
+only text and does not accept `--json`.
+
+On `get`, `history`, and `correct`, use `--model <provider>/<model>` or
+`--provider <id> --model <id>`. A model key splits at the first slash, so
+`cloudflare-workers-ai/@cf/cloudflare/clef` keeps `@cf/cloudflare/clef` as the
+model ID. Use the full key when the model ID itself contains a slash. If you also
+pass `--provider` with a model key, it must match the key's provider.
 
 ## Troubleshooting
 
