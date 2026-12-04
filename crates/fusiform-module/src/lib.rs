@@ -621,6 +621,10 @@ pub fn manifest() -> ModuleManifest {
     ModuleManifest::builder(MODULE_ID.to_string(), env!("CARGO_PKG_VERSION").to_string())
         .display_name(Some("Model Catalog".to_owned()))
         .expect("valid module display name")
+        // The project's own name, shown under the readable display name on
+        // the desktop Settings page. `display_name` stays "Model Catalog".
+        .module_name(Some("Fusiform".to_owned()))
+        .expect("valid module name")
         .protocol_ver(PROTOCOL_VERSION)
         // Declared because it is TRUE, not because a signature demanded it.
         //

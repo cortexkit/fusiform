@@ -102,6 +102,7 @@ fn manifest_is_printed(link: &std::path::Path) {
     // separate copy that could drift from it.
     assert_eq!(printed, fusiform_module::manifest_json());
     assert_eq!(printed["display_name"].as_str(), Some("Model Catalog"));
+    assert_eq!(printed["module_name"].as_str(), Some("Fusiform"));
     assert_eq!(printed["runtime_computed"], serde_json::json!([]));
 
     // Decoded through the protocol's own type, which is what the gate does and
@@ -109,6 +110,7 @@ fn manifest_is_printed(link: &std::path::Path) {
     let manifest: ModuleManifest =
         serde_json::from_value(printed).expect("the printed manifest decodes as a ModuleManifest");
     assert_eq!(manifest.module_id, fusiform_module::MODULE_ID);
+    assert_eq!(manifest.module_name.as_deref(), Some("Fusiform"));
     assert_eq!(manifest.protocol_ver, PROTOCOL_VERSION);
 }
 
