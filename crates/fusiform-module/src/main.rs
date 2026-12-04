@@ -46,10 +46,23 @@ use fusiform_module::settings::{managed, Settings};
 use fusiform_module::signals::Signals;
 use fusiform_module::store_poll::StorePoller;
 
+const USAGE: &str = "\
+Usage: ck-fusiform --subc <connection-file>
+
+Model Catalog's module is started by the CortexKit daemon, not run by hand.
+For the command line, run 'ck models --help'.
+
+Options:
+  --version, -V             Print the module version.
+  --manifest                Print the module's registration manifest as JSON.
+  --subc <connection-file>  Connect to the daemon using this file.
+  --help, -h                Print this help.";
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let process_start = Instant::now();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
     // Answered BEFORE any argument validation, and before the subc connection
     // arg is required.
     //
@@ -62,10 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     //
     // Fleet convention, from CKCRED via SUBC: name, version, and build rev
     // before any config gate.
-    if std::env::args()
-        .skip(1)
-        .any(|a| a == "--version" || a == "-V")
-    {
+    if args.iter().any(|a| a == "--version" || a == "-V") {
         println!(
             "{}",
             fusiform_protocol::version_line("ck-fusiform", env!("CARGO_PKG_VERSION"))
@@ -76,9 +86,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // `--manifest` also answers before any connection argument is required:
     // deployment tooling runs it on a staged binary, with no daemon running,
     // to read which commit the build was made from before installing it.
-    if std::env::args().nth(1).as_deref() == Some("--manifest") {
+    if args.first().is_some_and(|arg| arg == "--manifest") {
         println!("{}", fusiform_module::manifest_json());
         return Ok(());
+    }
+
+    let mut args = args.iter();
+    let mut unknown_option = None;
+    while let Some(arg) = args.next() {
+        // subc_client_rs accepts both connection-file forms. A separate path
+        // is a value even if its first character is a dash.
+        if arg == "--subc" {
+            let _ = args.next();
+        } else if arg == "--help" || arg == "-h" {
+            println!("{USAGE}");
+            return Ok(());
+        } else if arg != "--manifest"
+            && !arg.to_str().is_some_and(|arg| arg.starts_with("--subc="))
+            && arg.as_encoded_bytes().starts_with(b"-")
+        {
+            unknown_option.get_or_insert(arg);
+        }
+    }
+    if let Some(arg) = unknown_option {
+        eprintln!("ck-fusiform: unknown option {arg:?}; run 'ck-fusiform --help'");
+        std::process::exit(2);
     }
 
     let user_file = Settings::user_file()?

@@ -1,5 +1,5 @@
 //! `ck-fusiform --manifest` prints the registration manifest on a bare binary,
-//! and `--version` answers there too.
+//! and version, help, and option refusals are also available without a daemon.
 //!
 //! Before installing a new build, the fleet's deployment tooling runs
 //! `--manifest` on the staged binary, with no daemon running, and compares the
@@ -33,11 +33,11 @@ fn ckdev_link(scratch: &std::path::Path) -> std::path::PathBuf {
     link
 }
 
-/// Runs `link` with `arg`, as deployment tooling would on a bare binary,
+/// Runs `link` with `args`, as deployment tooling would on a bare binary,
 /// and returns its output.
-fn probe(link: &std::path::Path, arg: &str) -> std::process::Output {
+fn probe(link: &std::path::Path, args: &[&str]) -> std::process::Output {
     let mut child = Command::new(link)
-        .arg(arg)
+        .args(args)
         // The bare-binary case: no connection argument and no supervisor
         // environment, which is how the gate runs it.
         .env_remove("SUBC_MODULE_ID")
@@ -48,7 +48,7 @@ fn probe(link: &std::path::Path, arg: &str) -> std::process::Output {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap_or_else(|e| panic!("ckdev-fusiform {arg} must start: {e}"));
+        .unwrap_or_else(|e| panic!("ckdev-fusiform {args:?} must start: {e}"));
     // A deadline so a probe that waits for a daemon fails here by name rather
     // than hanging the suite. The manifest is a few kilobytes, far below a pipe
     // buffer, so the child never blocks on output while this loop polls.
@@ -60,7 +60,7 @@ fn probe(link: &std::path::Path, arg: &str) -> std::process::Output {
         if Instant::now() >= deadline {
             child.kill().expect("kill the probe after its deadline");
             child.wait().expect("reap the probe after kill");
-            panic!("ckdev-fusiform {arg} exceeded its 10 s deadline");
+            panic!("ckdev-fusiform {args:?} exceeded its 10 s deadline");
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -82,10 +82,11 @@ fn the_daemon_binary_answers_manifest_and_version_with_no_daemon() {
     let link = ckdev_link(scratch.path());
     manifest_is_printed(&link);
     version_is_answered(&link);
+    help_and_unknown_option_are_answered(&link);
 }
 
 fn manifest_is_printed(link: &std::path::Path) {
-    let output = probe(link, "--manifest");
+    let output = probe(link, &["--manifest"]);
     assert!(
         output.status.success(),
         "--manifest exited {:?}: the gate runs it with no daemon, so it must not \
@@ -121,7 +122,7 @@ fn manifest_is_printed(link: &std::path::Path) {
 /// instead of a test guessing it from its own location.
 fn version_is_answered(link: &std::path::Path) {
     for flag in ["--version", "-V"] {
-        let output = probe(link, flag);
+        let output = probe(link, &[flag]);
         assert!(
             output.status.success(),
             "ck-fusiform {flag} exited {:?}: a version probe runs where no daemon \
@@ -137,6 +138,56 @@ fn version_is_answered(link: &std::path::Path) {
         assert!(
             line.contains("schema "),
             "ck-fusiform {flag} must state the wire schema version: {line:?}"
+        );
+    }
+}
+
+fn help_and_unknown_option_are_answered(link: &std::path::Path) {
+    let help = probe(link, &["--help"]);
+    let short = probe(link, &["-h"]);
+    let unknown = probe(link, &["--bogus"]);
+    assert_eq!(
+        [
+            help.status.code(),
+            short.status.code(),
+            unknown.status.code()
+        ],
+        [Some(0), Some(0), Some(2)],
+        "stderr for --help, -h, --bogus: {:?}",
+        [&help, &short, &unknown].map(|out| String::from_utf8_lossy(&out.stderr)),
+    );
+
+    assert_eq!(help.stdout, short.stdout);
+    assert!(help.stderr.is_empty() && short.stderr.is_empty());
+    let text = String::from_utf8(help.stdout).unwrap();
+    for expected in [
+        "Usage: ck-fusiform",
+        "Model Catalog",
+        "CortexKit daemon",
+        "ck models --help",
+    ] {
+        assert!(
+            text.contains(expected),
+            "missing {expected:?} in help: {text}"
+        );
+    }
+    for option in ["--version", "--manifest", "--subc <connection-file>"] {
+        assert!(
+            text.lines()
+                .any(|line| line.trim_start().starts_with(option)),
+            "missing option {option}: {text}"
+        );
+    }
+    for rejected in [
+        unknown,
+        probe(link, &["--subc", "--connection-file", "--bogus"]),
+        probe(link, &["--subc=connection-file", "--bogus"]),
+    ] {
+        assert_eq!(rejected.status.code(), Some(2), "{rejected:?}");
+        assert!(rejected.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(rejected.stderr).unwrap().trim_end(),
+            "ck-fusiform: unknown option \"--bogus\"; run 'ck-fusiform --help'",
         );
     }
 }
