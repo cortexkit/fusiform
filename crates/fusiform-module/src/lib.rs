@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 //! The ck-fusiform daemon's logic, as a library.
 //!
@@ -9,6 +9,7 @@
 //! exports as unused.
 
 pub mod aliases;
+mod allocator;
 pub mod attachment_limits;
 pub mod billing_planes;
 pub mod cache_lifetimes;
@@ -82,7 +83,7 @@ pub async fn serve_catalog_request(
     body: Vec<u8>,
     built_in_snapshot: bool,
 ) -> HandlerOutcome {
-    let bulk = route::needs_catalog_permit(&body);
+    let scope = route::catalog_work(&body);
     let work = move || match route::serve_tool_call(&store, &body).and_then(|mut response| {
         if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
             status.legacy_store_moved_to = signals.legacy_store_moved_to();
@@ -139,8 +140,8 @@ pub async fn serve_catalog_request(
             message: e.message,
         },
     };
-    if bulk {
-        run_catalog_work(work).await
+    if scope != route::CatalogWork::OffReader {
+        run_catalog_work(scope, work).await
     } else {
         run_off_reader(work).await
     }
@@ -152,7 +153,7 @@ pub async fn serve_catalog_request(
 // cannot admit another catalog while the detached blocking job still runs.
 static CATALOG_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-async fn run_catalog_work<F>(work: F) -> HandlerOutcome
+async fn run_catalog_work<F>(scope: route::CatalogWork, work: F) -> HandlerOutcome
 where
     F: FnOnce() -> HandlerOutcome + Send + 'static,
 {
@@ -161,8 +162,14 @@ where
         .await
         .expect("catalog semaphore is never closed");
     run_off_reader(move || {
-        let _permit = permit;
-        work()
+        let outcome = work();
+        drop(permit);
+        if scope == route::CatalogWork::WholeCatalogRead
+            && matches!(outcome, HandlerOutcome::Response(_))
+        {
+            allocator::trim();
+        }
+        outcome
     })
     .await
 }
@@ -662,11 +669,20 @@ mod admission_tests {
 
     #[test]
     fn catalog_get_admission_depends_on_scope() {
-        for body in [b"".as_slice(), br#"{"name":"catalog.get","arguments":{}}"#,
+        for body in [
+            b"".as_slice(),
+            br#"{"name":"catalog.get","arguments":{}}"#,
             br#"{"name":"catalog.get","arguments":{"paged":true}}"#,
-            br#"{"name":"catalog.get","arguments":{"provider_id":"openai","auth_method":"chatgpt"}}"#] {
-            assert!(route::needs_catalog_permit(body));
+        ] {
+            assert_eq!(
+                route::catalog_work(body),
+                route::CatalogWork::WholeCatalogRead
+            );
         }
+        assert_eq!(
+            route::catalog_work(br#"{"name":"catalog.get","arguments":{"provider_id":"openai","auth_method":"chatgpt"}}"#),
+            route::CatalogWork::Limited,
+        );
         for body in [
             br#"{"name":"catalog.get","arguments":{"provider_id":"openai","model_id":"gpt-4o"}}"#
                 .as_slice(),
@@ -676,7 +692,7 @@ mod admission_tests {
             br#"{"name":"quality.grades","arguments":{}}"#,
             br#"{"name":"quality.marks","arguments":{}}"#,
         ] {
-            assert!(!route::needs_catalog_permit(body));
+            assert_eq!(route::catalog_work(body), route::CatalogWork::OffReader);
         }
     }
 
@@ -705,7 +721,11 @@ mod admission_tests {
                 args["reason"] = json!("review");
                 args["dry_run"] = json!(dry_run);
                 let body = serde_json::to_vec(&json!({"name": name, "arguments": args})).unwrap();
-                assert!(route::needs_catalog_permit(&body), "{name} {args}");
+                assert_eq!(
+                    route::catalog_work(&body),
+                    route::CatalogWork::Limited,
+                    "{name} {args}"
+                );
             }
         }
     }
@@ -719,7 +739,7 @@ mod admission_tests {
             let live = live.clone();
             let peak = peak.clone();
             tasks.push(tokio::spawn(async move {
-                run_catalog_work(move || {
+                run_catalog_work(route::CatalogWork::Limited, move || {
                     let count = live.fetch_add(1, Ordering::SeqCst) + 1;
                     peak.fetch_max(count, Ordering::SeqCst);
                     std::thread::sleep(std::time::Duration::from_millis(20));

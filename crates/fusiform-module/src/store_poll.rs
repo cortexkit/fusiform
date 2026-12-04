@@ -1,5 +1,6 @@
 //! Fetch and verify the published chain before offering it to the history store.
 
+mod apply_worker;
 mod current;
 mod history_day;
 mod retained;
@@ -26,6 +27,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{settings::ReleaseKeys, signals::Signals};
+use apply_worker::ApplyWorker;
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;
 use retained::{Current, PackedSnapshot, Retained};
@@ -208,17 +210,11 @@ pub struct StorePoller {
     verified: Option<Arc<Retained>>,
     rules: ReaderRules,
     last_skips: Option<CurationSkippedWire>,
+    worker: ApplyWorker,
 }
 
 fn step<T, E: std::fmt::Display>(name: &str, value: Result<T, E>) -> Result<T, String> {
     value.map_err(|err| format!("{name}: {err}"))
-}
-
-async fn blocking<T: Send + 'static, E: From<String> + Send + 'static>(
-    name: &str,
-    work: impl FnOnce() -> Result<T, E> + Send + 'static,
-) -> Result<T, E> {
-    step(name, tokio::task::spawn_blocking(work).await).map_err(E::from)?
 }
 
 fn check_head(envelope: &ReleaseEnvelope, head: &HeadBody) -> Result<(), String> {
@@ -268,6 +264,7 @@ impl StorePoller {
             verified: None,
             rules: ReaderRules::default(),
             last_skips: None,
+            worker: ApplyWorker::default(),
         })
     }
 
@@ -285,7 +282,9 @@ impl StorePoller {
     async fn json<T: DeserializeOwned + Send + 'static>(&self, name: &str) -> Result<T, String> {
         let bytes = step(name, self.response(name).await?.bytes().await)?;
         let path = name.to_owned();
-        blocking(name, move || step(&path, serde_json::from_slice(&bytes))).await
+        self.worker
+            .run(name, move || step(&path, serde_json::from_slice(&bytes)))
+            .await
     }
 
     async fn attested_file(
@@ -295,10 +294,12 @@ impl StorePoller {
     ) -> Result<BufReader<File>, String> {
         let mut response = self.response(path).await?;
         let expected_size = response.content_length();
-        let mut spool = blocking(path, || {
-            step("open history download spool", tempfile::tempfile())
-        })
-        .await?;
+        let mut spool = self
+            .worker
+            .run(path, || {
+                step("open history download spool", tempfile::tempfile())
+            })
+            .await?;
         let mut digest = Sha256::new();
         let mut size = 0_u64;
         // Batch streamed chunks so hashing and writing do not occupy a Tokio
@@ -308,13 +309,15 @@ impl StorePoller {
             size += chunk.len() as u64;
             pending.extend_from_slice(&chunk);
             if pending.len() >= 1024 * 1024 {
-                (spool, digest, pending) = blocking(path, move || {
-                    digest.update(&pending);
-                    step("write history download spool", spool.write_all(&pending))?;
-                    pending.clear();
-                    Ok::<_, String>((spool, digest, pending))
-                })
-                .await?;
+                (spool, digest, pending) = self
+                    .worker
+                    .run(path, move || {
+                        digest.update(&pending);
+                        step("write history download spool", spool.write_all(&pending))?;
+                        pending.clear();
+                        Ok::<_, String>((spool, digest, pending))
+                    })
+                    .await?;
             }
         }
         if expected_size.is_some_and(|expected| expected != size) {
@@ -324,31 +327,34 @@ impl StorePoller {
         }
         let expected_hash = attested.sha256;
         let name = path.to_owned();
-        blocking(path, move || {
-            digest.update(&pending);
-            if Hash::from_bytes(digest.finalize().into()) != expected_hash {
-                return Err(format!(
-                    "{name}: history file does not match its attested hash"
-                ));
-            }
-            step(&name, spool.write_all(&pending))?;
-            step(&name, spool.rewind())?;
-            Ok(BufReader::new(spool))
-        })
-        .await
+        self.worker
+            .run(path, move || {
+                digest.update(&pending);
+                if Hash::from_bytes(digest.finalize().into()) != expected_hash {
+                    return Err(format!(
+                        "{name}: history file does not match its attested hash"
+                    ));
+                }
+                step(&name, spool.write_all(&pending))?;
+                step(&name, spool.rewind())?;
+                Ok(BufReader::new(spool))
+            })
+            .await
     }
 
     async fn head(&self) -> Result<HeadBody, String> {
         let Head { head, signatures } = self.json(HEAD_PATH).await?;
         let keys = Arc::clone(&self.keys);
-        let head = blocking(HEAD_PATH, move || {
-            step(
-                &format!("{HEAD_PATH} signature"),
-                verify_head(&head, &signatures, &keys),
-            )?;
-            Ok::<_, String>(head)
-        })
-        .await?;
+        let head = self
+            .worker
+            .run(HEAD_PATH, move || {
+                step(
+                    &format!("{HEAD_PATH} signature"),
+                    verify_head(&head, &signatures, &keys),
+                )?;
+                Ok::<_, String>(head)
+            })
+            .await?;
         if i64::try_from(head.release.get()).is_err() {
             return Err(format!(
                 "{HEAD_PATH}: release is outside the supported SQLite integer range"
@@ -384,19 +390,21 @@ impl StorePoller {
             let keys = Arc::clone(&self.keys);
             let progress = Arc::clone(progress);
             let path = file.clone();
-            replay = blocking(&file, move || {
-                let release: SignedRelease = step(&path, serde_json::from_slice(&bytes))
-                    .map_err(ReplayError::Verification)?;
-                if release.envelope.release != number {
-                    return Err(ReplayError::Verification(format!(
-                        "{path}: wrong release number"
-                    )));
-                }
-                replay.advance(release, &keys)?;
-                progress();
-                Ok(replay)
-            })
-            .await?;
+            replay = self
+                .worker
+                .run(&file, move || {
+                    let release: SignedRelease = step(&path, serde_json::from_slice(&bytes))
+                        .map_err(ReplayError::Verification)?;
+                    if release.envelope.release != number {
+                        return Err(ReplayError::Verification(format!(
+                            "{path}: wrong release number"
+                        )));
+                    }
+                    replay.advance(release, &keys)?;
+                    progress();
+                    Ok(replay)
+                })
+                .await?;
         }
         check_head(replay.current.envelope(), head).map_err(ReplayError::Verification)?;
         Ok(Some(replay))
@@ -415,18 +423,20 @@ impl StorePoller {
         let keys = Arc::clone(&self.keys);
         let snapshot_path = path.clone();
         // Keep only the signed envelope and file list before replaying history.
-        let (envelope, history) = blocking(&path, move || {
-            state::verify_snapshot(&snapshot, &keys)?;
-            let attestation = snapshot
-                .history_attestation
-                .ok_or_else(|| format!("{snapshot_path}: missing history_attestation"))?;
-            step(
-                "snapshot history attestation",
-                verify_history_attestation(&attestation, &snapshot.envelope, &keys),
-            )?;
-            Ok::<_, String>((snapshot.envelope, attestation.body.history))
-        })
-        .await?;
+        let (envelope, history) = self
+            .worker
+            .run(&path, move || {
+                state::verify_snapshot(&snapshot, &keys)?;
+                let attestation = snapshot
+                    .history_attestation
+                    .ok_or_else(|| format!("{snapshot_path}: missing history_attestation"))?;
+                step(
+                    "snapshot history attestation",
+                    verify_history_attestation(&attestation, &snapshot.envelope, &keys),
+                )?;
+                Ok::<_, String>((snapshot.envelope, attestation.body.history))
+            })
+            .await?;
 
         let first: SignedRelease = self.json("v1/releases/1").await?;
         if first.envelope.release != 1 {
@@ -435,12 +445,14 @@ impl StorePoller {
         let keys = Arc::clone(&self.keys);
         let stamp = Arc::clone(progress);
         let rules = self.rules;
-        let first = blocking("verify release 1", move || {
-            let first = Current::first(first, &keys, rules)?;
-            stamp();
-            Ok::<_, String>(first)
-        })
-        .await?;
+        let first = self
+            .worker
+            .run("verify release 1", move || {
+                let first = Current::first(first, &keys, rules)?;
+                stamp();
+                Ok::<_, String>(first)
+            })
+            .await?;
         let (base, days) = validate_history_files(&history)?;
         let tables = if cursor.is_none() {
             Some(self.attested_file(HISTORY_BASE_PATH, base).await?)
@@ -448,19 +460,21 @@ impl StorePoller {
             None
         };
         let store = Arc::clone(store);
-        let (mut replay, tables) = blocking("start signed history replay", move || {
-            let mut tables = tables;
-            let last_observation = match tables.as_mut() {
-                Some(spool) => step(
-                    HISTORY_BASE_PATH,
-                    CatalogStore::history_observation_watermark(spool),
-                )?,
-                None => observation_watermark(&store)?,
-            };
-            let replay = Replay::new(cursor, first, last_observation, rules, rebuild_from)?;
-            Ok::<_, String>((replay, tables))
-        })
-        .await?;
+        let (mut replay, tables) = self
+            .worker
+            .run("start signed history replay", move || {
+                let mut tables = tables;
+                let last_observation = match tables.as_mut() {
+                    Some(spool) => step(
+                        HISTORY_BASE_PATH,
+                        CatalogStore::history_observation_watermark(spool),
+                    )?,
+                    None => observation_watermark(&store)?,
+                };
+                let replay = Replay::new(cursor, first, last_observation, rules, rebuild_from)?;
+                Ok::<_, String>((replay, tables))
+            })
+            .await?;
 
         for file in days {
             let path = format!("v1/history/{}", file.file);
@@ -472,18 +486,20 @@ impl StorePoller {
             let keys = Arc::clone(&self.keys);
             let progress = Arc::clone(progress);
             let history_path = path.clone();
-            replay = blocking(&path, move || {
-                step(
-                    &history_path,
-                    history_day::read(input, &day, |release| {
-                        replay.advance(release, &keys)?;
-                        progress();
-                        Ok(())
-                    }),
-                )?;
-                Ok::<_, String>(replay)
-            })
-            .await?;
+            replay = self
+                .worker
+                .run(&path, move || {
+                    step(
+                        &history_path,
+                        history_day::read(input, &day, |release| {
+                            replay.advance(release, &keys)?;
+                            progress();
+                            Ok(())
+                        }),
+                    )?;
+                    Ok::<_, String>(replay)
+                })
+                .await?;
         }
         if replay.current.envelope().release != snapshot_number {
             return Err("snapshot history does not end at the attested release".into());
@@ -498,14 +514,15 @@ impl StorePoller {
         let path = format!("v1/snapshots/{number}");
         let bytes = step(&path, self.response(&path).await?.bytes().await)?;
         let label = path.clone();
-        blocking(&path, move || {
-            let snapshot: PackedSnapshot = step(&label, serde_json::from_slice(&bytes))?;
-            if snapshot.envelope.release != number {
-                return Err(format!("{label}: envelope names a different release"));
-            }
-            Ok(snapshot)
-        })
-        .await
+        self.worker
+            .run(&path, move || {
+                let snapshot: PackedSnapshot = step(&label, serde_json::from_slice(&bytes))?;
+                if snapshot.envelope.release != number {
+                    return Err(format!("{label}: envelope names a different release"));
+                }
+                Ok(snapshot)
+            })
+            .await
     }
 
     /// Verify the store head and return the release now held locally.
@@ -520,16 +537,18 @@ impl StorePoller {
     ) -> Result<u64, String> {
         let head = self.head().await?;
         let cursor_store = Arc::clone(store);
-        let (cursor, skips) = blocking("read store cursor", move || {
-            Ok::<_, String>((
-                step("read store cursor", cursor_store.latest_store_release())?,
-                step(
-                    "read curation skip markers",
-                    cursor_store.curation_skip_state(),
-                )?,
-            ))
-        })
-        .await?;
+        let (cursor, skips) = self
+            .worker
+            .run("read store cursor", move || {
+                Ok::<_, String>((
+                    step("read store cursor", cursor_store.latest_store_release())?,
+                    step(
+                        "read curation skip markers",
+                        cursor_store.curation_skip_state(),
+                    )?,
+                ))
+            })
+            .await?;
         let rebuild = skips
             .as_ref()
             .zip(cursor.as_ref())
@@ -577,12 +596,14 @@ impl StorePoller {
             let store = Arc::clone(store);
             let retained = Arc::clone(retained);
             let cursor = cursor.clone();
-            let replay = blocking("start retained store replay", move || {
-                let last_observation = observation_watermark(&store)?;
-                let current = retained.start_replay().map_err(ReplayError::Verification)?;
-                Replay::new(Some(cursor), current, last_observation, rules, None)
-            })
-            .await;
+            let replay = self
+                .worker
+                .run("start retained store replay", move || {
+                    let last_observation = observation_watermark(&store)?;
+                    let current = retained.start_replay().map_err(ReplayError::Verification)?;
+                    Replay::new(Some(cursor), current, last_observation, rules, None)
+                })
+                .await;
             let warm = match replay {
                 Ok(replay) => self.suffix(replay, &head, &progress).await,
                 Err(error) => Err(error),
@@ -616,15 +637,17 @@ impl StorePoller {
                     let stamp = Arc::clone(&progress);
                     // Releases through the cursor rebuild the state and check
                     // its hashes; only newer releases enter the SQLite spool.
-                    let replay = blocking("start snapshot replay", move || {
-                        let current = Current::from_snapshot(snapshot, &keys, rules)?;
-                        let last_observation = observation_watermark(&store)?;
-                        let replay =
-                            Replay::new(Some(cursor), current, last_observation, rules, None)?;
-                        stamp();
-                        Ok::<_, String>(replay)
-                    })
-                    .await?;
+                    let replay = self
+                        .worker
+                        .run("start snapshot replay", move || {
+                            let current = Current::from_snapshot(snapshot, &keys, rules)?;
+                            let last_observation = observation_watermark(&store)?;
+                            let replay =
+                                Replay::new(Some(cursor), current, last_observation, rules, None)?;
+                            stamp();
+                            Ok::<_, String>(replay)
+                        })
+                        .await?;
                     (replay, None)
                 } else {
                     // Reproduce the signed archive to recover release history
@@ -650,8 +673,9 @@ impl StorePoller {
         // All network and verification work finishes before the store's
         // single-writer lock is taken, so no download waits under it. SQLite
         // then imports the verified spool in one transaction.
-        let (retained, skip_warnings, last_skips) =
-            blocking("commit verified store history", move || {
+        let (retained, skip_warnings, last_skips) = self
+            .worker
+            .run("commit verified store history", move || {
                 let Replay {
                     current,
                     arrivals,
@@ -671,6 +695,7 @@ impl StorePoller {
                         rebuild,
                     ),
                 )?;
+                crate::allocator::trim();
                 Ok::<_, String>((retained, skip_warnings, last_skips))
             })
             .await?;

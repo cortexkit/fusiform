@@ -39,6 +39,9 @@ tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync"] }
 webpki-roots = "1"
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2.189"
+
 [dev-dependencies]
 fusiform-publish = { path = "../fusiform-publish" }
 tokio = { workspace = true, features = ["test-util"] }

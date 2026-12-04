@@ -157,31 +157,42 @@ struct ToolCall {
     preset: Option<String>,
 }
 
-pub(crate) fn needs_catalog_permit(body: &[u8]) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CatalogWork {
+    OffReader,
+    Limited,
+    WholeCatalogRead,
+}
+
+pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
     if body.is_empty() {
-        return true;
+        return CatalogWork::WholeCatalogRead;
     }
-    serde_json::from_slice::<ToolCall>(body).is_ok_and(|call| {
-        match call.name.as_str() {
-            TOOL_GET => call
-                .arguments
-                .get("model_id")
-                .and_then(serde_json::Value::as_str)
-                .is_none(),
-            // Catalog keys count or validate affected rows, even on a dry run.
-            // A local engine key does not join any catalog row.
-            TOOL_QUALITY_DECOMMISSION
-            | TOOL_QUALITY_RESTORE
-            | TOOL_QUALITY_GRADE
-            | TOOL_QUALITY_WITHDRAW
-            | fusiform_protocol::TOOL_QUALITY_WORKLOAD => !call
-                .arguments
-                .get("model")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|model| model.starts_with("local:")),
-            _ => false,
+    let Ok(call) = serde_json::from_slice::<ToolCall>(body) else {
+        return CatalogWork::OffReader;
+    };
+    let argument = |key| call.arguments.get(key).and_then(serde_json::Value::as_str);
+    match call.name.as_str() {
+        TOOL_GET if argument("model_id").is_none() => {
+            if argument("provider_id").is_some() {
+                CatalogWork::Limited
+            } else {
+                CatalogWork::WholeCatalogRead
+            }
         }
-    })
+        // Catalog keys count or validate affected rows, even on a dry run.
+        // A local engine key does not join any catalog row.
+        TOOL_QUALITY_DECOMMISSION
+        | TOOL_QUALITY_RESTORE
+        | TOOL_QUALITY_GRADE
+        | TOOL_QUALITY_WITHDRAW
+        | fusiform_protocol::TOOL_QUALITY_WORKLOAD
+            if !argument("model").is_some_and(|model| model.starts_with("local:")) =>
+        {
+            CatalogWork::Limited
+        }
+        _ => CatalogWork::OffReader,
+    }
 }
 
 /// Serve one tool call, unwrapping the wire envelope and dispatching by name.

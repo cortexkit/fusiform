@@ -133,7 +133,7 @@ fn operator_preview_keeps_key_resolution_without_loading_judgments() {
             affected.as_array().unwrap().len()
         );
         actual.push((
-            needs_catalog_permit(&body) != local,
+            (catalog_work(&body) != CatalogWork::OffReader) != local,
             paging_tests::PUBLISHED_QUALITY_READS.with(std::cell::Cell::get),
         ));
     }
