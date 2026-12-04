@@ -180,8 +180,9 @@ pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
                 CatalogWork::WholeCatalogRead
             }
         }
-        // Catalog keys count or validate affected rows, even on a dry run.
-        // A local engine key does not join any catalog row.
+        // A grade or mark on a catalog model scans the catalog to count or
+        // validate the rows it affects, even on a dry run, so it takes the
+        // catalog permit. A `local:` engine key matches no catalog row.
         TOOL_QUALITY_DECOMMISSION
         | TOOL_QUALITY_RESTORE
         | TOOL_QUALITY_GRADE
