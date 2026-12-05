@@ -2425,7 +2425,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 14;
+    let individually_inserted_cases = 15;
     for (text, expected) in [
         (
             GOLDEN.to_string(),
