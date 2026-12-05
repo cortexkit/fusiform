@@ -14,7 +14,7 @@ history to other CortexKit modules over the supervisor's route.
 | `fusiform-curate` | the in-memory merge that produces served facts and disclosures; also builds for WebAssembly. |
 | `fusiform-store` | the SQLite store: schema and migrations, ingest (diffing a normalized document against the facts in force), point-in-time reads, corrections, artifact marks, plan-price history. |
 | `fusiform-protocol` | the wire types consumers compile against. Depends on `serde` and `serde_json` only. Published to crates.io. |
-| `fusiform-module` | the `ck-fusiform` binary: subc handshake, signed-store polling and replay, tool routing, and health. |
+| `fusiform-module` | the `ck-fusiform` binary: registration with the CortexKit daemon, signed-store polling and replay, tool routing, and health. |
 | `fusiform-cli` | the `ck-models` binary, run as `ck models <verb>`: an operator client that calls the module's tools. |
 | `fusiform-testkit` | test helpers; never linked into a binary. |
 
