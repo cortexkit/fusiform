@@ -156,6 +156,7 @@
         "capability.attachment": true,
         "capability.input_modalities": ["image", "text"],
         "model.kind": "decision",
+        "model.type": "decision",
         "rate.input": {
           "state": "priced",
           "units": 100000000,
