@@ -536,6 +536,10 @@ fn render_all() -> String {
         ),
     );
     ordinary.as_object_mut().unwrap().insert(
+        "catalog.status — first release pending".into(),
+        render_status_case(StatusCase::FirstReleasePending, None),
+    );
+    ordinary.as_object_mut().unwrap().insert(
         "catalog.status — previous models.dev database archived".into(),
         render_status_case(StatusCase::LegacyArchive, None),
     );
@@ -1450,7 +1454,7 @@ const STORE_STATUS_URL: &str = "https://models.example/";
 
 enum StatusCase {
     AppliedRelease,
-    SeedFallback,
+    FirstReleasePending,
     LegacyArchive,
     CurationSkipped,
 }
@@ -1471,8 +1475,8 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
             path: dir.path().join("status.db").to_string_lossy().into_owned(),
         },
     };
-    let store = if !matches!(case, StatusCase::SeedFallback) {
-        let store = CatalogStore::open_for_store(&descriptor).unwrap();
+    let store = CatalogStore::open_for_store(&descriptor).unwrap();
+    if !matches!(case, StatusCase::FirstReleasePending) {
         store
             .apply_store_releases(
                 Some(&ImportedTables::new()),
@@ -1489,12 +1493,7 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
                 }],
             )
             .unwrap();
-        store
-    } else {
-        // The seed fallback is opened as an ordinary catalog, not as the
-        // store-mode database that will hold verified releases.
-        CatalogStore::open(&descriptor).unwrap()
-    };
+    }
     let signals = Arc::new(Signals::for_store(STORE_STATUS_URL.into()));
     signals.store_poll_result(poll_error.map(str::to_owned));
     if matches!(case, StatusCase::LegacyArchive) {
@@ -1515,11 +1514,10 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
     let outcome = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
-        .block_on(fusiform_module::serve_catalog_request(
+        .block_on(fusiform_module::serve_request(
             Arc::new(store),
             signals,
             serde_json::to_vec(&request).unwrap(),
-            matches!(case, StatusCase::SeedFallback),
         ));
     let HandlerOutcome::Response(bytes) = outcome else {
         panic!("expected catalog.status, got {outcome:?}");
@@ -1546,9 +1544,16 @@ fn store_status_names_the_applied_release() {
 }
 
 #[test]
-fn store_status_names_the_seed_fallback_without_a_release() {
-    let case = render_status_case(StatusCase::SeedFallback, Some("published head unavailable"));
-    assert_eq!(case["response"]["source"], "built_in_snapshot");
+fn store_status_answers_with_zero_counts_before_the_first_release() {
+    let case = render_status_case(
+        StatusCase::FirstReleasePending,
+        Some("published head unavailable"),
+    );
+    assert_eq!(case["response"]["source"], "models.dev");
+    assert_eq!(case["response"]["model_count"], 0);
+    assert_eq!(case["response"]["models_priced"], 0);
+    assert_eq!(case["response"]["era_count"], 0);
+    assert!(case["response"].get("history_begins_at_ms").is_none());
     assert_eq!(
         case["response"]["store"],
         serde_json::json!({
@@ -2519,6 +2524,11 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         ),
         (
             serde_json::json!({"store_status":render_status_case(StatusCase::AppliedRelease, None)})
+                .to_string(),
+            1,
+        ),
+        (
+            serde_json::json!({"first_release_pending_status":render_status_case(StatusCase::FirstReleasePending, None)})
                 .to_string(),
             1,
         ),

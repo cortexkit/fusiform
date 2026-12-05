@@ -126,7 +126,7 @@ impl Replay {
                 &mut replay.last_observation,
             )
             .map_err(ReplayError::Other)?;
-            replay.spool(first)?;
+            replay.spool(first, true, None)?;
         }
         Ok(replay)
     }
@@ -176,16 +176,41 @@ impl Replay {
                 &mut self.last_observation,
             )
             .map_err(ReplayError::Other)?;
-            self.spool(arrival)?;
+            self.spool(
+                arrival,
+                release.change.curation_set.is_some(),
+                before.as_ref(),
+            )?;
         }
         self.current.finish_release().map_err(ReplayError::Other)
     }
 
-    fn spool(&mut self, arrival: ReleaseArrival) -> Result<(), ReplayError> {
+    fn spool(
+        &mut self,
+        arrival: ReleaseArrival,
+        replaces_curation: bool,
+        before: Option<&fusiform_release::ReceivedCuration>,
+    ) -> Result<(), ReplayError> {
         let current = self.current.arrival_state();
         let release = current.envelope.release;
-        let skip = if let Some(report) = current.curation.skip_report(release) {
-            self.skip_warnings.push((release, report.count));
+        let report = replaces_curation
+            .then(|| {
+                current.curation.skip_report(release).or_else(|| {
+                    // SQL NULL means there is no report update. A clean
+                    // replacement must explicitly clear an existing report.
+                    before?.skip_report(release)?;
+                    Some(CurationSkippedWire {
+                        release,
+                        count: 0,
+                        entries: Vec::new(),
+                    })
+                })
+            })
+            .flatten();
+        let skip = if let Some(report) = report {
+            if report.count > 0 {
+                self.skip_warnings.push((release, report.count));
+            }
             let skip = CurationSkip {
                 reader_revision: self.rules.revision(),
                 report: step("encode curation skip report", serde_json::to_value(&report))?,
@@ -560,10 +585,11 @@ impl StorePoller {
             });
         let persisted_report = skips
             .filter(|_| rebuild.is_none())
-            .map(|skips| {
+            .and_then(|skips| skips.latest_report)
+            .map(|report| {
                 step(
                     "decode curation skip report",
-                    serde_json::from_value(skips.latest_report),
+                    serde_json::from_value(report),
                 )
             })
             .transpose()?;
@@ -705,7 +731,11 @@ impl StorePoller {
                 "WARN fusiform: skipped {count} unrecognized curation entries in release {release}"
             );
         }
-        self.last_skips = last_skips.or(persisted_report);
+        self.last_skips = match last_skips {
+            Some(CurationSkippedWire { count: 0, .. }) => None,
+            Some(report) => Some(report),
+            None => persisted_report,
+        };
         Ok(release)
     }
 
@@ -714,7 +744,6 @@ impl StorePoller {
         store: Arc<CatalogStore>,
         signals: Arc<Signals>,
         installed: impl FnOnce(),
-        mut uses_seed: bool,
     ) {
         let mut ticks = tokio::time::interval(INTERVAL);
         let mut install = Some(installed);
@@ -749,11 +778,7 @@ impl StorePoller {
                     if let Some(installed) = install.take() {
                         installed();
                     }
-                    uses_seed = false;
                 }
-                Err(error) if uses_seed => signals.store_poll_result(Some(format!(
-                    "serving the built-in snapshot; the store was not reached: {error}"
-                ))),
                 Err(error) => signals.store_poll_result(Some(error)),
             }
         }

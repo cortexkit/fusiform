@@ -1,15 +1,10 @@
-//! The embedded bootstrap snapshot.
-//!
-//! The carriage bar from the charter: a fresh install with no network comes up
-//! able to answer. Not "comes up and reports healthy while serving nothing" —
-//! an empty catalog is a wrong answer that looks like a legitimate one, and a
-//! consumer caching it has no way to tell.
+//! The upstream snapshot fixture used by tests and benchmarks, never served
+//! by the daemon.
 //!
 //! # What a seed is allowed to claim
 //!
-//! The snapshot is compiled in, so it describes the upstream as of whenever
-//! someone last ran `scripts/refresh-seed.sh`. Two facts follow, and the code
-//! below exists to keep them straight:
+//! The fixture describes the upstream as of whenever someone last ran
+//! `scripts/refresh-seed.sh`. Two facts follow:
 //!
 //! **The eras carry `boundary_kind: Seed`.** That says *this is where the store
 //! started*, never *this is when the upstream changed*. A seed boundary must
@@ -18,10 +13,8 @@
 //!
 //! **The observation carries `ObservationOutcome::Seeded`, at the instant the
 //! snapshot was FETCHED.** This is the part that is easy to get wrong. The
-//! snapshot really was fetched from the upstream at a known instant, by the
-//! refresh script; recording that is honest, and recording the install instant
-//! instead would claim fusiform looked at the upstream when the operator ran
-//! the installer.
+//! fixture was fetched from upstream at a known instant by the refresh script;
+//! using the test run time would change the observation window.
 //!
 //! Recording it matters beyond honesty. The first real fetch that DISAGREES
 //! with the snapshot needs a left edge for its observation window. Without a
@@ -38,11 +31,12 @@ use fusiform_store::ingest::{catalog_digest, plan_ingest};
 use fusiform_store::{CatalogError, CatalogStore, NewObservation};
 use serde::Deserialize;
 
-/// The snapshot, compiled in.
-const SNAPSHOT: &[u8] = include_bytes!("../data/models-dev-seed.json");
-
-/// Its provenance, compiled in alongside.
-const SNAPSHOT_META: &str = include_str!("../data/models-dev-seed.meta.json");
+pub(crate) fn snapshot_bytes() -> std::io::Result<Vec<u8>> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/data/models-dev-seed.json"
+    ))
+}
 
 /// What the refresh script recorded about the snapshot.
 #[derive(Debug, Clone, Deserialize)]
@@ -84,13 +78,9 @@ pub enum SeedOutcome {
 /// Why seeding failed.
 #[derive(Debug)]
 pub enum SeedError {
-    /// The compiled-in metadata did not parse.
+    /// The fixture metadata could not be read or parsed.
     Meta(String),
-    /// The compiled-in snapshot did not normalize.
-    ///
-    /// A build-time defect surfacing at runtime: the refresh script parses the
-    /// document before writing it, so this means the normalizer changed in a
-    /// way the snapshot does not satisfy.
+    /// The fixture could not be read or normalized.
     Snapshot(String),
     Store(CatalogError),
 }
@@ -99,7 +89,7 @@ impl std::fmt::Display for SeedError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SeedError::Meta(m) => write!(f, "seed metadata is unreadable: {m}"),
-            SeedError::Snapshot(m) => write!(f, "embedded snapshot does not normalize: {m}"),
+            SeedError::Snapshot(m) => write!(f, "snapshot fixture is unreadable: {m}"),
             SeedError::Store(e) => write!(f, "seeding the store failed: {e}"),
         }
     }
@@ -107,15 +97,20 @@ impl std::fmt::Display for SeedError {
 
 impl std::error::Error for SeedError {}
 
-/// Read the compiled-in provenance.
+/// Read the fixture's provenance.
 pub fn meta() -> Result<SeedMeta, SeedError> {
-    serde_json::from_str(SNAPSHOT_META).map_err(|e| SeedError::Meta(e.to_string()))
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/data/models-dev-seed.meta.json"
+    ))
+    .map_err(|e| SeedError::Meta(e.to_string()))?;
+    serde_json::from_slice(&bytes).map_err(|e| SeedError::Meta(e.to_string()))
 }
 
 /// Normalize the bundled snapshot with the publisher's charge-unit evidence.
 pub fn catalog() -> Result<NormalizedCatalog, SeedError> {
     normalize_models_dev_with(
-        SNAPSHOT,
+        &snapshot_bytes().map_err(|e| SeedError::Snapshot(e.to_string()))?,
         &crate::input_audio::evidence(),
         Timestamp(meta()?.fetched_at_ms),
     )
@@ -126,7 +121,7 @@ pub fn catalog() -> Result<NormalizedCatalog, SeedError> {
     .map_err(|e| SeedError::Snapshot(e.to_string()))
 }
 
-/// Prepare the embedded seed for the publisher's in-memory merge without
+/// Prepare the seed fixture for an in-memory merge without
 /// opening a store. Use ingest's fact encoding so seed and store agree about
 /// explicit nulls, absent keys, and exact decimal values.
 pub fn upstream_state() -> Result<UpstreamState, SeedError> {

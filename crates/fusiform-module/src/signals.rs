@@ -483,7 +483,8 @@ impl Signals {
                 .map_err(|error| error.to_string())
                 .and_then(|state| {
                     state
-                        .map(|state| serde_json::from_value(state.latest_report))
+                        .and_then(|state| state.latest_report)
+                        .map(serde_json::from_value)
                         .transpose()
                         .map_err(|error| error.to_string())
                 });

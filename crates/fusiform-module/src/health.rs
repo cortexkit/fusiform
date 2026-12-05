@@ -338,7 +338,6 @@ mod tests {
         let store = Signals::for_store("https://example.test/".into());
         store.store_opened();
         store.attempted(now);
-        store.store_startup_status("serving the built-in snapshot".into());
         assert_eq!(report(&store, now).status, HealthStatus::Degraded);
         assert_eq!(metrics(&store, now)["process_store_poll_failures"], 0);
 

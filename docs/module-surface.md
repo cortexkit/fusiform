@@ -72,10 +72,10 @@ replay to exactly the snapshot's release, and their bytes must match its
 attestation. Replacing a day file invalidates attestations over the old bytes.
 Release and snapshot numbers are canonical positive decimals. The daemon does
 not fetch `{base}/.well-known/models-keys.json`; that endpoint is for operators.
-Before the first verified release, the daemon can serve the built-in snapshot
-read-only and reports Degraded. A later fetch failure, including a 404 for an
-object named by a verified head, leaves the last verified release in force and
-is retried on the next poll. A consumer whose retained state matches its local
+Before the first verified release, catalog calls return `unavailable` except
+for status, and health reports Degraded once the database opens. A later fetch
+failure, including a 404 for an object named by a verified head, leaves the last
+verified release in force and is retried on the next poll. A consumer whose retained state matches its local
 cursor fetches only the missing releases. If a missing release is absent from
 its individual URL but covered by the latest snapshot, the consumer verifies
 it through the attested history instead. With no matching retained state, the
@@ -162,14 +162,13 @@ revision and the protocol crate version, also without a daemon.
    on the blocking pool. The result, time and duration are retained for
    health; a failed page check does not stop startup.
 3. The module adopts the applied release cursor and durable history metrics.
-   Before the first verified release, it loads the built-in catalog and its
-   curation into a separate temporary database for read-only serving.
-4. The poller checks the signed head immediately, then once a minute. The first
-   verified release replaces the built-in snapshot.
+4. The poller checks the signed head immediately, then once a minute.
 
-Tool calls before the store is open are refused with `unavailable`, never
-answered with an empty catalog. Requests run off the connection's reader
-thread, so one slow read does not block health replies or other calls
+Tool calls before the store is open are refused with `unavailable`. Once it
+opens, status reports a null release and zero counts until a release applies;
+other calls still return `unavailable`, never an empty catalog. Requests run
+off the connection's reader thread, so one slow read does not block health
+replies or other calls
 (`request_serving::blocked_request_keeps_reader_runtime_responsive`).
 
 ## 4. Signed release polling

@@ -74,7 +74,7 @@ pub struct CurationSkip {
 pub struct CurationSkipState {
     pub first_release: u64,
     pub reader_revision: u32,
-    pub latest_report: Value,
+    pub latest_report: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -224,23 +224,28 @@ pub(super) fn cursor(conn: &Connection) -> rusqlite::Result<Option<StoreRelease>
 fn read_skip_marker(
     conn: &Connection,
     newest: bool,
-) -> rusqlite::Result<Option<(u64, SkipMarker)>> {
-    let order = if newest { "DESC" } else { "ASC" };
+) -> rusqlite::Result<Option<(u64, String, SkipMarker)>> {
+    let selection = if newest {
+        "ORDER BY release DESC"
+    } else {
+        // A clear marker changes the diagnostic, not what needs to be replayed.
+        "AND json_extract(curation_skips_json, '$.skip.report.count') > 0 ORDER BY release ASC"
+    };
     conn.query_row(
         &format!(
-            "SELECT release, curation_skips_json FROM store_release \
-                  WHERE curation_skips_json IS NOT NULL ORDER BY release {order} LIMIT 1"
+            "SELECT release, curation_hash, curation_skips_json FROM store_release \
+                  WHERE curation_skips_json IS NOT NULL {selection} LIMIT 1"
         ),
         [],
         |row| {
             let stored: i64 = row.get(0)?;
             let release = u64::try_from(stored)
                 .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, stored))?;
-            let json: String = row.get(1)?;
+            let json: String = row.get(2)?;
             let marker = serde_json::from_str(&json).map_err(|error| {
                 invalid(format!("release {release}: invalid skip marker: {error}"))
             })?;
-            Ok((release, marker))
+            Ok((release, row.get(1)?, marker))
         },
     )
     .optional()
@@ -482,15 +487,25 @@ impl CatalogStore {
 
     pub fn curation_skip_state(&self) -> Result<Option<CurationSkipState>, CatalogError> {
         self.raw_conn(|conn| {
-            let Some((first_release, first)) = read_skip_marker(conn, false)? else {
+            let Some((first_release, first_hash, first)) = read_skip_marker(conn, false)? else {
                 return Ok(None);
             };
             let reader_revision = first.skip.reader_revision;
-            let (_, latest) = read_skip_marker(conn, true)?.unwrap_or((first_release, first));
+            let (_, latest_hash, latest) =
+                read_skip_marker(conn, true)?.unwrap_or((first_release, first_hash, first));
+            // Older consumers left positive markers behind on clean curation
+            // replacements. Keep their checkpoints, not their diagnostics.
+            let latest_report = if cursor(conn)?.is_some_and(|row| row.curation_hash == latest_hash)
+                && latest.skip.report["count"].as_u64() != Some(0)
+            {
+                Some(latest.skip.report)
+            } else {
+                None
+            };
             Ok(Some(CurationSkipState {
                 first_release,
                 reader_revision,
-                latest_report: latest.skip.report,
+                latest_report,
             }))
         })
     }
@@ -594,7 +609,7 @@ impl CatalogStore {
         )
     }
 
-    /// Load curation for the temporary built-in snapshot without a release cursor.
+    /// Load curation fixtures into a store without a release cursor.
     pub fn append_snapshot_documents(&self, tables: &ImportedTables) -> Result<(), CatalogError> {
         Ok(self.inner.with_conn_fenced(|tx| {
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
@@ -668,7 +683,7 @@ impl CatalogStore {
                 if current.as_ref() != Some(&rebuild.cursor) {
                     return Err(invalid("store cursor changed during curation replay"));
                 }
-                let Some((first, marker)) = read_skip_marker(tx, false)? else {
+                let Some((first, _, marker)) = read_skip_marker(tx, false)? else {
                     return Err(invalid("curation replay no longer has a skip marker"));
                 };
                 if first != rebuild.first_release {

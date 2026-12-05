@@ -8,8 +8,7 @@ whatever computes a subscription-versus-API comparison.
 
 The rows are authored in `crates/fusiform-module/data/plan-prices.json`,
 published in signed releases and held in the `plan_price_era` table (see
-[`data-model.md`](data-model.md) §7). The bundled copy supplies the offline
-snapshot until a release is available. Unit tests named below
+[`data-model.md`](data-model.md) §7). Unit tests named below
 are in `crates/fusiform-module/src/plan_prices.rs` unless another file is named.
 
 ## 1. Request and response
@@ -62,9 +61,7 @@ Rules:
    (`route::plan_prices_serves_rows_with_their_provenance`).
 5. A dated read returns the price and plan metadata, including `name`, in force
    at `at_ms`. A name-only revision of the current signed claim takes effect at
-   publication and does not change the price's start date. The built-in snapshot
-   has no rename history: its names apply from snapshot capture or the start of a
-   later price era, whichever is later. Earlier reads leave `name` absent.
+   publication and does not change the price's start date.
    A reader can fall back to `tier` when `name` is absent and to `provider_id`
    when `provider_name` is absent.
 
@@ -189,9 +186,7 @@ rows is still refused.
 
 Signed-store reads use the quota-pool document in force at `resolved_at_ms`.
 Before its first publication there are no established pools. A changed list
-affects reads from its publication onward, not earlier reads. Before the first
-verified release, dated reads from the built-in snapshot use each bundled pool's
-`established_at_ms` instead of a signed publication time. Native mode serves
+affects reads from its publication onward, not earlier reads. Native mode serves
 current pools only, from the compiled-in document, and does not accept `at_ms`.
 
 ### 5.4. Model-specific service tiers
@@ -214,8 +209,7 @@ says the 3x credit rate applies through February 28, 2027 and becomes 6x on
 March 1, 2027, so those entries are due for review on February 28, 2027. Pro 200 does not list Ultrafast in the plan-wide list.
 
 Current and dated reads select the model groups on the plan eras in force.
-Signed metadata-only changes take effect on publication; the bundled offline
-snapshot does not serve a model group's rates before its establishment date.
+Signed metadata-only changes take effect on publication.
 Older replies without model groups remain valid.
 
 **Rolling back the daemon.** A build from before model-specific tiers cannot

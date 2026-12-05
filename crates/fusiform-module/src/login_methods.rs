@@ -5,9 +5,10 @@ pub use fusiform_curate::login_methods::*;
 const DOCUMENT: &str = include_str!("../data/login-methods.json");
 /// Count malformed, duplicate or already-curated claims and unknown identities.
 pub fn load_reporting_rejects(doc: &str) -> (Rows, Vec<String>) {
-    let seed: serde_json::Value =
-        serde_json::from_str(include_str!("../data/models-dev-seed.json"))
-            .expect("the embedded seed parses");
+    let seed = serde_json::from_slice::<serde_json::Value>(
+        &crate::seed::snapshot_bytes().expect("read seed fixture"),
+    )
+    .expect("valid seed fixture");
     let aliases = crate::aliases::aliases();
     load_where(doc, crate::curated_models::models(), |provider, model| {
         seed[provider]["models"][model].is_object()

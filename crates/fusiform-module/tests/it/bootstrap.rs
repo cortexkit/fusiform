@@ -1,11 +1,5 @@
-//! The carriage bar: a fresh install with no network comes up able to answer.
-//!
-//! "Able to answer" rather than "reports healthy". A module that starts, says
-//! Ok, and serves an empty catalog has met the letter of the bar and failed
-//! it — a consumer receiving zero models cannot distinguish that from "the
-//! upstream describes nothing", and will cache it.
-//!
-//! Nothing here touches the network. That is the point.
+//! Exercise the upstream seed fixture as a catalog and as the starting point
+//! for legacy ingest history. The daemon starts from signed releases instead.
 
 use std::sync::OnceLock;
 
@@ -87,9 +81,8 @@ fn copied_seeded_store(dir: &tempfile::TempDir) -> CatalogStore {
     store
 }
 
-/// A fresh install serves a real catalog with no network.
 #[test]
-fn a_fresh_install_with_no_network_answers_a_read() {
+fn the_seed_fixture_loads_a_readable_catalog() {
     let seeded = shared_seed();
     let store = &seeded.store;
 

@@ -26,8 +26,6 @@ use std::{
 
 #[cfg(test)]
 mod managed_settings_tests;
-mod seed_fallback;
-use seed_fallback::SeedFallback;
 
 use subc_client_rs::{async_trait, HandlerOutcome, ModuleHandler, RequestCtx};
 use subc_protocol::config::{
@@ -132,7 +130,6 @@ struct Fusiform {
     /// store exists and must never block: it checks an atomic in `Signals`, not
     /// this. Nothing on the health path touches this lock.
     store: Mutex<Option<Arc<CatalogStore>>>,
-    fallback: Arc<Mutex<Option<Arc<SeedFallback>>>>,
     user_file: String,
     running_settings: OnceLock<Settings>,
     applied_settings: arc_swap::ArcSwapOption<Settings>,
@@ -148,7 +145,6 @@ impl Fusiform {
             signals: Arc::new(Signals::new().with_process_start(process_start)),
             storage: OnceLock::new(),
             store: Mutex::new(None),
-            fallback: Arc::new(Mutex::new(None)),
             user_file,
             running_settings: OnceLock::new(),
             applied_settings: arc_swap::ArcSwapOption::empty(),
@@ -158,11 +154,8 @@ impl Fusiform {
             move_aside_at_ms: None,
         }
     }
-}
 
-#[async_trait]
-impl ModuleHandler for Fusiform {
-    async fn handle(&self, _ctx: RequestCtx, body: Vec<u8>) -> HandlerOutcome {
+    async fn handle_tool(&self, body: Vec<u8>) -> HandlerOutcome {
         // Clone the handle rather than holding the mutex across the off-thread
         // read and render. The lock guards the Option, not the store: holding it
         // while awaiting a multi-megabyte render would serialize every concurrent
@@ -184,34 +177,14 @@ impl ModuleHandler for Fusiform {
             };
         };
 
-        let fallback = self
-            .fallback
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone();
-        if let Some(fallback) = fallback {
-            if let Some(tool) = seed_fallback::mutating_tool(&body) {
-                return HandlerOutcome::Error { code: "refused".into(), message: format!("{tool} is unavailable on the built-in snapshot; wait for a verified store release") };
-            }
-            return fusiform_module::serve_catalog_request(
-                Arc::clone(&fallback.store),
-                Arc::clone(&self.signals),
-                body,
-                true,
-            )
-            .await;
-        }
-        if self.signals.store_poll_error().is_some() {
-            if let Some(tool) = seed_fallback::mutating_tool(&body) {
-                if !matches!(store.latest_store_release(), Ok(Some(_))) {
-                    return HandlerOutcome::Error {
-                        code: "refused".into(),
-                        message: format!("{tool} requires a verified store release"),
-                    };
-                }
-            }
-        }
         serve_request(store, Arc::clone(&self.signals), body).await
+    }
+}
+
+#[async_trait]
+impl ModuleHandler for Fusiform {
+    async fn handle(&self, _ctx: RequestCtx, body: Vec<u8>) -> HandlerOutcome {
+        self.handle_tool(body).await
     }
 
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {
@@ -330,7 +303,7 @@ impl Fusiform {
             }
         };
 
-        // Inspect the previous process's pages before seed or curated writes.
+        // Inspect the previous process's pages before applying releases.
         // A read-pool connection avoids the poll writer, and the blocking pool
         // keeps the SQLite scan off the async runtime's reader thread.
         let check_store = Arc::clone(&store);
@@ -377,20 +350,7 @@ impl Fusiform {
         let floor = (store.rates_version() as i64)
             .max(archived_version)
             .saturating_add(1);
-        let fallback = match SeedFallback::prepare(&descriptor, bootstrap, floor) {
-            Ok(fallback) => fallback,
-            Err(error) => {
-                eprintln!("fusiform: built-in snapshot fallback unavailable: {error}");
-                None
-            }
-        };
-        // Once a release replaces the seed fallback, the selected store
-        // must not offer a cursor at or below one already served by the seed.
-        let startup_at = fallback.as_ref().map_or(now_ms().max(floor), |seed| {
-            floor
-                .max(now_ms())
-                .max((seed.store.rates_version() as i64).saturating_add(1))
-        });
+        let startup_at = now_ms().max(floor);
         if let Some(archive) = archive {
             let name = archive.archive_name.clone();
             let advance =
@@ -409,7 +369,6 @@ impl Fusiform {
         } else {
             advance_versions_at_start(&store, startup_at);
         }
-        *self.fallback.lock().unwrap_or_else(|p| p.into_inner()) = fallback.map(Arc::new);
         *self.store.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&store));
         self.signals.store_opened();
         if !bootstrap {
@@ -421,38 +380,22 @@ impl Fusiform {
         }
         match poller {
             Ok(poller) => {
-                let fallback = Arc::clone(&self.fallback);
+                if !bootstrap {
+                    self.signals
+                        .store_startup_status("waiting for verified store head".into());
+                }
                 let publisher = bootstrap.then(|| (Arc::clone(&store), Arc::clone(&self.signals)));
-                let uses_seed = fallback.lock().unwrap_or_else(|p| p.into_inner()).is_some();
-                self.signals.store_startup_status(
-                    if uses_seed {
-                        seed_fallback::OFFLINE_REASON
-                    } else {
-                        "waiting for verified store head"
+                tokio::spawn(poller.run(store, Arc::clone(&self.signals), move || {
+                    if let Some((store, signals)) = publisher {
+                        tokio::spawn(fusiform_module::catalog_bus::run_publisher(
+                            store,
+                            signals,
+                            fusiform_module::catalog_bus::CatalogBus::default(),
+                        ));
                     }
-                    .into(),
-                );
-                tokio::spawn(poller.run(
-                    store,
-                    Arc::clone(&self.signals),
-                    move || {
-                        fallback.lock().unwrap_or_else(|p| p.into_inner()).take();
-                        if let Some((store, signals)) = publisher {
-                            tokio::spawn(fusiform_module::catalog_bus::run_publisher(
-                                store,
-                                signals,
-                                fusiform_module::catalog_bus::CatalogBus::default(),
-                            ));
-                        }
-                    },
-                    uses_seed,
-                ));
+                }));
             }
-            Err(error) => self.signals.store_startup_status(if bootstrap {
-                format!("{}: {error}", seed_fallback::OFFLINE_REASON)
-            } else {
-                error
-            }),
+            Err(error) => self.signals.store_startup_status(error),
         }
     }
 }
@@ -598,19 +541,81 @@ mod store_boot_tests {
         module
     }
 
-    async fn read_reply(
-        module: &Fusiform,
-        store: Arc<CatalogStore>,
-        body: &[u8],
-        built_in_snapshot: bool,
-    ) -> serde_json::Value {
-        let reply = fusiform_module::serve_catalog_request(
-            store,
-            Arc::clone(&module.signals),
-            body.to_vec(),
-            built_in_snapshot,
+    #[tokio::test]
+    async fn fresh_bootstrap_catalog_get_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let module = start(store_descriptor(dir.path())).await;
+        let reply = module
+            .handle_tool(
+                br#"{"name":"catalog.get","arguments":{"provider_id":"opencode"}}"#.to_vec(),
+            )
+            .await;
+        assert!(
+            matches!(&reply, HandlerOutcome::Error { code, .. } if code == "unavailable"),
+            "expected unavailable before the first release, got {}",
+            match &reply {
+                HandlerOutcome::Response(_) => "a successful catalog response".into(),
+                other => format!("{other:?}"),
+            }
+        );
+        for name in fusiform_module::route::TOOLS {
+            if *name == "catalog.status" {
+                continue;
+            }
+            let body = serde_json::to_vec(&serde_json::json!({"name": name})).unwrap();
+            let reply = module.handle_tool(body).await;
+            assert!(
+                matches!(reply, HandlerOutcome::Error { code, .. } if code == "unavailable"),
+                "{name}"
+            );
+        }
+        let status = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
+        assert!(status["store"]["release"].is_null());
+        assert_eq!(status["model_count"], 0);
+        assert_eq!(status["era_count"], 0);
+        let health = module.health().await;
+        assert_eq!(health.status, HealthStatus::Degraded);
+        let metrics = health.metrics.unwrap();
+        assert!(metrics["store_applied_release"].is_null());
+        assert_eq!(metrics["model_count"], 0);
+    }
+
+    #[tokio::test]
+    async fn fresh_bootstrap_never_serves_a_snapshot_only_identity() {
+        const GET: &[u8] = br#"{"name":"catalog.get","arguments":{"provider_id":"opencode","model_id":"minimax-h3-image","include_retired":true}}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let module = start(store_descriptor(dir.path())).await;
+        let before = module.handle_tool(GET.to_vec()).await;
+        let store = module.store.lock().unwrap().clone().unwrap();
+        apply_first_release(&store);
+        module.signals.record_store_applied_release(1);
+        let after = module.handle_tool(GET.to_vec()).await;
+        for reply in [before, after] {
+            if let HandlerOutcome::Response(bytes) = reply {
+                let catalog: fusiform_protocol::CatalogGetResponse =
+                    serde_json::from_slice(&bytes).unwrap();
+                assert!(
+                    !catalog.models.contains_key("opencode/minimax-h3-image"),
+                    "served an identity that never appeared in a signed release"
+                );
+            }
+        }
+        let first = read_reply(
+            &module,
+            br#"{"name":"catalog.get","arguments":{"include_retired":true}}"#,
         )
         .await;
+        assert!(first["models"].get("opencode/signed-fixture").is_some());
+        for model in [
+            "opencode/minimax-h3-image",
+            "opencode/minimax-h3-image-highspeed",
+        ] {
+            assert!(first["models"].get(model).is_none());
+        }
+    }
+
+    async fn read_reply(module: &Fusiform, body: &[u8]) -> serde_json::Value {
+        let reply = module.handle_tool(body.to_vec()).await;
         let HandlerOutcome::Response(bytes) = reply else {
             panic!("tool must reply: {reply:?}");
         };
@@ -826,79 +831,11 @@ mod store_boot_tests {
         drop(fresh);
         let module = start(descriptor).await;
         let store = module.store.lock().unwrap().clone().unwrap();
-        let seed = module.fallback.lock().unwrap().clone().unwrap();
-        for catalog in [&*store, &*seed.store] {
-            assert!(catalog.catalog_version().unwrap() > OLD_VERSION);
-            assert!(catalog.rates_version() > OLD_VERSION as u64);
-        }
+        assert!(store.catalog_version().unwrap() > OLD_VERSION);
+        assert!(store.rates_version() > OLD_VERSION as u64);
         assert!(!dir.path().join(ARCHIVE).exists());
         assert!(dir.path().join(interrupted).is_file());
         assert!(!dir.path().join("store.db.archive-pending").exists());
-    }
-
-    #[tokio::test]
-    async fn offline_dated_plan_prices_omit_quota_pools_before_establishment() {
-        let dir = tempfile::tempdir().unwrap();
-        let module = start(store_descriptor(dir.path())).await;
-        let seed = module.fallback.lock().unwrap().clone().unwrap();
-        for (at, expected) in [
-            (1_789_689_600_000_i64, Vec::new()),
-            (1_795_651_200_000 - 1, Vec::new()),
-            (1_795_651_200_000, vec!["Fable"]),
-        ] {
-            let body = serde_json::to_vec(&serde_json::json!({
-                "name": "plan.prices",
-                "arguments": {"provider_id": "anthropic", "at_ms": at},
-            }))
-            .unwrap();
-            let reply = read_reply(&module, Arc::clone(&seed.store), &body, true).await;
-            let prices: fusiform_protocol::PlanPricesResponse =
-                serde_json::from_value(reply).unwrap();
-            assert_eq!(prices.resolved_at_ms, at);
-            assert!(!prices.prices.is_empty());
-            let pools: Vec<_> = prices
-                .quota_pools
-                .iter()
-                .map(|pool| pool.pool_id.as_str())
-                .collect();
-            assert_eq!(pools, expected, "Anthropic quota pools at {at}");
-        }
-    }
-
-    #[tokio::test]
-    async fn offline_dated_documents_use_claim_dates_or_snapshot_capture() {
-        let dir = tempfile::tempdir().unwrap();
-        let module = start(store_descriptor(dir.path())).await;
-        let seed = module.fallback.lock().unwrap().clone().unwrap();
-        let alias_ids = |at| {
-            seed.store
-                .store_document_at("model-aliases", at)
-                .unwrap()
-                .map(|doc| {
-                    let doc: serde_json::Value = serde_json::from_str(&doc).unwrap();
-                    doc["aliases"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|row| row["model_id"].as_str().unwrap().to_owned())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        };
-        let sonnet = "antigravity-claude-sonnet-5-5".to_owned();
-        assert!(!alias_ids(1_792_713_600_000 - 1).contains(&sonnet));
-        assert!(alias_ids(1_792_713_600_000).contains(&sonnet));
-        let capture = fusiform_module::seed::meta().unwrap().fetched_at_ms;
-        assert!(seed
-            .store
-            .store_document_at("wire-families", capture - 1)
-            .unwrap()
-            .is_none());
-        assert!(seed
-            .store
-            .store_document_at("wire-families", capture)
-            .unwrap()
-            .is_some());
     }
 
     #[tokio::test]
@@ -913,18 +850,32 @@ mod store_boot_tests {
         assert_eq!(old.catalog_version().unwrap(), OLD_VERSION);
         drop(old);
         assert!(now_ms() < OLD_VERSION);
-        assert!(fusiform_module::seed::meta().unwrap().fetched_at_ms < OLD_VERSION);
-
         let module = start(descriptor).await;
-        let seed = module.fallback.lock().unwrap().clone().unwrap();
-        let offline = read_reply(&module, Arc::clone(&seed.store), STATUS, true).await;
-        assert_eq!(offline["legacy_store_moved_to"], ARCHIVE);
+        let starting = read_reply(&module, STATUS).await;
+        assert_eq!(starting["legacy_store_moved_to"], ARCHIVE);
+        assert!(starting["store"]["release"].is_null());
 
         let selected = module.store.lock().unwrap().clone().unwrap();
+        apply_first_release(&selected);
+        let signed = read_reply(&module, STATUS).await;
+        assert_eq!(signed["store"]["release"], 1);
+        let versions = [starting, signed].map(|reply| reply["catalog_version"].as_i64().unwrap());
+        assert!(
+            versions.into_iter().all(|version| version > OLD_VERSION),
+            "startup and signed versions {versions:?} must both exceed archived {OLD_VERSION}"
+        );
+    }
+
+    fn apply_first_release(store: &CatalogStore) {
         let at = now_ms();
-        selected
+        let era = serde_json::json!({
+            "id": 1, "source": "models.dev", "provider_id": "opencode",
+            "model_id": "signed-fixture", "fact_key": "existence", "value_json": "\"present\"",
+            "boundary_kind": "seed", "boundary_at_ms": at,
+        });
+        store
             .apply_store_releases(
-                Some(&fusiform_store::ImportedTables::new()),
+                Some(&[("era".into(), vec![era.as_object().unwrap().clone()])].into()),
                 &[fusiform_store::ReleaseArrival {
                     published_at_ms: at,
                     release: fusiform_store::StoreRelease {
@@ -938,13 +889,6 @@ mod store_boot_tests {
                 }],
             )
             .unwrap();
-        let signed = read_reply(&module, selected, STATUS, false).await;
-        assert_eq!(signed["store"]["release"], 1);
-        let versions = [offline, signed].map(|reply| reply["catalog_version"].as_i64().unwrap());
-        assert!(
-            versions.into_iter().all(|version| version > OLD_VERSION),
-            "offline and signed versions {versions:?} must both exceed archived {OLD_VERSION}"
-        );
     }
 
     #[tokio::test]
@@ -989,24 +933,13 @@ mod store_boot_tests {
             .unwrap();
         assert_eq!(instants, [100, 300]);
 
-        let seed = module
-            .fallback
-            .lock()
-            .unwrap()
-            .clone()
-            .expect("offline fallback stays available");
-        let response = fusiform_module::serve_catalog_request(
-            Arc::clone(&seed.store),
-            Arc::clone(&module.signals),
-            br#"{"name":"catalog.status","arguments":{"polls":0}}"#.to_vec(),
-            true,
+        let status = read_reply(
+            &module,
+            br#"{"name":"catalog.status","arguments":{"polls":0}}"#,
         )
         .await;
-        let HandlerOutcome::Response(bytes) = response else {
-            panic!("status must reply: {response:?}")
-        };
-        let status: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(status["source"], "built_in_snapshot");
+        assert_eq!(status["source"], "models.dev");
+        assert!(status["store"]["release"].is_null());
         assert_eq!(status["legacy_store_moved_to"], ARCHIVE);
     }
 

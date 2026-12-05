@@ -3,7 +3,7 @@
 pub use fusiform_curate::curated_models::*;
 const DOCUMENT: &str = include_str!("../data/curated-models.json");
 
-/// The bundled models, materialized in the offline snapshot database.
+/// Bundled model claims for fixture stores.
 ///
 /// A unit test may plant another document for its own thread with [`plant`],
 /// so route tests can exercise the rows both as served and as held.

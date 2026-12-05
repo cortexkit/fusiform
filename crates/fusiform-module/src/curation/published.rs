@@ -499,7 +499,7 @@ pub(super) fn snapshot_plan_price_rows(
 ) -> Result<(), String> {
     let rows = out.entry("plan_price_era".into()).or_default();
     for claims in plan_price_claims(Some(document))?.into_values() {
-        // The built-in snapshot has no rename history. Keep older prices but
+        // The fixture snapshot has no rename history. Keep older prices but
         // introduce the name at capture, without advancing any future price era.
         let current = claims
             .range(..=capture)

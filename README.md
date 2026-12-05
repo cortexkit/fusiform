@@ -15,6 +15,11 @@ the module does not fetch models.dev directly. Run `ck models --help` to list
 the commands or `ck models get --help` for the options to read the catalog.
 For example, `ck models get --model openai/gpt-6.2-sol --json` reads one model as JSON.
 
+A fresh install needs to download and verify its first catalog. During that
+initial catch-up (which can take a minute or more), catalog reads and writes
+return `unavailable`; `ck models status` and `ck health` show that no release is
+applied. Once a release is installed, the module can serve it offline.
+
 The module enrolls its own store with the CortexKit backup module, engram: at
 every start it writes its backup descriptor, `engram-catalog.json`, beside
 `store.db`. See [`docs/backup-and-restore.md`](docs/backup-and-restore.md).
@@ -24,7 +29,7 @@ every start it writes its backup descriptor, `engram-catalog.json`, beside
 | `fusiform-core` | domain types, money, and the models.dev normalizer; no I/O |
 | `fusiform-store` | the append-only SQLite store: schema, ingest, point-in-time reads, corrections |
 | `fusiform-protocol` | the wire types consumers compile against; published to crates.io |
-| `fusiform-module` | the `ck-fusiform` module: signed-store polling, tool routing, health, offline snapshot |
+| `fusiform-module` | the `ck-fusiform` module: signed-store polling, tool routing, health |
 | `fusiform-cli` | the `ck-models` operator CLI, run as `ck models <verb>` |
 | `fusiform-testkit` | shared test helpers; never linked into a binary |
 

@@ -14,7 +14,7 @@ history to other CortexKit modules over the supervisor's route.
 | `fusiform-curate` | the in-memory merge that produces served facts and disclosures; also builds for WebAssembly. |
 | `fusiform-store` | the SQLite store: schema and migrations, ingest (diffing a normalized document against the facts in force), point-in-time reads, corrections, artifact marks, plan-price history. |
 | `fusiform-protocol` | the wire types consumers compile against. Depends on `serde` and `serde_json` only. Published to crates.io. |
-| `fusiform-module` | the `ck-fusiform` binary: subc handshake, signed-store polling and replay, tool routing, health, and an offline snapshot. |
+| `fusiform-module` | the `ck-fusiform` binary: subc handshake, signed-store polling and replay, tool routing, and health. |
 | `fusiform-cli` | the `ck-models` binary, run as `ck models <verb>`: an operator client that calls the module's tools. |
 | `fusiform-testkit` | test helpers; never linked into a binary. |
 
@@ -47,9 +47,8 @@ models.dev → cloud publisher → signed catalog store
 
 The module serves current and dated claims from SQLite. The publisher curates
 subscription prices, curated models, fact overrides and cache-lifetime rules;
-the resulting store rows carry their own history. The module embeds a snapshot
-and bundled curation for first startup without network access. It records them
-in a temporary database and uses the same serving path as a signed release.
+the resulting store rows carry their own history. Only verified catalog data
+is eligible for serving, including on first startup.
 
 ## 3. The rules that shape everything else
 
@@ -89,9 +88,8 @@ in a temporary database and uses the same serving path as a signed release.
 
 - The module connects to the supervisor first, and opens the store from the
   descriptor the supervisor sends. It never derives the store path itself.
-- Before the first verified release, an offline installation serves the built-in
-  snapshot read-only from a separate temporary database. The signed release
-  replaces that view without importing snapshot rows into `store.db`.
+- Before the first verified release, catalog reads and writes return
+  `unavailable`. Status and health report startup progress.
 - One poll loop writes; tool calls read on four separate read-only connections
   and run off the thread that reads the supervisor connection, so health and
   other calls stay

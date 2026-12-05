@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 const DATA: &str = include_str!("../data/attachment-limits.json");
 
 fn seed() -> Value {
-    serde_json::from_str(include_str!("../data/models-dev-seed.json")).expect("valid embedded seed")
+    serde_json::from_slice(&crate::seed::snapshot_bytes().expect("read seed fixture"))
+        .expect("valid seed fixture")
 }
 
 fn load(text: &str) -> (Sources, Vec<String>) {

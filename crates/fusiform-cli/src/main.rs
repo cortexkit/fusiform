@@ -4533,7 +4533,7 @@ mod tests {
     }
 
     #[test]
-    fn store_status_source_lines_show_release_or_fallback() {
+    fn store_status_source_lines_show_release_or_none_applied() {
         let applied = serde_json::json!({
             "source": "models.dev",
             "store": {"url": "https://models.example/", "release": 7, "applied_at_ms": 2000},
@@ -4542,13 +4542,13 @@ mod tests {
             render_status_source(&applied),
             "upstream         models.dev\nstore            https://models.example/  release 7 (applied 1970-01-01 00:00:02Z [2000 ms])\n"
         );
-        let fallback = serde_json::json!({
-            "source": "built_in_snapshot",
+        let pending = serde_json::json!({
+            "source": "models.dev",
             "store": {"url": "https://models.example/", "release": null, "last_error": "network unavailable"},
         });
         assert_eq!(
-            render_status_source(&fallback),
-            "upstream         built_in_snapshot\nstore            https://models.example/  no release applied\nstore poll error network unavailable\n"
+            render_status_source(&pending),
+            "upstream         models.dev\nstore            https://models.example/  no release applied\nstore poll error network unavailable\n"
         );
         assert_eq!(
             render_status_source(&serde_json::json!({"source": "models.dev"})),

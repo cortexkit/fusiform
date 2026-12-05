@@ -688,6 +688,7 @@ async fn tool_reply_does_not_wait_for_the_bus_and_status_exposes_counters() {
         ..Fake::default()
     });
     let signals = Arc::new(Signals::new());
+    signals.record_store_applied_release(1);
     let task = tokio::spawn(run_publisher(store.clone(), signals.clone(), fake.clone()));
     settle().await;
     assert_eq!(fake.versions(), [0], "the bus must actually be waiting");

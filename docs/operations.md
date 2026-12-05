@@ -39,11 +39,9 @@ work; reconnect clears the bus reason even if no new version has been published.
 
 An `implausible` failure means a safety check refused to write the document.
 If the signed store is unreachable, the module keeps serving its last verified
-release or the read-only built-in snapshot before the first release. The store
-status names the latest error; a successful check clears it. For dated reads,
-the built-in snapshot uses the dates carried by bundled claims. Bundled curation
-without dates starts at the snapshot's capture time. The built-in snapshot does
-not reconstruct the signed store's publication history.
+release. Before the first release has applied, catalog reads and writes return
+`unavailable`; use status or health to check progress. Store status names the
+latest error; a successful check clears it.
 
 An upgrade from direct models.dev polling archives a recognized old database
 and its SQLite sidecars together, then starts fresh. If an upgrade stops with

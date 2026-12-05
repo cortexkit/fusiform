@@ -45,9 +45,9 @@ Your own grades and marks apply only on this computer. Replies label them as you
 ## Features
 
 - **Signed online catalog.** Model Catalog reads `https://models.cortexkit.io`, checks every release against the catalog's built-in signing key, and applies only releases that pass. It checks for new releases every minute.
-- **Works offline.** A catalog snapshot is built in. On a first start without network access, Model Catalog serves the snapshot until it can reach the online catalog.
+- **Keeps working offline after the first download.** On a fresh install, catalog reads and writes return `unavailable` while Model Catalog downloads and verifies its first catalog. That can take a minute or more. `ck models status` and `ck health` still answer. After the first download, Model Catalog keeps serving the last verified release if the network goes away.
 - **Full price history.** Every change is kept, and nothing is overwritten. History reaches back to 12 August 2026.
-- **Forward compatible.** When a newer release holds an entry this version does not understand, it skips that whole entry and keeps updating. It never serves part of an entry. `ck models status` reports how many entries it skipped. A later version rebuilds what it skipped.
+- **Forward compatible.** When a newer release holds an entry this version does not understand, it skips that whole entry and keeps updating. It never serves part of an entry. `ck models status` reports skips in the curation in use. A later version rebuilds what it skipped, including historical curation.
 - **Change notices.** When the catalog changes, it sends a short notice on the CortexKit message bus, so other modules refresh at once instead of on their next check.
 - **Platforms.** It works the same on macOS, Linux and Windows. CortexKit chooses where its data is stored on each system.
 

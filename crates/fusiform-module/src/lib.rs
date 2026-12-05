@@ -68,38 +68,31 @@ where
     }
 }
 
+pub(crate) const FIRST_CATALOG_PENDING: &str =
+    "Model Catalog is downloading its first catalog; try again shortly";
+
 /// Serve and serialize a tool call on the blocking pool, not the reader runtime.
 pub async fn serve_request(
     store: Arc<CatalogStore>,
     signals: Arc<signals::Signals>,
     body: Vec<u8>,
 ) -> HandlerOutcome {
-    serve_catalog_request(store, signals, body, false).await
-}
-
-pub async fn serve_catalog_request(
-    store: Arc<CatalogStore>,
-    signals: Arc<signals::Signals>,
-    body: Vec<u8>,
-    built_in_snapshot: bool,
-) -> HandlerOutcome {
+    // Neither an empty catalog nor an unsigned catalog is safe for a reader to
+    // cache. Only the status tool is useful without a committed release.
+    if signals.store_applied_release().is_none() && !route::is_status_call(&body) {
+        return HandlerOutcome::Error {
+            code: "unavailable".into(),
+            message: FIRST_CATALOG_PENDING.into(),
+        };
+    }
     let scope = route::catalog_work(&body);
     let work = move || match route::serve_tool_call(&store, &body).and_then(|mut response| {
         if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
             status.legacy_store_moved_to = signals.legacy_store_moved_to();
-            if built_in_snapshot {
-                status.source = "built_in_snapshot".into();
-            }
             if let Some(url) = signals.store_url() {
-                // The built-in snapshot is not a signed release and has no
-                // applied release row of its own.
-                let release = if built_in_snapshot {
-                    None
-                } else {
-                    store
-                        .latest_store_release()
-                        .map_err(|error| route::store_error(&error))?
-                };
+                let release = store
+                    .latest_store_release()
+                    .map_err(|error| route::store_error(&error))?;
                 let (release, state_hash, curation_hash, applied_at_ms) =
                     release.map_or((None, None, None, None), |row| {
                         (
@@ -117,10 +110,8 @@ pub async fn serve_catalog_request(
                     applied_at_ms,
                     last_error: signals.store_poll_error().map(|error| (*error).clone()),
                 });
-                if !built_in_snapshot {
-                    status.curation_skipped =
-                        signals.curation_skipped().map(|report| (*report).clone());
-                }
+                status.curation_skipped =
+                    signals.curation_skipped().map(|report| (*report).clone());
             }
             status.bus_published_version = signals.bus_published_version();
             status.bus_publish_failures = signals.bus_publish_failures();

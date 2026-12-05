@@ -1,5 +1,5 @@
-//! The daemon embeds the reviewed documents; the merge itself only sees the
-//! parsed tables, so a publisher can supply tables from another source.
+//! Adapt signed curation for the store and load bundled fixtures for tests and
+//! benchmarks. The merge itself only sees the parsed tables.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,8 +12,7 @@ pub(crate) use published::document_rows;
 pub(crate) use published::received_document_rows;
 pub(crate) use published::PublishedCuration;
 
-/// Record the bundled documents so an offline snapshot uses the same readers
-/// as a signed release. The snapshot database has no verified release cursor.
+/// Record the bundled documents in a fixture store without a release cursor.
 pub fn load_snapshot_curation(
     store: &fusiform_store::CatalogStore,
     boot_at_ms: i64,

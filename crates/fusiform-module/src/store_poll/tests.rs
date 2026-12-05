@@ -265,12 +265,9 @@ async fn store_poll_applies_signed_releases_past_an_unknown_override_key() {
     let signals = Arc::new(Signals::for_store(url.to_string()));
     signals.store_opened();
     let (done, ready) = tokio::sync::oneshot::channel();
-    let task = tokio::spawn(poller.run(
-        store.clone(),
-        signals.clone(),
-        move || done.send(()).unwrap(),
-        false,
-    ));
+    let task = tokio::spawn(poller.run(store.clone(), signals.clone(), move || {
+        done.send(()).unwrap()
+    }));
     tokio::time::timeout(Duration::from_secs(5), ready)
         .await
         .unwrap()
@@ -288,13 +285,141 @@ async fn store_poll_applies_signed_releases_past_an_unknown_override_key() {
     let status: fusiform_protocol::StatusResponse = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(status.store.unwrap().release, Some(4));
     let skipped = status.curation_skipped.unwrap();
-    assert_eq!((skipped.count, skipped.release), (1, 4));
+    assert_eq!((skipped.count, skipped.release), (1, 3));
     assert_eq!(skipped.entries[0].document, "fact-overrides");
     assert_eq!(
         skipped.entries[0].entry,
         "zeta/mini capability.preserved_reasoning"
     );
     assert!(skipped.entries[0].reason.contains("unknown fact key"));
+}
+
+#[tokio::test]
+async fn store_poll_clears_replaced_curation_skips_across_restart_and_upgrade() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let mut initial = archive_files(&snapshot, &key);
+    let (skipped_at, _) = add_unknown_override(&mut initial, &mut snapshot, &key);
+    let files = Arc::new(Mutex::new(initial));
+    let url = server(Arc::clone(&files));
+    let make_poller = || {
+        StorePoller::new(
+            url.clone(),
+            BTreeMap::from([(KID.into(), key.verifying_key())]),
+        )
+        .unwrap()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let descriptor = descriptor(&dir, "cleared.db");
+    let store = poll_store(&descriptor);
+    let mut poller = make_poller();
+    poller.rules.unknown_override = Some("capability.preserved_reasoning");
+    assert_eq!(poller.poll(&store).await.unwrap(), 4);
+    let signals = Arc::new(Signals::for_store(url.to_string()));
+    signals.store_opened();
+    signals.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
+    let health_count = |signals| {
+        crate::health::report(signals, crate::route::now_ms())
+            .metrics
+            .unwrap()["curation_skipped_count"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(health_count(&signals), 1);
+
+    {
+        let mut files = files.lock().unwrap();
+        snapshot.state.curation_set.vendor_facts.insert(
+            "fact-overrides".into(),
+            json!({"schema":"fact-overrides/v1","overrides":[]}),
+        );
+        add_curation_release(&mut files, &mut snapshot, &key);
+        let followed = next_named_release(&mut snapshot, &key);
+        files.insert(
+            "/v1/releases/6".into(),
+            serde_json::to_vec(&followed).unwrap(),
+        );
+        files.insert("/v1/head".into(), signed_head(&snapshot, 2, &key));
+    }
+    let (done, ready) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(poller.run(store.clone(), signals.clone(), move || {
+        done.send(()).unwrap()
+    }));
+    tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert_eq!(store.latest_store_release().unwrap().unwrap().release, 6);
+    let live_count = health_count(&signals);
+    drop(store);
+
+    let store = poll_store(&descriptor);
+    let restarted = Signals::for_store(url.to_string());
+    restarted.store_opened();
+    restarted.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
+    assert_eq!(
+        (live_count, health_count(&restarted)),
+        (0, 0),
+        "live and restarted health"
+    );
+    assert!(restarted.curation_skipped().is_none());
+    assert_eq!(
+        store.curation_skip_state().unwrap().unwrap().first_release,
+        3
+    );
+
+    let copy = dir.path().join("pre-clear-marker.db");
+    let legacy_descriptor = StorageDescriptor {
+        backend: StorageBackend::Sqlite {
+            path: copy.to_string_lossy().into_owned(),
+        },
+        ..descriptor.clone()
+    };
+    rusqlite::Connection::open(store.path())
+        .unwrap()
+        .backup(rusqlite::MAIN_DB, &copy, rusqlite::backup::NO_PROGRESS)
+        .unwrap();
+    drop(store);
+    // Older builds stored no marker when clean curation replaced a skip.
+    // A restart must ignore the stale report but retain the replay watermark.
+    let conn = rusqlite::Connection::open(copy).unwrap();
+    assert_eq!(
+        conn.execute(
+            "UPDATE store_release SET curation_skips_json = NULL
+             WHERE release = 5 AND json_extract(curation_skips_json, '$.skip.report.count') = 0",
+            [],
+        )
+        .unwrap(),
+        1,
+        "release 5 must persist an explicit clear"
+    );
+    drop(conn);
+    let legacy = poll_store(&legacy_descriptor);
+    let state = legacy.curation_skip_state().unwrap().unwrap();
+    assert_eq!(state.first_release, 3);
+    assert!(state.latest_report.is_none());
+    drop(legacy);
+
+    let store = poll_store(&descriptor);
+    let request = json!({"provider_id":"zeta","model_id":"mini","at_ms":skipped_at});
+    let request = serde_json::to_vec(&request).unwrap();
+    let historical_fact = || {
+        crate::route::serve_catalog_get(&store, &request)
+            .unwrap()
+            .models["zeta/mini"]
+            .get("capability.preserved_reasoning")
+            .cloned()
+    };
+    assert_eq!(historical_fact(), None);
+    assert_eq!(make_poller().poll(&store).await.unwrap(), 6);
+    assert_eq!(
+        historical_fact(),
+        Some(json!(true)),
+        "upgrade must replay from the first positive skip marker"
+    );
+    assert!(store.curation_skip_state().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -414,7 +539,7 @@ async fn store_poll_rederives_skipped_curation_after_reader_upgrade_at_same_head
     };
     let status: fusiform_protocol::StatusResponse = serde_json::from_slice(&bytes).unwrap();
     let skipped = status.curation_skipped.unwrap();
-    assert_eq!((skipped.count, skipped.release), (1, 5));
+    assert_eq!((skipped.count, skipped.release), (1, 4));
     assert_eq!(
         crate::health::report(&signals, crate::route::now_ms())
             .metrics
@@ -1183,12 +1308,11 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
         )
         .unwrap();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn(poller.run(
-            Arc::clone(&store),
-            Arc::clone(&signals),
-            move || tx.send(()).unwrap(),
-            false,
-        ));
+        let task = tokio::spawn(
+            poller.run(Arc::clone(&store), Arc::clone(&signals), move || {
+                tx.send(()).unwrap()
+            }),
+        );
         tokio::time::timeout(Duration::from_secs(5), rx)
             .await
             .expect("poll did not verify the head")

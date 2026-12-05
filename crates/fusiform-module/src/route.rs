@@ -157,6 +157,10 @@ struct ToolCall {
     preset: Option<String>,
 }
 
+pub(crate) fn is_status_call(body: &[u8]) -> bool {
+    serde_json::from_slice::<ToolCall>(body).is_ok_and(|call| call.name == TOOL_STATUS)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CatalogWork {
     OffReader,
@@ -711,11 +715,8 @@ fn parse_source(name: Option<&str>) -> Result<SourceId, RouteError> {
         None | Some("models.dev") => Ok(SourceId::ModelsDev),
         // `"seed"` IS NOT ACCEPTED, and refusing it is the point.
         //
-        // `SourceId::Seed` exists in the domain, and no row has ever been
-        // written under it: the embedded snapshot is models.dev's own data
-        // fetched earlier, so `seed.rs` stores it under `ModelsDev` and marks
-        // its provenance with `BoundaryKind::Seed`. Seed-ness is a property of
-        // HOW a value was learned, not of WHO said it.
+        // A seed boundary is the start of the recorded history, not a second
+        // source. Those rows still come from models.dev.
         //
         // This arm used to return `Ok(SourceId::Seed)`. Every query then
         // matched zero rows and returned an EMPTY CATALOG with a success

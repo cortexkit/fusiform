@@ -87,8 +87,7 @@ different questions (`catalog.status` carries only the second).
    The start covers data compiled into the build (aliases, curated
    rows, overrides, billing planes), which changes only with a deploy
    (`history::a_process_start_advances_the_catalog_version_without_a_poll`).
-   Seed ingestion also advances it to the snapshot's fetch instant. Previews,
-   the one-time grade import, and artifact marks or their retractions do not
+   Previews, the one-time grade import, and artifact marks or their retractions do not
    advance it. (An artifact mark is an operator record, `catalog.mark_artifact`,
    that one poll's eras were fusiform rewriting its own representation rather
    than the upstream changing data.) Corrections invalidate outstanding page
@@ -1249,7 +1248,7 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | Field | Meaning |
 | --- | --- |
 | `store` | signed store delivery status; older producers may omit it |
-| `curation_skipped` | omitted when no curation was skipped; otherwise `count`, the `release` where skips were last seen, and up to ten `entries` with `document`, `entry` and `reason` |
+| `curation_skipped` | omitted when the applied curation has no skips; otherwise `count`, the `release` of the report, and up to ten `entries` with `document`, `entry` and `reason` |
 | `legacy_store_moved_to` | optional archive filename; present only in the process that moved aside a legacy database |
 | `catalog_version` | §3; a cursor to compare, not a snapshot identity |
 | `rates_version` | rate change cursor in milliseconds; compare with a previous reply, not a snapshot identity |
@@ -1275,11 +1274,19 @@ reports. A successful store poll clears it. Health also reports
 `store_applied_release`, null until the release is known and
 restored from the local store on startup.
 
+On a fresh install, while the first signed catalog is downloaded and verified
+(which can take a minute or more), catalog reads and writes return the retryable
+`unavailable` code. There is no unsigned fallback. Once the store opens, `catalog.status`
+replies with a null `store.release` and zero model and era counts until the first
+release applies. Health remains available while starting up.
+
 An older reader can apply a verified release without applying a curation row
 it cannot interpret. Unknown documents are ignored; an unreadable envelope of
 a document the reader knows still prevents application. Skips do not change
-health status. The `curation_skipped_count` health metric is the same count
-reported by `catalog.status`, or zero when there is no skip report.
+health status. A release replacing the curation replaces the report, clearing
+it if no entries were skipped. Releases that leave curation unchanged keep the
+report. The `curation_skipped_count` health metric is the same count reported by
+`catalog.status`, or zero when there is no skip report.
 
 Each poll carries `observed_at_ms`, `outcome`, and when set `failure_class`,
 `detail`, `duration_ms`, and `changes` (`eras`, `models_arrived`,
@@ -1376,8 +1383,8 @@ The storage rules are in [`data-model.md`](data-model.md) §6.
 
 ## 9. `plan.prices`
 
-Curated subscription list prices. Both signed-store and built-in snapshot reads
-accept `at_ms`. `boundary_at_ms` is the start of the current price claim, not
+Curated subscription list prices. Reads accept `at_ms`. `boundary_at_ms` is the
+start of the current price claim, not
 the publication time of a metadata-only revision. A dated read uses
 only metadata revisions in force at the requested instant. See
 [`plan-prices.md`](plan-prices.md) for the complete row contract.
@@ -1386,8 +1393,7 @@ Starting with `fusiform-protocol` 0.94, a row may include `provider_name` and
 `name`. `provider_name` is the catalog's `provider.name` label at the read
 instant; it is omitted if the catalog has no label. `name` is the plan label
 curated for the selected era. An older era can have a different name or no name.
-Name-only signed changes take effect at publication; built-in snapshot names
-are never applied before the snapshot capture time.
+Name-only changes take effect at publication.
 When a label is absent, use `provider_id` or `tier` respectively for display.
 Neither label is part of the row key.
 

@@ -96,9 +96,10 @@ The rules:
    never the near edge of an observation window
    (`history::a_failed_poll_does_not_narrow_the_window`). A `not_modified`
    poll does confirm them (`history::a_not_modified_response_does_narrow_the_window`).
-2. `seeded` is not a poll. It records the instant the embedded snapshot was
-   fetched, so the first real fetch that disagrees has a left edge for its
-   window (`bootstrap::the_seeded_observation_is_stamped_when_the_snapshot_was_fetched`).
+2. `seeded` is not a poll. The legacy snapshot ingest and test fixtures use it
+   to record when the snapshot was fetched, so a later disagreement has a left
+   edge for its observation window
+   (`bootstrap::the_seeded_observation_is_stamped_when_the_snapshot_was_fetched`).
 3. The confirming outcomes are listed once in the domain and once in a partial
    index; `seed_boundary::the_schema_index_matches_the_domain_list` holds the
    two together.
@@ -151,7 +152,7 @@ The store never updates or deletes a row in `era`, `observation`,
 | --- | --- | --- |
 | `observed` | a poll saw the value change | required: the previous confirming observation |
 | `asserted` | the source stated the effective instant | absent |
-| `seed` | the store started from the embedded snapshot | absent; `observation_id` must also be absent |
+| `seed` | the start of known history, not an observed change | absent; `observation_id` must also be absent |
 | `corrected` | fusiform's own record was wrong over a window | absent; the four correction columns of §5 are required |
 
 For an `observed` era the change happened somewhere in
@@ -234,9 +235,7 @@ the version go backwards (`history::a_restore_cannot_rewind_the_catalog_version`
 `store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`),
 and a clock that steps backwards still yields a larger value
 (`history::the_catalog_version_survives_a_backwards_clock`). A failed poll does
-not advance it (`tick::a_failure_does_not_advance_the_version`). A freshly
-seeded store reports the snapshot's fetch instant as its version
-(`bootstrap::a_seeded_store_serves_the_snapshots_vintage_as_its_version`).
+not advance it (`tick::a_failure_does_not_advance_the_version`).
 
 The version answers "has anything changed since I last looked". It does not
 identify a snapshot; see [`wire-contract.md`](wire-contract.md) §3.
@@ -341,8 +340,7 @@ instants are unchanged. Removing only a non-latest boundary does not change the
 current claim. A metadata-only edit of the current claim takes effect at
 publication without restating the vendor's effective price date. `name` is
 such metadata: the plan label follows the selected era without becoming part
-of the price claim's identity. The built-in snapshot first applies names at
-capture, leaving older price eras unnamed.
+of the price claim's identity.
 
 ## 7a. Curated model rows
 
@@ -449,15 +447,20 @@ The first transaction checks that every catalog data table
 is empty and preserves row IDs and foreign keys from `/v1/history/base.json`.
 The snapshot's signed history attestation covers the hash of that file.
 The managed store creates these tables without importing embedded history.
-It obtains published history from verified releases.
+It obtains published history from verified releases. Until it applies the first
+release, which can take a minute or more on a fresh install, catalog reads and
+writes return `unavailable`. Status and health report no applied release.
 
-`store_release.curation_skips_json` is null unless the reader skipped entries.
-It holds the reader revision, a count and bounded sample of skips, and the
-highest row ID in each curation-derived table before applying that release.
-Startup restores the latest skip report for `catalog.status` and health.
+`store_release.curation_skips_json` is null when a release does not update the
+skip report. A marker holds the reader revision, a count and bounded sample of
+skips, and the highest row ID in each curation-derived table before applying
+that release. A zero-count marker clears a report when clean curation replaces
+curation that had skips. Startup restores the latest report for `catalog.status`
+and health only if it has skips and its curation hash still matches the cursor.
 On a reader revision change, the consumer verifies the signed archive even
-if the applied release is still the head. It then uses the earliest skip as
-the replay watermark. This is the only exception to append-only era history:
+if the applied release is still the head. It uses the earliest positive skip
+marker, not a clear marker, as the replay watermark. This is the only exception
+to append-only era history:
 upgrade replay removes only curation-derived rows with IDs above the recorded
 high-water marks and rebuilds those tails from the verified releases. IDs,
 not effective dates, distinguish those rows because plan prices can be
