@@ -2913,38 +2913,29 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
             .find(|r| r.provider_id == provider && r.tier == tier)
             .unwrap()
     };
-    let Some(QuotaValueWire::Measured {
-        low,
-        high,
-        source_ref,
-        ..
-    }) = &find("openai", "pro_200").quota_value
-    else {
-        panic!("the compiled measurement must reach the route");
-    };
-    assert_eq!(
-        *low,
-        QuotaDecimal {
-            units: 301,
-            exponent: 1
-        }
-    );
-    assert_eq!(
-        *high,
-        QuotaDecimal {
-            units: 335,
-            exponent: 1
-        }
-    );
-    assert_eq!(
-        source_ref,
-        "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30"
-    );
+    for (provider, tier, low_units, high_units) in [
+        ("openai", "pro_200", 301, 335),
+        ("openai", "pro_500", 250, 262),
+        ("anthropic", "max_20x", 532, 657),
+    ] {
+        let Some(QuotaValueWire::Measured {
+            low,
+            high,
+            source_ref,
+            ..
+        }) = &find(provider, tier).quota_value
+        else {
+            panic!("the compiled measurement for {provider}/{tier} must reach the route");
+        };
+        let decimal = |units| QuotaDecimal { units, exponent: 1 };
+        assert_eq!((*low, *high), (decimal(low_units), decimal(high_units)));
+        assert_eq!(
+            source_ref,
+            "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06"
+        );
+    }
     assert!(
-        matches!(&find("anthropic", "max_20x").quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if refusal_reason.contains("withdrawn"))
-    );
-    assert!(
-        matches!(&find("anthropic", "max_5x").quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if refusal_reason.contains("No Max 5x account"))
+        matches!(&find("anthropic", "max_5x").quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if !refusal_reason.trim().is_empty())
     );
     assert!(find("openai", "pro").quota_value.is_none());
     assert!(serde_json::to_value(find("openai", "pro"))

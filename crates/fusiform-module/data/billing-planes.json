@@ -9,9 +9,9 @@
       "rates_from_provider": "moonshotai",
       "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
       "established_by": "fusiform",
-      "established_at_ms": 1792368000000,
-      "review_by_ms": 1797552000000,
-      "note": "Kimi states: 'Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota. Requests from the CLI, VS Code, Desktop, and third-party tools all count toward that quota.' Its Quota and Limits section states: 'Both groups share the Kimi membership monthly total quota: if the monthly total is reached, Kimi Code quota is frozen until the monthly quota resets or you upgrade.' API Keys share that quota, so apikey does not mean pay-as-you-go for this provider. https://www.kimi.com/en/help/membership/membership-update-rules says credits are deducted based on actual token usage, varying with model, context length, tool calls and plan. No numeric per-token-class quota conversion is established by these pages. Moonshot API rates at each exact moonshotai canonical id are relative quota stand-ins, not subscription charges; an absent API card stays unpriced, never the plan's published zero.",
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1801699200000,
+      "note": "Kimi states: 'Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.' It says 'All logged-in devices and API Keys share the same quota'. This plane describes included usage, not the optional Extra Usage balance that can pay for calls after the included quota runs out. https://www.kimi.com/en/help/membership/membership-update-rules says 'Credits are deducted based on actual token usage' and 'Usage varies with the model, context length, tool calls, and plan.' Neither page establishes a numeric per-token-class quota conversion. Moonshot API rates at each exact moonshotai canonical id are relative quota stand-ins, not subscription charges; an absent API card stays unpriced, never the plan's published zero.",
       "rules": []
     },
     {
@@ -31,11 +31,11 @@
       "auth_method": "oauth",
       "kind": "quota_proxy",
       "wire_family": "openai.responses",
-      "source_ref": "Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with 12 ids including muse-wonder-full-1.0; POST https://api.meta.ai/v1/responses with muse-wonder-full-1.0 at 16:42:45Z returned 200. Protocol: https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L9-L17 credential_persona_route selects OpenAiResponses at https://api.meta.ai/v1 for meta/oauth. https://dev.meta.ai/docs/api-reference states 'Meta Model API is an HTTP API served at https://api.meta.ai/v1 and authenticated with a bearer token' and 'POST /v1/responses and related endpoints ... OpenAI-compatible'; https://dev.meta.ai/docs/protocols/responses says 'Call POST /v1/responses with a model and input.' The docs establish the protocol, not subscription credential eligibility; the pinned client policy and successful probe establish this plane.",
+      "source_ref": "Billing: https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription. Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with 12 ids including muse-wonder-full-1.0; POST https://api.meta.ai/v1/responses with muse-wonder-full-1.0 at 16:42:45Z returned 200. Protocol: https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L9-L17 credential_persona_route selects OpenAiResponses at https://api.meta.ai/v1 for meta/oauth. https://dev.meta.ai/docs/api-reference states 'Meta Model API is an HTTP API served at https://api.meta.ai/v1 and authenticated with a bearer token' and 'Responses: POST /v1/responses and related endpoints — server-managed, agentic generation with reasoning replay. OpenAI-compatible.' https://dev.meta.ai/docs/protocols/responses says 'Call POST /v1/responses with a model and input.' The docs establish the protocol, not subscription credential eligibility; the pinned client policy and successful probe establish this plane.",
       "established_by": "fusiform",
-      "established_at_ms": 1791849600000,
-      "review_by_ms": 1797033600000,
-      "note": "Meta's coding plan bills by subscription and publishes no token-class quota rule. API prices are a relative quota stand-in, not an amount billed. The curated Muse Wonder Full row has no API price to borrow and therefore carries no rates.",
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1801699200000,
+      "note": "Meta states: 'With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.' It publishes no token-class quota rule. API prices are a relative quota stand-in, not an amount billed. The curated Muse Wonder Full row has no API price to borrow and therefore carries no rates.",
       "rules": []
     },
     {
@@ -43,21 +43,21 @@
       "auth_method": "chatgpt",
       "kind": "quota_proxy",
       "wire_family": "openai.chatgpt_responses",
-      "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.",
+      "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.",
       "established_by": "fusiform",
-      "established_at_ms": 1791331200000,
-      "review_by_ms": 1796515200000,
-      "note": "The Codex rate card says usage is priced based on API token usage. These are relative quota weights, not amounts billed by a ChatGPT subscription.",
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1801699200000,
+      "note": "OpenAI's Codex pricing page includes Plus and Pro and says 'Your ChatGPT plan includes a usage allowance.' It also says 'Codex credit billing has no separate cache-write charge.' The separate Business/Enterprise/Edu rate card describes the token classes as 'input tokens, cached input tokens, and output tokens'. The catalog uses API rates as relative weights for included quota, not as amounts billed by a ChatGPT subscription.",
       "rules": [
         {
           "class": "cache_write",
           "state": "billed_as",
           "as_class": "input",
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "established_by": "fusiform",
-          "established_at_ms": 1791331200000,
-          "review_by_ms": 1796515200000,
-          "note": "The rate card meters input tokens, cached input tokens and output tokens, with no cache-write class. Cache writes have no separate surcharge; that does not make the input tokens free."
+          "established_at_ms": 1796515200000,
+          "review_by_ms": 1801699200000,
+          "note": "OpenAI's Codex pricing page says 'Your ChatGPT plan includes a usage allowance.' and 'Codex credit billing has no separate cache-write charge.' The Business/Enterprise/Edu rate card lists 'input tokens, cached input tokens, and output tokens'. The absence of a separate write charge does not make the input tokens free."
         }
       ]
     },
@@ -77,32 +77,32 @@
       "provider_id": "anthropic",
       "auth_method": "oauth",
       "kind": "quota_proxy",
-      "source_ref": "https://support.anthropic.com/en/articles/9797557",
+      "source_ref": "https://support.claude.com/en/articles/9797557-usage-limit-best-practices",
       "established_by": "fusiform",
-      "established_at_ms": 1791331200000,
-      "review_by_ms": 1796515200000,
-      "note": "Claude Code shares Pro/Max plan limits, and cached portions count less against those limits. The API's discounted cache-read rate reflects that direction, but is a quota proxy rather than a subscription charge. No numeric per-class rule is published.",
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1801699200000,
+      "note": "Anthropic says 'When you reference that content again while it’s still cached, cached portions count less against your limits than new content.' https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan says 'These limits are shared across Claude and Claude Code, meaning all activity in both tools counts against the same limits.' The API's discounted cache-read rate reflects that direction, but is a quota proxy rather than a subscription charge. Neither page publishes a numeric per-class rule.",
       "rules": []
     },
     {
       "provider_id": "xai",
       "auth_method": "apikey",
       "kind": "upstream",
-      "source_ref": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
+      "source_ref": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
       "established_by": "fusiform",
-      "established_at_ms": 1791331200000,
-      "review_by_ms": 1796515200000,
-      "note": "Prompt-caching usage and pricing gives input and cached-input columns, not a separate write column.",
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1801699200000,
+      "note": "The prompt-caching pricing table lists 'Prompt tokens (non-cached) | Full prompt token price' and 'Cached prompt tokens | Reduced cached prompt token price', with no separate write row.",
       "rules": [
         {
           "class": "cache_write",
           "state": "billed_as",
           "as_class": "input",
-          "source_ref": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
+          "source_ref": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
           "established_by": "fusiform",
-          "established_at_ms": 1791331200000,
-          "review_by_ms": 1796515200000,
-          "note": "Prompt tokens (non-cached) pay the full prompt token price. No write surcharge is stated."
+          "established_at_ms": 1796515200000,
+          "review_by_ms": 1801699200000,
+          "note": "The table lists 'Prompt tokens (non-cached) | Full prompt token price'. No write surcharge is stated."
         }
       ]
     },
@@ -110,21 +110,21 @@
       "provider_id": "deepseek",
       "auth_method": "apikey",
       "kind": "upstream",
-      "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion",
+      "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion/",
       "established_by": "fusiform",
-      "established_at_ms": 1791331200000,
-      "review_by_ms": 1796515200000,
-      "note": "The completion API splits prompt usage into cache hit and cache miss, with no write field.",
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1801699200000,
+      "note": "DeepSeek defines prompt_tokens as 'Number of tokens in the prompt. It equals prompt_cache_hit_tokens + prompt_cache_miss_tokens.' The completion API has no separate write field.",
       "rules": [
         {
           "class": "cache_write",
           "state": "billed_as",
           "as_class": "input",
-          "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion",
+          "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion/",
           "established_by": "fusiform",
-          "established_at_ms": 1791331200000,
-          "review_by_ms": 1796515200000,
-          "note": "Prompt tokens equal prompt_cache_hit_tokens plus prompt_cache_miss_tokens. A cache miss is input, not a free write."
+          "established_at_ms": 1796515200000,
+          "review_by_ms": 1801699200000,
+          "note": "DeepSeek defines prompt_cache_miss_tokens as 'The number of tokens in the input of this request that did not result in a cache hit' at https://api-docs.deepseek.com/guides/kv_cache/. Its pricing table at https://api-docs.deepseek.com/quick_start/pricing/ lists input prices for '(CACHE HIT)' and '(CACHE MISS)', not a separate write charge. A cache miss is billed as input, not a free write."
         }
       ]
     }

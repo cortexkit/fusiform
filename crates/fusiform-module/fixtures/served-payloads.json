@@ -200,12 +200,12 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "deepseek/deepseek-flash",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion/",
           "state": "billed_as"
         }
       ],
@@ -346,8 +346,8 @@
         "auth_method": "apikey",
         "kind": "upstream",
         "provider_id": "deepseek",
-        "review_by_ms": 1796515200000,
-        "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion"
+        "review_by_ms": 1801699200000,
+        "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion/"
       },
       "quality_scores": {
         "graded_at_ms": 1794404263242,
@@ -826,22 +826,22 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "xai/grok-4.20-0309-non-reasoning",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.200000",
           "model": "xai/grok-4.20-0309-non-reasoning",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
           "state": "billed_as"
         }
       ],
@@ -967,8 +967,8 @@
         "auth_method": "apikey",
         "kind": "upstream",
         "provider_id": "xai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing"
+        "review_by_ms": 1801699200000,
+        "source_ref": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing"
       },
       "quality_scores": {
         "graded_at_ms": 1794404263242,
@@ -5274,22 +5274,22 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-6.1-sol",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-6.1-sol",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         }
       ],
@@ -5434,8 +5434,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -7831,8 +7831,8 @@
         "auth_method": "oauth",
         "kind": "quota_proxy",
         "provider_id": "meta",
-        "review_by_ms": 1797033600000,
-        "source_ref": "Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with 12 ids including muse-wonder-full-1.0; POST https://api.meta.ai/v1/responses with muse-wonder-full-1.0 at 16:42:45Z returned 200. Protocol: https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L9-L17 credential_persona_route selects OpenAiResponses at https://api.meta.ai/v1 for meta/oauth. https://dev.meta.ai/docs/api-reference states 'Meta Model API is an HTTP API served at https://api.meta.ai/v1 and authenticated with a bearer token' and 'POST /v1/responses and related endpoints ... OpenAI-compatible'; https://dev.meta.ai/docs/protocols/responses says 'Call POST /v1/responses with a model and input.' The docs establish the protocol, not subscription credential eligibility; the pinned client policy and successful probe establish this plane."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription. Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with 12 ids including muse-wonder-full-1.0; POST https://api.meta.ai/v1/responses with muse-wonder-full-1.0 at 16:42:45Z returned 200. Protocol: https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L9-L17 credential_persona_route selects OpenAiResponses at https://api.meta.ai/v1 for meta/oauth. https://dev.meta.ai/docs/api-reference states 'Meta Model API is an HTTP API served at https://api.meta.ai/v1 and authenticated with a bearer token' and 'Responses: POST /v1/responses and related endpoints — server-managed, agentic generation with reasoning replay. OpenAI-compatible.' https://dev.meta.ai/docs/protocols/responses says 'Call POST /v1/responses with a model and input.' The docs establish the protocol, not subscription credential eligibility; the pinned client policy and successful probe establish this plane."
       },
       "quality_scores": {
         "graded_at_ms": 1794404263242,
@@ -9864,8 +9864,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -10327,7 +10327,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "quality_scores": {
@@ -10611,7 +10611,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "quality_scores": {
@@ -13290,12 +13290,12 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-image-1",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "not_established"
         }
       ],
@@ -13349,8 +13349,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "quality_scores": {
         "graded_at_ms": 1794564000000,
@@ -13391,32 +13391,32 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-image-1",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "not_established"
         }
       ],
@@ -13443,8 +13443,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -13685,8 +13685,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -13707,32 +13707,32 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-image-1",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "not_established"
         }
       ],
@@ -13872,8 +13872,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -13891,32 +13891,32 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-image-1",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "not_established"
         }
       ],
@@ -14318,8 +14318,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "quality_scores": {
         "graded_at_ms": 1794564000000,
@@ -14375,22 +14375,22 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         }
       ],
@@ -14411,8 +14411,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -14640,8 +14640,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -14663,22 +14663,22 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         }
       ],
@@ -14812,8 +14812,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -14832,22 +14832,22 @@
       "billing_rules": [
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         },
         {
           "as_class": "input",
-          "established_at_ms": 1791331200000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "fact_key": "rate.cache_write.above_context.272000",
           "model": "openai/gpt-5.6-luna",
-          "review_by_ms": 1796515200000,
-          "source_ref": "https://help.openai.com/en/articles/20001106",
+          "review_by_ms": 1801699200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing",
           "state": "billed_as"
         }
       ],
@@ -15206,8 +15206,8 @@
         "auth_method": "chatgpt",
         "kind": "quota_proxy",
         "provider_id": "openai",
-        "review_by_ms": 1796515200000,
-        "source_ref": "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
+        "review_by_ms": 1801699200000,
+        "source_ref": "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses."
       },
       "quality_scores": {
         "graded_at_ms": 1794564000000,
@@ -16043,7 +16043,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "quality_scores": {
@@ -16164,7 +16164,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "resolved_at_ms": -1,
@@ -16281,7 +16281,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "resolved_at_ms": -1,
@@ -16330,7 +16330,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "resolved_at_ms": -1,
@@ -16431,7 +16431,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "kimi-code-plan-global",
-        "review_by_ms": 1797552000000,
+        "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
       "resolved_at_ms": -1,
@@ -16877,8 +16877,8 @@
         "auth_method": "oauth",
         "kind": "quota_proxy",
         "provider_id": "anthropic",
-        "review_by_ms": 1796515200000,
-        "source_ref": "https://support.anthropic.com/en/articles/9797557"
+        "review_by_ms": 1801699200000,
+        "source_ref": "https://support.claude.com/en/articles/9797557-usage-limit-best-practices"
       },
       "quality_scores": {
         "graded_at_ms": 1794564000000,
@@ -17190,7 +17190,7 @@
       "prices": [
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
           "price": {
@@ -17202,11 +17202,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Plus account is measured.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17232,18 +17232,18 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
           "tier": "pro"
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17254,11 +17254,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17284,7 +17284,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17295,8 +17295,8 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1795996800000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days were 2026-11-27, 11-29, 11-30 and 12-01. Excluded: 11-28 had too few clean hours; 12-02 through 12-06 read 30.1, 29.6, 30.1, 26.9 and 25.7 but were all saturated. When the pool is at its limit, the readings are biased low.",
             "established_by": "astrocyte daily multiplier rows, routing-eligible days",
             "high": {
               "exponent": 1,
@@ -17306,12 +17306,12 @@
               "exponent": 1,
               "units": 301
             },
-            "review_by_ms": 1796601600000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30",
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
             "state": "measured",
             "token_mix": "Agentic coding through Codex; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17337,7 +17337,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17348,11 +17348,23 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Pro 500 account is measured.",
-            "review_by_ms": 1797552000000,
-            "state": "not_established"
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 500 account, all-models pool. Each daily row covers the trailing 7 days. The seven consecutive routing-eligible days 2026-11-30 through 2026-12-06 ranged from 25.0 to 26.2. Earlier days were unstable and excluded.",
+            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "high": {
+              "exponent": 1,
+              "units": 262
+            },
+            "low": {
+              "exponent": 1,
+              "units": 250
+            },
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+            "state": "measured",
+            "token_mix": "Codex usage in the all-models pool; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17649,7 +17661,7 @@
       "prices": [
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
           "price": {
@@ -17661,11 +17673,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Plus account is measured.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17691,18 +17703,18 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
           "tier": "pro"
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17713,11 +17725,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17743,7 +17755,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17754,8 +17766,8 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1795996800000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days were 2026-11-27, 11-29, 11-30 and 12-01. Excluded: 11-28 had too few clean hours; 12-02 through 12-06 read 30.1, 29.6, 30.1, 26.9 and 25.7 but were all saturated. When the pool is at its limit, the readings are biased low.",
             "established_by": "astrocyte daily multiplier rows, routing-eligible days",
             "high": {
               "exponent": 1,
@@ -17765,12 +17777,12 @@
               "exponent": 1,
               "units": 301
             },
-            "review_by_ms": 1796601600000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30",
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
             "state": "measured",
             "token_mix": "Agentic coding through Codex; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17796,7 +17808,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17807,11 +17819,23 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Pro 500 account is measured.",
-            "review_by_ms": 1797552000000,
-            "state": "not_established"
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 500 account, all-models pool. Each daily row covers the trailing 7 days. The seven consecutive routing-eligible days 2026-11-30 through 2026-12-06 ranged from 25.0 to 26.2. Earlier days were unstable and excluded.",
+            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "high": {
+              "exponent": 1,
+              "units": 262
+            },
+            "low": {
+              "exponent": 1,
+              "units": 250
+            },
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+            "state": "measured",
+            "token_mix": "Codex usage in the all-models pool; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17863,7 +17887,7 @@
       "prices": [
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
           "price": {
@@ -17875,11 +17899,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Plus account is measured.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17905,18 +17929,18 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
           "tier": "pro"
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17927,11 +17951,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -17957,7 +17981,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -17968,8 +17992,8 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1795996800000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days were 2026-11-27, 11-29, 11-30 and 12-01. Excluded: 11-28 had too few clean hours; 12-02 through 12-06 read 30.1, 29.6, 30.1, 26.9 and 25.7 but were all saturated. When the pool is at its limit, the readings are biased low.",
             "established_by": "astrocyte daily multiplier rows, routing-eligible days",
             "high": {
               "exponent": 1,
@@ -17979,12 +18003,12 @@
               "exponent": 1,
               "units": 301
             },
-            "review_by_ms": 1796601600000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30",
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
             "state": "measured",
             "token_mix": "Agentic coding through Codex; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -18010,7 +18034,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -18021,11 +18045,23 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Pro 500 account is measured.",
-            "review_by_ms": 1797552000000,
-            "state": "not_established"
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 500 account, all-models pool. Each daily row covers the trailing 7 days. The seven consecutive routing-eligible days 2026-11-30 through 2026-12-06 ranged from 25.0 to 26.2. Earlier days were unstable and excluded.",
+            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "high": {
+              "exponent": 1,
+              "units": 262
+            },
+            "low": {
+              "exponent": 1,
+              "units": 250
+            },
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+            "state": "measured",
+            "token_mix": "Codex usage in the all-models pool; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -18319,7 +18355,7 @@
       "prices": [
         {
           "boundary_at_ms": 1789689600000,
-          "established_at_ms": 1789776000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Ultra",
           "price": {
@@ -18331,17 +18367,29 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
-            "review_by_ms": 1796774400000,
-            "state": "not_established"
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Weekly all-models pool across seven Ultra accounts, later six. Each daily row covers the trailing 7 days. The routing-eligible days 2026-11-26 through 2026-12-02 ranged from 53.2 to 65.7. Excluded: 12-03 through 12-06 read 64.7–78.1 but were marked saturated or unstable_estimate. This replaces the withdrawn 57.4–60.8x reading: astrocyte now values only hours when every pooled account was unsaturated, so usage from calls without an account can be valued without counting saturated hours.",
+            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "high": {
+              "exponent": 1,
+              "units": 657
+            },
+            "low": {
+              "exponent": 1,
+              "units": 532
+            },
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+            "state": "measured",
+            "token_mix": "Claude usage in the all-models pool; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan",
           "tier": "max_20x"
         },
         {
           "boundary_at_ms": 1789689600000,
-          "established_at_ms": 1789776000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Max",
           "price": {
@@ -18353,17 +18401,17 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
           "tier": "max_5x"
         },
         {
           "boundary_at_ms": 1789689600000,
-          "established_at_ms": 1789776000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Pro",
           "price": {
@@ -18375,12 +18423,12 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "No Pro account is measured.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
-          "source_ref": "https://www.anthropic.com/pricing",
+          "review_by_ms": 1804291200000,
+          "source_ref": "https://claude.com/pricing",
           "tier": "pro"
         },
         {
@@ -18444,7 +18492,7 @@
         },
         {
           "boundary_at_ms": 1791849600000,
-          "established_at_ms": 1791849600000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Power Usage",
           "price": {
@@ -18455,11 +18503,11 @@
           },
           "provider_id": "meta",
           "quota_value": {
-            "refusal_reason": "No Muse Code account is measured yet; the operator's login is new and astrocyte has no Meta readings. The operator can state a figure.",
-            "review_by_ms": 1797033600000,
+            "refusal_reason": "Too few clean hours, quota points and stable days to measure. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797033600000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://dev.meta.ai/products/muse-code",
           "tier": "power_usage"
         },
@@ -18486,7 +18534,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
           "price": {
@@ -18498,11 +18546,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Plus account is measured.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -18528,18 +18576,18 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
           "tier": "pro"
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -18550,11 +18598,11 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
-            "review_by_ms": 1797552000000,
+            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "review_by_ms": 1799107200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -18580,7 +18628,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -18591,8 +18639,8 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1795996800000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days were 2026-11-27, 11-29, 11-30 and 12-01. Excluded: 11-28 had too few clean hours; 12-02 through 12-06 read 30.1, 29.6, 30.1, 26.9 and 25.7 but were all saturated. When the pool is at its limit, the readings are biased low.",
             "established_by": "astrocyte daily multiplier rows, routing-eligible days",
             "high": {
               "exponent": 1,
@@ -18602,12 +18650,12 @@
               "exponent": 1,
               "units": 301
             },
-            "review_by_ms": 1796601600000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30",
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
             "state": "measured",
             "token_mix": "Agentic coding through Codex; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
@@ -18633,7 +18681,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
-          "established_at_ms": 1791504000000,
+          "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
             "currency": "USD",
@@ -18644,11 +18692,23 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No Pro 500 account is measured.",
-            "review_by_ms": 1797552000000,
-            "state": "not_established"
+            "as_of_ms": 1796515200000,
+            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 500 account, all-models pool. Each daily row covers the trailing 7 days. The seven consecutive routing-eligible days 2026-11-30 through 2026-12-06 ranged from 25.0 to 26.2. Earlier days were unstable and excluded.",
+            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "high": {
+              "exponent": 1,
+              "units": 262
+            },
+            "low": {
+              "exponent": 1,
+              "units": 250
+            },
+            "review_by_ms": 1797120000000,
+            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+            "state": "measured",
+            "token_mix": "Codex usage in the all-models pool; the mix was not restated in this read."
           },
-          "review_by_ms": 1797552000000,
+          "review_by_ms": 1804291200000,
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",

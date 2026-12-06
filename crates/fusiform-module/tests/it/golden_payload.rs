@@ -2614,6 +2614,8 @@ fn quota_refusals_do_not_exempt_plan_prices_from_the_plane_fence() {
         .contains(&"plans: plane".to_string()));
 }
 
+const OPENAI_CHATGPT_RULE_SOURCE: &str = "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing";
+
 fn assert_rule(response: &serde_json::Value, model: &str, key: &str, state: &str, source: &str) {
     let rules = response["billing_rules"]
         .as_array()
@@ -2632,7 +2634,7 @@ fn assert_rule(response: &serde_json::Value, model: &str, key: &str, state: &str
         serde_json::json!({
             "model":model, "fact_key":key, "state":state, "as_class":"input",
             "source_ref":source, "established_by":"fusiform",
-            "established_at_ms":1791331200000_i64, "review_by_ms":1796515200000_i64
+            "established_at_ms":1796515200000_i64, "review_by_ms":1801699200000_i64
         })
     );
 }
@@ -2640,8 +2642,7 @@ fn assert_rule(response: &serde_json::Value, model: &str, key: &str, state: &str
 #[test]
 fn chatgpt_named_and_bulk_cases_apply_the_plane_before_each_filter() {
     let doc: serde_json::Value = serde_json::from_str(&render_planes()).unwrap();
-    let source = "https://help.openai.com/en/articles/20001106";
-    let plane_source = "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.";
+    let plane_source = "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.";
     for path in ["named", "bulk"] {
         for filter in ["unfiltered", "rates", "cache-write", "capabilities"] {
             let label = format!("chatgpt luna — {path}, {filter}");
@@ -2650,7 +2651,7 @@ fn chatgpt_named_and_bulk_cases_apply_the_plane_before_each_filter() {
                 response["plane"],
                 serde_json::json!({
                     "provider_id":"openai", "auth_method":"chatgpt", "kind":"quota_proxy",
-                    "source_ref":plane_source, "review_by_ms":1796515200000_i64
+                    "source_ref":plane_source, "review_by_ms":1801699200000_i64
                 }),
                 "{label}"
             );
@@ -2686,7 +2687,13 @@ fn chatgpt_named_and_bulk_cases_apply_the_plane_before_each_filter() {
                     serde_json::json!({"state":"billed_as", "key":format!("rate.input{suffix}")}),
                     "{label}"
                 );
-                assert_rule(response, "openai/gpt-5.6-luna", &key, "billed_as", source);
+                assert_rule(
+                    response,
+                    "openai/gpt-5.6-luna",
+                    &key,
+                    "billed_as",
+                    OPENAI_CHATGPT_RULE_SOURCE,
+                );
                 if filter != "cache-write" {
                     for class in ["input", "cache_read", "output"] {
                         let rate = &row[&format!("rate.{class}{suffix}")];
@@ -2738,7 +2745,7 @@ fn plane_cases_pin_missing_targets_published_api_prices_and_upstream_fills() {
         "openai/gpt-image-1",
         "rate.cache_write",
         "not_established",
-        "https://help.openai.com/en/articles/20001106",
+        OPENAI_CHATGPT_RULE_SOURCE,
     );
 
     let response = &doc["apikey luna — published cache-write"]["response"];
@@ -2771,11 +2778,11 @@ fn plane_cases_pin_missing_targets_published_api_prices_and_upstream_fills() {
     for (provider, source) in [
         (
             "xai",
-            "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
+            "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
         ),
         (
             "deepseek",
-            "https://api-docs.deepseek.com/api/create-chat-completion",
+            "https://api-docs.deepseek.com/api/create-chat-completion/",
         ),
     ] {
         let response = &doc[format!("apikey {provider} — cache-write fill")]["response"];
@@ -2783,7 +2790,7 @@ fn plane_cases_pin_missing_targets_published_api_prices_and_upstream_fills() {
             response["plane"],
             serde_json::json!({
                 "provider_id":provider, "auth_method":"apikey", "kind":"upstream",
-                "source_ref":source, "review_by_ms":1796515200000_i64
+                "source_ref":source, "review_by_ms":1801699200000_i64
             })
         );
         let models = response["models"].as_object().unwrap();
@@ -2930,7 +2937,7 @@ fn anthropic_oauth_marks_quota_weights_but_not_the_reasoning_rule_and_drops_mode
         response["plane"],
         serde_json::json!({
             "provider_id":"anthropic", "auth_method":"oauth", "kind":"quota_proxy",
-            "source_ref":"https://support.anthropic.com/en/articles/9797557", "review_by_ms":1796515200000_i64
+            "source_ref":"https://support.claude.com/en/articles/9797557-usage-limit-best-practices", "review_by_ms":1801699200000_i64
         })
     );
     assert!(response.get("billing_rules").is_none());

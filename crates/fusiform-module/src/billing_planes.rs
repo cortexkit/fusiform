@@ -9,7 +9,9 @@ const BILLING_PLANES: &str = include_str!("../data/billing-planes.json");
 
 #[cfg(test)]
 // The plane cites both billing and protocol evidence; rules cite only billing.
-pub(crate) const OPENAI_CHATGPT_SOURCE: &str = "Billing: https://help.openai.com/en/articles/20001106. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.";
+pub(crate) const OPENAI_CHATGPT_SOURCE: &str = "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.";
+#[cfg(test)]
+pub(crate) const OPENAI_CHATGPT_RULE_SOURCE: &str = "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing";
 /// The compiled-in table, parsed once per process.
 pub fn planes() -> &'static Planes {
     static PARSED: OnceLock<Planes> = OnceLock::new();
@@ -101,8 +103,8 @@ mod tests {
             "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
         );
         assert_eq!(plane.established_by, "fusiform");
-        assert_eq!(plane.established_at_ms, 1_792_368_000_000);
-        assert_eq!(plane.review_by_ms, 1_797_552_000_000);
+        assert_eq!(plane.established_at_ms, 1_796_515_200_000);
+        assert_eq!(plane.review_by_ms, 1_801_699_200_000);
         assert_eq!(
             plane.review_by_ms - plane.established_at_ms,
             60 * 86_400_000
@@ -135,6 +137,9 @@ mod tests {
         assert!(plane.rules.is_empty());
         assert!(plane
             .source_ref
+            .contains("https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription"));
+        assert!(plane
+            .source_ref
             .contains("operator's Meta coding-plan login"));
         assert!(plane.source_ref.contains("vault credential oauth:meta"));
         assert!(plane.source_ref.contains("16:42:35Z"));
@@ -143,8 +148,8 @@ mod tests {
             .source_ref
             .contains("https://api.meta.ai/v1/responses"));
         assert_eq!(plane.established_by, "fusiform");
-        assert_eq!(plane.established_at_ms, 1_791_849_600_000);
-        assert_eq!(plane.review_by_ms, 1_797_033_600_000);
+        assert_eq!(plane.established_at_ms, 1_796_515_200_000);
+        assert_eq!(plane.review_by_ms, 1_801_699_200_000);
         assert_eq!(
             plane.review_by_ms - plane.established_at_ms,
             60 * 86_400_000
@@ -158,28 +163,28 @@ mod tests {
                 "openai",
                 "chatgpt",
                 PlaneKind::QuotaProxy,
-                "https://help.openai.com/en/articles/20001106",
+                OPENAI_CHATGPT_RULE_SOURCE,
                 1,
             ),
             (
                 "anthropic",
                 "oauth",
                 PlaneKind::QuotaProxy,
-                "https://support.anthropic.com/en/articles/9797557",
+                "https://support.claude.com/en/articles/9797557-usage-limit-best-practices",
                 0,
             ),
             (
                 "xai",
                 "apikey",
                 PlaneKind::Upstream,
-                "https://docs.x.ai/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
+                "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing",
                 1,
             ),
             (
                 "deepseek",
                 "apikey",
                 PlaneKind::Upstream,
-                "https://api-docs.deepseek.com/api/create-chat-completion",
+                "https://api-docs.deepseek.com/api/create-chat-completion/",
                 1,
             ),
         ];
@@ -200,8 +205,8 @@ mod tests {
                 }
             );
             assert_eq!(p.established_by, "fusiform");
-            assert_eq!(p.established_at_ms, 1_791_331_200_000); // 2026-10-07 UTC
-            assert_eq!(p.review_by_ms, 1_796_515_200_000); // 2026-12-06 UTC
+            assert_eq!(p.established_at_ms, 1_796_515_200_000); // 2026-12-06 UTC
+            assert_eq!(p.review_by_ms, 1_801_699_200_000); // 2027-02-04 UTC
             assert_eq!(p.review_by_ms - p.established_at_ms, 60 * 86_400_000);
             assert_eq!(p.rules.len(), count);
             for r in &p.rules {
@@ -211,8 +216,8 @@ mod tests {
                 assert_eq!(r.model_ids, None, "the shipped rules are plane-wide");
                 assert_eq!(r.source_ref, source);
                 assert_eq!(r.established_by, "fusiform");
-                assert_eq!(r.established_at_ms, 1_791_331_200_000);
-                assert_eq!(r.review_by_ms, 1_796_515_200_000);
+                assert_eq!(r.established_at_ms, 1_796_515_200_000);
+                assert_eq!(r.review_by_ms, 1_801_699_200_000);
                 assert_eq!(r.review_by_ms - r.established_at_ms, 60 * 86_400_000);
             }
         }

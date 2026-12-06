@@ -11,9 +11,15 @@
       "tier": "max_20x",
       "name": "Ultra",
       "quota_value": {
-        "state": "not_established",
-        "refusal_reason": "Not measurable since 2026-10-27. Most Claude calls are recorded without their account, so a call can be valued only in hours when every pooled account's quota counter is unsaturated, and no day since then has passed that check. The earlier 57.4-60.8x reading came from a method that also counted saturated hours and could read up to 2x low, so it is withdrawn rather than kept.",
-        "review_by_ms": 1796774400000
+        "state": "measured",
+        "low": {"units": 532, "exponent": 1},
+        "high": {"units": 657, "exponent": 1},
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Weekly all-models pool across seven Ultra accounts, later six. Each daily row covers the trailing 7 days. The routing-eligible days 2026-11-26 through 2026-12-02 ranged from 53.2 to 65.7. Excluded: 12-03 through 12-06 read 64.7–78.1 but were marked saturated or unstable_estimate. This replaces the withdrawn 57.4–60.8x reading: astrocyte now values only hours when every pooled account was unsaturated, so usage from calls without an account can be valued without counting saturated hours.",
+        "token_mix": "Claude usage in the all-models pool; the mix was not restated in this read.",
+        "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+        "as_of_ms": 1796515200000,
+        "review_by_ms": 1797120000000
       },
       "price": {
         "minor_units": 20000,
@@ -23,10 +29,10 @@
       },
       "boundary_at_ms": 1789689600000,
       "established_by": "fusiform",
-      "established_at_ms": 1789776000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan",
-      "note": "Anthropic renamed this plan Ultra on 2026-10-30. The Ultra article says 'The Max 20x plan is now called the Ultra plan. Existing Max 20x subscribers move to Ultra automatically, with no price change' and 'The Ultra plan is available for $200 per month' (read 2026-11-22). The key stays max_20x because it is the plan the vault records, not the display name. Originally sourced as 'Max 20x: $200 per month' from the Max article, read from the page rather than from what everyone knows. This row was a refusal for an hour on the grounds that anthropic.com/pricing does not publish the 20x figure \u2014 true of that page, and the wrong conclusion about the fact. Max is monthly-only, so no billing-basis ambiguity applies."
+      "note": "Anthropic renamed this plan Ultra on 2026-10-30. The Ultra article says 'The Max 20x plan is now called the Ultra plan. Existing Max 20x subscribers move to Ultra automatically, with no price change.' It confirms 'The Ultra plan is available for $200 per month.' and 'The Ultra plan is currently available as a monthly subscription only.' (rechecked 2026-12-06). The key stays max_20x because it is the plan the vault records, not the display name. Originally sourced as 'Max 20x: $200 per month' from the Max article. This row was briefly a refusal because anthropic.com/pricing did not publish the 20x figure \u2014 true of that page, and the wrong conclusion about the fact."
     },
     {
       "provider_id": "anthropic",
@@ -34,8 +40,8 @@
       "name": "Max",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No Max 5x account is held, so astrocyte has measured none; the operator can state a figure.",
-        "review_by_ms": 1797552000000
+        "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+        "review_by_ms": 1799107200000
       },
       "price": {
         "minor_units": 10000,
@@ -45,10 +51,10 @@
       },
       "boundary_at_ms": 1789689600000,
       "established_by": "fusiform",
-      "established_at_ms": 1789776000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
-      "note": "Anthropic renamed this plan Max on 2026-10-30; the article now says 'The Max plan is available for $100 per month' and gives it five times the Pro plan's usage (read 2026-11-22). The key stays max_5x because before the rename 'Max' named both plans. Originally: anthropic.com/pricing publishes only the family floor ('From $100 per month') and never attributes it to a tier, so this row was briefly a refusal. The help centre article stated 'Max 5x: $100 per month' outright. The refusal was evidence about the first page, not about the fact \u2014 exhaust a publisher's own surfaces before recording one. Max is monthly-only per the same page, so the plane's monthly-billed convention is a FACT here rather than a choice."
+      "note": "Anthropic renamed this plan Max on 2026-10-30. The article confirms 'The Max plan is available for $100 per month.' and 'The Max plan is currently available as a monthly subscription only.' (rechecked 2026-12-06). The key stays max_5x because before the rename 'Max' named both plans. This row was briefly a refusal because anthropic.com/pricing published only the family floor ('From $100 per month') without attributing it to a tier. The help centre article then stated 'Max 5x: $100 per month' outright. The refusal was evidence about the first page, not about the fact."
     },
     {
       "provider_id": "anthropic",
@@ -56,8 +62,8 @@
       "name": "Pro",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No Pro account is measured.",
-        "review_by_ms": 1797552000000
+        "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+        "review_by_ms": 1799107200000
       },
       "price": {
         "minor_units": 2000,
@@ -67,21 +73,21 @@
       },
       "boundary_at_ms": 1789689600000,
       "established_by": "fusiform",
-      "established_at_ms": 1789776000000,
-      "review_by_ms": 1797552000000,
-      "source_ref": "https://www.anthropic.com/pricing",
-      "note": "The page publishes both bases: $17 per month with annual subscription, $20 if billed monthly. This row records the monthly-billed figure per unit_policy above. boundary_at_ms is the date this price was READ, not a vendor effective date \u2014 Anthropic publishes no effective dates, so the honest claim is the earliest instant fusiform can defend, which is the reading."
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
+      "source_ref": "https://claude.com/pricing",
+      "note": "For Pro, the page lists '$17' followed by 'Per month with annual subscription discount ($200 billed up front). $20 if billed monthly.' (rechecked 2026-12-06). This row records the monthly-billed figure. boundary_at_ms is when the price was first read, not a vendor effective date."
     },
     {
       "provider_id": "openai",
       "tier": "pro",
       "price": null,
       "refusal_reason": "\"pro\" is an API plan string, not a vendor tier name. OpenAI publishes Pro 100 ($100), Pro 200 ($200) and Pro 500 ($500); the API plan string does not establish which an account holds, so this key cannot carry one price. The tier rows are openai/pro_100, openai/pro_200 and openai/pro_500; the account's tier is a fact about the account.",
-      "note": "Kept as a row rather than dropped because a consumer holding an API string queries THIS key, and an absent key answers with no_coverage \u2014 which sends a reader looking for a curation gap that does not exist. A refusal that POINTS costs one line and saves a search.",
+      "note": "OpenAI lists three rows under 'Monthly price (USD)': 'Pro 100 | $100', 'Pro 200 | $200' and 'Pro 500 | $500' (rechecked 2026-12-06). The bare API plan string does not choose among them. This refusal points callers holding that string to the tier rows instead of returning no_coverage.",
       "boundary_at_ms": 1791504000000,
       "established_by": "fusiform",
-      "established_at_ms": 1791504000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers"
     },
     {
@@ -131,12 +137,12 @@
         "state": "measured",
         "low": {"units": 301, "exponent": 1},
         "high": {"units": 335, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Newest daily row per day, each covering the trailing 7 days. The routing-eligible days 2026-11-27, 11-29 and 11-30 (partial) read 33.5, 30.4 and 30.1. Excluded: 11-25 and 11-26 (source backlog) and 11-28 (too few clean hours). The value rose from about 22x a week earlier, so the review date is short.",
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days were 2026-11-27, 11-29, 11-30 and 12-01. Excluded: 11-28 had too few clean hours; 12-02 through 12-06 read 30.1, 29.6, 30.1, 26.9 and 25.7 but were all saturated. When the pool is at its limit, the readings are biased low.",
         "token_mix": "Agentic coding through Codex; the mix was not restated in this read.",
         "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-11-30",
-        "as_of_ms": 1795996800000,
-        "review_by_ms": 1796601600000
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+        "as_of_ms": 1796515200000,
+        "review_by_ms": 1797120000000
       },
       "price": {
         "minor_units": 20000,
@@ -144,11 +150,11 @@
         "currency": "USD",
         "period": "month"
       },
-      "note": "The vendor renamed Pro 20x to Pro 200 ($200/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_20x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price. An API plan string still does not establish an account's tier; that unpublished join belongs to whoever holds the account.",
+      "note": "OpenAI lists 'Pro 200 | $200' under 'Monthly price (USD)' and says 'The monthly price remains $200.' (rechecked 2026-12-06). The vendor renamed Pro 20x to Pro 200; the store tombstones the old pro_20x key rather than serving a stale price. An API plan string does not establish an account's tier. The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
       "boundary_at_ms": 1791504000000,
       "established_by": "fusiform",
-      "established_at_ms": 1791504000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers"
     },
     {
@@ -186,8 +192,8 @@
       },
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "Pro 100 is unmeasured: the one account possibly on it is not configured in astrocyte and its tier is unconfirmed.",
-        "review_by_ms": 1797552000000
+        "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+        "review_by_ms": 1799107200000
       },
       "price": {
         "minor_units": 10000,
@@ -195,11 +201,11 @@
         "currency": "USD",
         "period": "month"
       },
-      "note": "The vendor renamed Pro 5x to Pro 100 ($100/month). Pro is monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text. The old pro_5x key is tombstoned by the file-diff mechanism, so a store holding it serves the retirement, not a stale price.",
+      "note": "OpenAI lists 'Pro 100 | $100' under 'Monthly price (USD)' (rechecked 2026-12-06). The vendor renamed Pro 5x to Pro 100; the store tombstones the old pro_5x key rather than serving a stale price. The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
       "boundary_at_ms": 1791504000000,
       "established_by": "fusiform",
-      "established_at_ms": 1791504000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers"
     },
     {
@@ -260,15 +266,21 @@
       },
       "price": {"minor_units": 50000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
-        "state": "not_established",
-        "refusal_reason": "No Pro 500 account is measured.",
-        "review_by_ms": 1797552000000
+        "state": "measured",
+        "low": {"units": 250, "exponent": 1},
+        "high": {"units": 262, "exponent": 1},
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 500 account, all-models pool. Each daily row covers the trailing 7 days. The seven consecutive routing-eligible days 2026-11-30 through 2026-12-06 ranged from 25.0 to 26.2. Earlier days were unstable and excluded.",
+        "token_mix": "Codex usage in the all-models pool; the mix was not restated in this read.",
+        "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06",
+        "as_of_ms": 1796515200000,
+        "review_by_ms": 1797120000000
       },
-      "note": "OpenAI publishes Pro 500 at $500/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+      "note": "OpenAI lists 'Pro 500 | $500' under 'Monthly price (USD)' (rechecked 2026-12-06). The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
       "boundary_at_ms": 1791504000000,
       "established_by": "fusiform",
-      "established_at_ms": 1791504000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers"
     },
     {
@@ -308,14 +320,14 @@
       "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No Plus account is measured.",
-        "review_by_ms": 1797552000000
+        "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+        "review_by_ms": 1799107200000
       },
-      "note": "OpenAI publishes ChatGPT Plus at $20/month, monthly only, with no annual billing. The reader could not fetch the Help Center page directly (HTTP 403); the figure comes from OpenAI's own indexed page text.",
+      "note": "OpenAI's ChatGPT Plus help page lists 'Price: $20/month (billed monthly).' (rechecked 2026-12-06). The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
       "boundary_at_ms": 1791504000000,
       "established_by": "fusiform",
-      "established_at_ms": 1791504000000,
-      "review_by_ms": 1797552000000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus"
     },
     {
@@ -325,14 +337,14 @@
       "price": {"minor_units": 5000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No Muse Code account is measured yet; the operator's login is new and astrocyte has no Meta readings. The operator can state a figure.",
-        "review_by_ms": 1797033600000
+        "refusal_reason": "Too few clean hours, quota points and stable days to measure. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+        "review_by_ms": 1799107200000
       },
-      "note": "'Power Usage $50.00/month', read 2026-10-13 from Meta's Muse Code product page. The help page https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription lists the same four plans and prices: Everyday Usage $5, High Usage $15, Power Usage $50, Maximum Usage $200. Only Power Usage is curated, because it is the tier the operator holds (insula reads its quota as 'Muse Code Power Usage'); it is also the lowest tier that includes Muse Wonder Full. The pages show '$' with no currency code and offer monthly billing only, so USD and month follow the US web listing this plane prices. Meta says benefits and availability may vary by region.",
+      "note": "Meta's Muse Code product page lists 'Power Usage' at '$50.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Power Usage ($50/month)' (rechecked 2026-12-06). Only Power Usage is curated: the operator holds it, and it is the lowest tier that includes Muse Wonder Full where that model is available. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
       "boundary_at_ms": 1791849600000,
       "established_by": "fusiform",
-      "established_at_ms": 1791849600000,
-      "review_by_ms": 1797033600000,
+      "established_at_ms": 1796515200000,
+      "review_by_ms": 1804291200000,
       "source_ref": "https://dev.meta.ai/products/muse-code"
     },
     {

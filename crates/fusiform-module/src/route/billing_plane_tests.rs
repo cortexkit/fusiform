@@ -214,10 +214,10 @@ fn quota_proxies_mark_each_unmarked_rate_with_its_real_family() {
                 Some(if provider == "openai" {
                     billing_planes::OPENAI_CHATGPT_SOURCE
                 } else {
-                    "https://support.anthropic.com/en/articles/9797557"
+                    "https://support.claude.com/en/articles/9797557-usage-limit-best-practices"
                 })
             );
-            assert_eq!(plane.review_by_ms, Some(1796515200000));
+            assert_eq!(plane.review_by_ms, Some(1801699200000));
         }
     }
 }
@@ -1122,7 +1122,7 @@ fn quota_rules_replace_published_prices_and_narrow_disclosures_last() {
                 );
                 assert_eq!(
                     serde_json::to_value(rule).unwrap(),
-                    json!({"model":"openai/test-model", "fact_key":rule.fact_key, "state":"billed_as", "as_class":"input", "source_ref":"https://help.openai.com/en/articles/20001106", "established_by":"fusiform", "established_at_ms":1791331200000_i64, "review_by_ms":1796515200000_i64})
+                    json!({"model":"openai/test-model", "fact_key":rule.fact_key, "state":"billed_as", "as_class":"input", "source_ref":billing_planes::OPENAI_CHATGPT_RULE_SOURCE, "established_by":"fusiform", "established_at_ms":1796515200000_i64, "review_by_ms":1801699200000_i64})
                 );
             }
             if let Some(prefix) = prefix {
