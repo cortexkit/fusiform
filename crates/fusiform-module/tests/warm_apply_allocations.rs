@@ -239,6 +239,16 @@ async fn warm_and_restart_apply_bound_peak_live_bytes() {
     state.history_attestation = None;
     let latest_snapshot = serde_json::to_vec(&state).unwrap();
     let snapshot_len = latest_snapshot.len();
+    // What a restart would cost if it decoded the whole snapshot again: the
+    // regression the restart budget below has to catch.
+    let full_decode = {
+        let baseline = LIVE.load(SeqCst);
+        PEAK.store(baseline, SeqCst);
+        let decoded: Snapshot = serde_json::from_slice(&latest_snapshot).unwrap();
+        let peak = PEAK.load(SeqCst) - baseline;
+        drop(decoded);
+        peak
+    };
     files
         .lock()
         .unwrap()
@@ -305,10 +315,19 @@ async fn warm_and_restart_apply_bound_peak_live_bytes() {
     assert_eq!(cursor.release, expected.release);
     assert_eq!(cursor.state_hash, expected.state_hash.to_string());
     assert_eq!(cursor.curation_hash, expected.curation_hash.to_string());
-    // Allow the raw HTTP body and encoded provider blobs, but only a fixed
-    // extra budget for decoding one provider, curation and runtime allocations.
-    let budget = 2 * snapshot_len + 512 * 1024;
-    println!("restart apply added {increase} peak live bytes (budget {budget})");
+    // The counter sees every thread, so the HTTP client, the test server and
+    // the update thread overlap the window by varying amounts: 1.2-1.75 MB
+    // across runs on Linux and macOS for this fixture. The budget allows the
+    // raw snapshot body plus half of a whole-snapshot decode (about 3.4 MB
+    // here), so a restart that decodes everything again still fails.
+    let budget = snapshot_len + full_decode / 2;
+    println!(
+        "restart apply added {increase} peak live bytes (budget {budget}, full decode {full_decode})"
+    );
+    assert!(
+        snapshot_len + full_decode > budget + 1024 * 1024,
+        "the budget must stay well below the cost of a full decode"
+    );
     assert!(
         increase < budget,
         "restart apply exceeded its decoded memory budget"
