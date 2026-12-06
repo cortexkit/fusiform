@@ -64,6 +64,13 @@ fn managed_settings_declaration_accepts_the_existing_file() {
         assert_eq!(leaf["x-ck-apply"], "module_restart", "{path}");
         assert_eq!(leaf["x-ck-layers"], json!(["user"]), "{path}");
     }
+    // The source is an operator internal, so the desktop's Simple and
+    // Advanced views hide it. The level sits on the group, and its fields
+    // inherit it.
+    assert_eq!(
+        schema.normalized().pointer("/properties/source/x-ck-level"),
+        Some(&json!("expert"))
+    );
 }
 
 #[tokio::test]

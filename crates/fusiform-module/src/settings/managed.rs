@@ -30,7 +30,7 @@ static DECLARATION: LazyLock<Value> = LazyLock::new(|| {
             "title": "Catalog source",
             "description": "The signed catalog to read and the release keys to trust",
             "type": "object", "unevaluatedProperties": false,
-            "x-ck-layers": ["user"], "x-ck-apply": "module_restart",
+            "x-ck-layers": ["user"], "x-ck-apply": "module_restart", "x-ck-level": "expert",
             "properties": {
                 "mode": {"title": "Mode", "description": "Read releases from a signed store", "type": "string", "enum": ["store"], "default": "store"},
                 "url": {"title": "Store URL", "description": "HTTP or HTTPS base URL without credentials, query, or fragment", "type": "string", "default": PRODUCTION_STORE_URL},
