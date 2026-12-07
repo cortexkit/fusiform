@@ -199,7 +199,7 @@ The health report is computed from in-memory signals only: no lock, no disk.
 | `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
 | `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
-| `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from process start if it has never connected |
+| `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
 | `ok` | a recently verified head with no sustained fetch, storage or bus problem |
 
 A missing store is checked first. A stale catalog is `degraded`, not `failing`:
@@ -231,8 +231,8 @@ started; catalog-history metrics survive a restart, while `store_open` and
 | `process_store_poll_failures`, `process_store_poll_error` | current consecutive failure count and most recent error text; a successful poll resets both |
 | `process_consecutive_unpersisted_polls` | process; reset when an observation is persisted, even for a failed fetch |
 | `process_attempt_age_ms` | process |
-| `process_bus_unreachable_age_ms` | process; elapsed milliseconds since the outage was first observed (or process start if never connected), `null` while connected |
-| `failures_ever`, `last_failure_age_ms`, `last_failure_class` | catalog |
+| `process_bus_unreachable_age_ms` | elapsed milliseconds since the outage began (or publisher startup if never connected); `null` before the publisher starts or while connected |
+| `failures_ever`, `last_failure_age_ms`, `last_failure_class` | local process in signed-store mode; catalog history in direct-poll mode |
 | `observation_age_ms`, `last_write_age_ms`, `model_count`, `models_priced` | catalog |
 | `store_open` | process state |
 | `store_quick_check` | startup observation of store pages: `{ result, checked_at_ms, duration_ms }`, or `null` before the check runs |
@@ -246,7 +246,9 @@ Health checks that the poll loop is active and the published
 head was verified. A check that finds the same head counts as an attempt but
 does not record a poll in SQLite or refresh the catalog's observation age.
 A single failed poll does not change a healthy status; the error remains in
-the detail and metrics.
+the detail and metrics. Signed-store poll errors count even after they recover
+but do not have a `last_failure_class`. `catalog.status` still shows the
+publisher's recorded poll history, including failures from the archive.
 
 `store_quick_check.result` is `ok` or the first row returned by SQLite; if the
 check itself errors, it holds the error text instead. `checked_at_ms` is the

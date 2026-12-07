@@ -145,6 +145,88 @@ fn archive_files(snapshot: &Snapshot, key: &SigningKey) -> BTreeMap<String, Vec<
     ])
 }
 
+#[tokio::test]
+async fn store_poll_health_ignores_archived_poll_failures() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let mut files = archive_files(&snapshot, &key);
+    let mut archive: Value = serde_json::from_slice(BASE).unwrap();
+    let observations = archive["tables"]["observation"].as_array_mut().unwrap();
+    let mut failure = observations[0].clone();
+    let archived_at = failure["observed_at_ms"].as_i64().unwrap() + 1;
+    failure["id"] = json!(2);
+    failure["observed_at_ms"] = json!(archived_at);
+    failure["outcome"] = json!("failed");
+    failure["failure_class"] = json!("network");
+    observations.push(failure);
+    let base = canonical_json(&archive);
+    let attestation = snapshot.history_attestation.as_mut().unwrap();
+    attestation.body.history[0].sha256 = sha256(&base);
+    attestation.signatures =
+        fusiform_release::sign_history_attestation(&attestation.body, KID, &key);
+    files.insert("/v1/history/base.json".into(), base);
+    files.insert(
+        "/v1/snapshots/2".into(),
+        serde_json::to_vec(&snapshot).unwrap(),
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = poll_store(&descriptor(&dir, "fresh.db"));
+    let url = server(Arc::new(Mutex::new(files)));
+    let signals = Arc::new(Signals::for_store(url.to_string()));
+    let poller = StorePoller::new(
+        url.clone(),
+        BTreeMap::from([(KID.into(), key.verifying_key())]),
+    )
+    .unwrap();
+    let (installed, wait) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(poller.run(store.clone(), signals.clone(), move || {
+        let _ = installed.send(());
+    }));
+    tokio::time::timeout(Duration::from_secs(5), wait)
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "archive install did not finish: {:?}",
+                signals.store_poll_error()
+            )
+        })
+        .unwrap();
+    task.abort();
+
+    let status = crate::route::serve_status(&store, b"").unwrap();
+    assert_eq!(status.failures.unwrap().last_at_ms, archived_at);
+    assert!(status.recent_polls.iter().any(|poll| {
+        poll.observed_at_ms == archived_at && poll.failure_class.as_deref() == Some("network")
+    }));
+
+    let now = crate::route::now_ms();
+    let report = |signals: &Signals| crate::health::report(signals, now).metrics.unwrap();
+    let health = report(&signals);
+    assert_eq!(
+        health["failures_ever"], 0,
+        "archive install is not a local poll failure"
+    );
+    assert_eq!(health["last_failure_age_ms"], Value::Null);
+    assert_eq!(health["last_failure_class"], Value::Null);
+
+    signals.attempted(now - 100);
+    signals.store_poll_result(Some("connection timed out".into()));
+    signals.store_poll_result(None);
+    signals.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
+    let health = report(&signals);
+    assert_eq!(health["failures_ever"], 1);
+    assert_eq!(health["last_failure_age_ms"], 100);
+    assert_eq!(health["last_failure_class"], Value::Null);
+
+    let restarted = Signals::for_store(url.to_string());
+    restarted.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
+    let health = report(&restarted);
+    assert_eq!(health["failures_ever"], 0);
+    assert_eq!(health["last_failure_age_ms"], Value::Null);
+    assert_eq!(health["last_failure_class"], Value::Null);
+}
+
 fn add_unknown_override(
     files: &mut BTreeMap<String, Vec<u8>>,
     snapshot: &mut Snapshot,
@@ -1596,6 +1678,10 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
 
     let key = SigningKey::from_bytes(&[42; 32]);
     let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let keys = BTreeMap::from([(KID.into(), key.verifying_key())]);
+    let rules = ReaderRules::default();
+    let mut uncached =
+        Verified::from_snapshot(serde_json::from_slice(SNAPSHOT).unwrap(), &keys, rules).unwrap();
     let files = Arc::new(Mutex::new(archive_files(&snapshot, &key)));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let url = server_with_requests(Arc::clone(&files), Arc::clone(&requests));
@@ -1691,6 +1777,24 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
                 },
             ]);
         }
+        if number == 4 {
+            let value = json!("Omega Mini \"Updated\"\nβ");
+            snapshot
+                .state
+                .upstream
+                .get_mut("omega")
+                .unwrap()
+                .models
+                .get_mut("mini")
+                .unwrap()
+                .insert("model.name".into(), value.clone());
+            ops.push(ChangeOp::Set {
+                provider: "omega".into(),
+                model: "mini".into(),
+                fact: "model.name".into(),
+                value,
+            });
+        }
         let envelope = &mut snapshot.envelope;
         envelope.parent = Some(envelope.release);
         envelope.release = number;
@@ -1721,9 +1825,17 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
             envelope: envelope.clone(),
             change,
         };
+        let release_bytes = serde_json::to_vec(&release).unwrap();
+        uncached
+            .advance(
+                &serde_json::from_slice(&release_bytes).unwrap(),
+                &keys,
+                rules,
+            )
+            .unwrap();
         let release_path = format!("/v1/releases/{number}");
         files.lock().unwrap().extend([
-            (release_path.clone(), serde_json::to_vec(&release).unwrap()),
+            (release_path.clone(), release_bytes),
             ("/v1/head".into(), signed_head(&snapshot, 2, &key)),
         ]);
 
@@ -1739,6 +1851,12 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
         let (warm_state, full_state) = (decode(&warm), decode(&full));
         assert_eq!(warm_state.envelope, full_state.envelope);
         assert_eq!(warm_state.envelope, snapshot.envelope);
+        // Both pollers checked this digest before applying the release.
+        assert_eq!(
+            full_state.envelope.upstream_hash,
+            upstream_state_hash(&uncached.upstream),
+            "release {number}"
+        );
         assert_eq!(warm_state.upstream, full_state.upstream);
         assert_eq!(warm_state.upstream, snapshot.state.upstream);
         assert_eq!(
@@ -1775,6 +1893,40 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
         };
         assert_eq!(served(&warm_store), served(&full_store));
     }
+}
+
+#[test]
+fn store_poll_cached_hash_matches_the_uncached_archive_chain() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let keys = BTreeMap::from([(KID.into(), key.verifying_key())]);
+    let rules = ReaderRules::default();
+    let first: SignedRelease = serde_json::from_slice(FIRST).unwrap();
+    let mut uncached = Verified::first(first.clone(), &keys, rules).unwrap();
+    let mut cached = Current::first(first, &keys, rules).unwrap();
+
+    let compare = |cached: &Current, uncached: &Verified| {
+        // A successful verification means the cached calculation matched the
+        // signed digest. Check it against a fresh walk over the decoded state.
+        assert_eq!(
+            cached.envelope().upstream_hash,
+            fusiform_release::upstream_state_hash(&uncached.upstream),
+            "release {}",
+            cached.envelope().release,
+        );
+    };
+    compare(&cached, &uncached);
+    history_day::read(DAY, "2026-11-19", |release| {
+        cached.advance(&release, &keys, rules)?;
+        uncached.advance(&release, &keys, rules)?;
+        compare(&cached, &uncached);
+        cached.finish_release()
+    })
+    .unwrap();
+
+    let snapshot: PackedSnapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let from_snapshot = Current::from_snapshot(snapshot, &keys, rules).unwrap();
+    assert_eq!(from_snapshot.envelope(), cached.envelope());
+    compare(&from_snapshot, &uncached);
 }
 
 #[tokio::test]

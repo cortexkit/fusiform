@@ -417,12 +417,20 @@ async fn bus_unreachable_brief_startup_failure_does_not_degrade() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn bus_unreachable_counts_startup_even_before_the_first_attempt_finishes() {
+async fn bus_unreachable_counts_from_publisher_start_even_before_the_first_attempt_finishes() {
     let process_start = tokio::time::Instant::now();
-    tokio::time::advance(Duration::from_secs(10)).await;
     let (store, _dir) = store();
     let signals = Arc::new(Signals::new().with_process_start(process_start));
     signals.observed(100);
+    tokio::time::advance(Duration::from_secs(75)).await;
+    let report = || crate::health::report(&signals, 100);
+    let health = report();
+    assert!(!health.detail.unwrap().contains("bus_unreachable:"));
+    assert_eq!(
+        health.metrics.unwrap()["process_bus_unreachable_age_ms"],
+        Value::Null
+    );
+
     let fake = Arc::new(Fake {
         blocked: true,
         ..Fake::default()
@@ -430,10 +438,18 @@ async fn bus_unreachable_counts_startup_even_before_the_first_attempt_finishes()
     let task = tokio::spawn(run_publisher(store, signals.clone(), fake.clone()));
     settle().await;
     assert_eq!(fake.versions(), [0]);
-    tokio::time::advance(Duration::from_secs(50)).await;
+    tokio::time::advance(Duration::from_secs(59)).await;
+    let health = report();
+    assert!(!health.detail.unwrap().contains("bus_unreachable:"));
+    assert_eq!(
+        health.metrics.unwrap()["process_bus_unreachable_age_ms"],
+        59_000
+    );
+
+    tokio::time::advance(Duration::from_secs(1)).await;
     assert_eq!(signals.bus_publish_failures(), 0);
     assert_eq!(signals.bus_published_version(), None);
-    let health = crate::health::report(&signals, 100);
+    let health = report();
     assert_eq!(health.status, HealthStatus::Failing);
     let detail = health.detail.unwrap();
     assert!(detail.starts_with("store is not open"));

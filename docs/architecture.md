@@ -98,6 +98,7 @@ is eligible for serving, including on first startup.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
 - One best-effort catalog publisher starts after the store's startup advance.
+  On a fresh store, it waits until the first verified release has been installed.
   Store writes signal it only after the version transaction commits; they never
   await the bus. The task reads the single `catalog_version` row, publishes only
   a version newer than its last acknowledged version, and coalesces queued wakes.
@@ -116,8 +117,8 @@ is eligible for serving, including on first startup.
 - Readers treat `catalog_changed` as a wake to pull the catalog, not as catalog
   data, and retain a slow polling backstop. Bus absence affects refresh latency
   but does not block startup or reads. Health reports `bus_unreachable` after
-  60 seconds of disconnection; the publication counters in `catalog.status`
-  are separate from that live state.
+  60 seconds of disconnection after the publisher starts; the publication
+  counters in `catalog.status` are separate from that live state.
 
 ## 5. What fusiform does not do
 

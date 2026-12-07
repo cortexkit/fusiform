@@ -133,6 +133,9 @@ pub async fn run_publisher(
     signals: Arc<Signals>,
     mut publisher: impl EventPublisher,
 ) {
+    // A fresh store can intentionally delay this task until the first install.
+    // Count from the first connection attempt, including time spent waiting on it.
+    signals.bus_disconnected();
     let mut published = None;
     let mut backoff = Backoff::INITIAL;
     loop {

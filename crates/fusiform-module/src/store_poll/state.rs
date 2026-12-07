@@ -45,7 +45,7 @@ pub(super) struct Verified<U = Upstream> {
 
 pub(super) trait ReplayUpstream {
     fn apply(&mut self, ops: &[ChangeOp]) -> Result<(), String>;
-    fn hash(&self) -> Result<Hash, String>;
+    fn hash(&mut self) -> Result<Hash, String>;
     fn has_model(&self, provider: &str, model: &str) -> Result<bool, String>;
     fn arriving_providers(&self) -> &Upstream;
 }
@@ -55,7 +55,7 @@ impl ReplayUpstream for Upstream {
         apply_ops(self, ops)
     }
 
-    fn hash(&self) -> Result<Hash, String> {
+    fn hash(&mut self) -> Result<Hash, String> {
         Ok(upstream_state_hash(self))
     }
 
@@ -71,7 +71,7 @@ impl ReplayUpstream for Upstream {
 }
 
 pub(super) fn verify_snapshot<U: ReplayUpstream>(
-    snapshot: &Snapshot<Value, U>,
+    snapshot: &mut Snapshot<Value, U>,
     keys: &ReleaseKeys,
 ) -> Result<(), String> {
     step(
@@ -88,11 +88,11 @@ pub(super) fn verify_snapshot<U: ReplayUpstream>(
 
 impl Verified {
     pub(super) fn from_snapshot(
-        snapshot: SignedSnapshot,
+        mut snapshot: SignedSnapshot,
         keys: &ReleaseKeys,
         rules: ReaderRules,
     ) -> Result<Self, String> {
-        verify_snapshot(&snapshot, keys)?;
+        verify_snapshot(&mut snapshot, keys)?;
         Ok(Self {
             envelope: snapshot.envelope,
             upstream: snapshot.state.upstream,
@@ -110,7 +110,8 @@ impl Verified {
             keys,
             rules,
             Upstream::new(),
-            |upstream, id, row| {
+            |upstream, digest, id, row| {
+                digest.add_provider(&id, &row);
                 upstream.insert(id, row);
                 Ok(())
             },
@@ -124,7 +125,7 @@ impl<U: ReplayUpstream> Verified<U> {
         keys: &ReleaseKeys,
         rules: ReaderRules,
         mut upstream: U,
-        mut insert: impl FnMut(&mut U, String, ProviderFacts) -> Result<(), String>,
+        mut insert: impl FnMut(&mut U, &mut UpstreamHasher, String, ProviderFacts) -> Result<(), String>,
     ) -> Result<Self, String> {
         let name = format!("verify release {}", release.envelope.release);
         step(
@@ -133,8 +134,7 @@ impl<U: ReplayUpstream> Verified<U> {
                 verify_change(None, &release, keys)?;
                 let mut digest = UpstreamHasher::default();
                 apply_genesis(release.change.upstream, |id, row| {
-                    digest.add_provider(&id, &row);
-                    insert(&mut upstream, id, row)
+                    insert(&mut upstream, &mut digest, id, row)
                 })?;
                 let curation_set = release
                     .change

@@ -188,6 +188,17 @@ pub fn upstream_hash_sorted<'a>(facts: impl IntoIterator<Item = (FactKeyRef<'a>,
 #[derive(Default)]
 pub struct UpstreamHasher(DigestWriter);
 
+/// A provider's exact input to the upstream hash stream, not a separate digest.
+pub struct ProviderHashInput(Box<[u8]>);
+
+impl ProviderHashInput {
+    pub fn new(id: &str, provider: &crate::ProviderFacts) -> Self {
+        let mut bytes = Vec::new();
+        write_provider(&mut bytes, id, provider).expect("writing to a Vec cannot fail");
+        Self(bytes.into_boxed_slice())
+    }
+}
+
 impl UpstreamHasher {
     /// Add a fact. Callers must supply unique keys in strictly ascending order.
     pub fn add_sorted(&mut self, key: FactKeyRef<'_>, hash: Hash) {
@@ -196,14 +207,28 @@ impl UpstreamHasher {
 
     /// Add a complete provider. Callers must supply providers in ascending id order.
     pub fn add_provider(&mut self, id: &str, provider: &crate::ProviderFacts) {
-        for (key, value) in crate::wire::provider_facts(id, provider) {
-            self.add_sorted(key, fact_hash(value));
-        }
+        write_provider(&mut self.0, id, provider).expect("writing to the hasher cannot fail");
+    }
+
+    /// Add pre-encoded input for a complete provider, in ascending id order.
+    pub fn add_provider_input(&mut self, input: &ProviderHashInput) {
+        io::Write::write_all(&mut self.0, &input.0).expect("writing to the hasher cannot fail");
     }
 
     pub fn finish(self) -> Hash {
         self.0.finish()
     }
+}
+
+fn write_provider(
+    out: &mut impl io::Write,
+    id: &str,
+    provider: &crate::ProviderFacts,
+) -> io::Result<()> {
+    for (key, value) in crate::wire::provider_facts(id, provider) {
+        write_fact_line(out, key, fact_hash(value))?;
+    }
+    Ok(())
 }
 
 fn write_fact_line(

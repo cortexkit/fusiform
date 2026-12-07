@@ -27,7 +27,7 @@ use fusiform_core::FailureClass;
 use fusiform_store::CatalogStore;
 use tokio::time::Instant;
 
-/// No failure in the current streak.
+/// No known failure class.
 const CLASS_NONE: u64 = 0;
 
 /// A model count that has not yet been read from the catalog.
@@ -119,11 +119,10 @@ pub struct Signals {
     last_observation_ms: AtomicI64,
     /// Consecutive failed polls. Reset on any observation.
     consecutive_failures: AtomicU64,
-    /// How many polls have EVER failed, adopted from the store at startup and
-    /// incremented on each failure. Distinct from the streak above, which
-    /// resets on success and cannot answer "has this ever happened".
+    /// Failed polls, including recovered failures. Signed-store mode counts
+    /// only this process's failures, not the publisher's imported polls.
     failures_ever: AtomicU64,
-    /// When the most recent failure was, adopted from the store at startup.
+    /// When the most recent failure was, with the same scope as `failures_ever`.
     last_failure_ms: AtomicI64,
     /// What the most recent failure WAS, encoded as a small integer.
     ///
@@ -181,7 +180,7 @@ pub struct Signals {
     bus_publish_failures: AtomicU64,
     bus_last_error: arc_swap::ArcSwapOption<String>,
     process_start: Instant,
-    /// Monotonic nanoseconds since process start, or BUS_CONNECTED.
+    /// Monotonic nanoseconds since process start, or BUS_NOT_DOWN.
     bus_unreachable_since: AtomicU64,
 }
 
@@ -196,7 +195,8 @@ pub struct StoreQuickCheck {
 /// A value meaning "never happened", chosen so ordinary arithmetic on it is
 /// obviously wrong rather than subtly plausible.
 const NEVER: i64 = i64::MIN;
-const BUS_CONNECTED: u64 = u64::MAX;
+// No outage to count while the publisher is connected or hasn't started yet.
+const BUS_NOT_DOWN: u64 = u64::MAX;
 
 impl Default for Signals {
     fn default() -> Self {
@@ -240,11 +240,11 @@ impl Signals {
             bus_publish_failures: AtomicU64::new(0),
             bus_last_error: arc_swap::ArcSwapOption::empty(),
             process_start: Instant::now(),
-            bus_unreachable_since: AtomicU64::new(0),
+            bus_unreachable_since: AtomicU64::new(BUS_NOT_DOWN),
         }
     }
 
-    /// Include daemon startup before the signals were constructed in the bus age.
+    /// Use daemon startup as the origin of monotonic bus timestamps.
     pub fn with_process_start(mut self, process_start: Instant) -> Self {
         self.process_start = process_start;
         self
@@ -274,6 +274,10 @@ impl Signals {
     }
 
     pub fn store_poll_result(&self, error: Option<String>) {
+        if error.is_some() {
+            // Signed-store poll errors carry detail, not a models.dev failure class.
+            self.record_poll_failure(None);
+        }
         let streak = self.store_poll_failures().saturating_add(1);
         self.set_store_poll_failure(error, streak);
     }
@@ -380,7 +384,7 @@ impl Signals {
 
     pub(crate) fn bus_connected(&self) {
         self.bus_unreachable_since
-            .store(BUS_CONNECTED, Ordering::Relaxed);
+            .store(BUS_NOT_DOWN, Ordering::Relaxed);
     }
 
     pub(crate) fn bus_disconnected(&self) {
@@ -399,14 +403,14 @@ impl Signals {
 
     pub(crate) fn bus_unreachable_age(&self, now: Instant) -> Option<Duration> {
         let since = self.bus_unreachable_since.load(Ordering::Relaxed);
-        (since != BUS_CONNECTED)
+        (since != BUS_NOT_DOWN)
             .then(|| Duration::from_nanos(self.process_elapsed_ns(now).saturating_sub(since)))
     }
 
     fn process_elapsed_ns(&self, now: Instant) -> u64 {
         now.saturating_duration_since(self.process_start)
             .as_nanos()
-            .min(u128::from(BUS_CONNECTED - 1)) as u64
+            .min(u128::from(BUS_NOT_DOWN - 1)) as u64
     }
 
     /// Stamp a completed poll that observed something.
@@ -564,26 +568,13 @@ impl Signals {
             }
         }
 
-        // And the failure HISTORY, which no atomic can supply.
-        //
-        // `process_consecutive_failures` is a current-state gauge: it resets on
-        // the first success, so an operator reading health at 09:00 after a
-        // failure at 02:00 that recovered by 03:00 sees zero —
-        // indistinguishable from nothing ever having gone wrong. Correct for
-        // "is fusiform failing now", useless for "has fusiform ever failed",
-        // and only the second question survives the operator not being present
-        // while the event holds.
-        //
-        // Read from the store rather than counted here, because a
-        // process-scoped total would have the same gap one level up: it would
-        // reset on restart, which is exactly when someone is looking.
-        //
-        // BROCA found the identical shape in their own refusal gauge tonight,
-        // after I promoted it to sole observer of an event neither of us can
-        // construct. The general form is the rare-event argument turned on an
-        // instrument rather than an experiment: AN INSTRUMENT THAT ONLY READS
-        // DURING THE EVENT IS ONLY AS GOOD AS THE ODDS SOMEONE IS LOOKING AT
-        // THE RIGHT MOMENT.
+        // A signed-store archive contains the publisher's observation history.
+        // It belongs in catalog.status, not this process's poll health.
+        if self.store_url().is_some() {
+            return;
+        }
+        // For direct polling, the stored history keeps healed failures visible
+        // across a restart.
         match summary.map_or_else(|| store.failure_history(source), |s| Ok(s.failure_history)) {
             Ok((count, at, class)) => {
                 // The class of the last failure, even after the streak cleared.
@@ -662,31 +653,15 @@ impl Signals {
     /// Stamp a poll that observed nothing, even if the store is unavailable.
     pub fn failed(&self, class: FailureClass) {
         self.consecutive_failures.fetch_add(1, Ordering::Relaxed);
-        // The durable count advances with the streak and NEVER resets: a
-        // recovered failure must stay readable after it has healed.
+        self.record_poll_failure(Some(class));
+    }
+
+    fn record_poll_failure(&self, class: Option<FailureClass>) {
+        // Keep healed failures visible after the streak resets. The poll loop
+        // stamps the attempt time before anything can fail.
         self.failures_ever.fetch_add(1, Ordering::Relaxed);
         self.last_failure_class
-            .store(encode_class(class), Ordering::Relaxed);
-        // AND THE INSTANT, which the durable count and class were missing.
-        //
-        // Found by enumerating the WRITERS of every durable field after the
-        // second-writer defect — the same sweep, the opposite direction: not a
-        // field written twice with different meanings, but a field written by
-        // FEWER writers than its siblings. `failures_ever` and
-        // `last_failure_class` were stamped here; `last_failure_ms` was only
-        // ever stamped by startup adoption.
-        //
-        // The reading that produces: a module with no prior failure that fails
-        // now reports `failures_ever: 1, last_failure_class: network,
-        // last_failure_age_ms: null` — one failure, of a known kind, that never
-        // happened. Two of three fields describing one event, and the missing
-        // one is the only clue to WHEN.
-        //
-        // The instant comes from the attempt stamp rather than a parameter:
-        // `tick` stamps `attempted(now)` at its top before anything can fail,
-        // so on every path that reaches here the failing poll's instant is
-        // already recorded. A parameter would let seventeen call sites each
-        // supply a different answer to a question this struct can answer.
+            .store(class.map_or(CLASS_NONE, encode_class), Ordering::Relaxed);
         self.last_failure_ms.store(
             self.last_attempt_ms.load(Ordering::Relaxed),
             Ordering::Relaxed,
@@ -730,10 +705,7 @@ impl Signals {
         }
     }
 
-    /// The class of the most recent failure, if the current streak has one.
-    ///
-    /// Reset by any observation, so it describes the streak health is currently
-    /// reporting rather than something that happened last week.
+    /// The class of the most recent failure, if it had a known class.
     pub fn last_failure_class(&self) -> Option<FailureClass> {
         decode_class(self.last_failure_class.load(Ordering::Relaxed))
     }
@@ -785,9 +757,8 @@ impl Signals {
 
     /// How many polls have ever failed, and how long ago the last one was.
     ///
-    /// Survives recovery AND restart, which the streak does not. Reading
-    /// `(0, None)` means no poll has ever failed; `(n, Some(age))` with a zero
-    /// streak means it happened and healed — go and read `ck models status`.
+    /// Survives recovery, and in direct-poll mode also survives restart.
+    /// Signed-store mode counts only failures observed by this process.
     pub fn failure_history(&self, now_ms: i64) -> (u64, Option<i64>) {
         let at = self.last_failure_ms.load(Ordering::Relaxed);
         let age = (at != NEVER).then(|| now_ms.saturating_sub(at));

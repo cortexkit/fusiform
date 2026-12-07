@@ -189,7 +189,8 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
 /// it started. Catalog-history metrics survive a restart by being adopted from
 /// the store. `store_open` describes the current handle; `store_quick_check`
 /// describes the store's pages at its own `checked_at_ms`, measured anew at
-/// startup rather than adopted from history.
+/// startup rather than adopted from history. For a signed store, the failure
+/// count, age and class refer to local polls rather than the imported history.
 ///
 /// The distinction is not pedantry. Before it, `poll_attempts` read `1` on a
 /// module that had been running all day against a store holding fourteen
@@ -221,14 +222,8 @@ fn metrics(signals: &Signals, now_ms: i64) -> serde_json::Value {
         // nothing yet. The staleness clock is the signal that survives an
         // outage across a restart, and it is a catalog-scoped one.
         "process_consecutive_failures": signals.consecutive_failures(),
-        // The DURABLE half, which the streak above cannot supply: it resets on
-        // the first success, so an operator reading at 09:00 after a failure at
-        // 02:00 that healed by 03:00 sees a zero streak and no other trace.
-        //
-        // Unprefixed because it describes the CATALOG's history and is adopted
-        // from the store at startup, so a restart does not erase it. The live
-        // store holds one failed poll from 2026-08-13 that no health metric
-        // could report until now.
+        // Keep healed failures visible after the streak resets. For signed
+        // stores these describe the local poller, not the archive's publisher.
         "failures_ever": failures_ever,
         "last_failure_age_ms": last_failure_age,
         // Present so a machine reading health can branch on the cause without

@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use fusiform_release::{
-    sha256, ChangeOp, Hash, ProviderFacts, ReceivedCuration, ReleaseEnvelope, Snapshot, Upstream,
-    UpstreamHasher,
+    sha256, ChangeOp, Hash, ProviderFacts, ProviderHashInput, ReceivedCuration, ReleaseEnvelope,
+    Snapshot, Upstream, UpstreamHasher,
 };
 use fusiform_store::StoreRelease;
 use serde::{de, Deserialize, Deserializer, Serialize};
@@ -68,7 +68,7 @@ impl Retained {
                 envelope: self.envelope.clone(),
                 upstream: Partitioned {
                     providers: self.providers.clone(),
-                    touched: Upstream::new(),
+                    ..Partitioned::default()
                 },
                 curation: self.curation.decode()?,
             },
@@ -114,6 +114,9 @@ pub(super) type PackedSnapshot = Snapshot<Value, Partitioned>;
 pub(super) struct Partitioned {
     providers: BTreeMap<String, Blob>,
     touched: Upstream,
+    // Not part of Retained: the next replay checks packed blobs again before
+    // caching their bytes, and the idle catalog need not keep a second copy.
+    hash_inputs: BTreeMap<String, ProviderHashInput>,
 }
 
 impl<'de> Deserialize<'de> for Partitioned {
@@ -148,6 +151,18 @@ impl Partitioned {
         Ok(())
     }
 
+    fn insert_genesis(
+        &mut self,
+        digest: &mut UpstreamHasher,
+        id: String,
+        row: ProviderFacts,
+    ) -> Result<(), String> {
+        let input = ProviderHashInput::new(&id, &row);
+        digest.add_provider_input(&input);
+        self.hash_inputs.insert(id.clone(), input);
+        self.insert(id, row)
+    }
+
     fn finish_release(&mut self) -> Result<(), String> {
         for (id, row) in std::mem::take(&mut self.touched) {
             self.providers.insert(id, Blob::encode(&row)?);
@@ -159,6 +174,7 @@ impl Partitioned {
 impl ReplayUpstream for Partitioned {
     fn apply(&mut self, ops: &[ChangeOp]) -> Result<(), String> {
         for (provider, group) in provider_groups(ops) {
+            self.hash_inputs.remove(provider);
             let existing = self
                 .providers
                 .remove(provider)
@@ -171,20 +187,24 @@ impl ReplayUpstream for Partitioned {
         Ok(())
     }
 
-    fn hash(&self) -> Result<Hash, String> {
-        let mut digest = UpstreamHasher::default();
-        let mut touched = self.touched.iter().peekable();
-        // Touched providers have been removed from the encoded map, so merge
-        // the disjoint streams in key order without building a third map.
+    fn hash(&mut self) -> Result<Hash, String> {
+        // A replay from packed state has no cached inputs yet. Check each
+        // packed blob on first use; subsequent releases only refill omissions.
         for (id, blob) in &self.providers {
-            while let Some((id, row)) = touched.next_if(|(changed, _)| *changed < id) {
-                digest.add_provider(id, row);
+            if !self.hash_inputs.contains_key(id) {
+                let row = blob.decode::<ProviderFacts>()?;
+                self.hash_inputs
+                    .insert(id.clone(), ProviderHashInput::new(id, &row));
             }
-            let row = blob.decode::<ProviderFacts>()?;
-            digest.add_provider(id, &row);
         }
-        for (id, row) in touched {
-            digest.add_provider(id, row);
+        for (id, row) in &self.touched {
+            self.hash_inputs
+                .entry(id.clone())
+                .or_insert_with(|| ProviderHashInput::new(id, row));
+        }
+        let mut digest = UpstreamHasher::default();
+        for input in self.hash_inputs.values() {
+            digest.add_provider_input(input);
         }
         Ok(digest.finish())
     }
@@ -211,11 +231,11 @@ pub(super) struct Current {
 
 impl Current {
     pub(super) fn from_snapshot(
-        snapshot: PackedSnapshot,
+        mut snapshot: PackedSnapshot,
         keys: &ReleaseKeys,
         rules: ReaderRules,
     ) -> Result<Self, String> {
-        verify_snapshot(&snapshot, keys)?;
+        verify_snapshot(&mut snapshot, keys)?;
         Ok(Self {
             verified: Verified {
                 envelope: snapshot.envelope,
@@ -237,7 +257,7 @@ impl Current {
                 keys,
                 rules,
                 Partitioned::default(),
-                Partitioned::insert,
+                Partitioned::insert_genesis,
             )?,
             curation_blob: None,
         })

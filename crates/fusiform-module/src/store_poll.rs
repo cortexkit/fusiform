@@ -444,14 +444,14 @@ impl StorePoller {
         rebuild_from: Option<u64>,
     ) -> Result<(Replay, Option<BufReader<File>>), String> {
         let path = format!("v1/snapshots/{snapshot_number}");
-        let snapshot = self.snapshot(snapshot_number).await?;
+        let mut snapshot = self.snapshot(snapshot_number).await?;
         let keys = Arc::clone(&self.keys);
         let snapshot_path = path.clone();
         // Keep only the signed envelope and file list before replaying history.
         let (envelope, history) = self
             .worker
             .run(&path, move || {
-                state::verify_snapshot(&snapshot, &keys)?;
+                state::verify_snapshot(&mut snapshot, &keys)?;
                 let attestation = snapshot
                     .history_attestation
                     .ok_or_else(|| format!("{snapshot_path}: missing history_attestation"))?;
