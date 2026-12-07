@@ -327,6 +327,41 @@ fn every_served_model_provider_is_in_the_vector() {
     );
 }
 
+/// Provider ids the credential vault's rows name, copied from the vault's
+/// repository (see `test-vectors/vault-provider-ids-v1/README.md`).
+const VAULT_IDS: &str =
+    include_str!("../../../../test-vectors/vault-provider-ids-v1/fusiform-provider-ids.txt");
+
+/// A seed refresh drops any provider models.dev stops listing. The vault pins
+/// this vector by commit, and its tests fail when it moves to a newer vector
+/// that lacks an id one of its rows still names. The
+/// check runs on the freshly rendered vector, so it also fails during a
+/// regeneration, before the shrunken file is written.
+#[test]
+fn every_provider_the_vault_names_stays_in_the_vector() {
+    let rendered: serde_json::Value = serde_json::from_str(&render()).unwrap();
+    let providers: BTreeSet<_> = rendered["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    let named: Vec<_> = VAULT_IDS
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    assert!(named.len() > 100, "the vault id list looks truncated");
+    let missing: Vec<_> = named
+        .into_iter()
+        .filter(|id| !providers.contains(id))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "the vault names providers this vector no longer has: {missing:?}. Add each as a hand-kept row in data/curated-providers.json from a first-party page, or ask the vault's owner to retire its row and refresh the id list."
+    );
+}
+
 #[test]
 fn hand_kept_ids_are_absent_from_the_upstream_seed() {
     assert_no_upstream_ids(&seed(), &hand_kept());
