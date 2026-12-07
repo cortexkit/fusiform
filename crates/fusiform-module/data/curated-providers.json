@@ -141,6 +141,14 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "voyage",
+      "name": "Voyage AI",
+      "doc": "https://docs.voyageai.com/docs/introduction",
+      "source_ref": "https://docs.voyageai.com/docs/introduction",
+      "established_at_ms": 1796601600000,
+      "review_by_ms": 1801785600000
+    },
+    {
       "id": "yolo-auto",
       "name": "Yolo-Auto",
       "doc": "https://yolo-auto.com/docs",
