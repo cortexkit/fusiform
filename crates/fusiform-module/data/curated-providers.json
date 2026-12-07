@@ -132,6 +132,14 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "tempr",
+      "name": "Tempr Gateway",
+      "doc": "https://temprhq.io/docs/gateway-reference.html",
+      "source_ref": "https://temprhq.io/docs/gateway-reference.html",
+      "established_at_ms": 1796601600000,
+      "review_by_ms": 1801785600000
+    },
+    {
       "id": "tinyfish",
       "name": "TinyFish",
       "doc": "https://docs.tinyfish.ai/",
