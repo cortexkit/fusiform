@@ -1695,9 +1695,12 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
     let dir = tempfile::tempdir().unwrap();
     let warm_store = poll_store(&descriptor(&dir, "warm.db"));
     let full_store = poll_store(&descriptor(&dir, "full.db"));
+    let catchup_store = poll_store(&descriptor(&dir, "catchup.db"));
     let mut warm = poller();
+    let mut catchup = poller();
     assert_eq!(warm.poll(&warm_store).await.unwrap(), 2);
     assert_eq!(poller().poll(&full_store).await.unwrap(), 2);
+    assert_eq!(catchup.poll(&catchup_store).await.unwrap(), 2);
 
     let plan = |provider: &str, at: i64| {
         json!({"cells": [{
@@ -1859,6 +1862,17 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
         );
         assert_eq!(warm_state.upstream, full_state.upstream);
         assert_eq!(warm_state.upstream, snapshot.state.upstream);
+        // A two-release catch-up uses the cache. First start from retained
+        // state, then restart from the older snapshot and replay to the cursor.
+        if number == 4 || number == 6 {
+            if number == 6 {
+                catchup = poller();
+            }
+            assert_eq!(catchup.poll(&catchup_store).await.unwrap(), number);
+            let caught_up = decode(&catchup);
+            assert_eq!(caught_up.envelope, uncached.envelope);
+            assert_eq!(caught_up.upstream, uncached.upstream);
+        }
         assert_eq!(
             serde_json::to_vec(&warm_state.curation).unwrap(),
             serde_json::to_vec(&full_state.curation).unwrap()
@@ -1902,7 +1916,7 @@ fn store_poll_cached_hash_matches_the_uncached_archive_chain() {
     let rules = ReaderRules::default();
     let first: SignedRelease = serde_json::from_slice(FIRST).unwrap();
     let mut uncached = Verified::first(first.clone(), &keys, rules).unwrap();
-    let mut cached = Current::first(first, &keys, rules).unwrap();
+    let mut cached = Current::first(first, &keys, rules, true).unwrap();
 
     let compare = |cached: &Current, uncached: &Verified| {
         // A successful verification means the cached calculation matched the

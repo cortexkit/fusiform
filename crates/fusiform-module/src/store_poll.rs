@@ -85,6 +85,7 @@ type Progress = Arc<dyn Fn() + Send + Sync>;
 struct Replay {
     cursor: Option<StoreRelease>,
     rebuild_from: Option<u64>,
+    cache_from: Option<u64>,
     current: Current,
     last_observation: i64,
     arrivals: BufWriter<File>,
@@ -99,13 +100,19 @@ impl Replay {
         current: Current,
         last_observation: i64,
         rules: ReaderRules,
+        head_release: u64,
         rebuild_from: Option<u64>,
     ) -> Result<Self, ReplayError> {
         Self::check_cursor(cursor.as_ref(), current.envelope())
             .map_err(ReplayError::Verification)?;
+        // Snapshot replay may have to verify already applied releases before
+        // reaching the cursor. Only a batch of new releases uses the cache.
+        let applied = cursor.as_ref().map_or(0, |cursor| cursor.release);
+        let cache_from = (head_release.saturating_sub(applied) > 1).then(|| applied + 1);
         let mut replay = Self {
             cursor,
             rebuild_from,
+            cache_from,
             current,
             last_observation,
             rules,
@@ -146,6 +153,9 @@ impl Replay {
     }
 
     fn advance(&mut self, release: SignedRelease, keys: &ReleaseKeys) -> Result<(), ReplayError> {
+        if self.cache_from == Some(release.envelope.release) {
+            self.current.enable_hash_cache();
+        }
         let previous_observed_at_ms = self.current.envelope().upstream_observed_at_ms;
         let before = self
             .current
@@ -437,12 +447,14 @@ impl StorePoller {
 
     async fn history(
         &self,
-        snapshot_number: u64,
+        head: &HeadBody,
         store: &Arc<CatalogStore>,
         cursor: Option<StoreRelease>,
         progress: &Progress,
         rebuild_from: Option<u64>,
     ) -> Result<(Replay, Option<BufReader<File>>), String> {
+        let snapshot_number = head.latest_snapshot;
+        let head_release = head.release.get();
         let path = format!("v1/snapshots/{snapshot_number}");
         let mut snapshot = self.snapshot(snapshot_number).await?;
         let keys = Arc::clone(&self.keys);
@@ -470,10 +482,11 @@ impl StorePoller {
         let keys = Arc::clone(&self.keys);
         let stamp = Arc::clone(progress);
         let rules = self.rules;
+        let cache_genesis = cursor.is_none() && head_release > 1;
         let first = self
             .worker
             .run("verify release 1", move || {
-                let first = Current::first(first, &keys, rules)?;
+                let first = Current::first(first, &keys, rules, cache_genesis)?;
                 stamp();
                 Ok::<_, String>(first)
             })
@@ -496,7 +509,14 @@ impl StorePoller {
                     )?,
                     None => observation_watermark(&store)?,
                 };
-                let replay = Replay::new(cursor, first, last_observation, rules, rebuild_from)?;
+                let replay = Replay::new(
+                    cursor,
+                    first,
+                    last_observation,
+                    rules,
+                    head_release,
+                    rebuild_from,
+                )?;
                 Ok::<_, String>((replay, tables))
             })
             .await?;
@@ -613,6 +633,7 @@ impl StorePoller {
         }
         let progress: Progress = Arc::new(progress);
         let rules = self.rules;
+        let head_release = head.release.get();
         let warm = if let Some((retained, cursor)) = self
             .verified
             .as_ref()
@@ -627,7 +648,14 @@ impl StorePoller {
                 .run("start retained store replay", move || {
                     let last_observation = observation_watermark(&store)?;
                     let current = retained.start_replay().map_err(ReplayError::Verification)?;
-                    Replay::new(Some(cursor), current, last_observation, rules, None)
+                    Replay::new(
+                        Some(cursor),
+                        current,
+                        last_observation,
+                        rules,
+                        head_release,
+                        None,
+                    )
                 })
                 .await;
             let warm = match replay {
@@ -668,8 +696,14 @@ impl StorePoller {
                         .run("start snapshot replay", move || {
                             let current = Current::from_snapshot(snapshot, &keys, rules)?;
                             let last_observation = observation_watermark(&store)?;
-                            let replay =
-                                Replay::new(Some(cursor), current, last_observation, rules, None)?;
+                            let replay = Replay::new(
+                                Some(cursor),
+                                current,
+                                last_observation,
+                                rules,
+                                head_release,
+                                None,
+                            )?;
                             stamp();
                             Ok::<_, String>(replay)
                         })
@@ -679,7 +713,7 @@ impl StorePoller {
                     // Reproduce the signed archive to recover release history
                     // before the snapshot, including the first skip on upgrade.
                     self.history(
-                        head.latest_snapshot,
+                        &head,
                         store,
                         cursor,
                         &progress,

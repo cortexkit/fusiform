@@ -114,9 +114,9 @@ pub(super) type PackedSnapshot = Snapshot<Value, Partitioned>;
 pub(super) struct Partitioned {
     providers: BTreeMap<String, Blob>,
     touched: Upstream,
-    // Not part of Retained: the next replay checks packed blobs again before
-    // caching their bytes, and the idle catalog need not keep a second copy.
-    hash_inputs: BTreeMap<String, ProviderHashInput>,
+    // Only multi-release replays keep canonical bytes between state checks.
+    // A single update hashes one provider at a time to bound peak allocations.
+    hash_inputs: Option<BTreeMap<String, ProviderHashInput>>,
 }
 
 impl<'de> Deserialize<'de> for Partitioned {
@@ -157,9 +157,13 @@ impl Partitioned {
         id: String,
         row: ProviderFacts,
     ) -> Result<(), String> {
-        let input = ProviderHashInput::new(&id, &row);
-        digest.add_provider_input(&input);
-        self.hash_inputs.insert(id.clone(), input);
+        if let Some(inputs) = &mut self.hash_inputs {
+            let input = ProviderHashInput::new(&id, &row);
+            digest.add_provider_input(&input);
+            inputs.insert(id.clone(), input);
+        } else {
+            digest.add_provider(&id, &row);
+        }
         self.insert(id, row)
     }
 
@@ -169,12 +173,32 @@ impl Partitioned {
         }
         Ok(())
     }
+
+    fn hash_streaming(&self) -> Result<Hash, String> {
+        let mut digest = UpstreamHasher::default();
+        let mut touched = self.touched.iter().peekable();
+        // Changed providers have been removed from the packed map, so both
+        // maps can be merged in key order without building a third map.
+        for (id, blob) in &self.providers {
+            while let Some((id, row)) = touched.next_if(|(changed, _)| *changed < id) {
+                digest.add_provider(id, row);
+            }
+            let row = blob.decode::<ProviderFacts>()?;
+            digest.add_provider(id, &row);
+        }
+        for (id, row) in touched {
+            digest.add_provider(id, row);
+        }
+        Ok(digest.finish())
+    }
 }
 
 impl ReplayUpstream for Partitioned {
     fn apply(&mut self, ops: &[ChangeOp]) -> Result<(), String> {
         for (provider, group) in provider_groups(ops) {
-            self.hash_inputs.remove(provider);
+            if let Some(inputs) = &mut self.hash_inputs {
+                inputs.remove(provider);
+            }
             let existing = self
                 .providers
                 .remove(provider)
@@ -188,22 +212,24 @@ impl ReplayUpstream for Partitioned {
     }
 
     fn hash(&mut self) -> Result<Hash, String> {
+        let Some(inputs) = &mut self.hash_inputs else {
+            return self.hash_streaming();
+        };
         // A replay from packed state has no cached inputs yet. Check each
         // packed blob on first use; subsequent releases only refill omissions.
         for (id, blob) in &self.providers {
-            if !self.hash_inputs.contains_key(id) {
+            if !inputs.contains_key(id) {
                 let row = blob.decode::<ProviderFacts>()?;
-                self.hash_inputs
-                    .insert(id.clone(), ProviderHashInput::new(id, &row));
+                inputs.insert(id.clone(), ProviderHashInput::new(id, &row));
             }
         }
         for (id, row) in &self.touched {
-            self.hash_inputs
+            inputs
                 .entry(id.clone())
                 .or_insert_with(|| ProviderHashInput::new(id, row));
         }
         let mut digest = UpstreamHasher::default();
-        for input in self.hash_inputs.values() {
+        for input in inputs.values() {
             digest.add_provider_input(input);
         }
         Ok(digest.finish())
@@ -250,17 +276,28 @@ impl Current {
         release: SignedRelease,
         keys: &ReleaseKeys,
         rules: ReaderRules,
+        cache_hash_inputs: bool,
     ) -> Result<Self, String> {
         Ok(Self {
             verified: Verified::first_with(
                 release,
                 keys,
                 rules,
-                Partitioned::default(),
+                Partitioned {
+                    hash_inputs: cache_hash_inputs.then(BTreeMap::new),
+                    ..Partitioned::default()
+                },
                 Partitioned::insert_genesis,
             )?,
             curation_blob: None,
         })
+    }
+
+    pub(super) fn enable_hash_cache(&mut self) {
+        self.verified
+            .upstream
+            .hash_inputs
+            .get_or_insert_with(BTreeMap::new);
     }
 
     pub(super) fn arrival_state(&self) -> ArrivalState<'_> {
