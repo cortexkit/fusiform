@@ -335,7 +335,8 @@ fn cache_lifetime_boot_diff_keeps_the_first_provenance_for_the_same_claim() {
         .iter()
         .position(|row| row.model_id == "gpt-6.2-sol")
         .unwrap();
-    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 2);
+    // Two new GPT rules and tombstones for the two withdrawn Sonnet rows.
+    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 4);
     let (provider, model) = (
         rows[index].provider_id.clone(),
         rows[index].model_id.clone(),
@@ -372,9 +373,10 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     use fusiform_module::cache_lifetimes::{rules, stored_rules};
     let (store, dir) = fixture(None, false);
     let original = stored_rules(rules());
-    // Schema v12 backfilled 34 per-model rules before GPT-6.2 was added.
-    // Add one model at a time. Neither addition should restate a backfilled
-    // claim, even though the stored model_ids list is stale for those claims.
+    // Schema v12 backfilled 34 rules before GPT-6.2 was added. The first boot
+    // adds one GPT rule and withdraws two Sonnet rules no longer in the seed.
+    // The second boot only adds the other GPT rule; neither boot restates a
+    // backfilled claim just because its stored model_ids list is stale.
     let history = || {
         fusiform_module::route::serve_history(
             &store,
@@ -394,7 +396,13 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
             .unwrap()
             .retain(|model| model != "gpt-6.2-sol");
     }
-    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 1);
+    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 3);
+    for model in ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"] {
+        let eras = store.model_cache_lifetime_eras("anthropic", model).unwrap();
+        assert_eq!(eras.len(), 2, "{model}");
+        assert!(eras[0].rule.is_some(), "{model}");
+        assert!(eras[1].rule.is_none(), "{model}");
+    }
     assert_eq!(
         store.append_cache_lifetimes(&original, DATED_READ).unwrap(),
         1
@@ -522,7 +530,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM cache_lifetime_era", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(count, 39);
+    assert_eq!(count, 41);
     // With no newer claim, the latest stored withdrawal applies to current reads too.
     let current = get(
         &store,
