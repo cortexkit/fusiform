@@ -1,9 +1,9 @@
 {
-  "fetched_at": "2026-11-25T17:50:37Z",
-  "fetched_at_ms": 1795629037000,
-  "model_count": 10913,
+  "fetched_at": "2026-12-09T19:48:27Z",
+  "fetched_at_ms": 1796845707051,
+  "model_count": 11132,
   "note": "Bootstrap snapshot for a fresh install with no network. fetched_at_ms is load-bearing: it is the instant of the recorded `seeded` observation and the left edge of the first real fetch's observation window. Refresh via scripts/refresh-seed.sh.",
-  "provider_count": 330,
-  "sha256": "06d8b2678f695d1e068d8cda528157573dd75afde32bbfafcfcaa9db1576857f",
+  "provider_count": 333,
+  "sha256": "ad07ed0128416428bf8c1030b14a835534f57657954faaec81e81e44074a3f4a",
   "source_url": "https://models.dev/experimental/v2.0/api.json"
 }
