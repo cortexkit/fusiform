@@ -972,7 +972,7 @@ fn anthropic_store_with_capability(
                 "claude-sonnet-5-5",
                 "claude-sonnet-5",
                 "claude-opus-4-7",
-                "claude-sonnet-4-5",
+                "claude-haiku-4-5",
             ],
         ),
         // Only so the Antigravity alias of Opus 5.5 has its provider.
@@ -1285,7 +1285,7 @@ fn a_current_read_serves_the_documented_mid_conversation_system() {
 fn mid_conversation_system_is_not_projected_onto_other_routes() {
     let (store, _dir) = anthropic_store_with_capability("mid_conversation_system", None);
     for (provider, model_id) in [
-        ("anthropic", "claude-sonnet-4-5"),
+        ("anthropic", "claude-haiku-4-5"),
         ("opencode-go", "claude-haiku-5-5"),
         ("amazon-bedrock", "anthropic.claude-fable-5"),
         ("google-vertex-anthropic", "claude-sonnet-5@default"),
@@ -1348,28 +1348,47 @@ fn mid_conversation_system_before_first_era_and_upstream_wins() {
 const STATUS: &str = "model.status";
 const DAYBREAK_BLUE: &str = "openai/gpt-daybreak-blue-latest";
 const DAYBREAK_RED: &str = "openai/gpt-daybreak-red-latest";
-// A seed row with no status and no override, so the addition is shown to
-// reach only the rows it names.
 const DAYBREAK_CONTROL: &str = "openai/gpt-5.6-sol";
 
-/// A store holding the two Daybreak aliases plus a control row, as the seed
-/// publishes them. Ingest stores `model.status` on every row, as `null` when
-/// models.dev publishes none. `planted` replaces Daybreak Blue's stored status
-/// with one models.dev would have published.
-fn daybreak_store(planted: Option<Value>) -> (CatalogStore, tempfile::TempDir) {
+fn daybreak_store(historical_blue: Option<Value>) -> (CatalogStore, tempfile::TempDir) {
     let aliases = ["gpt-daybreak-blue-latest", "gpt-daybreak-red-latest"];
     let mut upstream = seed_subset(&[("openai", &[aliases[0], aliases[1], "gpt-5.6-sol"])]);
-    for id in aliases {
-        edit_seed_model(&mut upstream, "openai", id, |model| {
-            assert_eq!(
-                model.get("status").map_or("null", |value| value.get()),
-                "null",
-                "models.dev now publishes a status for {id}; review the deprecation rows"
-            );
-            if let (Some(value), "gpt-daybreak-blue-latest") = (&planted, id) {
-                model.insert("status".into(), to_raw_value(value).unwrap());
+    if let Some(value) = historical_blue {
+        edit_seed_model(&mut upstream, "openai", aliases[0], |model| {
+            if value.is_null() {
+                model.remove("status");
+            } else {
+                model.insert("status".into(), to_raw_value(&value).unwrap());
             }
         });
+        edit_seed_model(&mut upstream, "openai", aliases[1], |model| {
+            model.remove("status");
+        });
+        let (store, dir) = store_document(&serde_json::to_vec(&upstream).unwrap());
+        // Keep exercising status replacement against the old claim even though
+        // it no longer ships: the catalog must honor what the store recorded.
+        let rows = aliases
+            .into_iter()
+            .map(|alias| {
+                let row = fusiform_module::fact_overrides::FactOverride {
+                    provider_id: "openai".into(),
+                    model_id: alias.into(),
+                    fact_key: STATUS.into(),
+                    value: json!("deprecated"),
+                    replaces: Value::Null,
+                    reason: "OpenAI marked the alias deprecated before models.dev did.".into(),
+                    source_ref: format!("https://platform.openai.com/docs/models/{alias}"),
+                    quote: "This alias is deprecated, please use the latest cyber model available to you.".into(),
+                    notes: None,
+                    established_by: "fusiform".into(),
+                    established_at_ms: 2_000,
+                    review_by_ms: 2_000 + 60 * 86_400_000,
+                };
+                (("openai".into(), alias.into(), STATUS.into()), row)
+            })
+            .collect();
+        fusiform_module::fact_overrides::apply_to_store(&store, &rows, 2_000).unwrap();
+        return (store, dir);
     }
     store_document(&serde_json::to_vec(&upstream).unwrap())
 }
@@ -1387,8 +1406,6 @@ fn a_current_read_marks_the_vendor_deprecated_daybreak_aliases() {
         ),
         ("provider", get(&store, json!({"provider_id":"openai"}))),
         ("paged", paged(&store, json!({}))),
-        // The store holds no status for these rows, so a read filtered to the
-        // key must still reach them.
         ("filtered", get(&store, json!({"fact_prefixes":[STATUS]}))),
     ] {
         assert_eq!(
@@ -1396,24 +1413,18 @@ fn a_current_read_marks_the_vendor_deprecated_daybreak_aliases() {
             json!("deprecated"),
             "{label}"
         );
-        let rows = disclosed_fact(&response, DAYBREAK_BLUE, STATUS);
-        assert_eq!(rows.len(), 1, "{label}: {:?}", response.fact_overrides);
-        assert_eq!(rows[0].fact_key, STATUS, "{label}");
-        assert_eq!(
-            rows[0].replaces,
-            Value::Null,
-            "{label}: it replaces the stored null"
-        );
         assert!(
-            rows[0]
-                .source_ref
-                .contains("https://platform.openai.com/docs/models/gpt-daybreak-blue-latest"),
+            disclosed_fact(&response, DAYBREAK_BLUE, STATUS).is_empty(),
             "{label}"
         );
         if label != "named" {
             assert_eq!(
                 response.models[DAYBREAK_RED][STATUS],
                 json!("deprecated"),
+                "{label}"
+            );
+            assert!(
+                disclosed_fact(&response, DAYBREAK_RED, STATUS).is_empty(),
                 "{label}"
             );
         }
@@ -1426,13 +1437,19 @@ fn a_current_read_marks_the_vendor_deprecated_daybreak_aliases() {
 
 #[test]
 fn an_at_ms_read_serves_the_recorded_null_status() {
-    let (store, _dir) = daybreak_store(None);
+    let (store, _dir) = daybreak_store(Some(Value::Null));
     let response = get(
         &store,
         json!({"provider_id":"openai","model_id":"gpt-daybreak-blue-latest","at_ms":1_000}),
     );
     assert_eq!(response.models[DAYBREAK_BLUE][STATUS], Value::Null);
     assert!(response.fact_overrides.is_empty());
+    let current = get(
+        &store,
+        json!({"provider_id":"openai","model_id":"gpt-daybreak-blue-latest"}),
+    );
+    assert_eq!(current.models[DAYBREAK_BLUE][STATUS], json!("deprecated"));
+    assert_eq!(disclosed_fact(&current, DAYBREAK_BLUE, STATUS).len(), 1);
 }
 
 #[test]
@@ -1446,8 +1463,9 @@ fn a_status_models_dev_publishes_wins_over_the_deprecation_row() {
             disclosed_fact(&response, DAYBREAK_BLUE, STATUS).is_empty(),
             "{published}"
         );
-        // Red still has no published status, so it keeps its addition.
+        // Red still has no published status, so the planted claim replaces null.
         assert_eq!(response.models[DAYBREAK_RED][STATUS], json!("deprecated"));
+        assert_eq!(disclosed_fact(&response, DAYBREAK_RED, STATUS).len(), 1);
     }
 }
 

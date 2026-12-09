@@ -270,7 +270,7 @@ fn a_disagreeing_first_fetch_gets_an_observed_boundary() {
     )
     .unwrap();
     let target = doc
-        .pointer_mut("/anthropic/models/claude-sonnet-4-5/cost/text/input/price")
+        .pointer_mut("/anthropic/models/claude-sonnet-4-6/cost/text/input/price")
         .expect("the snapshot must carry this model");
     *target = serde_json::json!(2.5);
 
@@ -320,7 +320,7 @@ fn a_disagreeing_first_fetch_gets_an_observed_boundary() {
         .fact_history(
             SourceId::ModelsDev,
             "anthropic",
-            "claude-sonnet-4-5",
+            "claude-sonnet-4-6",
             &FactKey::rate(TokenClass::Input),
         )
         .unwrap();

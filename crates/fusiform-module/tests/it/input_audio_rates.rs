@@ -335,7 +335,7 @@ fn an_evidenced_provider_serves_input_audio_on_a_rate_read() {
     let (store, _dir) = store();
     for (model, units) in [
         ("gemini-3.8-flash", 750_000_000u64),
-        ("gemini-4-argon", 2_000_000_000),
+        ("gemini-4-argon", 4_000_000_000),
     ] {
         let facts = rates(&store, "google", model, None);
         let audio = &facts["rate.input_audio"];
@@ -543,24 +543,24 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     assert_eq!(
         modes,
         BTreeMap::from([
-            ("rate.cached_input_audio.mode.flex", 10),
+            ("rate.cached_input_audio.mode.flex", 11),
             ("rate.cached_input_audio.mode.priority", 13),
-            ("rate.input_audio.mode.flex", 13),
-            ("rate.input_audio.mode.priority", 13),
+            ("rate.input_audio.mode.flex", 14),
+            ("rate.input_audio.mode.priority", 14),
             ("rate.output_audio.mode.flex", 2),
             ("rate.output_audio.mode.priority", 2),
         ])
     );
     assert_eq!(plan.new_models, 0);
     assert_eq!(plan.disappeared_models, 0);
-    // The saved v2 seed has 49 evidenced base rates and 53 named-mode rates.
-    assert_eq!(plan.eras.len(), 102, "{:?}", written.keys());
+    // The embedded seed has 53 evidenced base rates and 56 named-mode rates.
+    assert_eq!(plan.eras.len(), 109, "{:?}", written.keys());
     assert_eq!(
         written
             .keys()
             .filter(|(_, _, key)| key == "rate.input_audio")
             .count(),
-        26
+        28
     );
     for model in [
         "gemini-4-hydrogen",
@@ -575,7 +575,7 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
             .keys()
             .filter(|(_, _, key)| key == "rate.output_audio")
             .count(),
-        8
+        10
     );
     for key in ["rate.input_audio", "rate.output_audio"] {
         assert!(written.contains_key(&(

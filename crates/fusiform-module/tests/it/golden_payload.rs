@@ -1034,7 +1034,7 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
         ("google", "gemini-omni-1.2-flash"),
         ("google", "gemini-3.8-flash-tts"),
         ("elevenlabs", "eleven_flash_v2_5"),
-        ("opencode-go", "hy4-flash-free"),
+        ("opencode-go", "hy4-flash"),
         ("openai", "gpt-transcribe"),
         ("openai", "gpt-live-transcribe"),
         ("google", "gemini-3.5-transcribe-live"),
@@ -1122,7 +1122,7 @@ fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
         ),
         (
             "catalog.get — per-model Go Hy4 Flash v2 wire facts",
-            serde_json::json!({"provider_id":"opencode-go","model_id":"hy4-flash-free","fact_prefixes":["wire."]}),
+            serde_json::json!({"provider_id":"opencode-go","model_id":"hy4-flash","fact_prefixes":["wire."]}),
         ),
         (
             "catalog.get — alias tier wire ids",
@@ -3788,7 +3788,7 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
             .is_none()
     );
     let hy4 = &golden["catalog.get — per-model Go Hy4 Flash v2 wire facts"]["response"]["models"]
-        ["opencode-go/hy4-flash-free"];
+        ["opencode-go/hy4-flash"];
     assert_eq!(hy4["wire.family"], "openai.chat_completions");
     assert_eq!(
         hy4["wire.api"]["value"],

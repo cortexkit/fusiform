@@ -31,10 +31,6 @@
       "models": {
         "anthropic/claude-sonnet-4-5": {
           "capability.attachment": true,
-          "capability.cache_lifetimes": [
-            "5m",
-            "1h"
-          ],
           "capability.document_formats": [
             "application/pdf",
             "text/plain"
@@ -94,26 +90,6 @@
             "units": 300000000
           },
           "rate.cache_write": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 3750000000
-          },
-          "rate.cache_write.ttl.1h": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 6000000000
-          },
-          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "state": "priced",
@@ -881,7 +857,7 @@
           "model.open_weights": false,
           "model.status": null,
           "model.type": "chat",
-          "provider.name": "xAI",
+          "provider.name": "SpaceXSI",
           "quality.elo": 660,
           "quality.eq": 1347,
           "rate.cache_read": {
@@ -2830,36 +2806,6 @@
             },
             "units": 900000000
           },
-          "rate.output": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 9000000000
-          },
-          "rate.output.mode.flex": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 4500000000
-          },
-          "rate.output.mode.priority": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 16200000000
-          },
           "rate.output_audio": {
             "currency": "USD",
             "exponent": 9,
@@ -3878,7 +3824,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 100000000
+            "units": 200000000
           },
           "rate.cache_read.mode.flex": {
             "currency": "USD",
@@ -3894,7 +3840,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 50000000
+            "units": 100000000
           },
           "rate.cache_read.mode.priority": {
             "currency": "USD",
@@ -3910,7 +3856,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 180000000
+            "units": 360000000
           },
           "rate.cached_input_audio": {
             "currency": "USD",
@@ -3926,7 +3872,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 100000000
+            "units": 200000000
           },
           "rate.cached_input_audio.mode.flex": {
             "currency": "USD",
@@ -3942,7 +3888,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 50000000
+            "units": 100000000
           },
           "rate.cached_input_audio.mode.priority": {
             "currency": "USD",
@@ -3958,7 +3904,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 180000000
+            "units": 360000000
           },
           "rate.input": {
             "currency": "USD",
@@ -3974,7 +3920,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 2000000000
+            "units": 4000000000
           },
           "rate.input.mode.flex": {
             "currency": "USD",
@@ -3990,7 +3936,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 1000000000
+            "units": 2000000000
           },
           "rate.input.mode.priority": {
             "currency": "USD",
@@ -4006,7 +3952,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 3600000000
+            "units": 7200000000
           },
           "rate.input_audio": {
             "currency": "USD",
@@ -4022,7 +3968,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 2000000000
+            "units": 4000000000
           },
           "rate.input_audio.mode.flex": {
             "currency": "USD",
@@ -4038,7 +3984,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 1000000000
+            "units": 2000000000
           },
           "rate.input_audio.mode.priority": {
             "currency": "USD",
@@ -4054,7 +4000,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 3600000000
+            "units": 7200000000
           },
           "rate.output": {
             "currency": "USD",
@@ -4070,7 +4016,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 10000000000
+            "units": 20000000000
           },
           "rate.output.mode.flex": {
             "currency": "USD",
@@ -4086,7 +4032,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 5000000000
+            "units": 10000000000
           },
           "rate.output.mode.priority": {
             "currency": "USD",
@@ -4102,7 +4048,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 18000000000
+            "units": 36000000000
           },
           "rate.reasoning": {
             "key": "rate.output",
@@ -5011,7 +4957,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 100000000
+            "units": 200000000
           },
           "rate.cache_read.mode.flex": {
             "currency": "USD",
@@ -5027,7 +4973,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 50000000
+            "units": 100000000
           },
           "rate.cache_read.mode.priority": {
             "currency": "USD",
@@ -5043,7 +4989,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 180000000
+            "units": 360000000
           },
           "rate.cached_input_audio": {
             "currency": "USD",
@@ -5059,7 +5005,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 100000000
+            "units": 200000000
           },
           "rate.cached_input_audio.mode.flex": {
             "currency": "USD",
@@ -5075,7 +5021,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 50000000
+            "units": 100000000
           },
           "rate.cached_input_audio.mode.priority": {
             "currency": "USD",
@@ -5091,7 +5037,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 180000000
+            "units": 360000000
           },
           "rate.input": {
             "currency": "USD",
@@ -5107,7 +5053,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 2000000000
+            "units": 4000000000
           },
           "rate.input.mode.flex": {
             "currency": "USD",
@@ -5123,7 +5069,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 1000000000
+            "units": 2000000000
           },
           "rate.input.mode.priority": {
             "currency": "USD",
@@ -5139,7 +5085,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 3600000000
+            "units": 7200000000
           },
           "rate.input_audio": {
             "currency": "USD",
@@ -5155,7 +5101,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 2000000000
+            "units": 4000000000
           },
           "rate.input_audio.mode.flex": {
             "currency": "USD",
@@ -5171,7 +5117,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 1000000000
+            "units": 2000000000
           },
           "rate.input_audio.mode.priority": {
             "currency": "USD",
@@ -5187,7 +5133,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 3600000000
+            "units": 7200000000
           },
           "rate.output": {
             "currency": "USD",
@@ -5203,7 +5149,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 10000000000
+            "units": 20000000000
           },
           "rate.output.mode.flex": {
             "currency": "USD",
@@ -5219,7 +5165,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 5000000000
+            "units": 10000000000
           },
           "rate.output.mode.priority": {
             "currency": "USD",
@@ -5235,7 +5181,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 18000000000
+            "units": 36000000000
           },
           "rate.reasoning": {
             "key": "rate.output",
@@ -8128,10 +8074,6 @@
       "models": {
         "anthropic/claude-sonnet-4-5": {
           "capability.attachment": true,
-          "capability.cache_lifetimes": [
-            "5m",
-            "1h"
-          ],
           "capability.document_formats": [
             "application/pdf",
             "text/plain"
@@ -8191,26 +8133,6 @@
             "units": 300000000
           },
           "rate.cache_write": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 3750000000
-          },
-          "rate.cache_write.ttl.1h": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 6000000000
-          },
-          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "state": "priced",
@@ -8698,7 +8620,7 @@
         "fact_prefixes": [
           "wire."
         ],
-        "model_id": "hy4-flash-free",
+        "model_id": "hy4-flash",
         "provider_id": "opencode-go"
       },
       "name": "catalog.get"
@@ -8706,7 +8628,7 @@
     "response": {
       "catalog_version": 0,
       "models": {
-        "opencode-go/hy4-flash-free": {
+        "opencode-go/hy4-flash": {
           "wire.api": {
             "from": "model",
             "value": "https://opencode.ai/inference/go/openai/v1"
@@ -10514,7 +10436,7 @@
           "existence": "present",
           "limit.context": 1048576,
           "limit.output": 1048576,
-          "model.canonical_id": "moonshotai/kimi-k3.1-pro",
+          "model.canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
           "model.family": "kimi-pro",
           "model.lineage": "kimi",
           "model.mode_of": {
@@ -10526,8 +10448,6 @@
           "model.status": null,
           "model.type": "chat",
           "provider.name": "Kimi For Coding (kimi.ai)",
-          "quality.elo": 1813,
-          "quality.eq": 1829,
           "rate.cache_read": {
             "currency": "USD",
             "exponent": 9,
@@ -10614,10 +10534,6 @@
         "review_by_ms": 1801699200000,
         "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
       },
-      "quality_scores": {
-        "graded_at_ms": 1794404263242,
-        "graded_by": "operator"
-      },
       "resolved_at_ms": -1,
       "source": "models.dev",
       "speed_twins": [
@@ -10670,7 +10586,7 @@
           "existence": "present",
           "limit.context": 1048576,
           "limit.output": 1048576,
-          "model.canonical_id": "moonshotai/kimi-k3.1-pro",
+          "model.canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
           "model.family": "kimi-pro",
           "model.lineage": "kimi",
           "model.mode_of": {
@@ -10682,8 +10598,6 @@
           "model.status": null,
           "model.type": "chat",
           "provider.name": "Kimi For Coding (kimi.ai)",
-          "quality.elo": 1813,
-          "quality.eq": 1829,
           "rate.cache_read": {
             "state": "stated_zero"
           },
@@ -10706,10 +10620,6 @@
             "value": "@ai-sdk/openai-compatible"
           }
         }
-      },
-      "quality_scores": {
-        "graded_at_ms": 1794404263242,
-        "graded_by": "operator"
       },
       "resolved_at_ms": -1,
       "source": "models.dev",
@@ -11002,7 +10912,7 @@
           "existence": "present",
           "limit.context": 1048576,
           "limit.output": 1048576,
-          "model.canonical_id": "moonshotai/kimi-k3.1-pro",
+          "model.canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
           "model.family": "kimi-pro",
           "model.lineage": "kimi",
           "model.mode_of": {
@@ -11014,8 +10924,6 @@
           "model.status": null,
           "model.type": "chat",
           "provider.name": "Moonshot AI",
-          "quality.elo": 1813,
-          "quality.eq": 1829,
           "rate.cache_read": {
             "currency": "USD",
             "exponent": 9,
@@ -11070,10 +10978,6 @@
             "value": "@ai-sdk/openai-compatible"
           }
         }
-      },
-      "quality_scores": {
-        "graded_at_ms": 1794404263242,
-        "graded_by": "operator"
       },
       "resolved_at_ms": -1,
       "source": "models.dev",
@@ -15331,10 +15235,6 @@
       "models": {
         "anthropic/claude-sonnet-4-5": {
           "capability.attachment": true,
-          "capability.cache_lifetimes": [
-            "5m",
-            "1h"
-          ],
           "capability.document_formats": [
             "application/pdf",
             "text/plain"
@@ -15394,26 +15294,6 @@
             "units": 300000000
           },
           "rate.cache_write": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 3750000000
-          },
-          "rate.cache_write.ttl.1h": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 6000000000
-          },
-          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "state": "priced",
@@ -15684,7 +15564,7 @@
           "model.lineage": "kimi",
           "model.name": "Kimi K3",
           "model.open_weights": true,
-          "model.status": null,
+          "model.status": "deprecated",
           "model.type": "chat",
           "provider.name": "Kimi For Coding (kimi.ai)",
           "quality.decommissioned": true,
@@ -15800,7 +15680,7 @@
           "model.lineage": "kimi",
           "model.name": "Kimi K3-256K",
           "model.open_weights": true,
-          "model.status": null,
+          "model.status": "deprecated",
           "model.type": "chat",
           "provider.name": "Kimi For Coding (kimi.ai)",
           "quality.decommissioned": true,
@@ -16481,7 +16361,7 @@
           "model.lineage": "kimi",
           "model.name": "Kimi K3",
           "model.open_weights": true,
-          "model.status": null,
+          "model.status": "deprecated",
           "model.type": "chat",
           "provider.name": "Kimi For Coding (kimi.ai)",
           "quality.decommissioned": true,
@@ -16541,7 +16421,7 @@
           "model.lineage": "kimi",
           "model.name": "Kimi K3-256K",
           "model.open_weights": true,
-          "model.status": null,
+          "model.status": "deprecated",
           "model.type": "chat",
           "provider.name": "Kimi For Coding (kimi.ai)",
           "quality.decommissioned": true,
@@ -16716,10 +16596,6 @@
       "models": {
         "anthropic/claude-sonnet-4-5": {
           "capability.attachment": true,
-          "capability.cache_lifetimes": [
-            "5m",
-            "1h"
-          ],
           "capability.document_formats": [
             "application/pdf",
             "text/plain"
@@ -16784,36 +16660,6 @@
             "units": 300000000
           },
           "rate.cache_write": {
-            "currency": "USD",
-            "exponent": 9,
-            "inherited_from": {
-              "basis": "quota_proxy",
-              "family": "claude-sonnet",
-              "provider_id": "anthropic"
-            },
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 3750000000
-          },
-          "rate.cache_write.ttl.1h": {
-            "currency": "USD",
-            "exponent": 9,
-            "inherited_from": {
-              "basis": "quota_proxy",
-              "family": "claude-sonnet",
-              "provider_id": "anthropic"
-            },
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "assumed_by_policy",
-              "policy": "models-dev-usd-v1"
-            },
-            "units": 6000000000
-          },
-          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "inherited_from": {

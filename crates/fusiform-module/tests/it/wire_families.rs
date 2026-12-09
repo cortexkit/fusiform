@@ -97,7 +97,7 @@ fn images_shape_requires_a_verified_openai_image_sdk() {
     let ids = [
         ("google", "gemini-3.1-flash-image"),
         ("openai", "gpt-image-2.6-flare"),
-        ("openrouter", "openai/gpt-image-1"),
+        ("openrouter", "openai/gpt-image-2"),
     ];
     let (store, _dir) = super::media_catalog::v2_seed_store(&ids);
     for args in [json!({}), json!({"at_ms":1000})] {
@@ -137,7 +137,7 @@ fn opencode_go_serves_saved_v2_protocols_on_plain_and_apikey_reads() {
     );
     for (model, family, protocol_path, npm) in [
         (
-            "hy4-flash-free",
+            "hy4-flash",
             "openai.chat_completions",
             "openai",
             "@ai-sdk/openai-compatible",

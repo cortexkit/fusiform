@@ -71,6 +71,8 @@ const LABEL: &str = "metadata, not a served model fact";
 const NOT_SERVED: &str = "no admitted fact for this dimension";
 const REQUEST: &str = "request shaping belongs to the caller";
 const MODE_CAPABILITIES: &str = "mode-specific capabilities are not served";
+const BATCH: &str =
+    "batch pricing is not served; a new rate role needs the cost tracker's parser first";
 
 impl Kind {
     fn keys(self) -> &'static [Key] {
@@ -91,7 +93,7 @@ impl Kind {
                 "cache": NOT_SERVED => Object(Cache), "structured_output", "temperature",
                 "top_p": REQUEST, "top_k": REQUEST, "system_updates": NOT_SERVED,
                 "effort_updates": NOT_SERVED, "store": REQUEST, "stream_usage": REQUEST,
-                "prompt_cache_key": REQUEST, "service_tier": REQUEST,
+                "prompt_cache_key": REQUEST, "service_tier": REQUEST, "batch": BATCH,
             ],
             Self::Tools => keys!["supported"],
             Self::Reasoning => keys![
@@ -167,6 +169,7 @@ impl Kind {
                 "context" => Object(Predicate), "duration" => Object(Predicate),
                 "megapixels" => Object(Predicate), "input_images" => Object(Predicate),
                 "service_tier" => Object(Predicate), "region" => Object(Predicate),
+                "batch": BATCH => Object(Predicate),
                 "date" => Object(Predicate), "utc_days" => Object(Predicate), "utc_hours" => Object(Predicate),
                 "holiday" => Object(Predicate), "thinking" => Object(Predicate), "resolution" => Object(Predicate),
                 "quality" => Object(Predicate), "aspect_ratio" => Object(Predicate), "generate_audio" => Object(Predicate),

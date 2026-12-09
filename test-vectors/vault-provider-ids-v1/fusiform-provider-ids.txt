@@ -9,7 +9,6 @@ adzuki
 agentrouter
 agnes
 ai-router
-ai21
 aiand
 aigrow
 aihubmix
