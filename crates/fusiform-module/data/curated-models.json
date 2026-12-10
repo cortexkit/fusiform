@@ -121,6 +121,186 @@
       "review_by_ms": 1799884800000
     },
     {
+      "provider_id": "voyage",
+      "model_id": "voyage-4-large",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "voyage-4-large",
+        "model.type": "embedding",
+        "rate.input": {
+          "state": "priced",
+          "units": 120000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Text Embeddings table (\"Price per million tokens\"): `voyage-4-large` is \"$0.12\". The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "voyage-4",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "voyage-4",
+        "model.type": "embedding",
+        "rate.input": {
+          "state": "priced",
+          "units": 60000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Text Embeddings table (\"Price per million tokens\"): `voyage-4` is \"$0.06\". The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "voyage-4-lite",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "voyage-4-lite",
+        "model.type": "embedding",
+        "rate.input": {
+          "state": "priced",
+          "units": 20000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Text Embeddings table (\"Price per million tokens\"): `voyage-4-lite` is \"$0.02\". The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "voyage-context-4",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "voyage-context-4",
+        "model.type": "embedding",
+        "rate.input": {
+          "state": "priced",
+          "units": 120000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Text Embeddings table (\"Price per million tokens\"): `voyage-context-4` is \"$0.12\". The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "voyage-code-4",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "voyage-code-4",
+        "model.type": "embedding",
+        "rate.input": {
+          "state": "priced",
+          "units": 120000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Text Embeddings table (\"Price per million tokens\"): `voyage-code-4` is \"$0.12\". The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "rerank-3",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "rerank-3",
+        "model.type": "reranking",
+        "rate.input": {
+          "state": "priced",
+          "units": 50000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Rerankers table (\"Price per million tokens\"): `rerank-3` is \"$0.05\". Processed tokens are \"(the number of query tokens × the number of documents) + sum of the number of tokens in all documents.\" The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "rerank-3-lite",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "rerank-3-lite",
+        "model.type": "reranking",
+        "rate.input": {
+          "state": "priced",
+          "units": 20000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Rerankers table (\"Price per million tokens\"): `rerank-3-lite` is \"$0.02\". Processed tokens are \"(the number of query tokens × the number of documents) + sum of the number of tokens in all documents.\" The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "rerank-2.5",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "rerank-2.5",
+        "model.type": "reranking",
+        "rate.input": {
+          "state": "priced",
+          "units": 50000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Older models table (\"Price per million tokens\"): `rerank-2.5` is \"$0.05\". The Rerankers section counts processed tokens as \"(the number of query tokens × the number of documents) + sum of the number of tokens in all documents.\" Voyage says of older models, \"we do not offer free tokens for them.\" The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
+      "provider_id": "voyage",
+      "model_id": "rerank-2.5-lite",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "rerank-2.5-lite",
+        "model.type": "reranking",
+        "rate.input": {
+          "state": "priced",
+          "units": 20000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2026-12-10. https://docs.voyageai.com/docs/pricing, Older models table (\"Price per million tokens\"): `rerank-2.5-lite` is \"$0.02\". The Rerankers section counts processed tokens as \"(the number of query tokens × the number of documents) + sum of the number of tokens in all documents.\" Voyage says of older models, \"we do not offer free tokens for them.\" The first 200 million tokens per account for current models are free; this allowance is not represented. The Batch API's \"33% discount\" is not served.",
+      "established_at_ms": 1796860800000,
+      "review_by_ms": 1802044800000
+    },
+    {
       "provider_id": "meta",
       "model_id": "muse-wonder-full-1.0",
       "auth_methods": ["oauth"],
