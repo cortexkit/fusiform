@@ -183,6 +183,15 @@ mod tests {
         ("ollama-cloud", "web-search"),
         ("openai", "gpt-6-luna-decisions"),
         ("tavily", "search"),
+        ("voyage", "rerank-2.5"),
+        ("voyage", "rerank-2.5-lite"),
+        ("voyage", "rerank-3"),
+        ("voyage", "rerank-3-lite"),
+        ("voyage", "voyage-4"),
+        ("voyage", "voyage-4-large"),
+        ("voyage", "voyage-4-lite"),
+        ("voyage", "voyage-code-4"),
+        ("voyage", "voyage-context-4"),
     ];
 
     fn test_models() -> CuratedModels {
