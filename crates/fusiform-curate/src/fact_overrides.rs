@@ -77,12 +77,13 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// until models.dev catches up.
 /// The image model's mixed output price is split with a guarded text-rate
 /// replacement and an image-rate addition, before alias and plane projection.
+/// Image input rates can also be added without changing a published text rate.
 /// `capability.temperature` replaces only a published boolean when the vendor
 /// documents different acceptance; it never fills an unknown upstream claim.
 /// `rate.reasoning` can only fill an absent rate on a reasoning-capable model
 /// with a vendor's statement that reasoning is billed at the output price.
 /// It may cover all eligible models under a provider (`model_id: "*"`).
-pub const OVERRIDABLE_FACTS: [&str; 24] = [
+pub const OVERRIDABLE_FACTS: [&str; 25] = [
     "limit.context",
     "limit.output",
     "capability.server_side_fallback",
@@ -96,6 +97,7 @@ pub const OVERRIDABLE_FACTS: [&str; 24] = [
     "capability.temperature",
     "model.status",
     "rate.output",
+    "rate.input_image",
     "rate.output_image",
     "rate.cached_input_audio",
     "rate.reasoning",
@@ -112,7 +114,7 @@ pub const OVERRIDABLE_FACTS: [&str; 24] = [
 /// The facts an override can only add, never replace. A read filtered to one
 /// of these must reach the rows an addition applies to even when the store
 /// holds no matching fact.
-pub const ADDED_FACTS: [&str; 19] = [
+pub const ADDED_FACTS: [&str; 20] = [
     "capability.server_side_fallback",
     "capability.mid_conversation_system",
     "capability.allowed_fallback_models",
@@ -121,6 +123,7 @@ pub const ADDED_FACTS: [&str; 19] = [
     "capability.effort_change_cache",
     "capability.preserved_reasoning",
     "capability.reasoning_default",
+    "rate.input_image",
     "rate.output_image",
     "rate.cached_input_audio",
     "rate.reasoning",
@@ -157,7 +160,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        "rate.output_image" | "rate.cached_input_audio" => {
+        "rate.input_image" | "rate.output_image" | "rate.cached_input_audio" => {
             if crate::curated_models::invalid_rate(&row.value, false).is_some()
                 || !row.replaces.is_null()
             {
@@ -274,7 +277,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        _ => Some("only limit.context, limit.output, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
+        _ => Some("only limit.context, limit.output, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
     }
 }
 

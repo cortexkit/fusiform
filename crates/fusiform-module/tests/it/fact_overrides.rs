@@ -135,6 +135,62 @@ fn get(store: &CatalogStore, args: Value) -> CatalogGetResponse {
     serve_catalog_get(store, &serde_json::to_vec(&args).unwrap()).unwrap()
 }
 
+#[test]
+fn cohere_embed_image_input_additions_yield_to_upstream() {
+    let models = [
+        ("embed-v5.0-pro", 120_000_000),
+        ("embed-v5.0-fast", 80_000_000),
+    ];
+    let mut document = seed_subset(&[("cohere", &models.map(|(id, _)| id))]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&document).unwrap());
+    let image = "rate.input_image";
+    let current = get(
+        &store,
+        json!({"provider_id":"cohere", "fact_prefixes":["rate."]}),
+    );
+    let added = json!({"state":"priced", "units":400_000_000, "exponent":9,
+        "currency":"USD", "unit_provenance":{"kind":"stated"}});
+    for (id, text_units) in models {
+        let model = format!("cohere/{id}");
+        let facts = &current.models[&model];
+        assert_eq!(facts["rate.input"]["units"], text_units, "{model}");
+        assert_eq!(
+            facts.get(image),
+            Some(&added),
+            "{model} must serve the sourced image rate"
+        );
+        assert_eq!(disclosed_fact(&current, &model, image).len(), 1, "{model}");
+        edit_seed_model(&mut document, "cohere", id, |row| {
+            let mut cost: Value = serde_json::from_str(row["cost"].get()).unwrap();
+            cost["image"] = json!({"input":{"price":0.5}});
+            row.insert("cost".into(), to_raw_value(&cost).unwrap());
+        });
+    }
+
+    let boundary = fusiform_module::fact_overrides::overrides()
+        [&("cohere".into(), models[0].0.into(), image.into())]
+        .established_at_ms;
+    let upstream_at = boundary + 100;
+    ingest(&store, &serde_json::to_vec(&document).unwrap(), upstream_at);
+    for (at_ms, expected_units, disclosures) in
+        [(boundary, 400_000_000, 1), (upstream_at, 500_000_000, 0)]
+    {
+        let response = paged(&store, json!({"at_ms":at_ms, "fact_prefixes":[image]}));
+        for (id, _) in models {
+            let model = format!("cohere/{id}");
+            assert_eq!(
+                response.models[&model][image]["units"], expected_units,
+                "{model} at {at_ms}"
+            );
+            assert_eq!(
+                disclosed_fact(&response, &model, image).len(),
+                disclosures,
+                "{model} at {at_ms}"
+            );
+        }
+    }
+}
+
 fn assert_no_added_reasoning_rate(reasoning: Option<bool>) {
     let mut row = json!({"id":"speech", "type":"chat", "name":"Speech", "capabilities":{}, "api":{},
         "cost":{"text":{"output":{"price":10}}}});

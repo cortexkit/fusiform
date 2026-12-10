@@ -898,7 +898,7 @@ documentation. The added facts are `capability.server_side_fallback`,
 `capability.mid_conversation_system`, `capability.allowed_fallback_models`,
 `route.refusal_fallback.bio`, `route.refusal_fallback.cyber`,
 `capability.effort_change_cache`, `capability.preserved_reasoning`,
-`capability.reasoning_default`, `rate.output_image` and
+`capability.reasoning_default`, `rate.input_image`, `rate.output_image` and
 `rate.cached_input_audio`.
 
 For example, a current `google/gemini-4-argon` read serves

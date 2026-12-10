@@ -1026,6 +1026,7 @@ an addition is always written as one. Each fact key has its own rule:
 | `capability.temperature` | replacement only | boolean | a different published boolean |
 | `model.status` | replacement of the stored `null` only | `"deprecated"` | `null` |
 | `rate.output` | replacement only | sourced per-million-token rate | exact stored upstream token-rate object, without serve-time currency provenance |
+| `rate.input_image` | addition only | sourced per-million-image-token input rate, distinct from text input | `null` |
 | `rate.output_image` | addition only | sourced per-million-image-token rate | `null` |
 | `rate.cached_input_audio` | addition only | sourced per-million-cached-audio-token rate, distinct from cached text | `null` |
 
@@ -1087,6 +1088,10 @@ The [Google pricing page](https://ai.google.dev/gemini-api/docs/pricing)
 also quotes image output token counts (747 at 0.5K, 1120 at 1K,
 1680 at 2K, 2520 at 4K). They are quoted in the override's source text as
 supporting evidence only; fusiform serves no fact for them.
+
+[Cohere Embed 5 Pro and Fast](https://cohere.com/blog/embed-5#snapshot) both
+charge $0.40 per million image input tokens. The `rate.input_image` additions
+serve that rate without changing the text price published under `rate.input`.
 
 One replacement row serves `limit.output` 65,536 for `google/gemini-4-argon`.
 models.dev changed it from 65,536 to 32,768 on 2026-10-13; 32,768 is Google's
