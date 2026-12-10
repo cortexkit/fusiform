@@ -1987,27 +1987,33 @@ fn parse_options(
 const MODEL_FORMS: &str = "use --model <provider>/<model> or --provider <id> --model <id>";
 
 fn split_model_key(args: &mut Args) -> Result<(), String> {
-    let Some(model) = args.model.as_deref() else {
+    let Some(model) = args.model.clone() else {
         return Ok(());
     };
+    // With --provider named, --model is that provider's own model ID, which may
+    // itself contain slashes (OpenRouter's `nvidia/...`, Cloudflare's `@cf/...`).
+    // A leading `<provider>/` is accepted and stripped; anything else is the ID.
+    if let Some(explicit) = args.provider.as_deref() {
+        if let Some(id) = model
+            .strip_prefix(explicit)
+            .and_then(|r| r.strip_prefix('/'))
+        {
+            if id.is_empty() {
+                return Err(format!(
+                    "--model {model:?} has an empty model ID; {MODEL_FORMS}"
+                ));
+            }
+            args.model = Some(id.to_owned());
+        }
+        return Ok(());
+    }
     let Some((provider, id)) = model.split_once('/') else {
-        return if args.provider.is_some() {
-            Ok(())
-        } else {
-            Err(MODEL_FORMS.into())
-        };
+        return Err(MODEL_FORMS.into());
     };
     if provider.is_empty() || id.is_empty() {
         return Err(format!(
             "--model {model:?} has an empty provider or model ID; {MODEL_FORMS}"
         ));
-    }
-    if let Some(explicit) = &args.provider {
-        if explicit != provider {
-            return Err(format!(
-                "--provider {explicit:?} disagrees with provider {provider:?} in --model {model:?}"
-            ));
-        }
     }
     args.provider = Some(provider.to_owned());
     args.model = Some(id.to_owned());
@@ -3640,6 +3646,20 @@ mod tests {
                 assert_eq!(body["model_id"], id);
                 assert!(body.get("paged").is_none());
             }
+        }
+        // With --provider named, a bare model ID that itself contains slashes
+        // is sent verbatim instead of being split at its first slash.
+        for (provider, id) in [
+            ("openrouter", "nvidia/nemotron-3.5-embed-1b:free"),
+            ("cloudflare-workers-ai", "@cf/cloudflare/clef"),
+        ] {
+            let args = parse_args(
+                ["ck-models", "get", "--provider", provider, "--model", id].map(OsString::from),
+            )
+            .unwrap();
+            let (_, body) = request_for(&args).unwrap();
+            assert_eq!(body["provider_id"], provider);
+            assert_eq!(body["model_id"], id);
         }
         let args = parse_args(
             [

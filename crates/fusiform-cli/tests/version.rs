@@ -255,17 +255,6 @@ fn usage_errors_name_the_option_and_point_to_help() {
     let binary = env!("CARGO_BIN_EXE_ck-models");
     for (args, names, verb) in [
         (
-            &[
-                "get",
-                "--model",
-                "openai/gpt-6.2-astra",
-                "--provider",
-                "anthropic",
-            ][..],
-            &["--model", "--provider", "openai", "anthropic"][..],
-            " get",
-        ),
-        (
             &["get", "--model", "openai/"][..],
             &["--model", "empty"][..],
             " get",
