@@ -809,6 +809,15 @@ million tokens. Cached audio uses `rate.cached_input_audio`, not `rate.cache_rea
 (which prices cached text). The curated card replaces the current cached-audio
 override; dated reads still use the recorded override until its withdrawal.
 
+For `openai/gpt-6.3-astra`, [OpenAI's audio understanding pricing](https://developers.openai.com/api/docs/pricing#audio-understanding)
+establishes $8 input and $0.40 cached input per million billed audio tokens at
+the Standard short-context rate. Both amounts match the embedded models.dev v2
+snapshot used to initialize a fresh store.
+A `rate.cached_input_audio` addition covers stores where ingest has not yet
+recorded that key. The model also has a `limit.audio_tokens_per_second` addition
+of 20 billed input tokens per second. It is not an OpenAI provider default:
+the pricing section does not give a conversion for `gpt-realtime-2.1`.
+
 The optional `audio_tokens_per_second` is applied only on current reads as
 `limit.audio_tokens_per_second`, a JSON integer. It is joined onto a provider's
 served rows only when their facts contain `rate.input_audio`, including aliases
@@ -1016,6 +1025,7 @@ an addition is always written as one. Each fact key has its own rule:
 | Fact key | Kind | `value` | `replaces` |
 | --- | --- | --- | --- |
 | `limit.context`, `limit.output` | replacement only | positive integer | a different positive integer |
+| `limit.audio_tokens_per_second` | addition only | positive integer, sourced billed audio input tokens per second for the named model | `null` |
 | `capability.server_side_fallback` | addition only | `true` or `false` | `null` |
 | `capability.mid_conversation_system` | addition only | `true` or `false` | `null` |
 | `capability.allowed_fallback_models` | addition only | array of distinct nonempty model ids, possibly empty | `null` |
@@ -1033,9 +1043,10 @@ an addition is always written as one. Each fact key has its own rule:
 No other fact may be overridden: other facts have their own curated mechanism
 or serve-time derivation (other rates: inheritance and billing planes; `wire.*`: §9;
 `model.canonical_id`: §5), and two mechanisms writing one fact would make the
-served value depend on which ran last. Limits cannot be added: an unpublished
-limit is stored as `null`, so a limit is absent only when a correction
-withholds it, and an addition must never undo a withholding.
+served value depend on which ran last. Context and output limits cannot be
+added: ingest stores these limits as `null` when unpublished, and an addition
+must never undo a withholding. The audio input conversion is not one of those
+stored limits.
 `capability.server_side_fallback`, `capability.mid_conversation_system`,
 `capability.allowed_fallback_models`, the `route.refusal_fallback.*` keys,
 `capability.effort_change_cache`, `capability.preserved_reasoning` and

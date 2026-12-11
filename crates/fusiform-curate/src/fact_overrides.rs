@@ -83,9 +83,10 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// `rate.reasoning` can only fill an absent rate on a reasoning-capable model
 /// with a vendor's statement that reasoning is billed at the output price.
 /// It may cover all eligible models under a provider (`model_id: "*"`).
-pub const OVERRIDABLE_FACTS: [&str; 25] = [
+pub const OVERRIDABLE_FACTS: [&str; 26] = [
     "limit.context",
     "limit.output",
+    "limit.audio_tokens_per_second",
     "capability.server_side_fallback",
     "capability.mid_conversation_system",
     "capability.allowed_fallback_models",
@@ -114,7 +115,8 @@ pub const OVERRIDABLE_FACTS: [&str; 25] = [
 /// The facts an override can only add, never replace. A read filtered to one
 /// of these must reach the rows an addition applies to even when the store
 /// holds no matching fact.
-pub const ADDED_FACTS: [&str; 20] = [
+pub const ADDED_FACTS: [&str; 21] = [
+    "limit.audio_tokens_per_second",
     "capability.server_side_fallback",
     "capability.mid_conversation_system",
     "capability.allowed_fallback_models",
@@ -178,10 +180,9 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        // Limits are always stored, as null when models.dev omits them, so an
-        // absent limit only means a correction withheld it. An addition could
-        // therefore never apply except over a withholding, which it must not
-        // undo; only replacements are allowed.
+        // Ingest stores context and output limits even when models.dev omits
+        // them, using null. If a correction hides one on a read, an addition
+        // must not fill that gap.
         "limit.context" | "limit.output" => {
             if !positive_integer(&row.value) || !positive_integer(&row.replaces) {
                 Some("value and replaces must be positive integers")
@@ -221,7 +222,8 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        "limit.output_duration_ms"
+        "limit.audio_tokens_per_second"
+        | "limit.output_duration_ms"
         | "limit.output_audio_tokens_per_second"
         | "limit.output_video_tokens_per_second.resolution.360p"
         | "limit.output_video_tokens_per_second.resolution.720p"
@@ -277,7 +279,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        _ => Some("only limit.context, limit.output, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
+        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
     }
 }
 

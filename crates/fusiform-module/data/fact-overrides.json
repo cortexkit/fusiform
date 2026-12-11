@@ -1797,6 +1797,32 @@
     },
     {
       "provider_id": "openai",
+      "model_id": "gpt-6.3-astra",
+      "fact_key": "limit.audio_tokens_per_second",
+      "value": 20,
+      "replaces": null,
+      "reason": "OpenAI states the billed audio input conversion for GPT-6.3 Astra. This is not the number of tokens the audio occupies in the context window or a conversion for other OpenAI models.",
+      "source_ref": "https://developers.openai.com/api/docs/pricing#audio-understanding (accessed 2026-12-11); https://developers.openai.com/api/docs/guides/audio-understanding (accessed 2026-12-11)",
+      "quote": "\"OpenAI bills 20 input tokens per second, or 1,200 per minute. This count already includes the 2× audio multiplier.\" The audio understanding guide confirms: \"For pricing, count 1,200 input tokens per minute. That figure already includes the 2× audio multiplier.\"",
+      "established_by": "fusiform",
+      "established_at_ms": 1796947200000,
+      "review_by_ms": 1802131200000
+    },
+    {
+      "provider_id": "openai",
+      "model_id": "gpt-6.3-astra",
+      "fact_key": "rate.cached_input_audio",
+      "value": {"state": "priced", "units": 400000000, "exponent": 9, "currency": "USD", "unit_provenance": {"kind": "stated"}},
+      "replaces": null,
+      "reason": "OpenAI states a separate cached audio input rate. This fills the rate only if no cached audio price is stored; the upstream price takes precedence once its billing unit has been established at ingest.",
+      "source_ref": "https://developers.openai.com/api/docs/pricing#audio-understanding (accessed 2026-12-11)",
+      "quote": "Audio understanding, columns Model / Modality / Input / Cached input: \"gpt-6.3-astra | Audio | $8.00 | $0.40\". \"Prices are per 1M tokens at the Standard rate for short context.\"",
+      "established_by": "fusiform",
+      "established_at_ms": 1796947200000,
+      "review_by_ms": 1802131200000
+    },
+    {
+      "provider_id": "openai",
       "model_id": "gpt-6.1-terra",
       "fact_key": "capability.preserved_reasoning",
       "value": false,
