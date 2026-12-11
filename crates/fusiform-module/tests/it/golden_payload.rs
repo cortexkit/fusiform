@@ -2133,7 +2133,7 @@ fn plan_model_speed_tiers_are_served_at_their_effective_date() {
     let entries = current["service_tier_models"]
         .as_array()
         .expect("the current reply serves model speed tiers at the top level");
-    assert_eq!(entries.len(), 11);
+    assert_eq!(entries.len(), 15);
     // Older GPT-6 models carry their own entries: OpenAI prices their speed
     // tiers differently from GPT-6.2, and Ultrafast reaches only two of them.
     let older_ultrafast = entries
@@ -2151,20 +2151,39 @@ fn plan_model_speed_tiers_are_served_at_their_effective_date() {
     for tier in ["plus", "pro_100", "pro_200", "pro_500"] {
         let fast = entries
             .iter()
-            .find(|row| row["tier"] == tier && row["mode"] == "fast")
+            .find(|row| {
+                row["tier"] == tier
+                    && row["mode"] == "fast"
+                    && row["models"] == json!(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"])
+            })
             .unwrap();
-        assert_eq!(
-            fast["models"],
-            json!(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"])
-        );
         assert_eq!(fast["included_usage_rate"], json!({"units":2,"exponent":0}));
         assert_eq!(fast["credit_rate"], json!({"units":2,"exponent":0}));
+        let astra = entries
+            .iter()
+            .find(|row| {
+                row["tier"] == tier
+                    && row["mode"] == "fast"
+                    && row["models"] == json!(["openai/gpt-6.3-astra"])
+            })
+            .expect("GPT-6.3 Astra has a sourced Fast row on this plan");
+        assert_eq!(
+            astra["included_usage_rate"],
+            json!({"units":2,"exponent":0})
+        );
+        assert_eq!(astra["credit_rate"], json!({"units":2,"exponent":0}));
     }
+    assert!(entries.iter().all(|row| row["mode"] != "ultrafast"
+        || !row["models"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("openai/gpt-6.3-astra"))));
     assert!(cases[MODEL_TIERS_BEFORE]["response"]
         .get("service_tier_models")
         .is_none());
     let pro_200 = &cases[MODEL_TIERS_PRO_200]["response"];
     let entries = pro_200["service_tier_models"].as_array().unwrap();
+    assert_eq!(entries.len(), 11);
     let ultrafast = entries
         .iter()
         .find(|row| row["tier"] == "pro_200" && row["mode"] == "ultrafast")

@@ -40,12 +40,13 @@ mod tests {
                 .filter(|((provider, model), _)| {
                     provider == "google" && model.starts_with("antigravity-")
                 });
-        assert_eq!(rows.len(), 12 + antigravity_aliases.clone().count());
+        assert_eq!(rows.len(), 13 + antigravity_aliases.clone().count());
         for (id, alias) in antigravity_aliases {
             assert_eq!(rows[id].auth_methods, ["antigravity"]);
             assert_eq!(rows[id].source_ref, alias.source_ref);
         }
         for model in [
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
             "gpt-6.1-sol",

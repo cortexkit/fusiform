@@ -28,6 +28,19 @@
     },
     {
       "provider_id": "openai",
+      "model_ids": ["gpt-6.3-astra"],
+      "lifetimes": ["30m", "12h"],
+      "multipliers": {
+        "30m": { "numerator": 5, "denominator": 4 },
+        "12h": { "numerator": 5, "denominator": 2 }
+      },
+      "source_ref": "https://developers.openai.com/api/docs/models/gpt-6.3-astra#pricing; https://developers.openai.com/api/docs/pricing#standard-pricing-data",
+      "quote": "The cache write price covers 30 minutes of retention. A 12-hour cache write costs $20 per million tokens for short-context requests at Standard pricing. […] Cache writes cost $20 for 30 minutes or $40 for 12 hours per million tokens. Standard pricing (model, then short- and long-context input, output, cached input, 30m write, 12h write): | gpt-6.3-astra | $8.00 | $40.00 | $0.40 | $10.00 | $20.00 | $16.00 | $60.00 | $0.80 | $20.00 | $40.00 |",
+      "established_at_ms": 1796947200000,
+      "review_by_ms": 1802131200000
+    },
+    {
+      "provider_id": "openai",
       "model_ids": ["gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-4.1"],
       "lifetimes": ["in_memory", "24h"],
       "source_ref": "https://developers.openai.com/api/docs/guides/prompt-caching",

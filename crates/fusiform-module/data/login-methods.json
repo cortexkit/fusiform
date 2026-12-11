@@ -5,6 +5,15 @@
   "models": [
     {
       "provider_id": "openai",
+      "model_id": "gpt-6.3-astra",
+      "auth_methods": ["apikey", "chatgpt"],
+      "source_ref": "https://openai.com/index/introducing-gpt-6-3-astra/#pricing-and-availability; https://developers.openai.com/codex/models?surface=cli",
+      "quote": "GPT‑6.3 Astra is rolling out starting today in ChatGPT and Codex for all Plus, Pro, Business, Edu, and Enterprise users, as well as in the API as `gpt-6.3-astra`. […] If GPT-6.3 Astra appears in the list, you can start a session with `codex -m gpt-6.3-astra`.",
+      "established_at_ms": 1796947200000,
+      "review_by_ms": 1802131200000
+    },
+    {
+      "provider_id": "openai",
       "model_id": "gpt-6.2-astra",
       "auth_methods": ["apikey", "chatgpt"],
       "source_ref": "https://developers.openai.com/codex/models",

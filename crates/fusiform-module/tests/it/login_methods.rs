@@ -49,9 +49,9 @@ fn antigravity_login_allowlist_applies_only_to_the_alias() {
 }
 
 #[test]
-fn gpt_6_2_models_are_reachable_on_verified_chatgpt_and_apikey_routes() {
+fn astra_and_sol_are_reachable_on_verified_chatgpt_and_apikey_routes() {
     let (store, _dir) = super::cache_lifetimes::store(None);
-    for model in ["gpt-6.2-astra", "gpt-6.2-sol"] {
+    for model in ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"] {
         for (auth, family) in [
             ("apikey", "openai.responses"),
             ("chatgpt", "openai.chatgpt_responses"),

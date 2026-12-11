@@ -143,12 +143,24 @@ fn exact_cache_lifetime_prices_and_context_tiers() {
     for (model, short, long) in [
         ("gpt-6.2-sol", 2_500_000_000, 5_000_000_000),
         ("gpt-6.2-astra", 10_000_000_000, 20_000_000_000),
+        ("gpt-6.3-astra", 10_000_000_000, 20_000_000_000),
     ] {
         let facts = &response["models"][format!("openai/{model}")];
         assert_eq!(facts["capability.cache_lifetimes"], json!(["30m", "12h"]));
         price(facts, "rate.cache_write.ttl.30m", short);
         price(facts, "rate.cache_write.ttl.12h", long);
     }
+    let astra = &response["models"]["openai/gpt-6.3-astra"];
+    price(
+        astra,
+        "rate.cache_write.above_context.272000.ttl.30m",
+        20_000_000_000,
+    );
+    price(
+        astra,
+        "rate.cache_write.above_context.272000.ttl.12h",
+        40_000_000_000,
+    );
     price(
         haiku,
         "rate.cache_write.above_context.100000.ttl.5m",
@@ -335,8 +347,8 @@ fn cache_lifetime_boot_diff_keeps_the_first_provenance_for_the_same_claim() {
         .iter()
         .position(|row| row.model_id == "gpt-6.2-sol")
         .unwrap();
-    // Two new GPT rules and tombstones for the two withdrawn Sonnet rows.
-    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 4);
+    // Three new GPT rules and tombstones for the two withdrawn Sonnet rows.
+    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 5);
     let (provider, model) = (
         rows[index].provider_id.clone(),
         rows[index].model_id.clone(),
@@ -374,8 +386,8 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     let (store, dir) = fixture(None, false);
     let original = stored_rules(rules());
     // Schema v12 backfilled 34 rules before GPT-6.2 was added. The first boot
-    // adds one GPT rule and withdraws two Sonnet rules no longer in the seed.
-    // The second boot only adds the other GPT rule; neither boot restates a
+    // adds the two Astra rules and withdraws two Sonnet rules no longer in the
+    // seed. The second boot adds only the Sol rule; neither boot restates a
     // backfilled claim just because its stored model_ids list is stale.
     let history = || {
         fusiform_module::route::serve_history(
@@ -396,7 +408,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
             .unwrap()
             .retain(|model| model != "gpt-6.2-sol");
     }
-    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 3);
+    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 4);
     for model in ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"] {
         let eras = store.model_cache_lifetime_eras("anthropic", model).unwrap();
         assert_eq!(eras.len(), 2, "{model}");
@@ -424,7 +436,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
             .unwrap(),
         0
     );
-    for model in ["gpt-6.2-astra", "gpt-6.2-sol"] {
+    for model in ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"] {
         let eras = store.model_cache_lifetime_eras("openai", model).unwrap();
         assert_eq!(eras.len(), 1);
         assert_eq!(eras[0].rule.as_ref().unwrap()["model_ids"], json!([model]));
@@ -530,7 +542,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM cache_lifetime_era", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(count, 41);
+    assert_eq!(count, 42);
     // With no newer claim, the latest stored withdrawal applies to current reads too.
     let current = get(
         &store,

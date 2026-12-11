@@ -210,6 +210,28 @@ fn attachment_limits_openai_document_budget_stays_on_first_party_file_routes() {
 }
 
 #[test]
+fn attachment_limits_gpt_6_3_astra_lists_the_documented_formats_and_bounds() {
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[("openai", "gpt-6.3-astra")]);
+    let reply = get(
+        &store,
+        json!({"provider_id":"openai", "model_id":"gpt-6.3-astra"}),
+    );
+    let facts = &reply["models"]["openai/gpt-6.3-astra"];
+    assert_eq!(facts["limit.images_per_request"], 1_500);
+    assert_eq!(facts["limit.request_bytes"], 512_000_000);
+    assert_eq!(facts["limit.document_bytes_per_request"], 50_000_000);
+    assert_eq!(
+        facts["capability.image_formats"],
+        json!(["image/gif", "image/jpeg", "image/png", "image/webp"])
+    );
+    let formats = facts["capability.document_formats"].as_array().unwrap();
+    assert_eq!(formats.len(), 126);
+    for mime in ["application/pdf", "application/msword", "text/csv"] {
+        assert!(formats.contains(&json!(mime)), "missing {mime}");
+    }
+}
+
+#[test]
 fn attachment_limits_openai_vision_count_does_not_cover_other_endpoints() {
     let rows = [
         ("openai", "gpt-5.4"),

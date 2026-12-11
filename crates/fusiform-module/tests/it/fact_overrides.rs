@@ -2051,7 +2051,12 @@ fn preserved_reasoning_follows_the_vendor_documentation() {
         ),
         (
             "openai",
-            &["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.2-sol-healthcare"],
+            &[
+                "gpt-6.2-sol",
+                "gpt-6.1-sol",
+                "gpt-6.2-sol-healthcare",
+                "gpt-6.3-astra",
+            ],
         ),
         ("google", &["gemini-4-carbon"]),
         ("opencode-go", &["claude-haiku-5-5"]),
@@ -2072,6 +2077,7 @@ fn preserved_reasoning_follows_the_vendor_documentation() {
             "anthropic/claude-opus-5-5",
             "anthropic/claude-haiku-5-5",
             "openai/gpt-6.2-sol",
+            "openai/gpt-6.3-astra",
         ] {
             assert_eq!(fact(model), Some(&json!(true)), "{label}: {model}");
         }
@@ -2091,9 +2097,16 @@ fn preserved_reasoning_follows_the_vendor_documentation() {
         assert_eq!(rows.len(), 1, "{label}: {:?}", response.fact_overrides);
         assert!(rows[0].source_ref.contains("build-with-claude/thinking"));
         assert_eq!(rows[0].replaces, Value::Null, "{label}");
-        let rows = disclosed_fact(response, "openai/gpt-6.2-sol", PRESERVED_REASONING);
-        assert_eq!(rows.len(), 1, "{label}: {:?}", response.fact_overrides);
-        assert!(rows[0].quote.contains("On GPT-6.2 and later"));
+        for model in ["openai/gpt-6.2-sol", "openai/gpt-6.3-astra"] {
+            let rows = disclosed_fact(response, model, PRESERVED_REASONING);
+            assert_eq!(
+                rows.len(),
+                1,
+                "{label}: {model}: {:?}",
+                response.fact_overrides
+            );
+            assert!(rows[0].quote.contains("On GPT-6.2 and later"));
+        }
     }
     // A reseller copy and an alias route reach the model another way.
     for other in ["opencode-go/claude-haiku-5-5", OPUS_ALIAS] {

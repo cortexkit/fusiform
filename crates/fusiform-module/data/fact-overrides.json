@@ -1783,6 +1783,20 @@
     },
     {
       "provider_id": "openai",
+      "model_id": "gpt-6.3-astra",
+      "fact_key": "capability.preserved_reasoning",
+      "value": true,
+      "replaces": null,
+      "reason": "models.dev publishes no such field. OpenAI documents that the Responses API removes reasoning items that follow an edit to the earlier conversation on GPT-6.2 and later models, which covers GPT-6.3 Astra.",
+      "source_ref": "https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests (accessed 2026-12-11)",
+      "quote": "\"Starting with 6.2, reasoning items with a `safety_identifier` change or a modified conversation history (the prefix) will also be removed.\" `prefix_mismatch`: \"On GPT-6.2 and later, you change the history before the reasoning item. For example, rewriting an earlier tool result or deleting a user message changes the prefix, but appending new items after the reasoning item does not by itself trigger this reason.\"",
+      "notes": "The removal is reported in the response's input_transformations with reason prefix_mismatch. Persistent mode is separate and does not establish this property. Only this first-party row is covered.",
+      "established_by": "fusiform",
+      "established_at_ms": 1796947200000,
+      "review_by_ms": 1802131200000
+    },
+    {
+      "provider_id": "openai",
       "model_id": "gpt-6.1-terra",
       "fact_key": "capability.preserved_reasoning",
       "value": false,

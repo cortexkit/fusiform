@@ -96,6 +96,16 @@
       "model_service_tiers": [
         {
           "mode": "fast",
+          "models": ["openai/gpt-6.3-astra"],
+          "included_usage_rate": {"units": 2, "exponent": 0},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
+          "established_at_ms": 1796947200000,
+          "review_by_ms": 1799539200000
+        },
+        {
+          "mode": "fast",
           "models": ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"],
           "included_usage_rate": {"units": 2, "exponent": 0},
           "credit_rate": {"units": 2, "exponent": 0},
@@ -163,6 +173,16 @@
       "model_service_tiers": [
         {
           "mode": "fast",
+          "models": ["openai/gpt-6.3-astra"],
+          "included_usage_rate": {"units": 2, "exponent": 0},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
+          "established_at_ms": 1796947200000,
+          "review_by_ms": 1799539200000
+        },
+        {
+          "mode": "fast",
           "models": ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"],
           "included_usage_rate": {"units": 2, "exponent": 0},
           "credit_rate": {"units": 2, "exponent": 0},
@@ -212,6 +232,16 @@
       "provider_id": "openai",
       "tier": "pro_500",
       "model_service_tiers": [
+        {
+          "mode": "fast",
+          "models": ["openai/gpt-6.3-astra"],
+          "included_usage_rate": {"units": 2, "exponent": 0},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
+          "established_at_ms": 1796947200000,
+          "review_by_ms": 1799539200000
+        },
         {
           "mode": "fast",
           "models": ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"],
@@ -288,6 +318,16 @@
       "tier": "plus",
       "name": "Plus",
       "model_service_tiers": [
+        {
+          "mode": "fast",
+          "models": ["openai/gpt-6.3-astra"],
+          "included_usage_rate": {"units": 2, "exponent": 0},
+          "credit_rate": {"units": 2, "exponent": 0},
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
+          "established_at_ms": 1796947200000,
+          "review_by_ms": 1799539200000
+        },
         {
           "mode": "fast",
           "models": ["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"],
