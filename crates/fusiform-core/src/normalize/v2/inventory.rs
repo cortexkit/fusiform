@@ -138,7 +138,7 @@ impl Kind {
             ],
             Self::ApiTools => keys![
                 "strict": NOT_SERVED, "choice": NOT_SERVED, "search": NOT_SERVED,
-                "freeform": NOT_SERVED, "updates": NOT_SERVED,
+                "freeform": NOT_SERVED, "updates": NOT_SERVED, "async": NOT_SERVED,
             ],
             Self::Cost => keys![
                 "text" => Object(ModalityCost), "image" => Object(ModalityCost),
