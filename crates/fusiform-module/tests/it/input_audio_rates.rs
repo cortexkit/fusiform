@@ -140,6 +140,62 @@ pub(super) fn current_audio_response() -> serde_json::Value {
 }
 
 #[test]
+fn astra_serves_its_sourced_audio_input_rates_and_conversion() {
+    use serde_json::json;
+
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[
+        ("openai", "gpt-6.3-astra"),
+        ("openai", "gpt-realtime-2.1"),
+    ]);
+    let response = read(&store, json!({"provider_id": "openai"}));
+    let astra = &response["models"]["openai/gpt-6.3-astra"];
+    let price = |units: u64| {
+        json!({"state": "priced", "units": units, "exponent": 9, "currency": "USD",
+            "unit_provenance": {"kind": "assumed_by_policy", "policy": "models-dev-usd-v1"}})
+    };
+    assert_eq!(
+        json!([
+            astra["rate.input_audio"],
+            astra["rate.cached_input_audio"],
+            astra["limit.audio_tokens_per_second"],
+        ]),
+        json!([price(8_000_000_000), price(400_000_000), 20]),
+    );
+    let realtime = &response["models"]["openai/gpt-realtime-2.1"];
+    assert_eq!(realtime["rate.input_audio"], price(32_000_000_000));
+    assert!(realtime.get("limit.audio_tokens_per_second").is_none());
+
+    let conversion = read(
+        &store,
+        json!({"provider_id": "openai", "fact_prefixes": ["limit.audio_tokens_per_second"]}),
+    );
+    assert_eq!(
+        conversion["models"]["openai/gpt-6.3-astra"],
+        json!({"limit.audio_tokens_per_second": 20}),
+    );
+    assert_eq!(conversion["fact_overrides"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        conversion["fact_overrides"][0]["fact_key"],
+        "limit.audio_tokens_per_second"
+    );
+
+    // Older stores may not have ingested the cached audio rate yet.
+    let mut facts = BTreeMap::new();
+    let cached = "rate.cached_input_audio";
+    let additions = fusiform_module::fact_overrides::apply(
+        "openai",
+        "gpt-6.3-astra",
+        &mut facts,
+        Some(&vec![cached.into()]),
+        &[],
+    );
+    assert_eq!(additions.len(), 1);
+    let mut stated = price(400_000_000);
+    stated["unit_provenance"] = json!({"kind": "stated"});
+    assert_eq!(facts[cached], stated);
+}
+
+#[test]
 fn realtime_audio_input_is_ingested_only_for_the_documented_model() {
     const MODEL: &str = "gpt-realtime-2.1";
     let (store, _dir) = store();
@@ -414,12 +470,11 @@ fn the_alias_carries_its_targets_input_audio_marked() {
 }
 
 /// Ingesting the embedded seed with the shipped evidence over a store seeded
-/// without it writes exactly one era per evidenced input/output audio key,
-/// and nothing for any other fact. A model publishing both directions must
-/// open two independently attributable eras.
+/// without it writes exactly one era per evidenced input, cached input, or
+/// output audio key and nothing for any other fact.
 ///
-/// This is the first poll after deploy, at full size. The expected count is
-/// computed from the raw seed JSON, not from the normalizer under test.
+/// This is the first poll after deploy, at full size. Base keys are checked
+/// against the raw seed JSON and conditional keys are pinned independently.
 #[test]
 fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     let dir = tempfile::tempdir().unwrap();
@@ -499,18 +554,30 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
             }
         }
     }
+    // The upstream audio input and cache-read overrides both apply above
+    // 272,000 context tokens for Astra.
+    const ASTRA_AUDIO_TIERS: [&str; 2] = [
+        "rate.input_audio.above_context.272000",
+        "rate.cached_input_audio.above_context.272000",
+    ];
+    for key in ASTRA_AUDIO_TIERS {
+        expected.insert(("openai".into(), "gpt-6.3-astra".into(), key.into()), ());
+    }
     let written: BTreeMap<(String, String, String), ()> = plan
         .eras
         .iter()
         .map(|era| {
+            let key = era.fact_key.as_str();
+            let base = key.split(".mode.").next().unwrap();
             assert!(
                 [
                     "rate.input_audio",
                     "rate.output_audio",
                     "rate.cached_input_audio"
                 ]
-                .contains(&era.fact_key.as_str().split(".mode.").next().unwrap()),
-                "{}/{}: only the evidenced audio rates may open eras",
+                .contains(&base)
+                    || ASTRA_AUDIO_TIERS.contains(&key),
+                "{}/{} {key}: only the evidenced audio rates may open eras",
                 era.provider_id,
                 era.model_id
             );
@@ -530,38 +597,46 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
         "one era per model and audio direction"
     );
     let mut modes = BTreeMap::new();
-    let mut flat = BTreeMap::new();
+    let mut base_and_context = BTreeMap::new();
     for ((provider, model, key), ()) in &written {
         if let Some((base, _)) = key.split_once(".mode.") {
             assert!(expected.contains_key(&(provider.clone(), model.clone(), base.to_owned())));
             *modes.entry(key.as_str()).or_insert(0) += 1;
         } else {
-            flat.insert((provider.clone(), model.clone(), key.clone()), ());
+            base_and_context.insert((provider.clone(), model.clone(), key.clone()), ());
         }
     }
-    assert_eq!(flat, expected);
+    assert_eq!(base_and_context, expected);
     assert_eq!(
         modes,
         BTreeMap::from([
+            ("rate.cached_input_audio.mode.fast", 1),
             ("rate.cached_input_audio.mode.flex", 11),
             ("rate.cached_input_audio.mode.priority", 13),
+            ("rate.input_audio.mode.fast", 1),
             ("rate.input_audio.mode.flex", 14),
             ("rate.input_audio.mode.priority", 14),
             ("rate.output_audio.mode.flex", 2),
             ("rate.output_audio.mode.priority", 2),
         ])
     );
+    for key in [
+        "rate.input_audio.mode.fast",
+        "rate.cached_input_audio.mode.fast",
+    ] {
+        assert!(written.contains_key(&("openai".into(), "gpt-6.3-astra".into(), key.into())));
+    }
     assert_eq!(plan.new_models, 0);
     assert_eq!(plan.disappeared_models, 0);
-    // The embedded seed has 55 evidenced base rates and 56 named-mode rates.
-    // Gemini Transcribe 1 and Transcribe Live 1 each publish an audio input rate.
-    assert_eq!(plan.eras.len(), 111, "{:?}", written.keys());
+    // The seed has 57 evidenced base rates, 58 named-mode rates, and 2 context
+    // tiers. Astra adds input and cached input at base, Fast, and long context.
+    assert_eq!(plan.eras.len(), 117, "{:?}", written.keys());
     assert_eq!(
         written
             .keys()
             .filter(|(_, _, key)| key == "rate.input_audio")
             .count(),
-        30
+        31
     );
     for model in [
         "gemini-4-hydrogen",
@@ -590,5 +665,6 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     assert!(written
         .keys()
         .all(|(provider, model, _)| provider == "google"
-            || (provider == "openai" && model == "gpt-realtime-2.1")));
+            || (provider == "openai"
+                && matches!(model.as_str(), "gpt-realtime-2.1" | "gpt-6.3-astra"))));
 }

@@ -202,7 +202,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 168);
+        assert_eq!(rows.len(), 170);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -508,20 +508,15 @@ mod tests {
             .unwrap()
             .push(archived_image_document()["overrides"][0].clone());
         for key in ADDED_FACTS {
-            let example_key = if key == "rate.cached_input_audio" {
-                "rate.output_image"
-            } else {
-                key
-            };
-            let mut example = doc["overrides"]
+            let example = doc["overrides"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|row| row["fact_key"] == example_key)
+                .find(|row| row["fact_key"] == key)
                 .unwrap()
                 .clone();
-            example["fact_key"] = json!(key);
-            let (_, rejects) = load_reporting_rejects(&json!({"overrides": [example]}).to_string());
+            let (_, rejects) =
+                load_reporting_rejects(&json!({"overrides": [example.clone()]}).to_string());
             assert!(rejects.is_empty(), "{key}: {rejects:?}");
             for (field, value, reason) in [
                 ("value", json!(null), "must be a boolean"),

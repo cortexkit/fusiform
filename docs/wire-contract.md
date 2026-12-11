@@ -170,7 +170,7 @@ value would do to a consumer:
 | `quality.grade.decision` | advisory | operator-assigned decision score, comparable only among decision models; current and dated reads (§5.9) |
 | `limit.context` | byte-affecting | integer token count, or `null` |
 | `limit.output` | byte-affecting | integer token count, or `null`; a sourced current-read override is disclosed in `fact_overrides` (§5.8) |
-| `limit.audio_tokens_per_second` | advisory | integer audio tokens per second of input audio, curated from the provider's documentation; provider defaults join only current rows serving `rate.input_audio`; a model-specific curated row may store its own sourced figure, also available in that row's history; otherwise no fact |
+| `limit.audio_tokens_per_second` | advisory | integer audio tokens per second of input audio, curated from the provider's documentation; provider defaults join only current rows serving `rate.input_audio`; a curated model or a model-specific fact addition may supply its own sourced figure, also available in its recorded history; otherwise no fact |
 | `limit.images_per_request` | advisory | documented integer image count per request, only on documented image-input rows; current reads only; absent means unknown, never unlimited |
 | `limit.images_per_request.counted_kinds` | advisory | sorted list drawn from `document` and `image`, only where the provider says what counts toward the served `limit.images_per_request`; a listed kind can contribute more than one count unit (for example, PDF page-images at Meta); current reads only; absent means the provider does not state what counts |
 | `limit.image_bytes` | advisory | integer raw-file bytes per image, only on documented image-input rows; current reads only; absent means unknown, never unlimited |
@@ -354,18 +354,19 @@ with a token unit does not establish that the provider bills audio per token.
 A token audio amount is served only for a provider listed in
 `crates/fusiform-module/data/input-audio-per-token.json`, whose own pricing
 page, quoted in that file, prices audio input per million tokens (see
-[`curated-data.md`](curated-data.md) §8); a listed provider may exclude single
-models its page does not support. Without evidence, an otherwise readable
-base audio token rate is `unpriced` with reason `unknown_charge_basis`,
+[`curated-data.md`](curated-data.md) §8); evidence may cover only listed models
+or exclude models the source does not support. Without evidence, an otherwise
+readable base audio token rate is `unpriced` with reason `unknown_charge_basis`,
 never free. The evidence gate also applies to conditional token prices
 (`models_dev_v2_normalization::v2_token_audio_and_cached_audio_need_evidence`,
 `models_dev_v2_normalization::v2_mode_audio_needs_directional_evidence_and_does_not_reprice_unit_audio`).
 When the same provider row documents audio tokens per second, current reads
 also serve `limit.audio_tokens_per_second` on rows carrying `rate.input_audio`,
-including aliases borrowing that rate. Today Google's documented value is `32`.
-The conversion is never stored or included in `at_ms` reads. Selecting only
-the limit key still evaluates the rate gate and does not expose the internally
-fetched rate.
+including aliases borrowing that rate. Google's documented default is `32`.
+This provider-derived conversion is never stored or included in `at_ms` reads.
+Selecting only the limit key still evaluates the rate gate and does not expose
+the internally fetched rate. Separately, a fact addition can supply a conversion
+for one named model, such as `20` for `openai/gpt-6.3-astra` (§5.8).
 
 The rate is stored as eras like every other models.dev rate, so `at_ms` reads
 before it was first stored lack it, and a curated alias carries it marked
@@ -898,8 +899,8 @@ documentation. The added facts are `capability.server_side_fallback`,
 `capability.mid_conversation_system`, `capability.allowed_fallback_models`,
 `route.refusal_fallback.bio`, `route.refusal_fallback.cyber`,
 `capability.effort_change_cache`, `capability.preserved_reasoning`,
-`capability.reasoning_default`, `rate.input_image`, `rate.output_image` and
-`rate.cached_input_audio`.
+`capability.reasoning_default`, `limit.audio_tokens_per_second`,
+`rate.input_image`, `rate.output_image` and `rate.cached_input_audio`.
 
 For example, a current `google/gemini-4-argon` read serves
 `limit.output: 65536` where models.dev publishes 32,768, Google's cap for a
