@@ -553,20 +553,23 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     );
     assert_eq!(plan.new_models, 0);
     assert_eq!(plan.disappeared_models, 0);
-    // The embedded seed has 53 evidenced base rates and 56 named-mode rates.
-    assert_eq!(plan.eras.len(), 109, "{:?}", written.keys());
+    // The embedded seed has 55 evidenced base rates and 56 named-mode rates.
+    // Gemini Transcribe 1 and Transcribe Live 1 each publish an audio input rate.
+    assert_eq!(plan.eras.len(), 111, "{:?}", written.keys());
     assert_eq!(
         written
             .keys()
             .filter(|(_, _, key)| key == "rate.input_audio")
             .count(),
-        28
+        30
     );
     for model in [
         "gemini-4-hydrogen",
         "gemini-4-neon",
         "gemini-3.5-flash-lite",
         "gemini-flash-lite-latest",
+        "gemini-transcribe-1",
+        "gemini-transcribe-live-1",
     ] {
         assert!(written.contains_key(&("google".into(), model.into(), "rate.input_audio".into())));
     }
