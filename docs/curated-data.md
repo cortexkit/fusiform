@@ -1032,6 +1032,7 @@ an addition is always written as one. Each fact key has its own rule:
 | `route.refusal_fallback.bio`, `route.refusal_fallback.cyber` | addition only | one nonempty model id other than the row's own | `null` |
 | `capability.effort_change_cache` | addition only | `true` or `false` | `null` |
 | `capability.preserved_reasoning` | addition only | `true` or `false` | `null` |
+| `capability.persistent_reasoning` | addition only | `true` | `null` |
 | `capability.reasoning_default` | addition only | exactly `{"type": "effort", "value": <nonempty effort>}` | `null` |
 | `capability.temperature` | replacement only | boolean | a different published boolean |
 | `model.status` | replacement of the stored `null` only | `"deprecated"` | `null` |
@@ -1049,9 +1050,9 @@ must never undo a withholding. The audio input conversion is not one of those
 stored limits.
 `capability.server_side_fallback`, `capability.mid_conversation_system`,
 `capability.allowed_fallback_models`, the `route.refusal_fallback.*` keys,
-`capability.effort_change_cache`, `capability.preserved_reasoning` and
-`capability.reasoning_default` can only be added, because models.dev has no
-such fields. Ingest stores
+`capability.effort_change_cache`, `capability.preserved_reasoning`,
+`capability.persistent_reasoning` and `capability.reasoning_default` can only
+be added, because models.dev has no such fields. Ingest stores
 `model.status` on every row, as `null` when
 models.dev publishes none, so a `model.status` row replaces that stored `null`
 (`replaces: null`), only with `"deprecated"`: it marks a model its vendor has
@@ -1082,10 +1083,11 @@ target's served facts, so an alias of an overridden row serves the overridden
 value, disclosed under the alias id. `capability.server_side_fallback`,
 `capability.mid_conversation_system`, `capability.allowed_fallback_models`,
 the `route.refusal_fallback.*` keys, `capability.effort_change_cache`,
-`capability.preserved_reasoning` and `capability.reasoning_default` are not
-projected onto aliases, because they describe what the serving provider's API
-accepts or applies and an alias route reaches the model another way. Curated
-model rows (§4) are fusiform's own data and are never overridden.
+`capability.preserved_reasoning`, `capability.persistent_reasoning` and
+`capability.reasoning_default` are not projected onto aliases, because they
+describe what the serving provider's API accepts or applies and an alias route
+reaches the model another way. Curated model rows (§4) are fusiform's own data
+and are never overridden.
 
 Gemini 3.1 Flash Image splits its published $60/M image-output price from
 $3/M text/thinking output. The embedded seed now publishes the correct $3/M

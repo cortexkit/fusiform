@@ -102,6 +102,8 @@ fn omit_route_dependent_alias_facts(facts: &mut BTreeMap<String, serde_json::Val
     // is checked against the messages that preceded it; a route reaching the
     // model another way may keep, check or drop reasoning differently.
     facts.remove("capability.preserved_reasoning");
+    // The persistent reasoning request shape is documented for the first-party API.
+    facts.remove("capability.persistent_reasoning");
     // Claude API message support does not establish what a Code Assist alias
     // accepts, even when it routes to the same model.
     facts.remove("capability.mid_conversation_system");

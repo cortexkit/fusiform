@@ -408,6 +408,7 @@ pub(crate) const ADDITION_ONLY: &[&str] = &[
     "route.refusal_fallback.cyber",
     "capability.effort_change_cache",
     "capability.preserved_reasoning",
+    "capability.persistent_reasoning",
     "capability.reasoning_default",
 ];
 

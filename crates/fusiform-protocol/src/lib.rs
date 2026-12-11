@@ -1584,6 +1584,16 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                provider documents; never projected onto reseller or alias rows.",
     },
     ServedFact {
+        key: "capability.persistent_reasoning",
+        class: FactClass::ByteAffecting,
+        note: "true: the first-party API supports persistent reasoning, where a \
+               request sets a deadline instead of a fixed reasoning effort. \
+               ABSENT MEANS UNKNOWN, never false. A sourced addition disclosed \
+               in fact_overrides on openai/gpt-6.3-astra only, never on reseller \
+               or alias rows. Not served on the ChatGPT sign-in billing plane, \
+               whose backend refuses the API's persistent-reasoning request.",
+    },
+    ServedFact {
         key: "route.refusal_fallback.bio",
         class: FactClass::Advisory,
         note: "the model id the vendor has announced as the retry target \

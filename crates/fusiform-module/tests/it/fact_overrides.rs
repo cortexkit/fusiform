@@ -2116,3 +2116,55 @@ fn preserved_reasoning_follows_the_vendor_documentation() {
         );
     }
 }
+
+#[test]
+fn persistent_reasoning_is_served_only_on_openais_astra() {
+    const KEY: &str = "capability.persistent_reasoning";
+    const FIRST_PARTY: &str = "openai/gpt-6.3-astra";
+    const RESELLER: &str = "opencode/gpt-6.3-astra";
+    let upstream = seed_subset(&[
+        ("openai", &["gpt-6.3-astra"]),
+        ("opencode", &["gpt-6.3-astra"]),
+    ]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&upstream).unwrap());
+    let plain = get(&store, json!({}));
+    assert_eq!(plain.models[FIRST_PARTY].get(KEY), Some(&json!(true)));
+    assert!(!plain.models[RESELLER].contains_key(KEY));
+    assert!(disclosed_fact(&plain, RESELLER, KEY).is_empty());
+
+    let filtered = get(&store, json!({"fact_prefixes": [KEY]}));
+    assert_eq!(filtered.models[FIRST_PARTY].get(KEY), Some(&json!(true)));
+    let rows = disclosed_fact(&filtered, FIRST_PARTY, KEY);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].replaces.is_null());
+    assert_eq!(
+        rows[0].source_ref,
+        "https://developers.openai.com/api/docs/guides/persistent-reasoning (accessed 2026-12-11)"
+    );
+}
+
+#[test]
+fn persistent_reasoning_stays_on_apikey_and_is_omitted_on_chatgpt() {
+    const KEY: &str = "capability.persistent_reasoning";
+    const MODEL: &str = "openai/gpt-6.3-astra";
+    let (store, _dir) = super::cache_lifetimes::store(None);
+    for (auth_method, expected) in [("apikey", Some(json!(true))), ("chatgpt", None)] {
+        let response = get(
+            &store,
+            json!({
+                "provider_id": "openai", "model_id": "gpt-6.3-astra", "auth_method": auth_method,
+                "fact_prefixes": ["capability.reasoning", KEY]
+            }),
+        );
+        assert_eq!(
+            response.models[MODEL].get(KEY),
+            expected.as_ref(),
+            "{auth_method}"
+        );
+        assert_eq!(
+            disclosed_fact(&response, MODEL, KEY).len(),
+            usize::from(expected.is_some()),
+            "{auth_method}"
+        );
+    }
+}

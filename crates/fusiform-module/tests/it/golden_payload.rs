@@ -445,6 +445,10 @@ fn render_all() -> String {
         .as_object_mut()
         .unwrap()
         .extend(render_preserved_reasoning());
+    ordinary.as_object_mut().unwrap().insert(
+        "catalog.get — persistent reasoning openai/gpt-6.3-astra".into(),
+        render_persistent_reasoning(),
+    );
     ordinary
         .as_object_mut()
         .unwrap()
@@ -1247,6 +1251,18 @@ fn render_curated_history() -> serde_json::Value {
     let response = serde_json::to_value(response).unwrap();
     assert_eq!(response["resolved_at_ms"], at);
     serde_json::json!({"request":request, "response":response})
+}
+
+fn render_persistent_reasoning() -> serde_json::Value {
+    let (store, _dir) = super::cache_lifetimes::store(None);
+    let request = json!({"name":"catalog.get","arguments":{
+        "provider_id":"openai", "model_id":"gpt-6.3-astra",
+        "fact_prefixes":["capability.persistent_reasoning"]
+    }});
+    let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+    let mut response = serde_json::to_value(response).unwrap();
+    response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+    json!({"request":request, "response":response})
 }
 
 /// Pin the text/image split at 2026-11-11 23:36:33Z. An isolated
@@ -2444,7 +2460,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 15;
+    let individually_inserted_cases = 16;
     for (text, expected) in [
         (
             GOLDEN.to_string(),
@@ -2502,6 +2518,10 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (
             serde_json::to_string(&render_preserved_reasoning()).unwrap(),
             4,
+        ),
+        (
+            json!({"persistent_reasoning":render_persistent_reasoning()}).to_string(),
+            1,
         ),
         (
             serde_json::to_string(&speed_twins).unwrap(),

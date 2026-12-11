@@ -202,7 +202,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 170);
+        assert_eq!(rows.len(), 171);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -227,6 +227,28 @@ mod tests {
             ("value", json!(null)),
             ("value", json!(true)),
             ("replaces", json!(1)),
+        ] {
+            let mut row = original.clone();
+            row[field] = value;
+            let (rows, rejects) = load_reporting_rejects(&json!({"overrides":[row]}).to_string());
+            assert!(rows.is_empty(), "{field}");
+            assert_eq!(rejects.len(), 1, "{field}");
+        }
+    }
+
+    #[test]
+    fn persistent_reasoning_overrides_only_add_true() {
+        let doc = document();
+        let original = doc["overrides"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["fact_key"] == "capability.persistent_reasoning")
+            .unwrap();
+        for (field, value) in [
+            ("value", json!(false)),
+            ("value", json!("true")),
+            ("replaces", json!(false)),
         ] {
             let mut row = original.clone();
             row[field] = value;

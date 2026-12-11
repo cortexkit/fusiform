@@ -63,6 +63,10 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// never `false`. A model that merely keeps earlier-turn reasoning in
 /// context without that check is not covered by this fact.
 ///
+/// `capability.persistent_reasoning` adds `true` when the vendor documents
+/// that its own API supports reasoning against a deadline instead of a fixed
+/// effort. Absent is unknown, never `false`.
+///
 /// `capability.reasoning_default` is the reasoning effort a vendor documents
 /// its own API applying when a request names none. models.dev publishes no
 /// default, so it too can only arrive as an addition, and it is served only
@@ -83,7 +87,7 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// `rate.reasoning` can only fill an absent rate on a reasoning-capable model
 /// with a vendor's statement that reasoning is billed at the output price.
 /// It may cover all eligible models under a provider (`model_id: "*"`).
-pub const OVERRIDABLE_FACTS: [&str; 26] = [
+pub const OVERRIDABLE_FACTS: [&str; 27] = [
     "limit.context",
     "limit.output",
     "limit.audio_tokens_per_second",
@@ -94,6 +98,7 @@ pub const OVERRIDABLE_FACTS: [&str; 26] = [
     "route.refusal_fallback.cyber",
     "capability.effort_change_cache",
     "capability.preserved_reasoning",
+    "capability.persistent_reasoning",
     "capability.reasoning_default",
     "capability.temperature",
     "model.status",
@@ -115,7 +120,7 @@ pub const OVERRIDABLE_FACTS: [&str; 26] = [
 /// The facts an override can only add, never replace. A read filtered to one
 /// of these must reach the rows an addition applies to even when the store
 /// holds no matching fact.
-pub const ADDED_FACTS: [&str; 21] = [
+pub const ADDED_FACTS: [&str; 22] = [
     "limit.audio_tokens_per_second",
     "capability.server_side_fallback",
     "capability.mid_conversation_system",
@@ -124,6 +129,7 @@ pub const ADDED_FACTS: [&str; 21] = [
     "route.refusal_fallback.cyber",
     "capability.effort_change_cache",
     "capability.preserved_reasoning",
+    "capability.persistent_reasoning",
     "capability.reasoning_default",
     "rate.input_image",
     "rate.output_image",
@@ -214,6 +220,15 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
+        "capability.persistent_reasoning" => {
+            if row.value.as_bool() != Some(true) {
+                Some("persistent reasoning value must be a boolean set to true")
+            } else if !row.replaces.is_null() {
+                Some("capability rows must be additions: models.dev publishes no such field, so replaces must be null")
+            } else {
+                None
+            }
+        }
         "capability.aspect_ratios" => {
             if !row.replaces.is_null() || !model_id_list(&row.value)
                 || row.value.as_array().is_none_or(Vec::is_empty) {
@@ -279,7 +294,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
+        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.persistent_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
     }
 }
 
