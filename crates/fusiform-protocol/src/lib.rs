@@ -1590,8 +1590,10 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                request sets a deadline instead of a fixed reasoning effort. \
                ABSENT MEANS UNKNOWN, never false. A sourced addition disclosed \
                in fact_overrides on openai/gpt-6.3-astra only, never on reseller \
-               or alias rows. Not served on the ChatGPT sign-in billing plane, \
-               whose backend refuses the API's persistent-reasoning request.",
+               or alias rows. On the ChatGPT sign-in billing plane the client \
+               runs the persistent loop itself: the backend takes \
+               `reasoning.effort: \"disabled\"`, and the client supplies the \
+               instructions, deadline and clock, which the catalog does not carry.",
     },
     ServedFact {
         key: "route.refusal_fallback.bio",

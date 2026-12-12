@@ -602,8 +602,6 @@ fn apply_billing_plane(
         facts.remove("wire.api");
     }
     if plane.provider_id == "openai" && plane.auth_method == "chatgpt" {
-        // The ChatGPT backend refuses the hosted clock tool required by persistent reasoning.
-        facts.remove("capability.persistent_reasoning");
         // ChatGPT bills cache writes as input and accepts no cache lifetime.
         facts.retain(|key, _| {
             key != "capability.cache_lifetimes" && !(key.starts_with(RATE) && key.contains(".ttl."))

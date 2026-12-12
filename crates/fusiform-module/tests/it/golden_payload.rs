@@ -447,7 +447,11 @@ fn render_all() -> String {
         .extend(render_preserved_reasoning());
     ordinary.as_object_mut().unwrap().insert(
         "catalog.get — persistent reasoning openai/gpt-6.3-astra".into(),
-        render_persistent_reasoning(),
+        render_persistent_reasoning(None),
+    );
+    ordinary.as_object_mut().unwrap().insert(
+        "catalog.get — persistent reasoning openai/gpt-6.3-astra on ChatGPT".into(),
+        render_persistent_reasoning(Some("chatgpt")),
     );
     ordinary
         .as_object_mut()
@@ -1253,12 +1257,15 @@ fn render_curated_history() -> serde_json::Value {
     serde_json::json!({"request":request, "response":response})
 }
 
-fn render_persistent_reasoning() -> serde_json::Value {
+fn render_persistent_reasoning(auth_method: Option<&str>) -> serde_json::Value {
     let (store, _dir) = super::cache_lifetimes::store(None);
-    let request = json!({"name":"catalog.get","arguments":{
+    let mut request = json!({"name":"catalog.get","arguments":{
         "provider_id":"openai", "model_id":"gpt-6.3-astra",
         "fact_prefixes":["capability.persistent_reasoning"]
     }});
+    if let Some(auth_method) = auth_method {
+        request["arguments"]["auth_method"] = json!(auth_method);
+    }
     let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
     let mut response = serde_json::to_value(response).unwrap();
     response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
@@ -2520,7 +2527,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             4,
         ),
         (
-            json!({"persistent_reasoning":render_persistent_reasoning()}).to_string(),
+            json!({"persistent_reasoning":render_persistent_reasoning(None)}).to_string(),
             1,
         ),
         (

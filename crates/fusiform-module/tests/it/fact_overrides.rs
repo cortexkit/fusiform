@@ -2144,11 +2144,12 @@ fn persistent_reasoning_is_served_only_on_openais_astra() {
 }
 
 #[test]
-fn persistent_reasoning_stays_on_apikey_and_is_omitted_on_chatgpt() {
+fn persistent_reasoning_is_served_on_apikey_and_chatgpt() {
     const KEY: &str = "capability.persistent_reasoning";
     const MODEL: &str = "openai/gpt-6.3-astra";
     let (store, _dir) = super::cache_lifetimes::store(None);
-    for (auth_method, expected) in [("apikey", Some(json!(true))), ("chatgpt", None)] {
+    let mut disclosures = Vec::new();
+    for auth_method in ["apikey", "chatgpt"] {
         let response = get(
             &store,
             json!({
@@ -2156,15 +2157,15 @@ fn persistent_reasoning_stays_on_apikey_and_is_omitted_on_chatgpt() {
                 "fact_prefixes": ["capability.reasoning", KEY]
             }),
         );
+        assert_eq!(response.plane.as_ref().unwrap().auth_method, auth_method);
         assert_eq!(
             response.models[MODEL].get(KEY),
-            expected.as_ref(),
+            Some(&json!(true)),
             "{auth_method}"
         );
-        assert_eq!(
-            disclosed_fact(&response, MODEL, KEY).len(),
-            usize::from(expected.is_some()),
-            "{auth_method}"
-        );
+        let disclosed = disclosed_fact(&response, MODEL, KEY);
+        assert_eq!(disclosed.len(), 1, "{auth_method}");
+        disclosures.push((*disclosed[0]).clone());
     }
+    assert_eq!(disclosures[0], disclosures[1]);
 }

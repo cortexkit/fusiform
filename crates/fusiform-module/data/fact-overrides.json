@@ -1804,7 +1804,7 @@
       "reason": "OpenAI documents beta persistent reasoning for GPT-6.3 Astra in the Responses API. The request sets a deadline instead of a fixed reasoning effort.",
       "source_ref": "https://developers.openai.com/api/docs/guides/persistent-reasoning (accessed 2026-12-11)",
       "quote": "\"Persistent mode gives GPT-6.3 Astra more time to work on a single task than it would typically spend, even at `max` reasoning effort.\" \"Persistent reasoning is in beta in the Responses API. The API may change.\"",
-      "notes": "OpenAI documents a 24-hour deadline and requires the hosted clock tool. This covers the first-party API row, not aliases or resellers. The ChatGPT sign-in backend refuses the request with 'Unsupported tool type: clock', so its billing plane omits the fact.",
+      "notes": "OpenAI documents a 24-hour deadline and requires the hosted clock tool for API-key requests. This covers the first-party OpenAI row, not aliases or resellers. On the ChatGPT sign-in billing plane the client runs the persistent loop itself: the backend takes `reasoning.effort: \"disabled\"`, and the client supplies the instructions, deadline and clock, which the catalog does not carry.",
       "established_by": "fusiform",
       "established_at_ms": 1796947200000,
       "review_by_ms": 1802131200000
