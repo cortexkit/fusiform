@@ -96,6 +96,7 @@ fn validate_vendor_documents(
         })
         .transpose()?
         .unwrap_or_default();
+    let mut planes = curate::billing_planes::Planes::new();
     for (name, raw) in documents {
         let doc = raw.to_string();
         let rejects = match document_kind(name)? {
@@ -114,7 +115,12 @@ fn validate_vendor_documents(
                 }
                 None => curate::attachment_limits::load_stored(&doc).1,
             },
-            BillingPlanes => curate::billing_planes::load_reporting_rejects(&doc).1,
+            // The document map orders billing-planes before fact-overrides.
+            BillingPlanes => {
+                let (loaded, rejects) = curate::billing_planes::load_reporting_rejects(&doc);
+                planes = loaded;
+                rejects
+            }
             CacheLifetimes => curate::cache_lifetimes::load_reporting_rejects(&doc).1,
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(&doc).1,
             ModelCreators => curate::creators::parse_document(&doc).1,
@@ -129,7 +135,7 @@ fn validate_vendor_documents(
                 }
                 continue;
             }
-            FactOverrides => curate::fact_overrides::load_reporting_rejects(&doc).1,
+            FactOverrides => curate::fact_overrides::load_with_planes(&doc, &planes).1,
             InputAudioPerToken => curate::input_audio::load_reporting_rejects(&doc).1,
             OutputAudioPerToken => {
                 curate::input_audio::load_for_schema(&doc, "output-audio-per-token/v1").1

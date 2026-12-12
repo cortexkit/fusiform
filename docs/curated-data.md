@@ -18,7 +18,7 @@ that keep them honest.
 | `model-lineage.json` | curated routing diversity and cost-fallback groups | computed per row at read time, current reads only (§12) |
 | `wire-corrections.json` | sourced per-model endpoint corrections or withholding, and providers whose routed list is complete | at read time, current reads only (§9) |
 | `wire-families.json` | verified package-and-shape request protocols | at read time, current reads only (§13) |
-| `fact-overrides.json` | guarded sourced replacements or additions to upstream facts | compiled file on current reads; stored `fact_override_era` claims on point-in-time reads (§10) |
+| `fact-overrides.json` | guarded sourced replacements or additions to upstream facts | current claims, with unscoped claims in `fact_override_era` on point-in-time reads (§10) |
 | `billing-planes.json` | how a provider bills a login method | at read time, current reads only |
 | `cache-lifetimes.json` | first-party OpenAI and Anthropic prompt-cache lifetimes and exact write-price multipliers | compiled file on current reads; stored `cache_lifetime_era` rules on point-in-time reads |
 | `temperature-ranges.json` | documented provider-level sampling temperature bounds | current reads of the provider's own rows only, never aliases or rows with `capability.temperature: false` |
@@ -1068,7 +1068,7 @@ deprecated while models.dev still publishes no status for it, so consumers
 that skip deprecated rows stop routing to it. A status models.dev publishes is
 never replaced. Whether a row is an addition follows its fact key, not a null
 `replaces`. The file is embedded and parsed once; malformed rows and
-duplicate `(provider_id, model_id, fact_key)` identities are counted as
+duplicate `(provider_id, model_id, fact_key, auth_method)` identities are counted as
 rejects.
 
 A replacement applies only while the stored
@@ -1077,7 +1077,11 @@ row stops applying and the upstream value is served, so an override can never
 hide a later upstream change. An addition applies
 only while the stored upstream row has no such fact, neither served nor
 withheld: once models.dev publishes the key with any value, `null` included,
-upstream wins. Current reads use the compiled file. Every boot records claim
+upstream wins. A row may specify `auth_method` only for a billing plane declared
+for its `provider_id`. Plane-scoped rows apply on current plane reads only and
+never enter `fact_override_era`. The scoped row's guard is tested on the
+upstream value before the unscoped row can apply. Current reads use published
+claims or the compiled fixture data. Every boot records unscoped claim
 changes in `fact_override_era`; `at_ms` reads apply the claim in force and
 evaluate its guard against upstream at that instant. A first claim starts at
 `established_at_ms`; later changes and tombstones start at boot, clamped to
@@ -1086,9 +1090,9 @@ nothing and retain original stored provenance. Before the first era or after
 a tombstone, upstream is served without an override. `catalog.history` still
 serves upstream eras only, and every applied override is
 disclosed in the response's `fact_overrides` list
-([wire contract](wire-contract.md) §5.8). Alias entries are built from their
-target's served facts, so an alias of an overridden row serves the overridden
-value, disclosed under the alias id. `capability.server_side_fallback`,
+([wire contract](wire-contract.md) §5.8). Alias entries are built from the
+target's ordinary read, so an alias can serve an unscoped override, disclosed
+under the alias id. `capability.server_side_fallback`,
 `capability.mid_conversation_system`, `capability.allowed_fallback_models`,
 the `route.refusal_fallback.*` keys, `capability.effort_change_cache`,
 `capability.preserved_reasoning`, `capability.persistent_reasoning` and

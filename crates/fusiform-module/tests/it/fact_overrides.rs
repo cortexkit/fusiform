@@ -168,7 +168,7 @@ fn cohere_embed_image_input_additions_yield_to_upstream() {
     }
 
     let boundary = fusiform_module::fact_overrides::overrides()
-        [&("cohere".into(), models[0].0.into(), image.into())]
+        [&("cohere".into(), models[0].0.into(), image.into(), None)]
         .established_at_ms;
     let upstream_at = boundary + 100;
     ingest(&store, &serde_json::to_vec(&document).unwrap(), upstream_at);
@@ -201,7 +201,7 @@ fn assert_no_added_reasoning_rate(reasoning: Option<bool>) {
     let (store, _dir) = store_document(&serde_json::to_vec(&document).unwrap());
     let overrides = fusiform_module::fact_overrides::overrides();
     let boundary =
-        overrides[&("openai".into(), "*".into(), "rate.reasoning".into())].established_at_ms;
+        overrides[&("openai".into(), "*".into(), "rate.reasoning".into(), None)].established_at_ms;
     fusiform_module::fact_overrides::apply_to_store(&store, overrides, boundary).unwrap();
     for at_ms in [None, Some(boundary)] {
         let read = get(
@@ -290,7 +290,7 @@ fn reasoning_billed_as_output_on_current_and_dated_reads() {
     };
 
     let mut rows = fusiform_module::fact_overrides::overrides().clone();
-    let wildcard_key = ("openai".into(), "*".into(), "rate.reasoning".into());
+    let wildcard_key = ("openai".into(), "*".into(), "rate.reasoning".into(), None);
     let mut rule = rows.remove(&wildcard_key).unwrap();
     let boundary = 2_000;
     rule.established_at_ms = boundary;
@@ -363,6 +363,7 @@ fn historical_flash_overrides() -> fusiform_module::fact_overrides::FactOverride
         "google".into(),
         FLASH_MODEL.into(),
         "rate.output_image".into(),
+        None,
     )]
         .clone();
     text.fact_key = "rate.output".into();
@@ -372,7 +373,12 @@ fn historical_flash_overrides() -> fusiform_module::fact_overrides::FactOverride
     text.reason = "The upstream output rate is the image price. Text and thinking output have a separate $3 per million token price, so using $60 for text overstates its cost.".into();
     text.notes = Some("Only replaces the exact recorded $60/M upstream value. The Antigravity alias inherits the target's split rates; the Vertex row is untouched.".into());
     rows.insert(
-        ("google".into(), FLASH_MODEL.into(), "rate.output".into()),
+        (
+            "google".into(),
+            FLASH_MODEL.into(),
+            "rate.output".into(),
+            None,
+        ),
         text,
     );
     rows
@@ -553,6 +559,7 @@ fn dated_overrides_diff_claims_not_provenance_and_tombstone_removals() {
         "google".to_string(),
         FLASH_MODEL.to_string(),
         "rate.output".to_string(),
+        None,
     );
     rows.get_mut(&output_key).unwrap().value["units"] = json!(4_000_000_000i64);
     assert_eq!(apply(&rows).unwrap(), 1);
@@ -1430,6 +1437,7 @@ fn daybreak_store(historical_blue: Option<Value>) -> (CatalogStore, tempfile::Te
                     provider_id: "openai".into(),
                     model_id: alias.into(),
                     fact_key: STATUS.into(),
+                    auth_method: None,
                     value: json!("deprecated"),
                     replaces: Value::Null,
                     reason: "OpenAI marked the alias deprecated before models.dev did.".into(),
@@ -1440,7 +1448,7 @@ fn daybreak_store(historical_blue: Option<Value>) -> (CatalogStore, tempfile::Te
                     established_at_ms: 2_000,
                     review_by_ms: 2_000 + 60 * 86_400_000,
                 };
-                (("openai".into(), alias.into(), STATUS.into()), row)
+                (("openai".into(), alias.into(), STATUS.into(), None), row)
             })
             .collect();
         fusiform_module::fact_overrides::apply_to_store(&store, &rows, 2_000).unwrap();
@@ -2168,4 +2176,59 @@ fn persistent_reasoning_is_served_on_apikey_and_chatgpt() {
         disclosures.push((*disclosed[0]).clone());
     }
     assert_eq!(disclosures[0], disclosures[1]);
+}
+
+#[test]
+fn chatgpt_context_limits_do_not_change_ordinary_or_apikey_reads() {
+    const KEY: &str = "limit.context";
+    let (store, _dir) = super::cache_lifetimes::store(None);
+    for (model, codex_limit) in [("gpt-6.3-astra", 872_000), ("gpt-6.2-sol", 500_000)] {
+        let id = format!("openai/{model}");
+        for (auth_method, expected) in [
+            (None, 1_050_000),
+            (Some("apikey"), 1_050_000),
+            (Some("chatgpt"), codex_limit),
+        ] {
+            let mut args = json!({
+                "provider_id": "openai", "model_id": model, "fact_prefixes": [KEY],
+            });
+            if let Some(method) = auth_method {
+                args["auth_method"] = json!(method);
+            }
+            let response = get(&store, args);
+            assert_eq!(
+                response.models[&id].get(KEY),
+                Some(&json!(expected)),
+                "{id} on {auth_method:?}"
+            );
+            assert_eq!(
+                disclosed_fact(&response, &id, KEY).len(),
+                usize::from(auth_method == Some("chatgpt"))
+            );
+        }
+    }
+}
+
+#[test]
+fn chatgpt_context_limits_do_not_create_fact_override_eras() {
+    let (store, _dir) = super::cache_lifetimes::store(None);
+    let eras = store.fact_overrides_at(i64::MAX, Some("openai")).unwrap();
+    assert!(eras.iter().any(|era| era.fact_key == "rate.reasoning"));
+    assert!(!eras.iter().any(|era| era.fact_key == "limit.context"));
+}
+
+#[test]
+fn chatgpt_context_limits_cannot_be_requested_at_a_date() {
+    let (store, _dir) = super::cache_lifetimes::store(None);
+    let args = json!({
+        "provider_id": "openai", "model_id": "gpt-6.3-astra", "auth_method": "chatgpt",
+        "fact_prefixes": ["limit.context"], "at_ms": 1797033600000_i64,
+    });
+    let err = serve_catalog_get(&store, &serde_json::to_vec(&args).unwrap()).unwrap_err();
+    assert!(
+        format!("{err:?}").contains(
+            "billing plane views are current-only: auth_method cannot be used with at_ms"
+        ),
+        "{err:?}"
+    );
 }

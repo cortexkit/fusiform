@@ -233,7 +233,7 @@ fn decode_current(
         &keys,
         None,
         None,
-        Some(curation),
+        Some((curation, None)),
     )
 }
 

@@ -12,6 +12,10 @@ pub fn overrides() -> &'static FactOverrides {
     ROWS.get_or_init(|| load_reporting_rejects(DOCUMENT).0)
 }
 
+pub fn load_reporting_rejects(doc: &str) -> (FactOverrides, Vec<String>) {
+    load_with_planes(doc, crate::billing_planes::planes())
+}
+
 /// Record the compiled claims on every boot, independently of upstream polls.
 pub fn apply_to_store(
     store: &fusiform_store::CatalogStore,
@@ -20,6 +24,7 @@ pub fn apply_to_store(
 ) -> Result<usize, fusiform_store::CatalogError> {
     let rows: Vec<_> = rows
         .values()
+        .filter(|r| r.auth_method.is_none())
         .map(|r| fusiform_store::NewFactOverride {
             provider_id: r.provider_id.clone(),
             model_id: r.model_id.clone(),
@@ -59,11 +64,13 @@ pub(crate) fn from_eras(
                     r.provider_id.clone(),
                     r.model_id.clone(),
                     r.fact_key.clone(),
+                    None,
                 ),
                 FactOverride {
                     provider_id: r.provider_id,
                     model_id: r.model_id,
                     fact_key: r.fact_key,
+                    auth_method: None,
                     value: r.value,
                     replaces: r.replaces,
                     reason: r.reason,
@@ -176,6 +183,7 @@ mod tests {
             "google".to_string(),
             "gemini-4-argon".to_string(),
             "limit.output".to_string(),
+            None,
         )]
     }
 
@@ -184,6 +192,7 @@ mod tests {
             "anthropic".to_string(),
             model_id.to_string(),
             "capability.server_side_fallback".to_string(),
+            None,
         ))
     }
 
@@ -202,7 +211,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 170);
+        assert_eq!(rows.len(), 181);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -211,6 +220,53 @@ mod tests {
         assert!(row.notes.as_ref().unwrap().contains(
             "cortexkit/antigravity-auth/blob/48919aa7ae9378ea19af17e7d9da5b986395f00a/packages/core/src/model-registry.ts"
         ));
+    }
+
+    #[test]
+    fn scoped_overrides_require_an_existing_provider_plane() {
+        let mut row = addition_row();
+        row["auth_method"] = json!("chatgpt");
+        let (rows, rejects) = load_reporting_rejects(&json!({"overrides":[row]}).to_string());
+        assert!(rows.is_empty());
+        assert_eq!(rejects.len(), 1);
+        assert!(rejects[0].contains("auth_method has no matching billing plane for provider_id"));
+    }
+
+    #[test]
+    fn scoped_replacement_falls_back_to_unscoped_when_upstream_changes() {
+        let scoped = document()["overrides"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["model_id"] == "gpt-6.3-astra" && row["auth_method"] == "chatgpt")
+            .unwrap()
+            .clone();
+        let mut unscoped = scoped.clone();
+        unscoped.as_object_mut().unwrap().remove("auth_method");
+        unscoped["value"] = json!(1_000_000);
+        for (upstream, unscoped_guard, expected) in [
+            (1_050_000, 1_050_000, 872_000),
+            (1_100_000, 1_100_000, 1_000_000),
+            (1_200_000, 1_100_000, 1_200_000),
+        ] {
+            unscoped["replaces"] = json!(unscoped_guard);
+            let (rows, rejects) =
+                load_reporting_rejects(&json!({"overrides":[unscoped, scoped]}).to_string());
+            assert!(rejects.is_empty(), "{rejects:?}");
+            assert_eq!(rows.len(), 2);
+            let mut facts = BTreeMap::from([("limit.context".into(), json!(upstream))]);
+            let disclosed = apply_rows_for_plane(
+                &rows,
+                "openai",
+                "gpt-6.3-astra",
+                &mut facts,
+                None,
+                &[],
+                Some("chatgpt"),
+            );
+            assert_eq!(facts["limit.context"], json!(expected));
+            assert_eq!(disclosed.len(), usize::from(upstream != expected));
+        }
     }
 
     #[test]
@@ -264,6 +320,7 @@ mod tests {
             "google".into(),
             "gemini-3.1-flash-image".into(),
             "rate.output".into(),
+            None,
         )));
         let archived = archived_image_document();
         let (rows, rejects) = load_reporting_rejects(&archived.to_string());
@@ -395,6 +452,7 @@ mod tests {
                 row.provider_id.clone(),
                 row.model_id.clone(),
                 row.fact_key.clone(),
+                None,
             ),
             row,
         )]);
@@ -718,6 +776,7 @@ mod tests {
             provider.to_string(),
             model.to_string(),
             "capability.reasoning_default".to_string(),
+            None,
         ))
     }
 

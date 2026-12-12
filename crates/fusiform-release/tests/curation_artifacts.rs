@@ -5,6 +5,42 @@ use fusiform_release::{
 use serde_json::{Value, json};
 
 #[test]
+fn published_scoped_fact_overrides_require_the_declared_billing_plane() {
+    let shipped: Value = serde_json::from_str(include_str!(
+        "../../fusiform-module/data/fact-overrides.json"
+    ))
+    .unwrap();
+    let row = shipped["overrides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["model_id"] == "gpt-6.3-astra" && row["auth_method"] == "chatgpt")
+        .unwrap();
+    let overrides = json!({"overrides": [row]});
+    let planes: Value = serde_json::from_str(include_str!(
+        "../../fusiform-module/data/billing-planes.json"
+    ))
+    .unwrap();
+    let mut docs = std::collections::BTreeMap::from([
+        ("billing-planes".into(), planes),
+        ("fact-overrides".into(), overrides.clone()),
+    ]);
+    let upstream = Upstream::new();
+    validate_published(&docs, &upstream).unwrap();
+    let received = validate_received(&docs).unwrap();
+    assert_eq!(received.documents["fact-overrides"], overrides);
+
+    docs.remove("billing-planes");
+    assert!(
+        validate_published(&docs, &upstream)
+            .unwrap_err()
+            .contains("no matching billing plane")
+    );
+    let received = validate_received(&docs).unwrap();
+    assert_eq!(received.documents["fact-overrides"]["overrides"], json!([]));
+}
+
+#[test]
 fn published_attachment_limits_validate_scoped_model_membership_and_new_facts() {
     let rule = |fact: &str, model: &str, kind: &str, value: Value| {
         json!({
