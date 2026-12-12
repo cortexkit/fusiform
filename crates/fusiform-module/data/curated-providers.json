@@ -3,6 +3,30 @@
   "purpose": "Provider identities absent from models.dev, for the pinned provider vector only. Re-read each first-party source within 60 days; remove a row when models.dev lists its id.",
   "providers": [
     {
+      "id": "assemblyai",
+      "name": "AssemblyAI",
+      "doc": "https://www.assemblyai.com/docs",
+      "source_ref": "https://www.assemblyai.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "beatoven",
+      "name": "Beatoven.ai",
+      "doc": "https://github.com/beatoven/public-api",
+      "source_ref": "https://github.com/beatoven/public-api",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "bfl",
+      "name": "Black Forest Labs",
+      "doc": "https://docs.bfl.ai/",
+      "source_ref": "https://docs.bfl.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "brave",
       "name": "Brave Search",
       "doc": "https://api-dashboard.search.brave.com/documentation",
@@ -10,6 +34,38 @@
       "kind": "web_search",
       "established_at_ms": 1794268800000,
       "review_by_ms": 1799452800000
+    },
+    {
+      "id": "bria",
+      "name": "Bria",
+      "doc": "https://docs.bria.ai",
+      "source_ref": "https://docs.bria.ai",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "cartesia",
+      "name": "Cartesia",
+      "doc": "https://docs.cartesia.ai/",
+      "source_ref": "https://docs.cartesia.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "d-id",
+      "name": "D-ID",
+      "doc": "https://docs.d-id.com/",
+      "source_ref": "https://docs.d-id.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "deepgram",
+      "name": "Deepgram",
+      "doc": "https://developers.deepgram.com/docs",
+      "source_ref": "https://developers.deepgram.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "exa",
@@ -44,6 +100,70 @@
       "source_ref": "https://docs.fireworks.ai/firepass.md",
       "established_at_ms": 1794268800000,
       "review_by_ms": 1799452800000
+    },
+    {
+      "id": "fish-audio",
+      "name": "Fish Audio",
+      "doc": "https://docs.fish.audio/",
+      "source_ref": "https://docs.fish.audio/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "freepik",
+      "name": "Magnific",
+      "doc": "https://docs.magnific.com",
+      "source_ref": "https://docs.magnific.com",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "gladia",
+      "name": "Gladia",
+      "doc": "https://docs.gladia.io/",
+      "source_ref": "https://docs.gladia.io/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "hedra",
+      "name": "Hedra",
+      "doc": "https://www.hedra.com/docs",
+      "source_ref": "https://www.hedra.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "heygen",
+      "name": "HeyGen",
+      "doc": "https://docs.heygen.com/",
+      "source_ref": "https://docs.heygen.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "higgsfield",
+      "name": "Higgsfield",
+      "doc": "https://docs.higgsfield.ai/",
+      "source_ref": "https://docs.higgsfield.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "ideogram",
+      "name": "Ideogram",
+      "doc": "https://developer.ideogram.ai/",
+      "source_ref": "https://developer.ideogram.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "inworld",
+      "name": "Inworld",
+      "doc": "https://docs.inworld.ai/",
+      "source_ref": "https://docs.inworld.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "jina",
@@ -81,6 +201,62 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "krea",
+      "name": "Krea",
+      "doc": "https://www.krea.ai/docs/developers/introduction",
+      "source_ref": "https://www.krea.ai/docs/developers/introduction",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "leonardo",
+      "name": "Leonardo.Ai",
+      "doc": "https://docs.leonardo.ai",
+      "source_ref": "https://docs.leonardo.ai",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "loudly",
+      "name": "Loudly",
+      "doc": "https://www.loudly.com/developers",
+      "source_ref": "https://www.loudly.com/developers",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "ltx",
+      "name": "Lightricks",
+      "doc": "https://docs.ltx.io",
+      "source_ref": "https://docs.ltx.io",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "luma",
+      "name": "Luma",
+      "doc": "https://docs.lumalabs.ai/",
+      "source_ref": "https://docs.lumalabs.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "mureka",
+      "name": "Mureka",
+      "doc": "https://platform.mureka.ai/docs",
+      "source_ref": "https://platform.mureka.ai/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "murf",
+      "name": "Murf",
+      "doc": "https://murf.ai/api/docs",
+      "source_ref": "https://murf.ai/api/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "parallel",
       "name": "Parallel",
       "doc": "https://docs.parallel.ai/search/search-quickstart",
@@ -88,6 +264,30 @@
       "kind": "web_search",
       "established_at_ms": 1794268800000,
       "review_by_ms": 1799452800000
+    },
+    {
+      "id": "photoroom",
+      "name": "Photoroom",
+      "doc": "https://docs.photoroom.com/",
+      "source_ref": "https://docs.photoroom.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "pika",
+      "name": "Pika",
+      "doc": "https://dev.pika.art/",
+      "source_ref": "https://dev.pika.art/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "pixverse",
+      "name": "PixVerse",
+      "doc": "https://docs.platform.pixverse.ai/",
+      "source_ref": "https://docs.platform.pixverse.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "qianfan",
@@ -106,10 +306,66 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "recraft",
+      "name": "Recraft",
+      "doc": "https://www.recraft.ai/docs",
+      "source_ref": "https://www.recraft.ai/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "removebg",
+      "name": "remove.bg",
+      "doc": "https://www.remove.bg/api",
+      "source_ref": "https://www.remove.bg/api",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "replicate",
       "name": "Replicate",
       "doc": "https://replicate.com/docs",
       "source_ref": "https://replicate.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "resemble",
+      "name": "Resemble AI",
+      "doc": "https://docs.resemble.ai/",
+      "source_ref": "https://docs.resemble.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "revai",
+      "name": "Rev AI",
+      "doc": "https://docs.rev.ai/",
+      "source_ref": "https://docs.rev.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "rime",
+      "name": "Rime",
+      "doc": "https://docs.rime.ai/",
+      "source_ref": "https://docs.rime.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "runware",
+      "name": "Runware",
+      "doc": "https://runware.ai/docs",
+      "source_ref": "https://runware.ai/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "runway",
+      "name": "Runway",
+      "doc": "https://docs.dev.runwayml.com/",
+      "source_ref": "https://docs.dev.runwayml.com/",
       "established_at_ms": 1797033600000,
       "review_by_ms": 1802217600000
     },
@@ -121,6 +377,14 @@
       "kind": "web_search",
       "established_at_ms": 1794268800000,
       "review_by_ms": 1799452800000
+    },
+    {
+      "id": "segmind",
+      "name": "Segmind",
+      "doc": "https://docs.segmind.com/",
+      "source_ref": "https://docs.segmind.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "singularityapi",
@@ -139,6 +403,70 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "soniox",
+      "name": "Soniox",
+      "doc": "https://soniox.com/docs",
+      "source_ref": "https://soniox.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "soundraw",
+      "name": "SOUNDRAW",
+      "doc": "https://soundraw.io/api",
+      "source_ref": "https://soundraw.io/api",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "soundverse",
+      "name": "Soundverse",
+      "doc": "https://platform.soundverse.ai/docs",
+      "source_ref": "https://platform.soundverse.ai/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "speechify",
+      "name": "Speechify",
+      "doc": "https://docs.speechify.ai/",
+      "source_ref": "https://docs.speechify.ai/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "speechmatics",
+      "name": "Speechmatics",
+      "doc": "https://docs.speechmatics.com/",
+      "source_ref": "https://docs.speechmatics.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "stability",
+      "name": "Stability AI",
+      "doc": "https://platform.stability.ai/docs",
+      "source_ref": "https://platform.stability.ai/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "sync",
+      "name": "Sync Labs",
+      "doc": "https://sync.so/docs",
+      "source_ref": "https://sync.so/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "synthesia",
+      "name": "Synthesia",
+      "doc": "https://docs.synthesia.io/",
+      "source_ref": "https://docs.synthesia.io/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "tavily",
       "name": "Tavily",
       "doc": "https://docs.tavily.com/documentation/api-reference/endpoint/search",
@@ -146,6 +474,14 @@
       "kind": "web_search",
       "established_at_ms": 1794268800000,
       "review_by_ms": 1799452800000
+    },
+    {
+      "id": "tavus",
+      "name": "Tavus",
+      "doc": "https://docs.tavus.io",
+      "source_ref": "https://docs.tavus.io",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "tempr",
@@ -165,12 +501,36 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "topaz",
+      "name": "Topaz Labs",
+      "doc": "https://developer.topazlabs.com/",
+      "source_ref": "https://developer.topazlabs.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
+      "id": "vidu",
+      "name": "Vidu",
+      "doc": "https://platform.vidu.com/docs",
+      "source_ref": "https://platform.vidu.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "voyage",
       "name": "Voyage AI",
       "doc": "https://docs.voyageai.com/docs/introduction",
       "source_ref": "https://docs.voyageai.com/docs/introduction",
       "established_at_ms": 1796601600000,
       "review_by_ms": 1801785600000
+    },
+    {
+      "id": "wavespeed",
+      "name": "WaveSpeedAI",
+      "doc": "https://wavespeed.ai/docs",
+      "source_ref": "https://wavespeed.ai/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "yolo-auto",
