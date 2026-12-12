@@ -6,7 +6,7 @@ check_paths() {
     local path refused=0
     while IFS= read -r -d '' path; do
         case "$path" in
-            .cortexkit/release-notes/*|.cortexkit/skills/*|.cortexkit/rules/*|.cortexkit/WORKER.md) continue ;;
+            .cortexkit/release-notes/*|.cortexkit/rules/*|.cortexkit/WORKER.md) continue ;;
             # Bash globs match slashes, so reject nesting before matching .jsonc.
             .cortexkit/*/*) ;;
             .cortexkit/?*.jsonc) continue ;;
@@ -18,6 +18,10 @@ check_paths() {
 }
 
 check() {
+    if git -C "$1" check-ignore -q --no-index -- .agents/skills/probe/SKILL.md 2>/dev/null; then
+        echo 'cortexkit-layout: .agents/skills/ is ignored; skills must be tracked there' >&2
+        return 1
+    fi
     {
         git -C "$1" ls-files -z -- .cortexkit || {
             echo 'cortexkit-layout: git ls-files failed' >&2
@@ -44,22 +48,35 @@ if [[ ${1:-} == --self-test ]]; then
     repo=$tmp/repo
     git init -q "$repo"
     mkdir -p "$tmp/outside" "$repo/.cortexkit/"{release-notes,skills,rules,internal-docs,sub}
-    touch "$repo/.cortexkit/"{release-notes/one.md,skills/two.md,rules/three.md,WORKER.md,project.jsonc}
+    touch "$repo/.cortexkit/"{release-notes/one.md,rules/three.md,WORKER.md,project.jsonc}
     git -C "$repo" add -- .cortexkit
     check "$repo"
 
     ignored=.cortexkit/internal-docs/x.md
     nested=.cortexkit/sub/a.jsonc
+    skill=.cortexkit/skills/two.md
     printf '/.cortexkit/internal-docs/\n' > "$repo/.gitignore"
-    touch "$repo/$ignored" "$repo/$nested"
+    touch "$repo/$ignored" "$repo/$nested" "$repo/$skill"
     git -C "$repo" add -f -- "$ignored"
-    git -C "$repo" add -- "$nested"
+    git -C "$repo" add -- "$nested" "$skill"
     if output=$(check "$repo" 2>&1); then
         echo "self-test FAILED: disallowed tracked paths were accepted" >&2
         exit 1
     fi
-    if [[ $output != *"$ignored"* || $output != *"$nested"* ]]; then
-        printf 'self-test FAILED: refusal did not name both paths:\n%s\n' "$output" >&2
+    if [[ $output != *"$ignored"* || $output != *"$nested"* || $output != *"$skill"* ]]; then
+        printf 'self-test FAILED: refusal did not name all three paths:\n%s\n' "$output" >&2
+        exit 1
+    fi
+
+    agents=$tmp/agents
+    git init -q "$agents"
+    printf '.agents/\n' > "$agents/.gitignore"
+    if output=$(check "$agents" 2>&1); then
+        echo "self-test FAILED: an ignored .agents/skills/ was accepted" >&2
+        exit 1
+    fi
+    if [[ $output != *".agents/skills/ is ignored"* ]]; then
+        printf 'self-test FAILED: missing .agents diagnostic:\n%s\n' "$output" >&2
         exit 1
     fi
 
@@ -72,7 +89,7 @@ if [[ ${1:-} == --self-test ]]; then
         printf 'self-test FAILED: missing git ls-files diagnostic:\n%s\n' "$output" >&2
         exit 1
     fi
-    echo "cortexkit-layout self-test: accepts allowed paths, names disallowed paths, refuses a failed listing"
+    echo "cortexkit-layout self-test: accepts allowed paths, names disallowed paths (old skills place included), refuses an ignored .agents/skills/ and a failed listing"
     finished=1
     exit 0
 fi
