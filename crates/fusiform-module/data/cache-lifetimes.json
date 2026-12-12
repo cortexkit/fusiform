@@ -41,7 +41,7 @@
     },
     {
       "provider_id": "openai",
-      "model_ids": ["gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-4.1"],
+      "model_ids": ["gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-4.1"],
       "lifetimes": ["in_memory", "24h"],
       "source_ref": "https://developers.openai.com/api/docs/guides/prompt-caching",
       "quote": "Earlier models: \"Use `prompt_cache_retention`, with supported values that depend on the model\". Values are `in_memory` and `24h`. The named extended-retention models are gpt-5.5, gpt-5.5-pro, gpt-5.4, gpt-5.2, gpt-5.1-codex-max, gpt-5.1, gpt-5.1-codex, gpt-5.1-codex-mini, gpt-5.1-chat-latest, gpt-5, gpt-5-codex and gpt-4.1. Earlier models have \"No additional cache-write charge\". Only the listed rows present in the seed are curated here; no TTL write prices are claimed for them.",

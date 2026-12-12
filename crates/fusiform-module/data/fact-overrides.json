@@ -649,20 +649,6 @@
     },
     {
       "provider_id": "openai",
-      "model_id": "gpt-5-pro",
-      "fact_key": "capability.reasoning_default",
-      "value": {"type": "effort", "value": "high"},
-      "replaces": null,
-      "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
-      "source_ref": "https://developers.openai.com/api/docs/models/gpt-5-pro (accessed 2026-11-18)",
-      "quote": "Model page: \"As our most advanced reasoning model, GPT-5 pro defaults to (and only supports) `reasoning.effort: high`.\"",
-      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
-      "established_by": "fusiform",
-      "established_at_ms": 1794960000000,
-      "review_by_ms": 1800144000000
-    },
-    {
-      "provider_id": "openai",
       "model_id": "gpt-5.4",
       "fact_key": "capability.reasoning_default",
       "value": {"type": "effort", "value": "none"},

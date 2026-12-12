@@ -1218,7 +1218,7 @@ those ids, preserving the seed-presence gate. If models.dev ever publishes
 the fact key, its value wins at the instant being read. The
 `capability.mid_conversation_system` addition has dated claim history.
 
-Forty-five addition rows serve `capability.reasoning_default`: the reasoning
+Forty-four addition rows serve `capability.reasoning_default`: the reasoning
 effort a vendor documents its own API applying when a request names none, as
 `{"type": "effort", "value": <effort>}`, so a runner can send it explicitly
 instead of omitting effort. models.dev publishes no default. Each row quotes
@@ -1233,7 +1233,7 @@ and the seed gate refuses a row whose seed options do not list it.
 | Provider | Model | Value |
 | --- | --- | --- |
 | `openai` | `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol`, `gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.4-pro` | `medium` |
-| `openai` | `gpt-5.5-pro`, `gpt-5-pro` | `high` |
+| `openai` | `gpt-5.5-pro` | `high` |
 | `openai` | `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5.2`, `gpt-5.1` | `none` |
 | `anthropic` | `claude-opus-5-5`, `claude-haiku-5-5` | `medium` |
 | `anthropic` | `claude-sonnet-5-5`, `claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-opus-5` | `high` |

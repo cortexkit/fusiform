@@ -202,7 +202,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 171);
+        assert_eq!(rows.len(), 170);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -735,7 +735,6 @@ mod tests {
             ("openai", "gpt-5.5", "medium"),
             ("openai", "gpt-5.4-pro", "medium"),
             ("openai", "gpt-5.5-pro", "high"),
-            ("openai", "gpt-5-pro", "high"),
             ("openai", "gpt-5.4", "none"),
             ("openai", "gpt-5.4-mini", "none"),
             ("openai", "gpt-5.4-nano", "none"),
