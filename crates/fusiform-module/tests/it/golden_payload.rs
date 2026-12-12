@@ -311,6 +311,10 @@ fn plane_cases(cuts: &[(String, String)]) -> Vec<(String, serde_json::Value)> {
         }
     }
     cases.push((
+        "chatgpt luna — named, context limit".into(),
+        json!({"provider_id":"openai", "model_id":"gpt-5.6-luna", "auth_method":"chatgpt", "fact_prefixes":["limit.context"]}),
+    ));
+    cases.push((
         "chatgpt image — missing input target".into(),
         serde_json::json!({
             "provider_id":"openai", "model_id":"gpt-image-1", "auth_method":"chatgpt"
@@ -2347,7 +2351,7 @@ fn allow_sourced_reasoning(response: &mut serde_json::Value) {
             let (served_provider, served_model) = model.split_once('/')?;
             let provider = row["provider_id"].as_str()?;
             let claim_model = row["model_id"].as_str()?;
-            let claim = overrides.get(&(provider.into(), claim_model.into(), fact.into()))?;
+            let claim = overrides.get(&(provider.into(), claim_model.into(), fact.into(), None))?;
             let value = &response["models"][model][fact];
             if fact != "rate.reasoning"
                 || row["source_ref"] != claim.source_ref
@@ -2620,7 +2624,7 @@ fn planted_plane_bytes_in_an_ordinary_case_are_reported() {
     }
 
     let rule = &fusiform_module::fact_overrides::overrides()
-        [&("openai".into(), "*".into(), "rate.reasoning".into())];
+        [&("openai".into(), "*".into(), "rate.reasoning".into(), None)];
     let value = serde_json::json!({"state":"billed_as", "key":"rate.output"});
     let mut doc = serde_json::json!({"ordinary":{"request":{"arguments":{}},"response":{
         "models":{"openai/m":{"rate.reasoning":value}},

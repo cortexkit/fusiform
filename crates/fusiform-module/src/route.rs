@@ -1434,6 +1434,10 @@ fn serve_catalog_get_snapshot(
         })
         .transpose()
         .map_err(|e| store_error(&e))?;
+    let auth_method = plane
+        .as_ref()
+        .and_then(|plane| plane.declared)
+        .map(|plane| plane.auth_method.as_str());
     let mut response = render(
         source,
         snapshot,
@@ -1441,7 +1445,7 @@ fn serve_catalog_get_snapshot(
         Some((store, tables.creators)),
         request.fact_prefixes.as_ref(),
         historical_overrides.as_ref(),
-        at.is_none().then_some(tables),
+        at.is_none().then_some((tables, auth_method)),
     );
     if !named {
         // Widening for an absent identity can fetch only existence. Preserve the
@@ -2689,7 +2693,7 @@ fn render(
     inherit: Option<(&CatalogStore, &crate::creators::Creators)>,
     requested_prefixes: Option<&Vec<String>>,
     historical_overrides: Option<&crate::fact_overrides::FactOverrides>,
-    current: Option<&curate::CurationSet<'_>>,
+    current: Option<(&curate::CurationSet<'_>, Option<&str>)>,
 ) -> CatalogGetResponse {
     let withheld = snapshot
         .withheld
@@ -3534,7 +3538,7 @@ fn aliased_response(
         Some((store, tables.creators)),
         wide.as_ref(),
         None,
-        Some(tables),
+        Some((tables, None)),
     );
     if response.models.is_empty() {
         return Ok(None);

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 type Documents = BTreeMap<String, Value>;
 type RetiredAliases = BTreeMap<(String, String), curate::aliases::RetiredAlias>;
+const PLANE_FACT_OVERRIDES: &str = "plane-fact-overrides";
 
 #[cfg(test)]
 thread_local! {
@@ -132,6 +133,7 @@ impl PublishedCuration {
             docs.get(name)
                 .map_or_else(|| Ok(T::default()), |doc| accepted(name, f(doc)))
         }
+        let current = at.is_none();
         let at = at.unwrap_or(i64::MAX);
         let mut curated_models = curate::curated_models::Table::default();
         for era in store
@@ -176,6 +178,24 @@ impl PublishedCuration {
         } else {
             Default::default()
         };
+        let billing_planes = load(
+            &docs,
+            "billing-planes",
+            curate::billing_planes::load_reporting_rejects,
+        )?;
+        let mut fact_overrides =
+            crate::fact_overrides::at(store, at, None).map_err(|err| err.to_string())?;
+        if current {
+            let scoped: curate::fact_overrides::FactOverrides =
+                load(&docs, PLANE_FACT_OVERRIDES, |doc| {
+                    curate::fact_overrides::load_with_planes(doc, &billing_planes)
+                })?;
+            fact_overrides.extend(
+                scoped
+                    .into_iter()
+                    .filter(|(_, row)| row.auth_method.is_some()),
+            );
+        }
         Ok(Self {
             aliases,
             retired_aliases,
@@ -184,11 +204,7 @@ impl PublishedCuration {
                 "attachment-limits",
                 curate::attachment_limits::load_stored,
             )?,
-            billing_planes: load(
-                &docs,
-                "billing-planes",
-                curate::billing_planes::load_reporting_rejects,
-            )?,
+            billing_planes,
             cache_lifetimes: crate::cache_lifetimes::at(store, at, None)
                 .map_err(|err| err.to_string())?,
             canonical_links: load(
@@ -198,8 +214,7 @@ impl PublishedCuration {
             )?,
             creators: load(&docs, "model-creators", curate::creators::parse_document)?,
             curated_models,
-            fact_overrides: crate::fact_overrides::at(store, at, None)
-                .map_err(|err| err.to_string())?,
+            fact_overrides,
             input_audio: load(
                 &docs,
                 "input-audio-per-token",
@@ -394,6 +409,18 @@ pub(crate) fn document_rows(
             plan_price_changes(out, previous, next, at, old.is_some())?;
             continue;
         }
+        if name == "fact-overrides" {
+            // The v14 CHECK reserves "fact-overrides" for fact_override_era.
+            // Store only its current plane claims under a separate internal key.
+            let before = override_document(previous, true);
+            let after = override_document(next, true);
+            if before != after {
+                let row = json!({"document":PLANE_FACT_OVERRIDES,"document_json":after.as_ref().map(Value::to_string),"recorded_at_ms":at});
+                out.entry("store_document_era".to_owned())
+                    .or_default()
+                    .push(row.as_object().unwrap().clone());
+            }
+        }
         if let Some(table) = dedicated_table(document_kind(name)?) {
             // The imported base already contains the original dedicated eras.
             let previous_rows = changeable_claims(name, previous)?;
@@ -433,6 +460,18 @@ pub(crate) fn document_rows(
 
 type Claims = BTreeMap<(String, String, String), Value>;
 
+fn override_document(doc: Option<&Value>, scoped: bool) -> Option<Value> {
+    let doc = doc?;
+    let Some(rows) = doc["overrides"].as_array() else {
+        return (!scoped).then(|| doc.clone());
+    };
+    let rows: Vec<_> = rows
+        .iter()
+        .filter(|row| row["auth_method"].is_null() != scoped)
+        .collect();
+    (!scoped || !rows.is_empty()).then(|| json!({"overrides": rows}))
+}
+
 fn changeable_claims(name: &str, doc: Option<&Value>) -> Result<Claims, String> {
     let Some(doc) = doc else {
         return Ok(BTreeMap::new());
@@ -448,7 +487,7 @@ fn changeable_claims(name: &str, doc: Option<&Value>) -> Result<Claims, String> 
                     "established_at_ms":row.established_at_ms,"review_by_ms":row.review_by_ms}))
             }).collect()
         }
-        "fact-overrides" => accepted(name, curate::fact_overrides::load_reporting_rejects(&text))?.into_iter().map(|((p, m, fact), row)| {
+        "fact-overrides" => accepted(name, curate::fact_overrides::load_reporting_rejects(&override_document(Some(doc), false).unwrap().to_string()))?.into_iter().map(|((p, m, fact, _), row)| {
             let value = json!({"provider_id":p,"model_id":m,"fact_key":fact,"value_json":row.value.to_string(),
                 "replaces_json":(!row.replaces.is_null()).then(|| row.replaces.to_string()),"reason":row.reason,
                 "source_ref":row.source_ref,"quote":row.quote,"notes":row.notes,"established_by":row.established_by,
@@ -640,6 +679,69 @@ mod tests {
     use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
     use fusiform_release::{validate_published, validate_received, Upstream};
     use fusiform_store::{CatalogStore, ReleaseArrival, StoreRelease};
+
+    #[test]
+    fn published_scoped_fact_overrides_are_current_documents_until_withdrawn() {
+        let bundled: Value =
+            serde_json::from_str(include_str!("../../data/fact-overrides.json")).unwrap();
+        let row = bundled["overrides"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["model_id"] == "gpt-6.3-astra" && row["auth_method"] == "chatgpt")
+            .unwrap();
+        let planes = serde_json::from_str(include_str!("../../data/billing-planes.json")).unwrap();
+        let initial = Documents::from([
+            ("billing-planes".into(), planes),
+            ("fact-overrides".into(), json!({"overrides": [row]})),
+        ]);
+        let mut withdrawn = initial.clone();
+        withdrawn.remove("fact-overrides");
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        let mut before = None;
+        for (release, at, docs) in [(1, 2000, initial), (2, 3000, withdrawn)] {
+            let raw = json!({"version":1,"approved_at_ms":null,"approved_drafts":[],
+                "grades":{},"effort_grades":{},"kind_grades":{},"workload_efforts":{},
+                "decommissioned":{},"vendor_facts":docs});
+            let current = fusiform_release::project_received_curation(&raw, |_| true).unwrap();
+            let mut rows = ImportedTables::new();
+            received_document_rows(&mut rows, before.as_ref(), &current, at).unwrap();
+            assert!(!rows.contains_key("fact_override_era"));
+            let empty = ImportedTables::new();
+            store
+                .apply_store_releases(
+                    (release == 1).then_some(&empty),
+                    &[ReleaseArrival {
+                        published_at_ms: at,
+                        release: StoreRelease {
+                            release,
+                            state_hash: "a".repeat(64),
+                            curation_hash: "b".repeat(64),
+                            applied_at_ms: at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+            let latest = PublishedCuration::load(&store, None).unwrap();
+            assert_eq!(latest.fact_overrides.len(), usize::from(release == 1));
+            assert!(PublishedCuration::load(&store, Some(at))
+                .unwrap()
+                .fact_overrides
+                .is_empty());
+            before = Some(current);
+        }
+    }
 
     #[test]
     fn plan_prices_serve_quota_pools_in_force_at_each_instant() {

@@ -930,8 +930,9 @@ against and drops them again
 (`fact_overrides::a_current_read_serves_the_documented_reasoning_default`).
 Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
 
-1. **Compiled current reads, stored historical reads.** Current reads use the
-    compiled file unchanged. Every boot diffs its claims into
+1. **Current claims and stored historical reads.** Current reads use the
+    current published claims (or the compiled file in fixture stores). Boot
+    records unscoped claims in
     `fact_override_era`: the first era starts at `established_at_ms`; changes
     and removals start at boot, clamped to the latest boundary if the clock is
     behind. Provenance-only edits open no era and retain stored provenance.
@@ -945,8 +946,8 @@ Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
     by `fact_overrides::retired_flash_text_override_stays_historical_after_upstream_correction`.
 2. **Only while upstream publishes `replaces`.** When the stored upstream
    value is anything else, including the override's own value, or the fact is
-   absent or withheld by a correction, the upstream value is served and
-   nothing is disclosed. An override can never hide a later upstream change
+   absent or withheld by a correction, that replacement is not applied or
+   disclosed. An override can never hide a later upstream change
    (`fact_overrides::an_upstream_value_other_than_replaces_is_served_as_published`).
    An addition applies only while the stored upstream row has no such fact:
    once upstream records the key, with any value including `null`, or a
@@ -958,9 +959,16 @@ Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
    reads, which are current-only and retain disclosures only for facts the
    selected plane serves
    (`fact_overrides::a_current_read_serves_the_override_and_discloses_it`,
-   `fact_overrides::a_current_read_serves_the_documented_server_side_fallback`).
-   Paging keeps each entry with the provider of its `model`.
-4. **Current aliases inherit target overrides.** An alias entry is
+    `fact_overrides::a_current_read_serves_the_documented_server_side_fallback`).
+    Paging keeps each entry with the provider of its `model`.
+    Plane-scoped rows apply on current plane reads only: the curation row's
+    optional `auth_method` must match a declared billing plane for its
+    provider and the selected plane of the read. A scoped row takes precedence
+    over an unscoped row for the same model and fact only if its upstream guard
+    matches; otherwise the unscoped row can still apply. Scoped rows do not
+    enter `fact_override_era`, and plane reads still refuse `at_ms`. The
+    response's `plane` identifies the scope; the disclosure shape is unchanged.
+4. **Current aliases inherit unscoped target overrides.** An alias entry is
    built from its target's served facts, including `limit.output` after any
    override applied to the target. An inherited disclosure has the alias id in
    `model` and the target in `provider_id`/`model_id`

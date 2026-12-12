@@ -340,6 +340,7 @@ fn validate_received_with(
                 .0
                 .models
         });
+    let mut planes = curate::billing_planes::Planes::new();
     for (name, raw) in documents {
         use VendorDocument::*;
         let Some(kind) = VendorDocument::from_name(name) else {
@@ -358,8 +359,8 @@ fn validate_received_with(
             // Only the envelope is known to the consumer; no read uses these rows.
             CuratedProviders => Vec::new(),
             FactOverrides => {
-                let (rows, mut rejects) = curate::fact_overrides::load_reporting_rejects(text);
-                for ((provider, model, key), _) in rows {
+                let (rows, mut rejects) = curate::fact_overrides::load_with_planes(text, &planes);
+                for ((provider, model, key, _), _) in rows {
                     if !knows_override(&key) {
                         rejects.push(format!("{provider}/{model} {key}: unknown fact key"));
                     }
@@ -381,6 +382,11 @@ fn validate_received_with(
             WireCorrections => curate::wire_corrections::load_stored_reporting_rejects(text).1,
             WireFamilies => curate::wire_families::load_reporting_rejects(text).1,
         })?;
+        if kind == BillingPlanes {
+            // Fact overrides use only planes this reader kept. The sorted
+            // document names put billing-planes before fact-overrides.
+            planes = curate::billing_planes::load_reporting_rejects(&doc.to_string()).0;
+        }
         out.documents.insert(name.clone(), doc);
     }
     Ok(out)

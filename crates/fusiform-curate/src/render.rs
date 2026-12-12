@@ -131,7 +131,7 @@ pub fn render_row<'a>(
     withheld: &[&str],
     requested_prefixes: Option<&Vec<String>>,
     overrides: Option<&FactOverrides>,
-    current: Option<&CurationSet<'_>>,
+    current: Option<(&CurationSet<'_>, Option<&str>)>,
 ) -> Facts {
     let (provider, model) = identity;
     let mut facts = BTreeMap::new();
@@ -182,16 +182,17 @@ pub fn render_row<'a>(
                 withheld,
             ));
     }
-    if let Some(current) = current {
+    if let Some((current, auth_method)) = current {
         response
             .fact_overrides
-            .extend(crate::fact_overrides::apply_rows(
+            .extend(crate::fact_overrides::apply_rows_for_plane(
                 current.fact_overrides,
                 provider,
                 model,
                 &mut facts,
                 requested_prefixes,
                 withheld,
+                auth_method,
             ));
         if let Some(correction) = crate::wire_corrections::apply(
             current.wire_corrections,

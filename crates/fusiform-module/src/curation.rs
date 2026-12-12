@@ -27,6 +27,7 @@ pub fn load_snapshot_curation(
         "attachment-limits",
         "billing-planes",
         "canonical-links",
+        "fact-overrides",
         "input-audio-per-token",
         "login-methods",
         "model-aliases",

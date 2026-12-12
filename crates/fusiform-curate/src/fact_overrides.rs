@@ -404,6 +404,8 @@ pub struct FactOverride {
     pub provider_id: String,
     pub model_id: String,
     pub fact_key: String,
+    #[serde(default)]
+    pub auth_method: Option<String>,
     pub value: serde_json::Value,
     /// The exact upstream value this row corrects, or null for an addition:
     /// a fact upstream publishes no value for. Required either way, so an
@@ -420,8 +422,8 @@ pub struct FactOverride {
     pub review_by_ms: i64,
 }
 
-/// Keyed by `(provider_id, model_id, fact_key)`.
-pub type FactOverrides = BTreeMap<(String, String, String), FactOverride>;
+/// Keyed by `(provider_id, model_id, fact_key, auth_method)`.
+pub type FactOverrides = BTreeMap<(String, String, String, Option<String>), FactOverride>;
 
 fn positive_integer(value: &serde_json::Value) -> bool {
     value.as_u64().is_some_and(|n| n > 0)
@@ -441,6 +443,13 @@ fn required_value<'de, D: serde::Deserializer<'de>>(
 /// Parse each row independently, reporting malformed and duplicate rows
 /// rather than silently choosing one.
 pub fn load_reporting_rejects(doc: &str) -> (FactOverrides, Vec<String>) {
+    load_with_planes(doc, &crate::billing_planes::Planes::new())
+}
+
+pub fn load_with_planes(
+    doc: &str,
+    planes: &crate::billing_planes::Planes,
+) -> (FactOverrides, Vec<String>) {
     #[derive(serde::Deserialize)]
     struct Doc {
         overrides: Vec<serde_json::Value>,
@@ -468,35 +477,41 @@ pub fn load_reporting_rejects(doc: &str) -> (FactOverrides, Vec<String>) {
             row.provider_id.clone(),
             row.model_id.clone(),
             row.fact_key.clone(),
+            row.auth_method.clone(),
         );
-        let invalid = if [
-            &row.provider_id,
-            &row.model_id,
-            &row.reason,
-            &row.source_ref,
-            &row.quote,
-        ]
-        .iter()
-        .any(|field| field.trim().is_empty())
-        {
-            Some("empty identity, reason, source or quote")
-        } else if row.model_id == "*" && row.fact_key != "rate.reasoning" {
-            Some("model_id '*' is only allowed for rate.reasoning")
-        } else if row.notes.as_ref().is_some_and(|n| n.trim().is_empty()) {
-            Some("notes, when present, must be nonempty")
-        } else if let Some(reason) = invalid_values(&row) {
-            Some(reason)
-        } else if row.established_by != "fusiform" {
-            Some("established_by must be fusiform")
-        } else if row.established_at_ms <= 0
-            || row.review_by_ms.checked_sub(row.established_at_ms) != Some(REVIEW_INTERVAL_MS)
-        {
-            Some("review_by_ms must be 60 days after established_at_ms")
-        } else if rows.contains_key(&key) {
-            Some("duplicate fact override identity")
-        } else {
-            None
-        };
+        let invalid =
+            if [
+                &row.provider_id,
+                &row.model_id,
+                &row.reason,
+                &row.source_ref,
+                &row.quote,
+            ]
+            .iter()
+            .any(|field| field.trim().is_empty())
+            {
+                Some("empty identity, reason, source or quote")
+            } else if row.auth_method.as_ref().is_some_and(|method| {
+                !planes.contains_key(&(row.provider_id.clone(), method.clone()))
+            }) {
+                Some("auth_method has no matching billing plane for provider_id")
+            } else if row.model_id == "*" && row.fact_key != "rate.reasoning" {
+                Some("model_id '*' is only allowed for rate.reasoning")
+            } else if row.notes.as_ref().is_some_and(|n| n.trim().is_empty()) {
+                Some("notes, when present, must be nonempty")
+            } else if let Some(reason) = invalid_values(&row) {
+                Some(reason)
+            } else if row.established_by != "fusiform" {
+                Some("established_by must be fusiform")
+            } else if row.established_at_ms <= 0
+                || row.review_by_ms.checked_sub(row.established_at_ms) != Some(REVIEW_INTERVAL_MS)
+            {
+                Some("review_by_ms must be 60 days after established_at_ms")
+            } else if rows.contains_key(&key) {
+                Some("duplicate fact override identity")
+            } else {
+                None
+            };
         if let Some(reason) = invalid {
             rejects.push(format!(
                 "fact override {}/{} {}: {reason}",
@@ -583,16 +598,57 @@ pub fn apply_rows(
     prefixes: Option<&Vec<String>>,
     withheld: &[&str],
 ) -> Vec<fusiform_protocol::FactOverrideWire> {
+    apply_rows_for_plane(rows, provider_id, model_id, facts, prefixes, withheld, None)
+}
+
+pub fn apply_rows_for_plane(
+    rows: &FactOverrides,
+    provider_id: &str,
+    model_id: &str,
+    facts: &mut BTreeMap<String, serde_json::Value>,
+    prefixes: Option<&Vec<String>>,
+    withheld: &[&str],
+    auth_method: Option<&str>,
+) -> Vec<fusiform_protocol::FactOverrideWire> {
     let mut applied = Vec::new();
-    let start = (provider_id.to_string(), model_id.to_string(), String::new());
+    let start = (
+        provider_id.to_string(),
+        model_id.to_string(),
+        String::new(),
+        None,
+    );
     let specific = rows
         .range(start..)
-        .take_while(|((provider, model, _), _)| provider == provider_id && model == model_id);
-    // A model-specific source takes precedence when both rows make the same
-    // claim. The addition's absent-key guard then skips the wildcard row.
-    let wildcard = rows.get(&(provider_id.to_string(), "*".into(), "rate.reasoning".into()));
-    for row in specific.map(|(_, row)| row).chain(wildcard) {
+        .take_while(|((provider, model, _, _), _)| provider == provider_id && model == model_id)
+        .map(|(_, row)| row);
+    let wildcard = |method| {
+        rows.get(&(
+            provider_id.to_string(),
+            "*".into(),
+            "rate.reasoning".into(),
+            method,
+        ))
+    };
+    // Test a matching scope against upstream before the unscoped claim can
+    // replace it. A model-specific claim still takes precedence over a wildcard.
+    let scoped = auth_method.into_iter().flat_map(|method| {
+        specific
+            .clone()
+            .filter(move |row| row.auth_method.as_deref() == Some(method))
+    });
+    let unscoped = specific.clone().filter(|row| row.auth_method.is_none());
+    for row in scoped
+        .chain(unscoped)
+        .chain(auth_method.and_then(|method| wildcard(Some(method.to_owned()))))
+        .chain(wildcard(None))
+    {
         let fact_key = &row.fact_key;
+        if applied
+            .iter()
+            .any(|claim: &fusiform_protocol::FactOverrideWire| &claim.fact_key == fact_key)
+        {
+            continue;
+        }
         // A fact the caller filtered out is not served, so nothing is
         // overridden and nothing disclosed.
         if prefixes.is_some_and(|p| !p.iter().any(|p| fact_key.starts_with(p.as_str()))) {
