@@ -1336,7 +1336,7 @@
         },
         {
           "model": "google/antigravity-gemini-4-neon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/229ffc79/packages/core/src/model-registry.ts#L107-L135 (native routes), #L352-L364 (public model), #L704-L716 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/229ffc79/test-fixtures/agy-cli-1.5.9/neon-evidence.json (native catalog and requests); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/229ffc79/packages/core/src/model-registry.ts#L107-L135 (native routes), #L352-L364 (public model), #L704-L716 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/229ffc79/test-fixtures/agy-cli-1.5.9/neon-evidence.json (native catalog and requests); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope; https://antigravity.google/docs/models#gemini-4-neon (documented app default); https://github.com/cortexkit/antigravity-auth/issues/123 (route default)",
           "target_model_id": "gemini-4-neon",
           "target_provider_id": "google"
         }
@@ -2863,7 +2863,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-neon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/229ffc79/packages/core/src/model-registry.ts#L107-L135 (native routes), #L352-L364 (public model), #L704-L716 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/229ffc79/test-fixtures/agy-cli-1.5.9/neon-evidence.json (native catalog and requests); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/229ffc79/packages/core/src/model-registry.ts#L107-L135 (native routes), #L352-L364 (public model), #L704-L716 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/229ffc79/test-fixtures/agy-cli-1.5.9/neon-evidence.json (native catalog and requests); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope; https://antigravity.google/docs/models#gemini-4-neon (documented app default); https://github.com/cortexkit/antigravity-auth/issues/123 (route default)",
           "target_model_id": "gemini-4-neon",
           "target_provider_id": "google"
         }
@@ -2886,6 +2886,20 @@
             "key": "rate.output",
             "state": "billed_as"
           }
+        },
+        {
+          "established_at_ms": 1797033600000,
+          "established_by": "fusiform",
+          "fact_key": "limit.context",
+          "model": "google/antigravity-gemini-4-neon",
+          "model_id": "antigravity-gemini-4-neon",
+          "provider_id": "google",
+          "quote": "Context window: Up to 512K tokens.",
+          "reason": "The alias route documents its own context limit.",
+          "replaces": 1048576,
+          "review_by_ms": 1802217600000,
+          "source_ref": "https://antigravity.google/docs/models#gemini-4-neon",
+          "value": 524288
         }
       ],
       "login_methods": [
@@ -2926,7 +2940,7 @@
           "capability.tool_call": true,
           "existence": "present",
           "limit.audio_tokens_per_second": 32,
-          "limit.context": 1048576,
+          "limit.context": 524288,
           "limit.output": 65536,
           "model.canonical_id": "google/gemini-4-neon",
           "model.family": "gemini",

@@ -578,6 +578,42 @@ fn draft_validation_refuses_alias_with_retired_output_override() {
     assert!(error.contains("unknown field `limit_output`"), "{error}");
 }
 
+#[test]
+fn alias_context_limit_passes_draft_validation_and_release_build() {
+    let (parent, mut curation) = legacy_carbon_curation();
+    curation.version += 1;
+    let doc = curation.vendor_facts.get_mut("model-aliases").unwrap();
+    let alias = doc["aliases"][0].as_object_mut().unwrap();
+    alias.remove("limit_output");
+    let limit = json!({"value":524288, "source_ref":"source", "quote":"quote"});
+    alias.insert("limit_context".into(), limit.clone());
+
+    validate_published(&curation.vendor_facts, &Upstream::new()).unwrap();
+    let release: Value =
+        serde_json::from_slice(&build_next_with_curation(&parent, &curation).unwrap()).unwrap();
+    let signed_curation = &release["change"]["curation_set"];
+    let (decoded, _) = decode_curation(&serde_json::to_vec(signed_curation).unwrap()).unwrap();
+    let received = validate_received(&decoded.vendor_facts).unwrap();
+    assert_eq!(
+        received.documents["model-aliases"]["aliases"][0]["limit_context"],
+        limit
+    );
+    assert!(received.retired_aliases.is_empty());
+
+    for (field, invalid) in [
+        ("value", json!(0)),
+        ("source_ref", json!(" ")),
+        ("quote", json!(" ")),
+    ] {
+        let mut bad = limit.clone();
+        bad[field] = invalid;
+        curation.vendor_facts.get_mut("model-aliases").unwrap()["aliases"][0]["limit_context"] =
+            bad;
+        let error = validate_published(&curation.vendor_facts, &Upstream::new()).unwrap_err();
+        assert!(error.contains("invalid limit_context"), "{field}: {error}");
+    }
+}
+
 fn build_next_with_curation(
     parent: &ReleaseEnvelope,
     curation: &CurationSet,

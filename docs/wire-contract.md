@@ -909,7 +909,10 @@ For example, a current `google/gemini-4-argon` read serves
 non-streaming request; Google's streaming cap is 65,536. The disclosure names
 both values and quotes Google's model page and latest-model guide
 (`golden_payload`: `catalog.get — sourced output override`). A current
-`anthropic/claude-opus-5-5` read serves `capability.server_side_fallback:
+`google/antigravity-gemini-4-neon` read serves `limit.context: 524288` instead
+of the inherited 1,048,576; the disclosure names the alias and quotes the
+context window Google documents for Antigravity. The target row is unchanged.
+A current `anthropic/claude-opus-5-5` read serves `capability.server_side_fallback:
 true`, meaning the Claude API accepts `fallbacks: "default"` with the
 `server-side-fallback-2026-07-01` beta header for it, and discloses an
 addition quoting Anthropic's refusals-and-fallback page

@@ -95,10 +95,15 @@
         "provider_id": "google",
         "model_id": "gemini-4-neon"
       },
-      "basis": "The plugin resolves low, medium, high and xhigh to the corresponding gemini-4-neon wire ids, defaulting to high, the native client's default agent model. OpenCode 1 lists only low, medium and high because its Google library cannot carry xhigh; OpenCode 2 and Pi carry all four.",
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/229ffc79/packages/core/src/model-registry.ts#L107-L135 (native routes), #L352-L364 (public model), #L704-L716 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/229ffc79/test-fixtures/agy-cli-1.5.9/neon-evidence.json (native catalog and requests); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
-      "established_at_ms": 1795046400000,
-      "review_by_ms": 1800230400000,
+      "basis": "Google's Antigravity docs list the app's default as Medium: \"Thinking levels: `Low`, `Medium` (default), `High`, and `Extra`.\" The agy client and the plugin send gemini-4-neon-high when no level is chosen. This row reports High, following the routing decision in antigravity-auth issue #123. The plugin maps low, medium, high and xhigh to the corresponding wire ids. OpenCode 1 lists only low, medium and high because its Google library cannot carry xhigh; OpenCode 2 and Pi carry all four.",
+      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/229ffc79/packages/core/src/model-registry.ts#L107-L135 (native routes), #L352-L364 (public model), #L704-L716 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/229ffc79/test-fixtures/agy-cli-1.5.9/neon-evidence.json (native catalog and requests); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope; https://antigravity.google/docs/models#gemini-4-neon (documented app default); https://github.com/cortexkit/antigravity-auth/issues/123 (route default)",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000,
+      "limit_context": {
+        "value": 524288,
+        "source_ref": "https://antigravity.google/docs/models#gemini-4-neon",
+        "quote": "Context window: Up to 512K tokens."
+      },
       "reasoning_wire_ids": {
         "low": "gemini-4-neon-low",
         "medium": "gemini-4-neon-medium",

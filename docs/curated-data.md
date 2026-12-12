@@ -177,6 +177,7 @@ published row:
 | `established_at_ms`, `review_by_ms` | when it was read; when it must be read again |
 | `reasoning_wire_ids`, `reasoning_default` | optional effort → backend model id map and default effort used when no tier is specified, read from the pinned plugin |
 | `wire_family` | optional verified route protocol, from the alias's pinned plugin source, never its target's package |
+| `limit_context` | optional route-specific `limit.context` replacement, with a positive token `value`, `source_ref`, and `quote` |
 
 How to add a row: read the routing code at a pinned revision. Include the
 alias only if every tier of the id resolves to the target's own backend model
@@ -229,6 +230,13 @@ target row. Antigravity Carbon, Hydrogen and Neon each serve 65,536. Carbon's
 disclosure identifies the public target as the source of the correction to the
 upstream value of 32,768. Hydrogen and Neon have no `limit.output` disclosure
 because their targets already publish 65,536.
+
+Antigravity Neon replaces the target's 1,048,576-token context window with
+524,288 tokens, the 512K window in [Google's Antigravity documentation](https://antigravity.google/docs/models#gemini-4-neon).
+The disclosure names the alias, not the public Gemini API row. The alias's
+default effort remains `high`, which the Antigravity CLI (`agy`) and the plugin
+send when no effort is chosen, even though the docs name `Medium` as the app
+default.
 
 Retiring an alias moves its identity to `retired`; never delete a served id.
 An optional `successor` is a full `provider/model` identity, accompanied by

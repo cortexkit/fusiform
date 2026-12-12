@@ -37,6 +37,7 @@ fn store() -> (CatalogStore, tempfile::TempDir) {
         ("google", "gemini-4-carbon", ""),
         ("google", "gemini-4-hydrogen", ""),
         ("google", "gemini-4-neon", ""),
+        ("openrouter", "google/gemini-4-neon", ""),
         ("google", "gemini-3.1-flash-image", ""),
         ("anthropic", "claude-opus-5-5", ""),
     ];
@@ -241,7 +242,55 @@ fn code_assist_is_the_alias_own_protocol_and_retired_aliases_have_none() {
 }
 
 #[test]
-fn neon_alias_serves_code_assist_with_borrowed_prices_and_target_limits() {
+fn neon_alias_serves_its_own_context_limit_only() {
+    let alias = "google/antigravity-gemini-4-neon";
+    let (store, _dir) = store();
+    for (args, unchanged) in [
+        (
+            json!({"provider_id":"google","model_id":"antigravity-gemini-4-neon","fact_prefixes":["limit."]}),
+            &[][..],
+        ),
+        (json!({"provider_id":"google"}), &["google/gemini-4-neon"]),
+        (
+            json!({}),
+            &["google/gemini-4-neon", "openrouter/google/gemini-4-neon"],
+        ),
+    ] {
+        let response = get(&store, args.clone());
+        assert_eq!(response.models[alias]["limit.context"], 524_288, "{args}");
+        for id in unchanged {
+            assert_eq!(response.models[*id]["limit.context"], 1_048_576, "{id}");
+        }
+        let context_rows: Vec<_> = response
+            .fact_overrides
+            .iter()
+            .filter(|row| row.fact_key == "limit.context")
+            .collect();
+        let [row] = context_rows.as_slice() else {
+            panic!("expected one context disclosure: {context_rows:?}; {args}");
+        };
+        assert_eq!(row.model, alias);
+        assert_eq!(row.provider_id, "google");
+        assert_eq!(row.model_id, "antigravity-gemini-4-neon");
+        assert_eq!(row.value, 524_288);
+        assert_eq!(row.replaces, 1_048_576);
+        assert_eq!(row.quote, "Context window: Up to 512K tokens.");
+        assert_eq!(
+            row.source_ref,
+            "https://antigravity.google/docs/models#gemini-4-neon"
+        );
+    }
+
+    let output_only = get(
+        &store,
+        json!({"provider_id":"google","model_id":"antigravity-gemini-4-neon","fact_prefixes":["limit.output"]}),
+    );
+    assert!(!output_only.models[alias].contains_key("limit.context"));
+    assert!(output_only.fact_overrides.is_empty());
+}
+
+#[test]
+fn neon_alias_serves_code_assist_with_borrowed_prices_and_output_limit() {
     let (store, _dir) = store();
     let alias_response = get(
         &store,
@@ -257,8 +306,6 @@ fn neon_alias_serves_code_assist_with_borrowed_prices_and_target_limits() {
     );
     let target = &response.models["google/gemini-4-neon"];
 
-    assert_eq!(alias["limit.context"], target["limit.context"]);
-    assert_eq!(alias["limit.context"], 1_048_576);
     assert_eq!(alias["limit.output"], target["limit.output"]);
     assert_eq!(target["limit.output"], 65_536);
     assert!(alias_response

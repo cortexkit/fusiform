@@ -40,6 +40,16 @@ struct AliasRow {
     #[serde(default)]
     reasoning_wire_ids: BTreeMap<String, String>,
     reasoning_default: Option<String>,
+    limit_context: Option<LimitContext>,
+}
+
+/// A context limit documented for the alias route rather than the target API.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LimitContext {
+    pub value: u64,
+    pub source_ref: String,
+    pub quote: String,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -66,6 +76,7 @@ pub struct Alias {
     pub review_by_ms: i64,
     pub reasoning_wire_ids: BTreeMap<String, String>,
     pub reasoning_default: Option<String>,
+    pub limit_context: Option<LimitContext>,
 }
 
 /// `(alias provider_id, alias model_id)` -> what it resolves to.
@@ -135,6 +146,15 @@ fn load(doc: &str, stored: bool) -> (Aliases, Vec<String>) {
             continue;
         }
         let key = (row.provider_id.clone(), row.model_id.clone());
+        if row.limit_context.as_ref().is_some_and(|limit| {
+            limit.value == 0 || limit.source_ref.trim().is_empty() || limit.quote.trim().is_empty()
+        }) {
+            rejects.push(format!(
+                "alias {}/{} has invalid limit_context",
+                key.0, key.1
+            ));
+            continue;
+        }
         if row
             .wire_family
             .as_deref()
@@ -170,6 +190,7 @@ fn load(doc: &str, stored: bool) -> (Aliases, Vec<String>) {
             review_by_ms: row.review_by_ms,
             reasoning_wire_ids: row.reasoning_wire_ids,
             reasoning_default: row.reasoning_default,
+            limit_context: row.limit_context,
         };
         if let Some(existing) = out.get(&key) {
             // Two rows for one alias id is a curation mistake, not a

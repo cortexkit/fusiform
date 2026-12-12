@@ -28,9 +28,33 @@ pub fn project_alias(
     }
 
     let alias_key = format!("{provider_id}/{model_id}");
+    let context_override = alias.limit_context.as_ref().and_then(|limit| {
+        let fact_key = "limit.context";
+        let served = facts.get_mut(fact_key)?;
+        let value = serde_json::json!(limit.value);
+        let replaces = std::mem::replace(served, value.clone());
+        Some(fusiform_protocol::FactOverrideWire {
+            model: alias_key.clone(),
+            provider_id: provider_id.into(),
+            model_id: model_id.into(),
+            fact_key: fact_key.into(),
+            value,
+            replaces,
+            reason: "The alias route documents its own context limit.".into(),
+            source_ref: limit.source_ref.clone(),
+            quote: limit.quote.clone(),
+            notes: None,
+            established_by: "fusiform".into(),
+            established_at_ms: alias.established_at_ms,
+            review_by_ms: alias.review_by_ms,
+        })
+    });
     // Inherited disclosures keep the target as their source when its value
-    // survives projection onto the alias.
+    // survives projection and the alias has not supplied its own source.
     response.fact_overrides.retain_mut(|row| {
+        if context_override.is_some() && row.fact_key == "limit.context" {
+            return false;
+        }
         let Some(served) = facts.get(&row.fact_key) else {
             return false;
         };
@@ -55,6 +79,7 @@ pub fn project_alias(
     for row in &mut response.fact_overrides {
         row.model = alias_key.clone();
     }
+    response.fact_overrides.extend(context_override);
     response.models.insert(alias_key.clone(), facts);
     response.aliased.push(fusiform_protocol::AliasedModelWire {
         model: alias_key,
@@ -468,6 +493,7 @@ mod tests {
             review_by_ms: 2,
             reasoning_wire_ids: BTreeMap::new(),
             reasoning_default: None,
+            limit_context: None,
         };
         let original =
             serde_json::json!({"provider_id":"zai","family":"glm","basis":"open_weights"});
