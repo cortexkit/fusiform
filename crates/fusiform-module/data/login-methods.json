@@ -77,6 +77,15 @@
     },
     {
       "provider_id": "openai",
+      "model_id": "gpt-5.6-sol",
+      "auth_methods": ["apikey", "chatgpt"],
+      "source_ref": "https://openai.com/index/gpt-5-6/",
+      "quote": "GPT‑5.6 is available starting today across ChatGPT, Codex, and the OpenAI API. […] Plus, Pro, Business, and Enterprise users can choose among GPT‑5.6 Sol, Terra, and Luna and set an effort level for each.",
+      "established_at_ms": 1796947200000,
+      "review_by_ms": 1802131200000
+    },
+    {
+      "provider_id": "openai",
       "model_id": "gpt-5.5",
       "auth_methods": ["apikey"],
       "source_ref": "https://developers.openai.com/codex/models",
