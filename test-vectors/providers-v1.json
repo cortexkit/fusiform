@@ -1134,6 +1134,14 @@
       ]
     },
     {
+      "id": "fal",
+      "name": "fal.ai",
+      "doc": "https://fal.ai/docs/documentation/quickstart",
+      "source": "hand_kept",
+      "env": [],
+      "output_modalities": []
+    },
+    {
       "id": "fastrouter",
       "name": "FastRouter",
       "doc": "https://fastrouter.ai/models",
@@ -3043,6 +3051,14 @@
         "image",
         "text"
       ]
+    },
+    {
+      "id": "replicate",
+      "name": "Replicate",
+      "doc": "https://replicate.com/docs",
+      "source": "hand_kept",
+      "env": [],
+      "output_modalities": []
     },
     {
       "id": "requesty",

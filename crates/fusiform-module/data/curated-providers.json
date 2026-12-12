@@ -21,6 +21,14 @@
       "review_by_ms": 1799452800000
     },
     {
+      "id": "fal",
+      "name": "fal.ai",
+      "doc": "https://fal.ai/docs/documentation/quickstart",
+      "source_ref": "https://fal.ai/docs/documentation/quickstart",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "firecrawl",
       "name": "Firecrawl",
       "doc": "https://docs.firecrawl.dev/api-reference/v2-introduction",
@@ -96,6 +104,14 @@
       "source_ref": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
       "established_at_ms": 1794268800000,
       "review_by_ms": 1799452800000
+    },
+    {
+      "id": "replicate",
+      "name": "Replicate",
+      "doc": "https://replicate.com/docs",
+      "source_ref": "https://replicate.com/docs",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
     },
     {
       "id": "searxng",
