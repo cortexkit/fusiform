@@ -533,6 +533,14 @@
       "review_by_ms": 1802217600000
     },
     {
+      "id": "wellsaid",
+      "name": "WellSaid Labs",
+      "doc": "https://docs.wellsaidlabs.com/",
+      "source_ref": "https://docs.wellsaidlabs.com/",
+      "established_at_ms": 1797033600000,
+      "review_by_ms": 1802217600000
+    },
+    {
       "id": "yolo-auto",
       "name": "Yolo-Auto",
       "doc": "https://yolo-auto.com/docs",

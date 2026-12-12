@@ -4516,6 +4516,14 @@
       "output_modalities": []
     },
     {
+      "id": "wellsaid",
+      "name": "WellSaid Labs",
+      "doc": "https://docs.wellsaidlabs.com/",
+      "source": "hand_kept",
+      "env": [],
+      "output_modalities": []
+    },
+    {
       "id": "xai",
       "name": "SpaceXSI",
       "doc": "https://docs.x.ai/docs/models",
