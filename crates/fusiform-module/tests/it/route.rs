@@ -2914,9 +2914,8 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
             .unwrap()
     };
     for (provider, tier, low_units, high_units) in [
-        ("openai", "pro_200", 301, 335),
-        ("openai", "pro_500", 250, 262),
-        ("anthropic", "max_20x", 532, 657),
+        ("openai", "pro_200", 218, 256),
+        ("openai", "pro_500", 239, 262),
     ] {
         let Some(QuotaValueWire::Measured {
             low,
@@ -2931,12 +2930,14 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
         assert_eq!((*low, *high), (decimal(low_units), decimal(high_units)));
         assert_eq!(
             source_ref,
-            "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-06"
+            "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-13"
         );
     }
-    assert!(
-        matches!(&find("anthropic", "max_5x").quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if !refusal_reason.trim().is_empty())
-    );
+    for tier in ["max_5x", "max_20x"] {
+        assert!(
+            matches!(&find("anthropic", tier).quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if !refusal_reason.trim().is_empty())
+        );
+    }
     assert!(find("openai", "pro").quota_value.is_none());
     assert!(serde_json::to_value(find("openai", "pro"))
         .unwrap()
