@@ -175,17 +175,31 @@ mod tests {
     /// The rows the shipped file carries, named so a row that silently fails to
     /// load (or a new one) changes this test rather than passing a count.
     const SHIPPED: &[(&str, &str)] = &[
+        ("assemblyai", "assemblyai-stt-3-7"),
+        ("bfl", "flux-3.1-image"),
         ("brave", "web-search"),
+        ("bria", "fibo-2"),
+        ("deepgram", "nova-3"),
         ("deepseek", "search"),
         ("exa", "search"),
         ("fal", "blackforestlabs/flux-3/text-to-image"),
         ("fal", "fal-ai/kling-video/v3/pro/text-to-video"),
         ("fal", "fal-ai/minimax/speech-02-hd"),
+        ("fish-audio", "s3-pro"),
+        ("ideogram", "ideogram-4-6"),
+        ("inworld", "inworld-tts-2"),
         ("kimi-for-coding", "search"),
+        ("ltx", "ltx-2-5-pro"),
         ("meta", "muse-wonder-full-1.0"),
+        ("murf", "falcon-2.1"),
         ("ollama-cloud", "web-search"),
         ("openai", "gpt-6-luna-decisions"),
+        ("recraft", "recraftv4_1"),
         ("replicate", "wan-video/wan-2.2-t2v-fast"),
+        ("revai", "machine"),
+        ("rime", "coda"),
+        ("runway", "gen4.5"),
+        ("speechmatics", "enhanced"),
         ("tavily", "search"),
         ("voyage", "rerank-2.5"),
         ("voyage", "rerank-2.5-lite"),
@@ -451,9 +465,10 @@ mod tests {
     fn curated_media_rate_requires_an_explicitly_admitted_selector() {
         const MODEL: &str = "blackforestlabs/flux-3/text-to-image";
         for key in [
-            "rate.output_image.per_image",
+            "rate.output_image.per_image.resolution",
             "rate.output_image.per_image.aspect_ratio.1k",
             "rate.output_image.per_image.resolution.8k",
+            "rate.output_image.per_image.quality.low.resolution.1k",
             "rate.output_image.per_image.resolution.<value>",
         ] {
             let doc = planted_in("fal", MODEL, |row| {

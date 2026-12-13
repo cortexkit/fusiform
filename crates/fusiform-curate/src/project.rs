@@ -282,6 +282,7 @@ pub fn apply_curated_row(
     response: &mut ServedState,
     row: &CuratedModel,
     provider_name: Option<&str>,
+    wire_corrections: Option<&crate::wire_corrections::WireCorrections>,
     auth_method: Option<&str>,
     prefixes: Option<&Vec<String>>,
     named: bool,
@@ -298,8 +299,8 @@ pub fn apply_curated_row(
         .uncertain
         .retain(|u| u.provider_id != row.provider_id || u.model_id != row.model_id);
     response.canonical_links.retain(|link| link.model != id);
-    // Endpoint corrections and completeness withholding describe the
-    // withdrawn upstream row, not the curated one.
+    // Drop endpoint disclosures for the withdrawn row before applying a
+    // provider default to the curated row's own facts.
     response
         .wire_corrections
         .retain(|c| c.provider != row.provider_id || c.model != row.model_id);
@@ -314,6 +315,17 @@ pub fn apply_curated_row(
     }
     let mut facts = row.facts.clone();
     add_provider_name(provider_name, &mut facts);
+    if let Some(correction) = wire_corrections.and_then(|rows| {
+        crate::wire_corrections::apply_provider_api(
+            rows,
+            &row.provider_id,
+            &row.model_id,
+            &mut facts,
+            prefixes,
+        )
+    }) {
+        response.wire_corrections.push(correction);
+    }
     narrow_to_requested(&mut facts, prefixes);
     if !named && facts.is_empty() {
         return;

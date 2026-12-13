@@ -94,6 +94,7 @@ pub fn curate(
             &mut response,
             row,
             upstream.provider_name(&row.provider_id),
+            Some(curation.wire_corrections),
             None,
             None,
             false,

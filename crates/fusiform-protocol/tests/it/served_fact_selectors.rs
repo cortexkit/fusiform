@@ -62,6 +62,18 @@ fn unit_billed_rate_selectors_match_only_the_registered_dimension_and_value_shap
             "rate.output_video.per_video.resolution.<value>",
             "rate.output_video.per_video.resolution.720p",
         ),
+        (
+            "rate.input_audio.per_second.multilingual.<value>",
+            "rate.input_audio.per_second.multilingual.off",
+        ),
+        (
+            "rate.input_audio.per_second.keyterms.<value>",
+            "rate.input_audio.per_second.keyterms.on",
+        ),
+        (
+            "rate.output_video.per_second.resolution.<value>",
+            "rate.output_video.per_second.resolution.3840x2160",
+        ),
     ];
     for (family, key) in rows {
         let fact = SERVED_FACTS.iter().find(|fact| fact.key == family).unwrap();
@@ -89,4 +101,36 @@ fn unit_billed_rate_selectors_match_only_the_registered_dimension_and_value_shap
         "rate.output_image.per_pixel.resolution.<value>",
         "rate.output_image.per_pixel.resolution.1k",
     ));
+}
+
+#[test]
+fn compound_unit_rate_requires_every_dimension_in_canonical_order() {
+    let family = "rate.output_image.per_image.resolution.<value>.quality.<value>";
+    let fact = SERVED_FACTS.iter().find(|fact| fact.key == family).unwrap();
+    assert_eq!(fact.class, FactClass::Money);
+    assert!(served_fact_key_matches(
+        family,
+        "rate.output_image.per_image.resolution.1k.quality.very_low",
+    ));
+    for key in [
+        "rate.output_image.per_image.resolution.1k",
+        "rate.output_image.per_image.quality.low.resolution.1k",
+        "rate.output_image.per_image.resolution.1k.quality.",
+        "rate.output_image.per_image.resolution.1k.quality.VERY_LOW",
+        "rate.output_image.per_image.resolution.1k.quality.low.audio.on",
+    ] {
+        assert!(!served_fact_key_matches(family, key), "{key}");
+    }
+    for (family, key) in [
+        (
+            "rate.output_image.per_image.quality.<value>.resolution.<value>",
+            "rate.output_image.per_image.quality.low.resolution.1k",
+        ),
+        (
+            "rate.output_image.per_image.resolution.<value>.resolution.<value>",
+            "rate.output_image.per_image.resolution.1k.resolution.2k",
+        ),
+    ] {
+        assert!(!served_fact_key_matches(family, key), "{family}");
+    }
 }

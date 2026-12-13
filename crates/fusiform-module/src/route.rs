@@ -1491,6 +1491,7 @@ fn serve_catalog_get_snapshot(
             &mut response,
             &row,
             name.as_deref(),
+            at.is_none().then_some(tables.wire_corrections),
             method,
             curated_prefixes.as_ref(),
             named,

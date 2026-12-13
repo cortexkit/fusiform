@@ -357,18 +357,57 @@ fn provider_api_defaults_fill_only_missing_current_endpoints() {
             .collect();
         assert_eq!(
             wire,
-            super::media_catalog::expected_curated_wire(&row.model)
+            super::media_catalog::expected_current_curated_wire(&row.model),
+            "{}",
+            row.model
         );
-        assert!(!response
+        let disclosed: Vec<_> = response
             .wire_corrections
             .iter()
-            .any(
-                |correction| format!("{}/{}", correction.provider, correction.model) == row.model
-            ));
+            .filter(|correction| {
+                format!("{}/{}", correction.provider, correction.model) == row.model
+            })
+            .collect();
+        assert_eq!(
+            disclosed.len(),
+            usize::from(super::media_catalog::expected_curated_provider_api(&row.model).is_some()),
+            "{}",
+            row.model
+        );
+        assert!(disclosed
+            .iter()
+            .all(|c| c.field == "wire.api" && !c.withheld));
     }
     assert!(response.wire_corrections.iter().all(|row| response
         .models
         .contains_key(&format!("{}/{}", row.provider, row.model))));
+}
+
+#[test]
+fn provider_api_default_serves_on_curated_media() {
+    let (store, _dir) = store();
+    let model = "blackforestlabs/flux-3/text-to-image";
+    let identity = "fal/blackforestlabs/flux-3/text-to-image";
+    let endpoint = json!({"value":"https://queue.fal.run","from":"curated"});
+
+    let named = get(&store, json!({"provider_id":"fal", "model_id":model}));
+    assert_eq!(named.models[identity]["wire.api"], endpoint);
+    assert!(!named.models[identity].contains_key("wire.family"));
+
+    let filtered = get(
+        &store,
+        json!({"provider_id":"fal", "fact_prefixes":["wire.api"]}),
+    );
+    assert_eq!(
+        filtered.models[identity],
+        BTreeMap::from([("wire.api".into(), endpoint)])
+    );
+    assert!(filtered.wire_corrections.iter().any(|correction| {
+        correction.provider == "fal"
+            && correction.model == model
+            && correction.field == "wire.api"
+            && !correction.withheld
+    }));
 }
 
 #[test]

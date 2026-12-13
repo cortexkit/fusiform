@@ -336,10 +336,11 @@ context and TTL selectors; it does not select a different video price.
 OpenCode Go uses its observed models.dev v2 per-model endpoint and API
 family, including on `apikey` reads. A model without an explicit correction
 keeps its upstream endpoint.
-Current upstream rows of `openai`, `anthropic`, `google` (Gemini API, not Vertex),
-and `xai` also receive a sourced provider default when neither the model nor
-the provider publishes an observed `wire.api`. Observed endpoints always win.
-Aliases and curated model rows receive no default.
+Current upstream and curated rows may receive a sourced provider default when
+they have no `wire.api`, or a sourced provider correction that replaces an
+exact matching base. Explicit per-model corrections take precedence on
+upstream rows. Aliases receive no provider default. A provider default does
+not establish a request family for a curated model.
 Each applied or withheld endpoint is disclosed in response-level
 `wire_corrections`: `provider`, `model` (separate identity components), `field`
 (`wire.api`), `withheld`, `source_ref` (`repo`, `commit`, `file`),
@@ -501,17 +502,34 @@ A rate is a JSON object tagged by `state` (`RateValue` in
   fusiform serves today has `floor` `unknown`: nobody has established whether
   a minimum charge applies.
 - Unit-billed keys use `rate.<role>.per_<unit>`, with units `second`,
-  `character`, `image`, `request`, `result`, or `video`. The selector families
-  registered in `SERVED_FACTS` append `.<dimension>.<value>`; the closed list
-  of dimensions is `resolution` and `audio`. Each variant is a separate rate,
-  with no unsuffixed or fallback price. Values are single lowercase ASCII key
-  segments; a vendor value such as `1.5k` is spelled `1_5k`. Curated admission
-  requires each concrete key to be explicitly allowed.
+  `character`, `image`, `request`, `result`, `video`, `utf8_byte`, or
+  `utf16_unit`. UTF-8 bytes and UTF-16 code units count the submitted text in
+  the named encoding, not Unicode code points. Selector families registered in
+  `SERVED_FACTS` append one or more `.<dimension>.<value>` pairs, always in the
+  order `resolution`, `audio`, `multilingual`, `keyterms`, `quality`. Each
+  registered variant is a separate rate, with no unsuffixed or fallback price.
+  Values are single lowercase ASCII key segments; a value such as `1.5k` is
+  spelled `1_5k`. Curated admission requires each concrete key to be explicitly
+  allowed.
 - `rate.output_image.per_image.resolution.<value>` charges per generated
   image; `rate.output_video.per_video.resolution.<value>` charges per generated
   video. `rate.output_video.per_second.audio.<value>` charges per generated
   second, with `off` (no audio), `on` (audio without voice control), and
   `voice_control` (audio with voice control) as separate variants.
+- `rate.input_audio.per_second.multilingual.<value>` distinguishes a single
+  language (`off`) from multilingual transcription (`on`). The analogous
+  `.keyterms.<value>` family incorporates the add-on price when `on`.
+  `rate.output_video.per_second.resolution.<value>` charges per generated second
+  for the given resolution, such as `1920x1080`.
+- `rate.output_image.per_image.resolution.<value>.quality.<value>` charges per
+  image for the selected quality and **billing band**. For Ideogram 4.6,
+  resolved output area at or below 1024×1024 pixels is `1k`, above that through
+  2048×2048 is `2k`, and larger is `4k`. The caller maps its `size` request to
+  that band and uses the API's `quality` value. For FLUX 3.1 Image the nearest
+  output megapixel tier (`1MP`, `2MP`, `4MP`, `8MP`, `12MP`, `16MP`) maps to
+  `1k`, `1_5k`, `2k`, `2_5k`, `3_5k`, `4k`, respectively. The caller maps the
+  tier and uses the API's `mode` (`quality` or `fast`) as the quality value.
+  Neither engine accepts every billing-band label as a literal request value.
 - A cache-write price per cache lifetime is served as
   `rate.cache_write.ttl.<lifetime>`, and on a context tier as
   `rate.cache_write.above_context.<tokens>.ttl.<lifetime>`. These are token

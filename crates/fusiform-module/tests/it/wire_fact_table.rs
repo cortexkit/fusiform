@@ -411,6 +411,15 @@ const CURATED_MEDIA_ONLY: &[&str] = &[
     "rate.output_image.per_image.resolution.<value>",
     "rate.output_video.per_second.audio.<value>",
     "rate.output_video.per_video.resolution.<value>",
+    "rate.output_image.per_image.resolution.<value>.quality.<value>",
+    "rate.input_audio.per_second.multilingual.<value>",
+    "rate.input_audio.per_second.keyterms.<value>",
+    "rate.output_video.per_second.resolution.<value>",
+    "rate.input.per_utf8_byte",
+    "rate.input.per_utf16_unit",
+    "rate.output_audio.per_second",
+    "rate.output_image.per_image",
+    "rate.output_video.per_second",
 ];
 
 fn is_curated_media_family_instance(key: &str) -> bool {
@@ -426,10 +435,11 @@ fn curated_media_served_vocabulary_is_exact() {
     let cases = super::golden_payload::render_curated_media_engines();
     // Pin concrete keys independently of the curated data and grammar. A
     // family match alone would miss a dropped variant or an extra base price.
-    for (name, identity, output, media_keys) in [
+    for (name, identity, input, output, media_keys) in [
         (
             "Flux 3 Image",
             "fal/blackforestlabs/flux-3/text-to-image",
+            &["text"][..],
             "image",
             &[
                 "capability.aspect_ratios",
@@ -444,6 +454,7 @@ fn curated_media_served_vocabulary_is_exact() {
         (
             "Kling Video v3 Pro",
             "fal/fal-ai/kling-video/v3/pro/text-to-video",
+            &["text"],
             "video",
             &[
                 "capability.aspect_ratios",
@@ -459,12 +470,14 @@ fn curated_media_served_vocabulary_is_exact() {
         (
             "MiniMax Speech-02 HD",
             "fal/fal-ai/minimax/speech-02-hd",
+            &["text"],
             "audio",
             &["limit.input_characters", "rate.input.per_character"],
         ),
         (
             "Wan 2.2 t2v fast",
             "replicate/wan-video/wan-2.2-t2v-fast",
+            &["text"],
             "video",
             &[
                 "capability.aspect_ratios",
@@ -474,6 +487,194 @@ fn curated_media_served_vocabulary_is_exact() {
                 "limit.output_duration_ms",
                 "rate.output_video.per_video.resolution.480p",
                 "rate.output_video.per_video.resolution.720p",
+            ],
+        ),
+        (
+            "Deepgram Nova-3",
+            "deepgram/nova-3",
+            &["audio"],
+            "text",
+            &[
+                "capability.output_formats",
+                "rate.input_audio.per_second.multilingual.off",
+                "rate.input_audio.per_second.multilingual.on",
+            ],
+        ),
+        (
+            "AssemblyAI-STT-3.7",
+            "assemblyai/assemblyai-stt-3-7",
+            &["audio"],
+            "text",
+            &[
+                "capability.output_formats",
+                "rate.input_audio.per_second.keyterms.off",
+                "rate.input_audio.per_second.keyterms.on",
+            ],
+        ),
+        (
+            "Speechmatics Enhanced",
+            "speechmatics/enhanced",
+            &["audio"],
+            "text",
+            &["capability.output_formats", "rate.input_audio.per_second"],
+        ),
+        (
+            "Rev AI Reverb",
+            "revai/machine",
+            &["audio"],
+            "text",
+            &["capability.output_formats", "rate.input_audio.per_second"],
+        ),
+        (
+            "Fish Audio S3 Pro",
+            "fish-audio/s3-pro",
+            &["text"],
+            "audio",
+            &["capability.output_formats", "rate.input.per_utf8_byte"],
+        ),
+        (
+            "Inworld TTS-2",
+            "inworld/inworld-tts-2",
+            &["text"],
+            "audio",
+            &[
+                "limit.input_characters",
+                "capability.output_formats",
+                "rate.input.per_utf16_unit",
+            ],
+        ),
+        (
+            "Rime Coda v2",
+            "rime/coda",
+            &["text"],
+            "audio",
+            &[
+                "limit.input_characters",
+                "capability.output_formats",
+                "rate.output_audio.per_second",
+            ],
+        ),
+        (
+            "Murf Falcon 2.1",
+            "murf/falcon-2.1",
+            &["text"],
+            "audio",
+            &[
+                "limit.input_characters",
+                "capability.output_formats",
+                "rate.input.per_character",
+            ],
+        ),
+        (
+            "FLUX 3.1 Image",
+            "bfl/flux-3.1-image",
+            &["text", "image"],
+            "image",
+            &[
+                "capability.aspect_ratios",
+                "capability.output_formats",
+                "rate.output_image.per_image.resolution.1k.quality.quality",
+                "rate.output_image.per_image.resolution.1k.quality.fast",
+                "rate.output_image.per_image.resolution.1_5k.quality.quality",
+                "rate.output_image.per_image.resolution.1_5k.quality.fast",
+                "rate.output_image.per_image.resolution.2k.quality.quality",
+                "rate.output_image.per_image.resolution.2k.quality.fast",
+                "rate.output_image.per_image.resolution.2_5k.quality.quality",
+                "rate.output_image.per_image.resolution.2_5k.quality.fast",
+                "rate.output_image.per_image.resolution.3_5k.quality.quality",
+                "rate.output_image.per_image.resolution.3_5k.quality.fast",
+                "rate.output_image.per_image.resolution.4k.quality.quality",
+                "rate.output_image.per_image.resolution.4k.quality.fast",
+            ],
+        ),
+        (
+            "Recraft V4.1",
+            "recraft/recraftv4_1",
+            &["text", "image"],
+            "image",
+            &[
+                "limit.input_characters",
+                "capability.aspect_ratios",
+                "capability.output_formats",
+                "rate.output_image.per_image",
+            ],
+        ),
+        (
+            "Ideogram 4.6",
+            "ideogram/ideogram-4-6",
+            &["text", "image"],
+            "image",
+            &[
+                "limit.input_characters",
+                "rate.output_image.per_image.resolution.1k.quality.very_low",
+                "rate.output_image.per_image.resolution.1k.quality.low",
+                "rate.output_image.per_image.resolution.1k.quality.medium",
+                "rate.output_image.per_image.resolution.1k.quality.high",
+                "rate.output_image.per_image.resolution.2k.quality.very_low",
+                "rate.output_image.per_image.resolution.2k.quality.low",
+                "rate.output_image.per_image.resolution.2k.quality.medium",
+                "rate.output_image.per_image.resolution.2k.quality.high",
+                "rate.output_image.per_image.resolution.4k.quality.low",
+                "rate.output_image.per_image.resolution.4k.quality.medium",
+                "rate.output_image.per_image.resolution.4k.quality.high",
+            ],
+        ),
+        (
+            "Bria Fibo 2",
+            "bria/fibo-2",
+            &["text", "image"],
+            "image",
+            &[
+                "capability.aspect_ratios",
+                "capability.output_formats",
+                "rate.output_image.per_image",
+            ],
+        ),
+        (
+            "Runway Gen-4.5",
+            "runway/gen4.5",
+            &["text", "image"],
+            "video",
+            &[
+                "limit.output_duration_min_ms",
+                "limit.output_duration_ms",
+                "limit.input_characters",
+                "capability.aspect_ratios",
+                "capability.output_formats",
+                "rate.output_video.per_second",
+            ],
+        ),
+        (
+            "LTX-2.5 Pro",
+            "ltx/ltx-2-5-pro",
+            &["text", "image"],
+            "video",
+            &[
+                "limit.output_duration_min_ms",
+                "limit.output_duration_ms",
+                "capability.aspect_ratios",
+                "capability.output_audio",
+                "capability.output_formats",
+                "rate.output_video.per_second.resolution.1280x720",
+                "rate.output_video.per_second.resolution.720x1280",
+                "rate.output_video.per_second.resolution.720x720",
+                "rate.output_video.per_second.resolution.1080x720",
+                "rate.output_video.per_second.resolution.720x1080",
+                "rate.output_video.per_second.resolution.1920x1080",
+                "rate.output_video.per_second.resolution.1080x1920",
+                "rate.output_video.per_second.resolution.1080x1080",
+                "rate.output_video.per_second.resolution.1620x1080",
+                "rate.output_video.per_second.resolution.1080x1620",
+                "rate.output_video.per_second.resolution.2560x1440",
+                "rate.output_video.per_second.resolution.1440x2560",
+                "rate.output_video.per_second.resolution.1440x1440",
+                "rate.output_video.per_second.resolution.2160x1440",
+                "rate.output_video.per_second.resolution.1440x2160",
+                "rate.output_video.per_second.resolution.3840x2160",
+                "rate.output_video.per_second.resolution.2160x3840",
+                "rate.output_video.per_second.resolution.2160x2160",
+                "rate.output_video.per_second.resolution.3240x2160",
+                "rate.output_video.per_second.resolution.2160x3240",
             ],
         ),
     ] {
@@ -493,6 +694,7 @@ fn curated_media_served_vocabulary_is_exact() {
             "existence",
             "model.name",
             "model.type",
+            "wire.api",
         ]
         .into_iter()
         .chain(media_keys.iter().copied())
@@ -500,7 +702,7 @@ fn curated_media_served_vocabulary_is_exact() {
         assert_eq!(actual, expected, "{identity}");
         assert_eq!(
             models[identity]["capability.input_modalities"],
-            serde_json::json!(["text"]),
+            serde_json::json!(input),
             "{identity}"
         );
         assert_eq!(

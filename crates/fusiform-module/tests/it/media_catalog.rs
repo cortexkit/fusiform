@@ -3,8 +3,7 @@ use fusiform_core::{BoundaryKind, ChargeBasis, Timestamp, TokenClass};
 use fusiform_store::{ingest::plan_ingest, CatalogStore};
 use serde_json::{json, Value};
 
-/// Curated endpoints are their own documented claims, never provider defaults.
-/// Rows without a declaration must keep every wire fact absent.
+/// Pin the endpoints and request families declared in the curated model file.
 pub(crate) fn expected_curated_wire(model: &str) -> std::collections::BTreeMap<String, Value> {
     // These transcription and realtime rows have sourced endpoints but no
     // verified request-format token, so each declares an endpoint and no family.
@@ -42,6 +41,43 @@ pub(crate) fn expected_curated_wire(model: &str) -> std::collections::BTreeMap<S
         ("wire.api".into(), json!({"value":api,"from":"curated"})),
         ("wire.family".into(), json!(family)),
     ])
+}
+
+pub(super) fn expected_curated_provider_api(model: &str) -> Option<&'static str> {
+    Some(match model {
+        "assemblyai/assemblyai-stt-3-7" => "https://api.assemblyai.com/v2",
+        "bfl/flux-3.1-image" => "https://api.bfl.ai/v1",
+        "bria/fibo-2" => "https://engine.prod.bria-api.com/v2",
+        "deepgram/nova-3" => "https://api.deepgram.com/v1",
+        "fal/blackforestlabs/flux-3/text-to-image"
+        | "fal/fal-ai/kling-video/v3/pro/text-to-video"
+        | "fal/fal-ai/minimax/speech-02-hd" => "https://queue.fal.run",
+        "fish-audio/s3-pro" => "https://api.fish.audio/v1",
+        "ideogram/ideogram-4-6" => "https://api.ideogram.ai/v2",
+        "inworld/inworld-tts-2" => "https://api.inworld.ai/tts/v1",
+        "ltx/ltx-2-5-pro" => "https://api.ltx.io/v2",
+        "murf/falcon-2.1" => "https://api.murf.ai/v1",
+        "openai/gpt-6-luna-decisions" => "https://api.openai.com/v1",
+        "recraft/recraftv4_1" => "https://external.api.recraft.ai/v1",
+        "replicate/wan-video/wan-2.2-t2v-fast" => "https://api.replicate.com/v1",
+        "revai/machine" => "https://api.rev.ai/speechtotext/v1",
+        "rime/coda" => "https://coda.api.rime.ai",
+        "runway/gen4.5" => "https://api.dev.runwayml.com/v1",
+        "speechmatics/enhanced" => "https://eu1.asr.api.speechmatics.com/v2",
+        _ => return None,
+    })
+}
+
+pub(super) fn expected_current_curated_wire(
+    model: &str,
+) -> std::collections::BTreeMap<String, Value> {
+    let mut wire = expected_curated_wire(model);
+    if let Some(api) = expected_curated_provider_api(model) {
+        assert!(wire
+            .insert("wire.api".into(), json!({"value":api,"from":"curated"}))
+            .is_none());
+    }
+    wire
 }
 
 fn empty_store() -> (CatalogStore, tempfile::TempDir) {
@@ -277,18 +313,27 @@ fn omni_video_facts_survive_prefix_filters_and_stay_on_documented_models() {
     let kling = "fal/fal-ai/kling-video/v3/pro/text-to-video";
     let wan = "replicate/wan-video/wan-2.2-t2v-fast";
     let flux = "fal/blackforestlabs/flux-3/text-to-image";
+    let bfl = "bfl/flux-3.1-image";
+    let bria = "bria/fibo-2";
+    let ltx = "ltx/ltx-2-5-pro";
+    let runway = "runway/gen4.5";
+    let recraft = "recraft/recraftv4_1";
     let expected = [
         (
             "limit.output_duration_ms",
             json!(15000),
-            &[id, kling, wan][..],
+            &[id, kling, wan, ltx, runway][..],
         ),
         (
             "capability.aspect_ratios",
             json!(["9:16", "16:9"]),
-            &[id, kling, wan, flux],
+            &[id, kling, wan, flux, bfl, bria, ltx, runway, recraft],
         ),
-        ("capability.output_audio", json!(true), &[id, kling, wan]),
+        (
+            "capability.output_audio",
+            json!(true),
+            &[id, kling, wan, ltx],
+        ),
     ];
     for prefix in ["limit.", "capability."] {
         for named in [false, true] {

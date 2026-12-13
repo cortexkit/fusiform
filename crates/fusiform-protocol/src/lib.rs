@@ -1799,9 +1799,29 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "charges for generated images at the named resolution; a dot in a vendor selector value is spelled with an underscore. No base or fallback price.",
     },
     ServedFact {
+        key: "rate.output_image.per_image.resolution.<value>.quality.<value>",
+        class: FactClass::Money,
+        note: "charges per generated image at the named resolution billing band and quality. No base or fallback price.",
+    },
+    ServedFact {
+        key: "rate.input_audio.per_second.multilingual.<value>",
+        class: FactClass::Money,
+        note: "charges per second of input audio, with separate monolingual (off) and multilingual (on) prices. No base or fallback price.",
+    },
+    ServedFact {
+        key: "rate.input_audio.per_second.keyterms.<value>",
+        class: FactClass::Money,
+        note: "charges per second of input audio, including the keyterms surcharge when on. No base or fallback price.",
+    },
+    ServedFact {
         key: "rate.output_video.per_second.audio.<value>",
         class: FactClass::Money,
         note: "charges for generated seconds by audio setting: off means no audio, on means audio without voice control, and voice_control means audio with voice control. No base or fallback price.",
+    },
+    ServedFact {
+        key: "rate.output_video.per_second.resolution.<value>",
+        class: FactClass::Money,
+        note: "charges per generated second at the named video resolution. No base or fallback price.",
     },
     ServedFact {
         key: "rate.output_video.per_video.resolution.<value>",
@@ -1834,8 +1854,8 @@ pub struct ServedFact {
     /// from the upstream and is not fusiform's to enumerate, so tiered keys are
     /// matched by prefix rather than listed.
     /// Unit-billed keys (`rate.<role>.per_<unit>`) are per-model facts. The
-    /// selector families registered here append `.<dimension>.<value>`; there
-    /// is no rate at the unsuffixed key. Priced values carry an explicit `per`
+    /// selector families registered here append one or more `.<dimension>.<value>`
+    /// pairs; there is no rate at the unsuffixed key. Priced values carry an explicit `per`
     /// denominator; absence of a `per_` segment retains the per-million-token
     /// meaning. Curated admission requires an explicit concrete key.
     ///
@@ -1908,10 +1928,65 @@ pub struct ServedFact {
     pub note: &'static str,
 }
 
-/// Closed list of dimensions for unit-billed rate selectors.
-const RATE_SELECTOR_DIMENSIONS: &[&str] = &["resolution", "audio"];
-const UNIT_BILLED_RATE_UNITS: &[&str] =
-    &["second", "character", "image", "request", "result", "video"];
+/// Closed list of rate selector dimensions, in canonical key order.
+const RATE_SELECTOR_DIMENSIONS: &[&str] =
+    &["resolution", "audio", "multilingual", "keyterms", "quality"];
+const UNIT_BILLED_RATE_UNITS: &[&str] = &[
+    "second",
+    "character",
+    "image",
+    "request",
+    "result",
+    "video",
+    "utf8_byte",
+    "utf16_unit",
+];
+
+fn unit_billed_selector_matches(registered: &str, key: &str) -> bool {
+    let Some((role, unit_and_selectors)) = registered
+        .strip_prefix("rate.")
+        .and_then(|rate| rate.rsplit_once(".per_"))
+    else {
+        return false;
+    };
+    let Some((unit, selectors)) = unit_and_selectors.split_once('.') else {
+        return false;
+    };
+    if role.is_empty() || !UNIT_BILLED_RATE_UNITS.contains(&unit) {
+        return false;
+    }
+    let Some(concrete) = registered
+        .strip_suffix(selectors)
+        .and_then(|prefix| key.strip_prefix(prefix))
+    else {
+        return false;
+    };
+    let mut pattern = selectors.split('.');
+    let mut concrete = concrete.split('.');
+    let mut previous = None;
+    while let Some(dimension) = pattern.next() {
+        let Some(index) = RATE_SELECTOR_DIMENSIONS
+            .iter()
+            .position(|&d| d == dimension)
+        else {
+            return false;
+        };
+        if previous.is_some_and(|earlier| earlier >= index)
+            || pattern.next() != Some("<value>")
+            || concrete.next() != Some(dimension)
+            || !concrete.next().is_some_and(|value| {
+                !value.is_empty()
+                    && value.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'
+                    })
+            })
+        {
+            return false;
+        }
+        previous = Some(index);
+    }
+    concrete.next().is_none()
+}
 
 /// Match an exact served-fact key or a concrete instance of a registered family.
 /// Numeric selectors are positive decimal integers without leading zeros.
@@ -1926,23 +2001,8 @@ pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
     } else if let Some(prefix) = registered.strip_suffix("<effort>") {
         key.strip_prefix(prefix)
             .is_some_and(|effort| !effort.is_empty() && effort != "<effort>")
-    } else if let Some(family) = registered.strip_suffix(".<value>") {
-        let Some((base, dimension)) = family.rsplit_once('.') else {
-            return false;
-        };
-        base.strip_prefix("rate.")
-            .and_then(|rate| rate.rsplit_once(".per_"))
-            .is_some_and(|(role, unit)| !role.is_empty() && UNIT_BILLED_RATE_UNITS.contains(&unit))
-            && RATE_SELECTOR_DIMENSIONS.contains(&dimension)
-            && key
-                .strip_prefix(family)
-                .and_then(|suffix| suffix.strip_prefix('.'))
-                .is_some_and(|value| {
-                    !value.is_empty()
-                        && value.bytes().all(|b| {
-                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'
-                        })
-                })
+    } else if registered.ends_with(".<value>") {
+        unit_billed_selector_matches(registered, key)
     } else if registered == "workload.<name>.excluded" {
         key.strip_prefix("workload.")
             .and_then(|rest| rest.strip_suffix(".excluded"))

@@ -1,5 +1,5 @@
 {
-  "notes": "wire.api follows models.dev's base-URL convention: include the version path so consumers append only the operation (/messages, /chat/completions, or /models/{id}:streamGenerateContent). Curated and observed bases are therefore interchangeable. Provider entries (model *) fill missing observed endpoints or replace an exact observed base on current upstream rows; disclosures name each affected model.",
+  "notes": "wire.api follows models.dev's base-URL convention: include the version path so consumers append only the operation (/messages, /chat/completions, or /models/{id}:streamGenerateContent). Curated and observed bases are therefore interchangeable. Provider entries (model *) fill missing endpoints or replace an exact base on current upstream and curated rows; disclosures name each affected model.",
   "corrections": [
     {
       "provider": "elevenlabs",
@@ -98,6 +98,264 @@
       "established_by": "fusiform",
       "established_at_ms": 1794355200000,
       "review_by_ms": 1799539200000
+    },
+    {
+      "provider": "fal",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://queue.fal.run",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.fal.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.fal.ai/model-apis/model-endpoints/queue#submit-a-request"
+      },
+      "quote": "curl -X POST https://queue.fal.run/fal-ai/flux/schnell",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "replicate",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.replicate.com/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://replicate.com",
+        "commit": "accessed 2026-12-13",
+        "file": "https://replicate.com/docs/reference/http#models.predictions.create"
+      },
+      "quote": "POST https://api.replicate.com/v1/models/{model_owner}/{model_name}/predictions",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "deepgram",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.deepgram.com/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://developers.deepgram.com",
+        "commit": "accessed 2026-12-13",
+        "file": "https://developers.deepgram.com/docs/pre-recorded-audio"
+      },
+      "quote": "--url 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true'",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "assemblyai",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.assemblyai.com/v2",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://www.assemblyai.com",
+        "commit": "accessed 2026-12-13",
+        "file": "https://www.assemblyai.com/docs/pre-recorded-audio/getting-started/transcribe-an-audio-file"
+      },
+      "quote": "https://api.assemblyai.com/v2/transcript",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "speechmatics",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://eu1.asr.api.speechmatics.com/v2",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.speechmatics.com",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.speechmatics.com/api-ref/batch/create-a-new-job.md; https://docs.speechmatics.com/get-started/authentication.md#supported-endpoints"
+      },
+      "quote": "POST https://eu1.asr.api.speechmatics.com/v2/jobs; All | EU1 (Europe) | eu1.asr.api.speechmatics.com",
+      "notes": "This is the EU1 (Europe) Batch endpoint, not a global router. Keep each job on its submit host. US1 and AU1 are also available.",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "revai",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.rev.ai/speechtotext/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.rev.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.rev.ai/api/asynchronous.md#api-endpoint"
+      },
+      "quote": "The base URL for this version of the API is https://api.rev.ai/speechtotext/v1. All endpoints described in this documentation are relative to this base URL.",
+      "notes": "This is the US deployment; Rev AI documents a different base for non-US deployments.",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "fish-audio",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.fish.audio/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.fish.audio",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech.md"
+      },
+      "quote": "https://api.fish.audio/v1/tts",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "inworld",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.inworld.ai/tts/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.inworld.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.inworld.ai/api-reference/ttsAPI/texttospeech/synthesize-speech.md"
+      },
+      "quote": "POST https://api.inworld.ai/tts/v1/voice",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "rime",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://coda.api.rime.ai",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.rime.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.rime.ai/docs/quickstart-five-minute.md"
+      },
+      "quote": "--url https://coda.api.rime.ai/",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "murf",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.murf.ai/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://murf.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://murf.ai/api/docs/api-reference/text-to-speech/stream.md"
+      },
+      "quote": "https://api.murf.ai (Base); POST /v1/speech/stream",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "bfl",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.bfl.ai/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.bfl.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.bfl.ai/flux_3_1/flux31_image_overview"
+      },
+      "quote": "https://api.bfl.ai/v1/flux-3.1-image",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "recraft",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://external.api.recraft.ai/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://www.recraft.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://www.recraft.ai/docs/api-reference/models/recraft-v4-1.md"
+      },
+      "quote": "https://external.api.recraft.ai/v1/images/generations",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "ideogram",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.ideogram.ai/v2",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://developer.ideogram.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6.md"
+      },
+      "quote": "https://api.ideogram.ai/v2/image/generate/ideogram-4-6",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "bria",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://engine.prod.bria-api.com/v2",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.bria.ai",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.bria.ai/whats-new/fibo-2"
+      },
+      "quote": "curl -X POST https://engine.prod.bria-api.com/v2/image/generate",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "runway",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.dev.runwayml.com/v1",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.dev.runwayml.com",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.dev.runwayml.com/api.md"
+      },
+      "quote": "Base URL: https://api.dev.runwayml.com; POST /v1/text_to_video",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider": "ltx",
+      "model": "*",
+      "field": "wire.api",
+      "value": "https://api.ltx.io/v2",
+      "withheld": false,
+      "source_ref": {
+        "repo": "https://docs.ltx.io",
+        "commit": "accessed 2026-12-13",
+        "file": "https://docs.ltx.io/api-documentation/api-reference/async-video-generation/submit-text-to-video.md"
+      },
+      "quote": "POST https://api.ltx.io/v2/text-to-video",
+      "established_by": "fusiform",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
     }
   ]
 }

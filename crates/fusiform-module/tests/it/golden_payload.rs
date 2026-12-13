@@ -1351,6 +1351,20 @@ pub(super) fn render_curated_media_engines() -> serde_json::Map<String, Value> {
             "replicate",
             "wan-video/wan-2.2-t2v-fast",
         ),
+        ("Deepgram Nova-3", "deepgram", "nova-3"),
+        ("AssemblyAI-STT-3.7", "assemblyai", "assemblyai-stt-3-7"),
+        ("Speechmatics Enhanced", "speechmatics", "enhanced"),
+        ("Rev AI Reverb", "revai", "machine"),
+        ("Fish Audio S3 Pro", "fish-audio", "s3-pro"),
+        ("Inworld TTS-2", "inworld", "inworld-tts-2"),
+        ("Rime Coda v2", "rime", "coda"),
+        ("Murf Falcon 2.1", "murf", "falcon-2.1"),
+        ("FLUX 3.1 Image", "bfl", "flux-3.1-image"),
+        ("Recraft V4.1", "recraft", "recraftv4_1"),
+        ("Ideogram 4.6", "ideogram", "ideogram-4-6"),
+        ("Bria Fibo 2", "bria", "fibo-2"),
+        ("Runway Gen-4.5", "runway", "gen4.5"),
+        ("LTX-2.5 Pro", "ltx", "ltx-2-5-pro"),
     ]
     .into_iter()
     .map(|(name, provider, model)| {
@@ -2493,7 +2507,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     assert_eq!(plain_plane_cases, 2);
     let curated_media = render_curated_media_engines();
-    assert_eq!(curated_media.len(), 4);
+    assert_eq!(curated_media.len(), 18);
     let curated_wire = render_curated_wire();
     let quality_tools = render_quality_tools();
     let media_quality = render_media_quality();
@@ -2535,7 +2549,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + render_preserved_reasoning().len()
                 + plain_speed_twins,
         ),
-        (serde_json::to_string(&curated_media).unwrap(), 4),
+        (serde_json::to_string(&curated_media).unwrap(), 18),
         (
             serde_json::to_string(&curated_wire).unwrap(),
             curated_wire.len(),

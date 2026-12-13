@@ -16,7 +16,7 @@ mod tests {
     fn shipped_corrections_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 22);
         assert!(rows.keys().all(|(provider, _)| provider != "opencode-go"));
         assert_eq!(rows.values().filter(|row| row.withheld).count(), 0);
     }

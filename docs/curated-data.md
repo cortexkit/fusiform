@@ -16,7 +16,7 @@ that keep them honest.
 | `canonical-links.json` | sourced lab identities missing from upstream provider rows | at read time, current reads only |
 | store quality grades | operator-assigned ELO/EQ and per-kind task judgments for routing selection | at read time, current reads only (§11) |
 | `model-lineage.json` | curated routing diversity and cost-fallback groups | computed per row at read time, current reads only (§12) |
-| `wire-corrections.json` | sourced per-model endpoint corrections or withholding, and providers whose routed list is complete | at read time, current reads only (§9) |
+| `wire-corrections.json` | sourced per-model endpoint corrections or withholding, and provider defaults | at read time, current reads only (§9) |
 | `wire-families.json` | verified package-and-shape request protocols | at read time, current reads only (§13) |
 | `fact-overrides.json` | guarded sourced replacements or additions to upstream facts | current claims, with unscoped claims in `fact_override_era` on point-in-time reads (§10) |
 | `billing-planes.json` | how a provider bills a login method | at read time, current reads only |
@@ -999,7 +999,8 @@ The current-read overlay replaces only that field with `{value, from: curated}`
 or removes it when withheld, and discloses each change in `wire_corrections`
 ([wire contract](wire-contract.md) §4.1). It does not touch `wire.npm`,
 `wire.shape`, stored eras or historical `at_ms` reads, and never applies to
-alias or curated rows. Filters and paging keep
+aliases. Only provider-level defaults and exact base replacements apply to
+curated rows. Filters and paging keep
 disclosures with their provider, including a withheld-only provider. Tests
 drive named, bulk, filtered, and paged reads plus uncorrected history.
 Provider-wide corrections may disclose a sourced `notes` explanation;
@@ -1008,8 +1009,9 @@ historical per-model curation notes are not served.
 Provider defaults use `model: "*"`, a nonempty `quote` from the provider's
 official documentation, and a non-withheld value. The source reference records
 the documentation URL and access date rather than a repository revision.
-OpenAI, Anthropic, Google Gemini API (not Vertex), and xAI defaults fill only
-missing observed endpoints; a model-specific correction or withholding wins.
+Defaults without `replaces` only fill missing endpoints. With `replaces`, the
+default only substitutes for that exact base. A model-specific correction or
+withholding takes precedence for an upstream row.
 Disclosures still name each affected model, preserving the existing protocol
 and provider paging. The loader rejects defaults without a value or quote;
 planted violations exercise that guard and the OpenCode Anthropic version-path

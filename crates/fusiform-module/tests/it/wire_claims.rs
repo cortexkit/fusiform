@@ -128,7 +128,11 @@ fn published_wire_claims_reach_plain_reads_and_wire_namespace_reads() {
                     .filter(|(key, _)| key.starts_with("wire."))
                     .map(|(key, value)| (key.clone(), value.clone()))
                     .collect();
-                assert_eq!(wire, super::media_catalog::expected_curated_wire(&identity));
+                assert_eq!(
+                    wire,
+                    super::media_catalog::expected_current_curated_wire(&identity),
+                    "{identity}"
+                );
             }
         }
     }

@@ -442,7 +442,9 @@
       "doc": "https://www.assemblyai.com/docs",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "text"
+      ]
     },
     {
       "id": "atomic-chat",
@@ -570,7 +572,9 @@
       "doc": "https://docs.bfl.ai/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "image"
+      ]
     },
     {
       "id": "blueclaw",
@@ -623,7 +627,9 @@
       "doc": "https://docs.bria.ai",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "image"
+      ]
     },
     {
       "id": "bumo",
@@ -974,7 +980,9 @@
       "doc": "https://developers.deepgram.com/docs",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "text"
+      ]
     },
     {
       "id": "deepinfra",
@@ -1264,7 +1272,9 @@
       "doc": "https://docs.fish.audio/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "audio"
+      ]
     },
     {
       "id": "fortytwo",
@@ -1626,7 +1636,9 @@
       "doc": "https://developer.ideogram.ai/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "image"
+      ]
     },
     {
       "id": "impossibl",
@@ -1794,7 +1806,9 @@
       "doc": "https://docs.inworld.ai/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "audio"
+      ]
     },
     {
       "id": "io-net",
@@ -2228,7 +2242,9 @@
       "doc": "https://docs.ltx.io",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "video"
+      ]
     },
     {
       "id": "lucidquery",
@@ -2596,7 +2612,9 @@
       "doc": "https://murf.ai/api/docs",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "audio"
+      ]
     },
     {
       "id": "nan",
@@ -3224,7 +3242,9 @@
       "doc": "https://www.recraft.ai/docs",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "image"
+      ]
     },
     {
       "id": "reflection",
@@ -3321,7 +3341,9 @@
       "doc": "https://docs.rev.ai/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "text"
+      ]
     },
     {
       "id": "rime",
@@ -3329,7 +3351,9 @@
       "doc": "https://docs.rime.ai/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "audio"
+      ]
     },
     {
       "id": "routing-run",
@@ -3393,7 +3417,9 @@
       "doc": "https://docs.dev.runwayml.com/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "video"
+      ]
     },
     {
       "id": "sagg",
@@ -3674,7 +3700,9 @@
       "doc": "https://docs.speechmatics.com/",
       "source": "hand_kept",
       "env": [],
-      "output_modalities": []
+      "output_modalities": [
+        "text"
+      ]
     },
     {
       "id": "stability",

@@ -304,6 +304,805 @@
       "review_by_ms": 1802304000000
     },
     {
+      "provider_id": "deepgram",
+      "model_id": "nova-3",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Nova-3",
+        "model.type": "transcription",
+        "capability.input_modalities": ["audio"],
+        "capability.output_modalities": ["text"],
+        "capability.output_formats": ["json"],
+        "rate.input_audio.per_second.multilingual.off": {
+          "state": "priced",
+          "units": 43,
+          "exponent": 4,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 60,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.input_audio.per_second.multilingual.on": {
+          "state": "priced",
+          "units": 52,
+          "exponent": 4,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 60,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://deepgram.com/pricing, Pay as you go, Pre-recorded: “Nova-3 Monolingual” “$0.0043 / min”; “Nova-3 Multilingual” “$0.0052 / min”. https://developers.deepgram.com/docs/pre-recorded-audio uses `?model=nova-3&smart_format=true` and returns JSON. `multilingual.off` selects a single language; `multilingual.on` corresponds to `language=multi` (https://developers.deepgram.com/docs/models-languages-overview.md). These are not the streaming or Growth rates.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "assemblyai",
+      "model_id": "assemblyai-stt-3-7",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "AssemblyAI-STT-3.7",
+        "model.type": "transcription",
+        "capability.input_modalities": ["audio"],
+        "capability.output_modalities": ["text"],
+        "capability.output_formats": ["json", "srt", "vtt"],
+        "rate.input_audio.per_second.keyterms.off": {
+          "state": "priced",
+          "units": 21,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 3600,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.input_audio.per_second.keyterms.on": {
+          "state": "priced",
+          "units": 26,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 3600,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://www.assemblyai.com/pricing.md: “AssemblyAI-STT-3.7” (pre-recorded), `assemblyai-stt-3-7`, “$0.21/hr”; Keyterms Prompting: “AssemblyAI-STT-3.7 (async)” “+$0.05/hr” “Up to 1,000 terms”. `keyterms.on` includes that add-on when `keyterms_prompt` is supplied, not the separately billed `prompt`. The base and keyterms prices are per audio hour per channel. https://www.assemblyai.com/docs/pre-recorded-audio/api-reference/transcripts/get.md documents a JSON transcript and https://www.assemblyai.com/docs/pre-recorded-audio/api-reference/transcripts/get-subtitles.md documents `srt` and `vtt`.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "speechmatics",
+      "model_id": "enhanced",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Enhanced",
+        "model.type": "transcription",
+        "capability.input_modalities": ["audio"],
+        "capability.output_modalities": ["text"],
+        "capability.output_formats": ["json-v2", "txt", "srt"],
+        "rate.input_audio.per_second": {
+          "state": "priced",
+          "units": 75,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 3600,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://www.speechmatics.com/pricing, “Speech-to-text list rates (USD per hour)”: “Pre-recorded” “Enhanced” “0.75”. https://docs.speechmatics.com/administration/billing: “Speechmatics bills in credits. One credit is worth one US dollar.” This is the Batch price, not Realtime. https://docs.speechmatics.com/api-ref/batch/get-the-transcript-for-a-transcription-job.md lists `format` as `\"json-v2\" | \"txt\" | \"srt\"`.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "revai",
+      "model_id": "machine",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Reverb Transcription",
+        "model.type": "transcription",
+        "capability.input_modalities": ["audio"],
+        "capability.output_modalities": ["text"],
+        "capability.output_formats": ["json", "txt", "srt", "vtt"],
+        "rate.input_audio.per_second": {
+          "state": "priced",
+          "units": 20,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 3600,
+          "increment": {"kind": "quantum", "quantity": 1},
+          "minimum_quantity": {"kind": "minimum", "quantity": 15}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://www.rev.ai/pricing, “Reverb Transcription”: “$0.20” “per hour” “Languages: English” “Rounded up to the nearest second, 15 second minimum.” https://docs.rev.ai/api/asynchronous/transcribers.md identifies `machine` as the Reverb selector. This is the English rate only; the vendor prices foreign-language Reverb separately and ignores the `transcriber` selector for non-English audio. https://docs.rev.ai/api/asynchronous/reference.md documents JSON and plaintext transcripts and SRT and WebVTT captions.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "fish-audio",
+      "model_id": "s3-pro",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "S3 Pro",
+        "model.type": "speech",
+        "capability.input_modalities": ["text"],
+        "capability.output_modalities": ["audio"],
+        "capability.output_formats": ["mp3", "wav", "pcm", "opus"],
+        "rate.input.per_utf8_byte": {
+          "state": "priced",
+          "units": 15,
+          "exponent": 0,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits.md: “`s3-pro` (recommended)” “$15.00 / M UTF-8 bytes”; “TTS pricing is based on the size of input text, measured in millions of UTF-8 bytes.” https://docs.fish.audio/features/text-to-speech.md: “`mp3` (default), `wav`, `pcm`, `opus`.”",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "inworld",
+      "model_id": "inworld-tts-2",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Inworld TTS-2",
+        "model.type": "speech",
+        "capability.input_modalities": ["text"],
+        "capability.output_modalities": ["audio"],
+        "limit.input_characters": 2000,
+        "capability.output_formats": ["mp3", "pcm", "wav", "linear16", "ogg_opus", "flac", "alaw", "mulaw"],
+        "rate.input.per_utf16_unit": {
+          "state": "priced",
+          "units": 25,
+          "exponent": 0,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://inworld.ai/pricing, On-Demand: “TTS-2” “$25/1M chars”. https://docs.inworld.ai/portal/billing.md: “Most characters count as one; emoji and other characters outside the Basic Multilingual Plane count as two (UTF-16 code units).” The limit and `audioEncoding` choices describe synchronous synthesis (https://docs.inworld.ai/api-reference/ttsAPI/texttospeech/synthesize-speech.md); streaming and async have different limits.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "rime",
+      "model_id": "coda",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Coda v2",
+        "model.type": "speech",
+        "capability.input_modalities": ["text"],
+        "capability.output_modalities": ["audio"],
+        "limit.input_characters": 1000,
+        "capability.output_formats": ["webm", "ogg", "mp3", "wav", "pcm", "mulaw"],
+        "rate.output_audio.per_second": {
+          "state": "priced",
+          "units": 50,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 60,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://www.rime.ai/pricing, “Coda v2” Flex: “$0.050 / min”. The price is per audio minute; the price card’s “About 1K characters per minute” is not a text billing unit. https://docs.rime.ai/api-reference/coda/http.md documents up to 1,000 input characters and WebM/Opus, Ogg/Opus, MP3, WAV, PCM and G.711 μ-law via `Accept`.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "murf",
+      "model_id": "falcon-2.1",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Falcon 2.1",
+        "model.type": "speech",
+        "capability.input_modalities": ["text"],
+        "capability.output_modalities": ["audio"],
+        "limit.input_characters": 3000,
+        "capability.output_formats": ["mp3", "flac", "wav", "alaw", "ulaw", "ogg", "pcm"],
+        "rate.input.per_character": {
+          "state": "priced",
+          "units": 1,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://murf.ai/api/docs/models/falcon-2-1.md: “Falcon 2.1 costs 1 cent per 1000 characters.” https://murf.ai/api/docs/api-reference/text-to-speech/stream.md documents `model: \"falcon-2.1\"`, a 3,000-character limit, and `MP3`, `FLAC`, `WAV`, `ALAW`, `ULAW`, `OGG`, `PCM` formats. This is the streaming model, not Gen3.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "bfl",
+      "model_id": "flux-3.1-image",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "FLUX 3.1 Image",
+        "model.type": "image",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["image"],
+        "capability.aspect_ratios": ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21"],
+        "capability.output_formats": ["jpeg", "png"],
+        "rate.output_image.per_image.resolution.1k.quality.quality": {
+          "state": "priced",
+          "units": 30,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.1k.quality.fast": {
+          "state": "priced",
+          "units": 15,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.1_5k.quality.quality": {
+          "state": "priced",
+          "units": 42,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.1_5k.quality.fast": {
+          "state": "priced",
+          "units": 24,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2k.quality.quality": {
+          "state": "priced",
+          "units": 60,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2k.quality.fast": {
+          "state": "priced",
+          "units": 40,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2_5k.quality.quality": {
+          "state": "priced",
+          "units": 130,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2_5k.quality.fast": {
+          "state": "priced",
+          "units": 66,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.3_5k.quality.quality": {
+          "state": "priced",
+          "units": 203,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.3_5k.quality.fast": {
+          "state": "priced",
+          "units": 89,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.4k.quality.quality": {
+          "state": "priced",
+          "units": 280,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.4k.quality.fast": {
+          "state": "priced",
+          "units": 110,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://docs.bfl.ai/release-notes.md#flux-31-image: “Per image, billed at the nearest megapixel tier (`1MP`, `2MP`, `4MP`, `8MP`, `12MP`, `16MP`) by output pixel area. Text-to-image and image editing cost the same. Launch promotional discounts apply automatically (50% off December 3–17, 2026; 25% off December 17–31, 2026).” `quality` (list) / `fast` (list): “$0.030” / “$0.015”; “$0.042” / “$0.024”; “$0.060” / “$0.040”; “$0.130” / “$0.066”; “$0.203” / “$0.089”; “$0.280” / “$0.110”. https://bfl.ai/pricing#flux-31-image labels those prices “1K”, “1.5K”, “2K”, “2.5K”, “3.5K”, “4K” respectively; these are catalog billing bands, not the vendor request presets. The key’s `quality` selector is the API’s `mode` (`quality` or `fast`). List rates exclude the temporary discounts. https://docs.bfl.ai/flux_3_1/flux31_image_overview lists the aspect ratio presets and `jpeg` and `png` formats.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "recraft",
+      "model_id": "recraftv4_1",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Recraft V4.1",
+        "model.type": "image",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["image"],
+        "limit.input_characters": 10000,
+        "capability.aspect_ratios": ["1:1", "2:1", "1:2", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "6:10", "14:10", "10:14", "16:9", "9:16"],
+        "capability.output_formats": ["webp", "png"],
+        "rate.output_image.per_image": {
+          "state": "priced",
+          "units": 35,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://www.recraft.ai/docs/api-reference/models/recraft-v4-1.md: “$0.035 per image, standard raster”; `recraftv4_1` is the default Raster, 1K model, with “Image to image” supported. The parameter table says “Up to 10,000 characters” and lists `webp` and `png` for `image_format`. https://www.recraft.ai/docs/api-reference/appendix.md#image-sizes lists aspect ratios for the 1K model.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "ideogram",
+      "model_id": "ideogram-4-6",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Ideogram 4.6",
+        "model.type": "image",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["image"],
+        "limit.input_characters": 10000,
+        "rate.output_image.per_image.resolution.1k.quality.very_low": {
+          "state": "priced",
+          "units": 8,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.1k.quality.low": {
+          "state": "priced",
+          "units": 30,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.1k.quality.medium": {
+          "state": "priced",
+          "units": 60,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.1k.quality.high": {
+          "state": "priced",
+          "units": 100,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2k.quality.very_low": {
+          "state": "priced",
+          "units": 8,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2k.quality.low": {
+          "state": "priced",
+          "units": 30,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2k.quality.medium": {
+          "state": "priced",
+          "units": 60,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.2k.quality.high": {
+          "state": "priced",
+          "units": 100,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.4k.quality.low": {
+          "state": "priced",
+          "units": 60,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.4k.quality.medium": {
+          "state": "priced",
+          "units": 120,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_image.per_image.resolution.4k.quality.high": {
+          "state": "priced",
+          "units": 200,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://ideogram.ai/api-pricing: “Billed per generated image. Generate, remix, edit, reframe and replace-background endpoints share the model rate.” Generate, `1K | 2K | 4K`: “Very Low | $0.008 | $0.008 | —”; “Low | $0.03 | $0.03 | $0.06”; “Medium | $0.06 | $0.06 | $0.12”; “High | $0.10 | $0.10 | $0.20”. https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6.md documents `quality`: `very_low`, `low`, `medium`, `high`, and states: “Pricing is tiered by the resolved output pixels: up to 1024x1024 bills as 1K, up to 2048x2048 as 2K, and above that as 4K.” The `resolution` key segment is this derived billing band, not the `size` sent to the API. `auto` currently defaults to 2K; `auto_2k` and `auto_4k` select those bands; exact dimensions or `source` in editing resolve by area. The prompt character limit is documented at https://developer.ideogram.ai/v2/api-reference/images/generate.md.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "bria",
+      "model_id": "fibo-2",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Fibo 2",
+        "model.type": "image",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["image"],
+        "capability.aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "16:10", "10:16", "2:1", "1:2", "21:9", "9:21", "3:1", "1:3", "4:1", "1:4", "5:1", "1:5"],
+        "capability.output_formats": ["png", "jpeg"],
+        "rate.output_image.per_image": {
+          "state": "priced",
+          "units": 32,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://platform.bria.ai/image-generation/fibo-generate/sandbox: “Fibo 2 Image Generate” “$0.032 per image”. https://bria.ai/pricing#api-price-list lists “Fibo” at “$0.032 / Image”. https://docs.bria.ai/whats-new/fibo-2 documents `/v2/image/generate` and shows generation with text and a reference image. `fibo-2` identifies that engine in the catalog; do not send a model parameter. https://docs.bria.ai/image-generation/generation/image-generate.md lists the Fibo 2 aspect ratios and `png` and `jpeg`; the separately priced or routed 4MP / Fibo 2K variants are not represented.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "runway",
+      "model_id": "gen4.5",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Gen-4.5",
+        "model.type": "video",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["video"],
+        "limit.output_duration_min_ms": 2000,
+        "limit.output_duration_ms": 10000,
+        "limit.input_characters": 1000,
+        "capability.aspect_ratios": ["1280:720", "720:1280", "1104:832", "832:1104", "960:960", "1584:672"],
+        "capability.output_formats": ["mp4"],
+        "rate.output_video.per_second": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://docs.dev.runwayml.com/guides/pricing.md: “`gen4.5` | 12 credits per second”; “Credits can be purchased for $0.01 per credit in the developer portal for a project.” The served price is for default MP4, not the professional and HDR formats that “add a per-second surcharge on top of the model’s rate.” https://docs.dev.runwayml.com/api.md documents the 2–10 second duration, prompt maximum of 1,000 UTF-16 code units, and listed `ratio` values. Text-to-video takes only `1280:720` and `720:1280`; the other values require an input image.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
+      "provider_id": "ltx",
+      "model_id": "ltx-2-5-pro",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "LTX-2.5 Pro",
+        "model.type": "video",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["video"],
+        "limit.output_duration_min_ms": 6000,
+        "limit.output_duration_ms": 10000,
+        "capability.aspect_ratios": ["16:9", "9:16", "1:1", "3:2", "2:3"],
+        "capability.output_audio": true,
+        "capability.output_formats": ["mp4"],
+        "rate.output_video.per_second.resolution.1280x720": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.720x1280": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.720x720": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1080x720": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.720x1080": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1920x1080": {
+          "state": "priced",
+          "units": 17,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1080x1920": {
+          "state": "priced",
+          "units": 17,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1080x1080": {
+          "state": "priced",
+          "units": 17,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1620x1080": {
+          "state": "priced",
+          "units": 17,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1080x1620": {
+          "state": "priced",
+          "units": 17,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.2560x1440": {
+          "state": "priced",
+          "units": 25,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1440x2560": {
+          "state": "priced",
+          "units": 25,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1440x1440": {
+          "state": "priced",
+          "units": 25,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.2160x1440": {
+          "state": "priced",
+          "units": 25,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.1440x2160": {
+          "state": "priced",
+          "units": 25,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.3840x2160": {
+          "state": "priced",
+          "units": 39,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.2160x3840": {
+          "state": "priced",
+          "units": 39,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.2160x2160": {
+          "state": "priced",
+          "units": 39,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.3240x2160": {
+          "state": "priced",
+          "units": 39,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.resolution.2160x3240": {
+          "state": "priced",
+          "units": 39,
+          "exponent": 2,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-13. https://docs.ltx.io/pricing.md: “Video generation is billed per second of output video.” Both Text-to-Video and Image-to-Video list `ltx-2-5-pro`: “1280x720 / 720x1280 / 720x720 / 1080x720 / 720x1080” “$0.12”; “1920x1080 / 1080x1920 / 1080x1080 / 1620x1080 / 1080x1620” “$0.17”; “2560x1440 / 1440x2560 / 1440x1440 / 2160x1440 / 1440x2160” “$0.25”; “3840x2160 / 2160x3840 / 2160x2160 / 3240x2160 / 2160x3240” “$0.39”. https://docs.ltx.io/models/ltx-2-5.md shows fixed durations of 6, 8 and 10 seconds. https://docs.ltx.io/api-documentation/api-reference/async-video-generation/submit-text-to-video.md documents `generate_audio`; https://docs.ltx.io/output-formats.md lists MP4 as the default. The separate audio-to-video endpoint bills input audio and is not represented.",
+      "established_at_ms": 1797120000000,
+      "review_by_ms": 1802304000000
+    },
+    {
       "provider_id": "voyage",
       "model_id": "voyage-4-large",
       "auth_methods": ["apikey"],
