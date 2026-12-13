@@ -336,6 +336,12 @@ fn retain_requested_wire_corrections(
     // requested wire.api itself.
     if prefixes.is_some_and(|prefixes| !prefixes.iter().any(|p| "wire.api".starts_with(p))) {
         response.wire_corrections.clear();
+    } else {
+        // Pages group disclosures by provider. Match that order on full reads
+        // without changing the order of disclosures within a provider.
+        response
+            .wire_corrections
+            .sort_by(|left, right| left.provider.cmp(&right.provider));
     }
 }
 

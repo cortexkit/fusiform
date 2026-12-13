@@ -953,13 +953,20 @@ fn linear_packing_matches_candidate_reference_boundaries() {
                     review_by_ms: 1_797_552_000_000,
                 });
         }
+        assert!(full
+            .wire_corrections
+            .is_sorted_by(|left, right| left.provider <= right.provider));
         for provider in ["p00", "z-wire-only"] {
             let row = crate::wire_corrections::corrections()
                 .values()
                 .next()
                 .unwrap();
-            full.wire_corrections
-                .push(fusiform_protocol::WireCorrectionWire {
+            let index = full
+                .wire_corrections
+                .partition_point(|row| row.provider.as_str() <= provider);
+            full.wire_corrections.insert(
+                index,
+                fusiform_protocol::WireCorrectionWire {
                     provider: provider.into(),
                     model: "m".into(),
                     field: "wire.api".into(),
@@ -969,7 +976,8 @@ fn linear_packing_matches_candidate_reference_boundaries() {
                     established_at_ms: row.established_at_ms,
                     review_by_ms: row.review_by_ms,
                     notes: Some("not routed".into()),
-                });
+                },
+            );
         }
         for model in ["p00/m", "z-speed-only/m"] {
             full.speed_twins.push(fusiform_protocol::SpeedTwinWire {
