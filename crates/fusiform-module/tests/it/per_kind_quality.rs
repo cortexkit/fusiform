@@ -655,5 +655,5 @@ fn current_and_formerly_curated_task_rows_pass_the_v2_seed_guard() {
             task_rows += 1;
         }
     }
-    assert_eq!((task_rows, decision_rows), (14, 5));
+    assert_eq!((task_rows, decision_rows), (18, 5));
 }

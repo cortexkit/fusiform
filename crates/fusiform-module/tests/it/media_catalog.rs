@@ -266,16 +266,29 @@ fn omni_keeps_its_interactions_protocol_and_media_facts_on_v2() {
 }
 
 #[test]
-fn omni_video_facts_survive_prefix_filters_and_are_not_shared() {
+fn omni_video_facts_survive_prefix_filters_and_stay_on_documented_models() {
+    use std::collections::BTreeSet;
+
     let (store, _dir) = v2_seed_store(&[
         ("google", "gemini-omni-1.2-flash"),
         ("google", "gemini-omni-1.1-flash"),
     ]);
     let id = "google/gemini-omni-1.2-flash";
+    let kling = "fal/fal-ai/kling-video/v3/pro/text-to-video";
+    let wan = "replicate/wan-video/wan-2.2-t2v-fast";
+    let flux = "fal/blackforestlabs/flux-3/text-to-image";
     let expected = [
-        ("limit.output_duration_ms", json!(15000)),
-        ("capability.aspect_ratios", json!(["9:16", "16:9"])),
-        ("capability.output_audio", json!(true)),
+        (
+            "limit.output_duration_ms",
+            json!(15000),
+            &[id, kling, wan][..],
+        ),
+        (
+            "capability.aspect_ratios",
+            json!(["9:16", "16:9"]),
+            &[id, kling, wan, flux],
+        ),
+        ("capability.output_audio", json!(true), &[id, kling, wan]),
     ];
     for prefix in ["limit.", "capability."] {
         for named in [false, true] {
@@ -285,9 +298,21 @@ fn omni_video_facts_survive_prefix_filters_and_are_not_shared() {
                 args["model_id"] = json!("gemini-omni-1.2-flash");
             }
             let response = super::curated_wire::get(&store, args.clone());
-            for (key, value) in &expected {
+            for (key, value, owners) in &expected {
                 if key.starts_with(prefix) {
                     assert_eq!(response.models[id].get(*key), Some(value), "{args}: {key}");
+                    let actual: BTreeSet<_> = response
+                        .models
+                        .iter()
+                        .filter(|(_, facts)| facts.contains_key(*key))
+                        .map(|(model, _)| model.as_str())
+                        .collect();
+                    let expected: BTreeSet<_> = if named {
+                        BTreeSet::from([id])
+                    } else {
+                        owners.iter().copied().collect()
+                    };
+                    assert_eq!(actual, expected, "{args}: {key}");
                 }
             }
             for (model, facts) in &response.models {
@@ -295,11 +320,6 @@ fn omni_video_facts_survive_prefix_filters_and_are_not_shared() {
                     facts.keys().all(|key| key.starts_with(prefix)),
                     "{args}: {model}"
                 );
-                if model != id {
-                    for (key, _) in &expected {
-                        assert!(!facts.contains_key(*key), "{model} must not claim {key}");
-                    }
-                }
             }
         }
     }

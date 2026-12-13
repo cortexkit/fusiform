@@ -426,10 +426,11 @@ fn curated_media_served_vocabulary_is_exact() {
     let cases = super::golden_payload::render_curated_media_engines();
     // Pin concrete keys independently of the curated data and grammar. A
     // family match alone would miss a dropped variant or an extra base price.
-    for (name, identity, media_keys) in [
+    for (name, identity, output, media_keys) in [
         (
             "Flux 3 Image",
             "fal/blackforestlabs/flux-3/text-to-image",
+            "image",
             &[
                 "capability.aspect_ratios",
                 "capability.output_formats",
@@ -443,6 +444,7 @@ fn curated_media_served_vocabulary_is_exact() {
         (
             "Kling Video v3 Pro",
             "fal/fal-ai/kling-video/v3/pro/text-to-video",
+            "video",
             &[
                 "capability.aspect_ratios",
                 "capability.output_audio",
@@ -457,11 +459,13 @@ fn curated_media_served_vocabulary_is_exact() {
         (
             "MiniMax Speech-02 HD",
             "fal/fal-ai/minimax/speech-02-hd",
+            "audio",
             &["limit.input_characters", "rate.input.per_character"],
         ),
         (
             "Wan 2.2 t2v fast",
             "replicate/wan-video/wan-2.2-t2v-fast",
+            "video",
             &[
                 "capability.aspect_ratios",
                 "capability.output_audio",
@@ -483,11 +487,27 @@ fn curated_media_served_vocabulary_is_exact() {
             .keys()
             .map(String::as_str)
             .collect();
-        let expected: BTreeSet<_> = ["existence", "model.name", "model.type"]
-            .into_iter()
-            .chain(media_keys.iter().copied())
-            .collect();
+        let expected: BTreeSet<_> = [
+            "capability.input_modalities",
+            "capability.output_modalities",
+            "existence",
+            "model.name",
+            "model.type",
+        ]
+        .into_iter()
+        .chain(media_keys.iter().copied())
+        .collect();
         assert_eq!(actual, expected, "{identity}");
+        assert_eq!(
+            models[identity]["capability.input_modalities"],
+            serde_json::json!(["text"]),
+            "{identity}"
+        );
+        assert_eq!(
+            models[identity]["capability.output_modalities"],
+            serde_json::json!([output]),
+            "{identity}"
+        );
     }
 }
 

@@ -7128,9 +7128,15 @@
             "9:16",
             "1:2"
           ],
+          "capability.input_modalities": [
+            "text"
+          ],
           "capability.output_formats": [
             "jpeg",
             "png"
+          ],
+          "capability.output_modalities": [
+            "image"
           ],
           "existence": "present",
           "model.name": "Flux 3 Image",
@@ -7248,9 +7254,15 @@
             "9:16",
             "1:1"
           ],
+          "capability.input_modalities": [
+            "text"
+          ],
           "capability.output_audio": true,
           "capability.output_formats": [
             "mp4"
+          ],
+          "capability.output_modalities": [
+            "video"
           ],
           "existence": "present",
           "limit.output_duration_min_ms": 3000,
@@ -7333,6 +7345,12 @@
       ],
       "models": {
         "fal/fal-ai/minimax/speech-02-hd": {
+          "capability.input_modalities": [
+            "text"
+          ],
+          "capability.output_modalities": [
+            "audio"
+          ],
           "existence": "present",
           "limit.input_characters": 5000,
           "model.name": "MiniMax Speech-02 HD",
@@ -7385,9 +7403,15 @@
             "16:9",
             "9:16"
           ],
+          "capability.input_modalities": [
+            "text"
+          ],
           "capability.output_audio": false,
           "capability.output_formats": [
             "mp4"
+          ],
+          "capability.output_modalities": [
+            "video"
           ],
           "existence": "present",
           "limit.output_duration_min_ms": 5063,
