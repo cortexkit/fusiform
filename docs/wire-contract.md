@@ -182,7 +182,9 @@ value would do to a consumer:
 | `limit.request_bytes` | advisory | documented integer bytes of the whole request body for this model at its serving endpoint; not a per-file or combined-file budget; current reads only; absent means unknown, never unlimited |
 | `capability.image_formats` | advisory | sorted list of documented MIME types for input images, only where `capability.input_modalities` includes `image`; current reads only; absent means unknown, not an empty list |
 | `capability.document_formats` | advisory | sorted list of documented MIME types for input documents, only where `capability.input_modalities` includes `pdf`; a format does not imply support on every input carrier; current reads only; absent means unknown, not an empty list |
-| `limit.output_duration_ms` | advisory | documented integer maximum duration in milliseconds of one generated video clip, curated from the provider's documentation; current reads only; absent means unknown, never unlimited; excludes the combined length obtained by appending more generated segments to a video |
+| `limit.output_duration_ms` | advisory | documented integer maximum duration in milliseconds of one generated video clip; a frame-derived maximum applies at the frame rate in the curated source; absent means unknown, never unlimited; excludes the combined length obtained by appending more generated segments to a video |
+| `limit.output_duration_min_ms` | advisory | documented integer minimum duration in milliseconds of one generated video clip; a frame-derived minimum applies at the frame rate in the curated source; absent means unknown |
+| `limit.input_characters` | advisory | documented integer maximum length of text input in characters, not tokens or bytes; absent means unknown, never unlimited |
 | `capability.reasoning` | byte-affecting | `true`, `false` or `null` |
 | `capability.reasoning_options` | byte-affecting | the upstream's `reasoning_options` array verbatim, or `null` |
 | `capability.structured_output` | advisory | `true` or `false` only when published by models.dev; otherwise no fact |
@@ -199,8 +201,9 @@ value would do to a consumer:
 | `capability.attachment` | advisory | `true`, `false` or `null` |
 | `capability.input_modalities` | advisory | list of modality strings, or `null` |
 | `capability.output_modalities` | advisory | list of modality strings, or `null` |
-| `capability.aspect_ratios` | advisory | documented list of supported video aspect-ratio strings, curated from the provider's documentation; strings match exactly as the vendor writes them; current reads only; absent means unknown, not an empty list |
-| `capability.output_audio` | advisory | documented boolean indicating whether generated video carries an audio track, curated from the provider's documentation; current reads only; absent means unknown, not `false`; does not promise an audio on/off switch or silent output |
+| `capability.aspect_ratios` | advisory | documented list of supported image or video aspect-ratio strings, curated from the provider's documentation; strings match exactly as the vendor writes them; absent means unknown, not an empty list |
+| `capability.output_audio` | advisory | documented boolean indicating whether generated video can carry a native audio track; absent means unknown, not `false`; does not promise an audio on/off switch or silent output |
+| `capability.output_formats` | advisory | documented list of output file formats such as `jpeg`, `png`, or `mp4`, not input MIME types; absent means unknown, not an empty list |
 | `model.family` | advisory | upstream family string, or `null` |
 | `model.open_weights` | advisory | `true`, `false` or `null` |
 | `model.canonical_id` | advisory | upstream canonical model id, or `null` |
@@ -497,11 +500,18 @@ A rate is a JSON object tagged by `state` (`RateValue` in
 - `floor.kind` is `unknown`, `none` or `minimum` (with `units`). Every rate
   fusiform serves today has `floor` `unknown`: nobody has established whether
   a minimum charge applies.
-- Unit-billed keys use `rate.<role>.per_<unit>[.<selector>.<value>]...`, with
-  units `second`, `character`, `image` or `request`. They are per-model keys,
-  not enumerated base keys in `SERVED_FACTS`, like context-tier keys. Curated
-  admission allows only `rate.input_audio.per_second` today; new keys require
-  deliberate admission after the spend-pricing consumer recognises them.
+- Unit-billed keys use `rate.<role>.per_<unit>`, with units `second`,
+  `character`, `image`, `request`, `result`, or `video`. The selector families
+  registered in `SERVED_FACTS` append `.<dimension>.<value>`; the closed list
+  of dimensions is `resolution` and `audio`. Each variant is a separate rate,
+  with no unsuffixed or fallback price. Values are single lowercase ASCII key
+  segments; a vendor value such as `1.5k` is spelled `1_5k`. Curated admission
+  requires each concrete key to be explicitly allowed.
+- `rate.output_image.per_image.resolution.<value>` charges per generated
+  image; `rate.output_video.per_video.resolution.<value>` charges per generated
+  video. `rate.output_video.per_second.audio.<value>` charges per generated
+  second, with `off` (no audio), `on` (audio without voice control), and
+  `voice_control` (audio with voice control) as separate variants.
 - A cache-write price per cache lifetime is served as
   `rate.cache_write.ttl.<lifetime>`, and on a context tier as
   `rate.cache_write.above_context.<tokens>.ttl.<lifetime>`. These are token

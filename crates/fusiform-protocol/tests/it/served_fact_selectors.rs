@@ -46,3 +46,47 @@ fn image_count_selector_family_rejects_bad_suffixes() {
         );
     }
 }
+
+#[test]
+fn unit_billed_rate_selectors_match_only_the_registered_dimension_and_value_shape() {
+    let rows = [
+        (
+            "rate.output_image.per_image.resolution.<value>",
+            "rate.output_image.per_image.resolution.1_5k",
+        ),
+        (
+            "rate.output_video.per_second.audio.<value>",
+            "rate.output_video.per_second.audio.voice_control",
+        ),
+        (
+            "rate.output_video.per_video.resolution.<value>",
+            "rate.output_video.per_video.resolution.720p",
+        ),
+    ];
+    for (family, key) in rows {
+        let fact = SERVED_FACTS.iter().find(|fact| fact.key == family).unwrap();
+        assert_eq!(fact.class, FactClass::Money);
+        assert!(served_fact_key_matches(family, key), "{key}");
+    }
+    let family = rows[0].0;
+    for key in [
+        "rate.output_image.per_image",
+        "rate.output_image.per_image.resolution.",
+        "rate.output_image.per_image.resolution.<value>",
+        "rate.output_image.per_image.resolution.1.5k",
+        "rate.output_image.per_image.resolution.4K",
+        "rate.output_image.per_image.resolutions.1k",
+        "rate.output_image.per_image.aspect_ratio.1k",
+        "rate.output_image.per_image.audio.on",
+    ] {
+        assert!(!served_fact_key_matches(family, key), "{key}");
+    }
+    assert!(!served_fact_key_matches(
+        "rate.output_image.per_image.aspect_ratio.<value>",
+        "rate.output_image.per_image.aspect_ratio.1k",
+    ));
+    assert!(!served_fact_key_matches(
+        "rate.output_image.per_pixel.resolution.<value>",
+        "rate.output_image.per_pixel.resolution.1k",
+    ));
+}

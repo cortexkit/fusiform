@@ -1390,7 +1390,17 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "limit.output_duration_ms",
         class: FactClass::Advisory,
-        note: "documented integer maximum duration in milliseconds of a single generated video clip, curated from the provider's documentation; current reads only. Absent means unknown, never unlimited; video extension is not a single clip.",
+        note: "documented integer maximum duration in milliseconds of a single generated video clip. A frame-derived limit uses the frame rate in the curated source. Absent means unknown, never unlimited; video extension is not a single clip.",
+    },
+    ServedFact {
+        key: "limit.output_duration_min_ms",
+        class: FactClass::Advisory,
+        note: "documented minimum duration in milliseconds of a single generated video clip. A frame-derived limit uses the frame rate in the curated source. Absent means unknown.",
+    },
+    ServedFact {
+        key: "limit.input_characters",
+        class: FactClass::Advisory,
+        note: "documented maximum text input length in characters, not tokens or bytes. Absent means unknown, never unlimited.",
     },
     ServedFact {
         key: "limit.output_video_tokens_per_second.resolution.360p",
@@ -1661,12 +1671,17 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "capability.aspect_ratios",
         class: FactClass::Advisory,
-        note: "documented list of supported video aspect-ratio strings, curated from the provider's documentation; strings match exactly as the vendor writes them; current reads only. Absent means unknown, not an empty list.",
+        note: "documented list of supported image or video aspect-ratio strings as the vendor writes them. Absent means unknown, not an empty list.",
     },
     ServedFact {
         key: "capability.output_audio",
         class: FactClass::Advisory,
-        note: "documented boolean indicating whether generated video carries an audio track, curated from the provider's documentation; current reads only. Absent means unknown, not false; does not promise an audio on/off switch or silent output.",
+        note: "documented boolean indicating whether generated video can carry a native audio track. Absent means unknown, not false; does not promise an audio on/off switch or silent output.",
+    },
+    ServedFact {
+        key: "capability.output_formats",
+        class: FactClass::Advisory,
+        note: "documented output file formats such as jpeg, png, or mp4. Absent means unknown; this is not a list of input MIME types.",
     },
     ServedFact {
         key: "model.family",
@@ -1778,6 +1793,21 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         class: FactClass::Money,
         note: "per million video output tokens, not seconds; absent means not established, never free.",
     },
+    ServedFact {
+        key: "rate.output_image.per_image.resolution.<value>",
+        class: FactClass::Money,
+        note: "charges for generated images at the named resolution; a dot in a vendor selector value is spelled with an underscore. No base or fallback price.",
+    },
+    ServedFact {
+        key: "rate.output_video.per_second.audio.<value>",
+        class: FactClass::Money,
+        note: "charges for generated seconds by audio setting: off means no audio, on means audio without voice control, and voice_control means audio with voice control. No base or fallback price.",
+    },
+    ServedFact {
+        key: "rate.output_video.per_video.resolution.<value>",
+        class: FactClass::Money,
+        note: "charges for generated videos at the named resolution, not by seconds or tokens. No base or fallback price.",
+    },
 ];
 
 /// Every value `model.kind` can carry, as a closed set.
@@ -1803,11 +1833,11 @@ pub struct ServedFact {
     /// A tiered rate appends `.above_context.<threshold>` — the threshold comes
     /// from the upstream and is not fusiform's to enumerate, so tiered keys are
     /// matched by prefix rather than listed.
-    /// Unit-billed keys (`rate.<role>.per_<unit>`) are also per-model facts,
-    /// not entries in this base-key table. Their priced values carry an
-    /// explicit `per` denominator; absence of a `per_` segment retains the
-    /// per-million-token meaning. Curated admission is an explicit key
-    /// allowlist so a new unit-billed role cannot reach an unprepared consumer.
+    /// Unit-billed keys (`rate.<role>.per_<unit>`) are per-model facts. The
+    /// selector families registered here append `.<dimension>.<value>`; there
+    /// is no rate at the unsuffixed key. Priced values carry an explicit `per`
+    /// denominator; absence of a `per_` segment retains the per-million-token
+    /// meaning. Curated admission requires an explicit concrete key.
     ///
     /// # What a tiered key states, and what it does NOT
     ///
@@ -1878,8 +1908,14 @@ pub struct ServedFact {
     pub note: &'static str,
 }
 
+/// Closed list of dimensions for unit-billed rate selectors.
+const RATE_SELECTOR_DIMENSIONS: &[&str] = &["resolution", "audio"];
+const UNIT_BILLED_RATE_UNITS: &[&str] =
+    &["second", "character", "image", "request", "result", "video"];
+
 /// Match an exact served-fact key or a concrete instance of a registered family.
 /// Numeric selectors are positive decimal integers without leading zeros.
+/// Unit-billed rate selector values are nonempty lowercase ASCII key segments.
 pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
     if let Some(prefix) = registered.strip_suffix("<n>") {
         key.strip_prefix(prefix).is_some_and(|suffix| {
@@ -1890,6 +1926,23 @@ pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
     } else if let Some(prefix) = registered.strip_suffix("<effort>") {
         key.strip_prefix(prefix)
             .is_some_and(|effort| !effort.is_empty() && effort != "<effort>")
+    } else if let Some(family) = registered.strip_suffix(".<value>") {
+        let Some((base, dimension)) = family.rsplit_once('.') else {
+            return false;
+        };
+        base.strip_prefix("rate.")
+            .and_then(|rate| rate.rsplit_once(".per_"))
+            .is_some_and(|(role, unit)| !role.is_empty() && UNIT_BILLED_RATE_UNITS.contains(&unit))
+            && RATE_SELECTOR_DIMENSIONS.contains(&dimension)
+            && key
+                .strip_prefix(family)
+                .and_then(|suffix| suffix.strip_prefix('.'))
+                .is_some_and(|value| {
+                    !value.is_empty()
+                        && value.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'
+                        })
+                })
     } else if registered == "workload.<name>.excluded" {
         key.strip_prefix("workload.")
             .and_then(|rest| rest.strip_suffix(".excluded"))

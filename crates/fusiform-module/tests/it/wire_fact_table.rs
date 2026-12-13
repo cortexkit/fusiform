@@ -112,8 +112,23 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
     // rather than by the normalizer; see `CURATED_ONLY`.
     let mut curated: Vec<String> = fusiform_module::curated_models::models()
         .values()
-        .flat_map(|row| row.facts.keys().cloned())
+        .flat_map(|row| row.facts.keys())
+        .filter(|key| !is_curated_media_family_instance(key))
+        .cloned()
         .collect();
+    // These facts must reach the wire, not just load from the curated file.
+    for case in super::golden_payload::render_curated_media_engines().values() {
+        for facts in case["response"]["models"].as_object().unwrap().values() {
+            curated.extend(
+                facts
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .filter(|key| is_curated_media_family_instance(key))
+                    .cloned(),
+            );
+        }
+    }
     let (store, _dir) = super::curated_wire::store();
     super::curated_wire::plant_retired_alias_with_successor(&store);
     let response = super::curated_wire::get(&store, serde_json::json!({"include_retired":true}));
@@ -387,6 +402,95 @@ pub(crate) const CURATED_ONLY: &[&str] = &[
     "successor",
 ];
 
+// These media facts must appear in an actual response and in the golden
+// fixture, even if the curated rows that serve them are put on hold.
+const CURATED_MEDIA_ONLY: &[&str] = &[
+    "limit.output_duration_min_ms",
+    "limit.input_characters",
+    "capability.output_formats",
+    "rate.output_image.per_image.resolution.<value>",
+    "rate.output_video.per_second.audio.<value>",
+    "rate.output_video.per_video.resolution.<value>",
+];
+
+fn is_curated_media_family_instance(key: &str) -> bool {
+    CURATED_MEDIA_ONLY
+        .iter()
+        .any(|family| fusiform_protocol::served_fact_key_matches(family, key))
+}
+
+#[test]
+fn curated_media_served_vocabulary_is_exact() {
+    use std::collections::BTreeSet;
+
+    let cases = super::golden_payload::render_curated_media_engines();
+    // Pin concrete keys independently of the curated data and grammar. A
+    // family match alone would miss a dropped variant or an extra base price.
+    for (name, identity, media_keys) in [
+        (
+            "Flux 3 Image",
+            "fal/blackforestlabs/flux-3/text-to-image",
+            &[
+                "capability.aspect_ratios",
+                "capability.output_formats",
+                "rate.output_image.per_image.resolution.768sq",
+                "rate.output_image.per_image.resolution.1k",
+                "rate.output_image.per_image.resolution.1_5k",
+                "rate.output_image.per_image.resolution.2k",
+                "rate.output_image.per_image.resolution.4k",
+            ][..],
+        ),
+        (
+            "Kling Video v3 Pro",
+            "fal/fal-ai/kling-video/v3/pro/text-to-video",
+            &[
+                "capability.aspect_ratios",
+                "capability.output_audio",
+                "capability.output_formats",
+                "limit.output_duration_min_ms",
+                "limit.output_duration_ms",
+                "rate.output_video.per_second.audio.off",
+                "rate.output_video.per_second.audio.on",
+                "rate.output_video.per_second.audio.voice_control",
+            ],
+        ),
+        (
+            "MiniMax Speech-02 HD",
+            "fal/fal-ai/minimax/speech-02-hd",
+            &["limit.input_characters", "rate.input.per_character"],
+        ),
+        (
+            "Wan 2.2 t2v fast",
+            "replicate/wan-video/wan-2.2-t2v-fast",
+            &[
+                "capability.aspect_ratios",
+                "capability.output_audio",
+                "capability.output_formats",
+                "limit.output_duration_min_ms",
+                "limit.output_duration_ms",
+                "rate.output_video.per_video.resolution.480p",
+                "rate.output_video.per_video.resolution.720p",
+            ],
+        ),
+    ] {
+        let case = format!("catalog.get — curated {name}");
+        let response = &cases[case.as_str()]["response"];
+        let models = response["models"].as_object().unwrap();
+        assert_eq!(models.len(), 1, "{identity}");
+        let actual: BTreeSet<_> = models[identity]
+            .as_object()
+            .unwrap_or_else(|| panic!("expected a served row for {identity}"))
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let expected: BTreeSet<_> = ["existence", "model.name", "model.type"]
+            .into_iter()
+            .chain(media_keys.iter().copied())
+            .collect();
+        assert_eq!(actual, expected, "{identity}");
+    }
+}
+
 /// Served facts that only fusiform's sourced fact-override additions state.
 ///
 /// Like `CURATED_ONLY`, models.dev publishes no such field and the
@@ -522,6 +626,7 @@ fn unproduced_tabled_facts(
     let not_upstream = || {
         CURATED_ONLY
             .iter()
+            .chain(CURATED_MEDIA_ONLY)
             .chain(ADDITION_ONLY)
             .chain(QUALITY_ONLY)
             .chain(LINEAGE_ONLY)

@@ -540,6 +540,10 @@ fn render_all() -> String {
         "catalog.get — curated search engines".into(),
         render_search_engines(),
     );
+    ordinary
+        .as_object_mut()
+        .unwrap()
+        .extend(render_curated_media_engines());
     ordinary.as_object_mut().unwrap().insert(
         "catalog.status — signed store release".into(),
         render_status_case(
@@ -1326,6 +1330,42 @@ fn render_search_engines() -> serde_json::Value {
         responses.push(response);
     }
     serde_json::json!({"request": requests, "response": responses})
+}
+
+pub(super) fn render_curated_media_engines() -> serde_json::Map<String, Value> {
+    let (store, _dir) = store();
+    [
+        (
+            "Flux 3 Image",
+            "fal",
+            "blackforestlabs/flux-3/text-to-image",
+        ),
+        (
+            "Kling Video v3 Pro",
+            "fal",
+            "fal-ai/kling-video/v3/pro/text-to-video",
+        ),
+        ("MiniMax Speech-02 HD", "fal", "fal-ai/minimax/speech-02-hd"),
+        (
+            "Wan 2.2 t2v fast",
+            "replicate",
+            "wan-video/wan-2.2-t2v-fast",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, provider, model)| {
+        let request = json!({"name":"catalog.get", "arguments":{
+            "provider_id":provider, "model_id":model
+        }});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        response["resolved_at_ms"] = json!(NOW_PLACEHOLDER);
+        (
+            format!("catalog.get — curated {name}"),
+            json!({"request":request, "response":response}),
+        )
+    })
+    .collect()
 }
 
 fn render_realtime_audio() -> serde_json::Value {
@@ -2452,6 +2492,8 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .filter(|(_, args)| args.get("auth_method").is_none())
         .count();
     assert_eq!(plain_plane_cases, 2);
+    let curated_media = render_curated_media_engines();
+    assert_eq!(curated_media.len(), 4);
     let curated_wire = render_curated_wire();
     let quality_tools = render_quality_tools();
     let media_quality = render_media_quality();
@@ -2478,6 +2520,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             cases().len()
                 + plain_plane_cases
                 + individually_inserted_cases
+                + curated_media.len()
                 + curated_wire.len()
                 + quality_tools.len()
                 + media_quality.len()
@@ -2492,6 +2535,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + render_preserved_reasoning().len()
                 + plain_speed_twins,
         ),
+        (serde_json::to_string(&curated_media).unwrap(), 4),
         (
             serde_json::to_string(&curated_wire).unwrap(),
             curated_wire.len(),

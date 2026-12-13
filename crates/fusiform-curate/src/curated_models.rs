@@ -19,6 +19,16 @@ pub const UNIT_BILLED_RATE_KEYS: &[&str] = &[
     "rate.input_audio.per_second",
     "rate.input.per_character",
     "rate.request.per_request",
+    "rate.output_image.per_image.resolution.768sq",
+    "rate.output_image.per_image.resolution.1k",
+    "rate.output_image.per_image.resolution.1_5k",
+    "rate.output_image.per_image.resolution.2k",
+    "rate.output_image.per_image.resolution.4k",
+    "rate.output_video.per_second.audio.off",
+    "rate.output_video.per_second.audio.on",
+    "rate.output_video.per_second.audio.voice_control",
+    "rate.output_video.per_video.resolution.480p",
+    "rate.output_video.per_video.resolution.720p",
 ];
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -79,11 +89,19 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
                 "a row admitting a subscription login must not carry a list price: {key}"
             ));
         }
-        if !fusiform_protocol::SERVED_FACTS
-            .iter()
-            .any(|fact| fact.key == key)
-            && !UNIT_BILLED_RATE_KEYS.contains(&key.as_str())
-        {
+        let unit_billed = UNIT_BILLED_RATE_KEYS.contains(&key.as_str());
+        let unselected_unit_rate = unit_billed
+            && key
+                .split_once(".per_")
+                .is_some_and(|(_, suffix)| !suffix.contains('.'));
+        let tabled = fusiform_protocol::SERVED_FACTS.iter().any(|fact| {
+            if fact.key.ends_with(".<value>") {
+                unit_billed && fusiform_protocol::served_fact_key_matches(fact.key, key)
+            } else {
+                fact.key == key
+            }
+        });
+        if !tabled && !unselected_unit_rate {
             return Some(format!("fact key is not in SERVED_FACTS: {key}"));
         }
         if key == "model.kind"
@@ -119,8 +137,7 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
             ));
         }
         if key.starts_with("rate.") {
-            if let Some(reason) = invalid_rate(value, UNIT_BILLED_RATE_KEYS.contains(&key.as_str()))
-            {
+            if let Some(reason) = invalid_rate(value, unit_billed) {
                 return Some(format!("{key}: {reason}"));
             }
         }

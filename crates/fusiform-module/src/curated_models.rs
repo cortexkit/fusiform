@@ -178,10 +178,14 @@ mod tests {
         ("brave", "web-search"),
         ("deepseek", "search"),
         ("exa", "search"),
+        ("fal", "blackforestlabs/flux-3/text-to-image"),
+        ("fal", "fal-ai/kling-video/v3/pro/text-to-video"),
+        ("fal", "fal-ai/minimax/speech-02-hd"),
         ("kimi-for-coding", "search"),
         ("meta", "muse-wonder-full-1.0"),
         ("ollama-cloud", "web-search"),
         ("openai", "gpt-6-luna-decisions"),
+        ("replicate", "wan-video/wan-2.2-t2v-fast"),
         ("tavily", "search"),
         ("voyage", "rerank-2.5"),
         ("voyage", "rerank-2.5-lite"),
@@ -441,6 +445,25 @@ mod tests {
         let reject = single_reject(&doc, "openai", "gpt-transcribe");
         assert!(reject.contains("rate.output.per_image"), "{reject}");
         assert!(reject.contains("not in SERVED_FACTS"), "{reject}");
+    }
+
+    #[test]
+    fn curated_media_rate_requires_an_explicitly_admitted_selector() {
+        const MODEL: &str = "blackforestlabs/flux-3/text-to-image";
+        for key in [
+            "rate.output_image.per_image",
+            "rate.output_image.per_image.aspect_ratio.1k",
+            "rate.output_image.per_image.resolution.8k",
+            "rate.output_image.per_image.resolution.<value>",
+        ] {
+            let doc = planted_in("fal", MODEL, |row| {
+                row["facts"][key] =
+                    row["facts"]["rate.output_image.per_image.resolution.1k"].clone();
+            });
+            let reject = single_reject(&doc, "fal", MODEL);
+            assert!(reject.contains(key), "{reject}");
+            assert!(reject.contains("not in SERVED_FACTS"), "{reject}");
+        }
     }
 
     #[test]
