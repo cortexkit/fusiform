@@ -26,7 +26,7 @@ that keep them honest.
 | `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
 | `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored with the dated plan eras; model groups served at the top level of `plan.prices` |
 | `quota-pools.json` | sourced model membership of subscription quota windows | compiled document on current native reads; signed curation history on store reads |
-| `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed generic document history; `plan.prices` cuts the latest document's timeline at the read instant |
+| `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed document history; `plan.prices` cuts the latest document's timeline at the read instant |
 | `models-dev-seed.json` | a copy of the upstream catalog for tests and benchmarks | never served by the daemon |
 | `curated-providers.json` | sourced provider identities models.dev does not list | test-side provider vector generation only; published and retained for completeness of the signed curation set, but never joined into served model rows |
 | `engram-catalog.json` | the backup enrollment descriptor | written beside `store.db` at start; not otherwise read |
