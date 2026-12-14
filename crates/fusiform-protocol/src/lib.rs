@@ -401,6 +401,23 @@ pub struct ChargeBasisWire {
     pub source: ChargeBasisSource,
 }
 
+/// One dated value in a plan's charge-basis timeline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PlanChargeBasisWire {
+    pub provider_id: String,
+    /// The exact provider tier key used in the plan price row.
+    pub tier: String,
+    pub basis: ChargeBasis,
+    pub established_at_ms: i64,
+    /// The next entry's start, exclusive. Absent if it has not started yet at
+    /// the read instant, or there is no next entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_by_ms: Option<i64>,
+    pub source: ChargeBasisSource,
+}
+
 /// Curated subscription prices, model-specific speed modes, quota pool memberships,
 /// and charge-basis timelines.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -443,6 +460,11 @@ pub struct PlanPricesResponse {
     /// A pair missing from this list has an unknown basis.
     #[serde(default)]
     pub charge_basis: Vec<ChargeBasisWire>,
+    /// All plan charge-basis entries through `resolved_at_ms`, even when prices
+    /// are filtered by provider. Sorted by provider id, tier, then start.
+    /// A plan missing from this list has an unknown basis.
+    #[serde(default)]
+    pub plan_charge_basis: Vec<PlanChargeBasisWire>,
 }
 
 /// Take back a mark on one poll.

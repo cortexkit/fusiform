@@ -26,6 +26,15 @@ fn plan_prices_preserves_future_charge_basis_strings() {
             "until_ms": 3,
             "review_by_ms": 5,
             "source": {"ref": "https://example.com", "quote": "An example quote."}
+        }],
+        "plan_charge_basis": [{
+            "provider_id": "example",
+            "tier": "future_tier",
+            "basis": "future_basis",
+            "established_at_ms": 1,
+            "until_ms": 3,
+            "review_by_ms": 5,
+            "source": {"ref": "https://example.com", "quote": "An example quote."}
         }]
     });
     let decoded: PlanPricesResponse = serde_json::from_value(response.clone()).unwrap();
@@ -44,5 +53,6 @@ fn plan_prices_serializes_empty_charge_basis_even_for_older_replies() {
     let decoded: PlanPricesResponse = serde_json::from_value(response).unwrap();
     let encoded = serde_json::to_value(decoded).unwrap();
     assert_eq!(encoded["charge_basis"], json!([]));
+    assert_eq!(encoded["plan_charge_basis"], json!([]));
     assert_eq!(encoded["prices"][0], plan);
 }

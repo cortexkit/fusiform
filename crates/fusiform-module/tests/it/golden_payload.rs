@@ -2231,6 +2231,10 @@ fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
         },{
             "provider_id":"openai", "tier":"plus", "basis":"metered_api",
             "source":{"ref":"https://example.invalid/metered", "quote":"Synthetic: each token is billed."},
+            "established_at_ms":first, "review_by_ms":first + 60 * 86_400_000,
+        },{
+            "provider_id":"anthropic", "tier":"pro", "basis":"subscription_included",
+            "source":{"ref":"https://example.invalid/included", "quote":"Synthetic: usage is included in the plan."},
             "established_at_ms":first,
         }]}),
         boundary + 500,
@@ -2245,6 +2249,82 @@ fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
     ]
     .into_iter()
     .collect()
+}
+
+#[test]
+fn plan_charge_basis_lists_current_curated_plans() {
+    let cases = render_charge_basis_cases(true);
+    let curated: Value =
+        serde_json::from_str(include_str!("../../data/charge-basis.json")).unwrap();
+    assert_eq!(
+        cases[CHARGE_BASIS_CURRENT]["response"]["plan_charge_basis"],
+        curated["plans"],
+    );
+}
+
+#[test]
+fn plan_charge_basis_is_empty_before_establishment() {
+    let cases = render_charge_basis_cases(true);
+    assert_eq!(
+        cases[CHARGE_BASIS_BEFORE]["response"]["plan_charge_basis"],
+        json!([]),
+    );
+}
+
+#[test]
+fn plan_charge_basis_ends_an_era_only_when_its_successor_is_visible() {
+    let cases = render_charge_basis_cases(true);
+    let read = |label: &str| {
+        cases[label]["response"]["plan_charge_basis"]
+            .as_array()
+            .expect("a plan price reply carries the plan charge-basis timeline")
+            .iter()
+            .filter(|row| row["provider_id"] == "openai" && row["tier"] == "plus")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let boundary = cases[CHARGE_BASIS_SYNTHETIC]["request"]["arguments"]["at_ms"]
+        .as_i64()
+        .unwrap();
+    let first = boundary - 1_000;
+    let mut older = json!({
+        "provider_id":"openai", "tier":"plus", "basis":"metered_api",
+        "source":{"ref":"https://example.invalid/metered", "quote":"Synthetic: each token is billed."},
+        "established_at_ms":first, "review_by_ms":first + 60 * 86_400_000,
+    });
+    assert_eq!(read(CHARGE_BASIS_SYNTHETIC_BEFORE), [older.clone()]);
+
+    older["until_ms"] = json!(boundary);
+    let newer = json!({
+        "provider_id":"openai", "tier":"plus", "basis":"subscription_included",
+        "source":{"ref":"https://example.invalid/included", "quote":"Synthetic: usage is included in the plan."},
+        "established_at_ms":boundary,
+    });
+    assert_eq!(read(CHARGE_BASIS_SYNTHETIC), [older, newer]);
+}
+
+#[test]
+fn plan_charge_basis_ignores_the_plan_price_provider_filter() {
+    let cases = render_charge_basis_cases(true);
+    let response = &cases[CHARGE_BASIS_SYNTHETIC]["response"];
+    let prices = response["prices"].as_array().unwrap();
+    assert!(!prices.is_empty());
+    assert!(prices.iter().all(|row| row["provider_id"] == "openai"));
+    let keys: Vec<_> = response["plan_charge_basis"]
+        .as_array()
+        .expect("a provider filter does not remove the plan charge-basis timeline")
+        .iter()
+        .map(|row| {
+            (
+                row["provider_id"].as_str().unwrap(),
+                row["tier"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        keys,
+        [("anthropic", "pro"), ("openai", "plus"), ("openai", "plus")],
+    );
 }
 
 #[test]
@@ -3984,6 +4064,25 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
         );
     }
     let golden: serde_json::Value = serde_json::from_str(GOLDEN).unwrap();
+    let plan_responses: Vec<_> = golden
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|case| case["request"]["name"] == "plan.prices")
+        .map(|case| {
+            case["response"]["plan_charge_basis"]
+                .as_array()
+                .expect("every plan price reply carries plan_charge_basis, even when empty")
+        })
+        .collect();
+    assert_eq!(plan_responses.len(), 11);
+    assert_eq!(
+        plan_responses
+            .iter()
+            .filter(|rows| !rows.is_empty())
+            .count(),
+        6
+    );
     let current_basis = &golden[CHARGE_BASIS_CURRENT]["response"]["charge_basis"];
     assert!(!current_basis.as_array().unwrap().is_empty());
     assert_eq!(

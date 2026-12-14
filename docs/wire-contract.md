@@ -1521,6 +1521,14 @@ a past instant. A store release that changes the document also advances
 `catalog.status.rates_version`, which consumers can use to invalidate a cached
 timeline.
 
+Starting with `fusiform-protocol` 0.102, `plan_charge_basis` carries the same
+timeline for exact `(provider_id, tier)` keys, sorted by
+`(provider_id, tier, established_at_ms)`. Entries have the same fields as the
+sign-in timeline except that the open string `tier` replaces `auth_method`.
+The list is always present (`[]` when nothing is established), including the
+full timeline through `resolved_at_ms` on provider-filtered replies. The same
+`until_ms`, dated-read and `rates_version` rules apply to plan claims.
+
 Each row in `prices` may also carry `charge_basis`, an open string with the
 same values as `basis` in the top-level array. This is the latest plan claim
 for the exact `(provider_id, tier)` established at or before `resolved_at_ms`.
@@ -1529,11 +1537,13 @@ has been established by that instant. This applies to both current and dated
 reads, including provider-filtered replies.
 
 To classify a call in the Spending Tracker, first use the local account row
-for the computer making the call. If it does not supply a basis, use the
-login's exact plan row at the call time, then the provider and sign-in method
-entry in force at that same time. If none supplies a known basis, leave it
-unknown. Don't infer a basis from the plan's price or use a plan name in place
-of its tier key.
+for the computer making the call. If it does not supply a known basis, use
+the login's exact `(provider_id, tier)` entry in `plan_charge_basis` in force
+at the call time. For late-arriving calls, use that timeline rather than the
+value on the current price row. Next, try the `(provider_id, auth_method)`
+entry in `charge_basis` in force at the same call time. If none supplies a
+known basis, leave it unknown. Don't infer a basis from the plan's price or
+use a plan name in place of its tier key.
 
 ## 10. Versioning
 

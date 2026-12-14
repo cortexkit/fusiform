@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use fusiform_curate::charge_basis::{ChargeBasisRows, PlanChargeBasis};
-use fusiform_protocol::ChargeBasisWire;
+use fusiform_protocol::{ChargeBasisWire, PlanChargeBasisWire};
 use fusiform_store::{CatalogError, CatalogStore};
 
 pub(crate) fn load(store: &CatalogStore) -> Result<ChargeBasisRows, CatalogError> {
@@ -13,8 +13,8 @@ pub(crate) fn load(store: &CatalogStore) -> Result<ChargeBasisRows, CatalogError
     let Some(doc) = store.store_document_at("charge-basis", i64::MAX)? else {
         return Ok(ChargeBasisRows::default());
     };
-    // Publication validates plan membership. The route joins only to plan rows
-    // that actually exist at the requested instant, including on dated reads.
+    // Publication validates plan membership. The full timeline can include
+    // claims for plans without a price row in force at the read instant.
     let (rows, rejects) =
         fusiform_curate::charge_basis::load_stored_reporting_rejects(&doc, |_, _| true);
     for reject in rejects {
@@ -44,21 +44,52 @@ pub(crate) fn plans_at(
     plans
 }
 
-pub(crate) fn timeline_at(mut rows: Vec<ChargeBasisWire>, at: i64) -> Vec<ChargeBasisWire> {
-    rows.retain(|row| row.established_at_ms <= at);
+pub(crate) fn timeline_at(rows: Vec<ChargeBasisWire>, at: i64) -> Vec<ChargeBasisWire> {
+    clip_timeline(
+        rows,
+        at,
+        |row| (&row.provider_id, &row.auth_method.0, row.established_at_ms),
+        |row, date| row.until_ms = Some(date),
+    )
+}
+
+pub(crate) fn plan_timeline_at(rows: Vec<PlanChargeBasis>, at: i64) -> Vec<PlanChargeBasisWire> {
+    let rows = rows
+        .into_iter()
+        .map(|row| PlanChargeBasisWire {
+            provider_id: row.provider_id,
+            tier: row.tier,
+            basis: row.basis,
+            established_at_ms: row.established_at_ms,
+            until_ms: None,
+            review_by_ms: row.review_by_ms,
+            source: row.source,
+        })
+        .collect();
+    clip_timeline(
+        rows,
+        at,
+        |row| (&row.provider_id, &row.tier, row.established_at_ms),
+        |row, date| row.until_ms = Some(date),
+    )
+}
+
+fn clip_timeline<T>(
+    mut rows: Vec<T>,
+    at: i64,
+    key: impl Fn(&T) -> (&str, &str, i64),
+    set_end: impl Fn(&mut T, i64),
+) -> Vec<T> {
+    rows.retain(|row| key(row).2 <= at);
     rows.sort_by(|a, b| key(a).cmp(&key(b)));
     for i in 1..rows.len() {
         let (provider, method, date) = key(&rows[i]);
         let (previous_provider, previous_method, _) = key(&rows[i - 1]);
         if (provider, method) == (previous_provider, previous_method) {
-            rows[i - 1].until_ms = Some(date);
+            set_end(&mut rows[i - 1], date);
         }
     }
     rows
-}
-
-fn key(row: &ChargeBasisWire) -> (&str, &str, i64) {
-    (&row.provider_id, &row.auth_method.0, row.established_at_ms)
 }
 
 #[cfg(test)]

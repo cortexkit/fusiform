@@ -1658,6 +1658,15 @@ mod tests {
         apply(3, Some(&changed), &changed, "b".repeat(64));
         assert_eq!(store.catalog_version().unwrap(), 3003);
         assert_eq!(store.rates_version(), 3002);
+
+        let mut plan_changed = changed.clone();
+        plan_changed.get_mut("charge-basis").unwrap()["plans"] = json!([{
+            "provider_id":"openai", "tier":"plus", "basis":"subscription_included",
+            "established_at_ms":2000,
+            "source":{"ref":"https://example.test/billing", "quote":"Synthetic billing."},
+        }]);
+        apply(4, Some(&changed), &plan_changed, "c".repeat(64));
+        assert_eq!(store.rates_version(), 3004);
     }
 
     #[test]
