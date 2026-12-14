@@ -6,6 +6,7 @@
 // Scope a run to one file with `cargo test -p fusiform-protocol --test it <file>::`.
 
 mod billing_planes;
+mod charge_basis;
 mod deps;
 mod refusal_kinds;
 mod served_fact_selectors;

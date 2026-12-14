@@ -173,6 +173,10 @@ fn rows(kind: VendorDocument, doc: &Value) -> BTreeMap<String, &Value> {
         BillingPlanes => &[("planes", &["provider_id", "auth_method"])],
         CacheLifetimes => &[("rules", MODEL)],
         CanonicalLinks => &[("links", MODEL)],
+        ChargeBasis => &[(
+            "entries",
+            &["provider_id", "auth_method", "established_at_ms"],
+        )],
         CuratedModels => &[("models", MODEL), ("held", MODEL)],
         CuratedProviders => &[("providers", &["id"])],
         FactOverrides => &[("overrides", &["provider_id", "model_id", "fact_key"])],

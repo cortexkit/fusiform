@@ -120,6 +120,29 @@ fn release_builder_accepts_attachment_request_formats_and_counted_kinds() {
 }
 
 #[test]
+fn release_builder_accepts_a_charge_basis_document() {
+    let mut curation: Value =
+        serde_json::from_slice(include_bytes!("../fixtures/curation.json")).unwrap();
+    let document = json!({"schema":"charge-basis/v1", "entries":[{
+        "provider_id":"openai", "auth_method":"apikey", "basis":"metered_api",
+        "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        "source":{"ref":"https://example.test/pricing", "quote":"Synthetic API billing."},
+    }]});
+    curation["vendor_facts"]["charge-basis"] = document.clone();
+    let empty = FactIndex::from_snapshot_upstream(&Default::default())
+        .unwrap()
+        .to_bytes();
+    let (summary, _) = publish_step(MODELS, &empty, EVIDENCE, 0).unwrap();
+    let bytes = fusiform_release::build_release(&summary, &canonical_json(&curation), &[], 1, 1, 0)
+        .unwrap();
+    let unsigned: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        unsigned["change"]["curation_set"]["vendor_facts"]["charge-basis"],
+        document
+    );
+}
+
+#[test]
 fn release_builder_refuses_a_diff_from_a_stale_index() {
     use fusiform_release::{ReleaseEnvelope, build_release};
 

@@ -502,6 +502,84 @@ fn plan_model_speed_tiers_remain_optional_for_production_chain_documents() {
 }
 
 #[test]
+fn charge_basis_is_published_and_projects_without_rewriting_history() {
+    let first = json!({
+        "provider_id": "p", "auth_method": "apikey", "basis": "metered_api",
+        "established_at_ms": 1000, "review_by_ms": 5_184_001_000_i64,
+        "source": {"ref": "https://example.test/api", "quote": "Synthetic metered API."}
+    });
+    let mut second = first.clone();
+    second["established_at_ms"] = json!(2000);
+    second["review_by_ms"] = Value::Null;
+    second["basis"] = json!("subscription_included");
+    second["source"]["quote"] = json!("Synthetic included usage.");
+
+    let document = |row| {
+        std::collections::BTreeMap::from([(
+            "charge-basis".into(),
+            json!({"schema":"charge-basis/v1", "entries":[first, row]}),
+        )])
+    };
+    let upstream = Upstream::from([(
+        "p".into(),
+        ProviderFacts {
+            provider: Default::default(),
+            models: Default::default(),
+        },
+    )]);
+    let docs = document(second.clone());
+    validate_published(&docs, &upstream).unwrap();
+    assert_eq!(validate_received(&docs).unwrap().documents, docs);
+
+    let (_, mut curation) = legacy_carbon_curation();
+    curation.vendor_facts = docs;
+    let raw = serde_json::to_vec(&curation).unwrap();
+    let (decoded, hash) = decode_curation(&raw).unwrap();
+    assert_eq!(decoded, curation);
+    assert_eq!(hash, curation.curation_hash());
+
+    for (field, invalid, reason) in [
+        ("auth_method", json!("future_login"), "unknown auth_method"),
+        ("basis", json!("future_basis"), "unknown basis"),
+        (
+            "provider_id",
+            json!("not-in-catalog"),
+            "unknown catalog provider",
+        ),
+        (
+            "established_at_ms",
+            json!(1000),
+            "duplicate provider, auth method and date",
+        ),
+        (
+            "source",
+            json!({"ref":"https://example.test/api", "quote":" "}),
+            "source quote",
+        ),
+        (
+            "source",
+            json!({"ref":"https://example.test/api"}),
+            "missing field `quote`",
+        ),
+    ] {
+        let mut row = second.clone();
+        row[field] = invalid;
+        let docs = document(row);
+        let error = validate_published(&docs, &upstream).unwrap_err();
+        assert!(error.starts_with("charge-basis: entry 1"), "{error}");
+        assert!(error.contains(reason), "{field}: {error}");
+        if field != "provider_id" {
+            let received = validate_received(&docs).unwrap();
+            assert_eq!(
+                received.documents["charge-basis"]["entries"],
+                json!([first])
+            );
+            assert_eq!(received.skips.report(1).unwrap().count, 1);
+        }
+    }
+}
+
+#[test]
 fn quota_pools_validate_against_the_draft_catalog_but_not_when_decoding_history() {
     let pool = json!({
         "provider_id":"p", "pool_id":"Weekly", "models":["p/active", "p/alias"],

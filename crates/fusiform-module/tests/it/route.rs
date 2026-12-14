@@ -2677,6 +2677,48 @@ fn a_named_read_of_a_retired_model_says_so() {
 }
 
 #[test]
+fn charge_basis_current_and_provider_filtered_replies_carry_the_same_full_list() {
+    use serde_json::{json, Value};
+
+    let f = fixture();
+    let doc: Value = serde_json::from_str(include_str!("../../data/charge-basis.json")).unwrap();
+    let mut expected = doc["entries"].as_array().unwrap().clone();
+    expected.sort_by(|a, b| {
+        let key = |row: &Value| {
+            (
+                row["provider_id"].as_str().unwrap().to_owned(),
+                row["auth_method"].as_str().unwrap().to_owned(),
+                row["established_at_ms"].as_i64().unwrap(),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    assert!(expected
+        .iter()
+        .any(|entry| entry["provider_id"] != "openai"));
+
+    let read = |arguments| {
+        let call = json!({"name":"plan.prices", "arguments":arguments});
+        let response = serve_tool_call(&f.store, &serde_json::to_vec(&call).unwrap()).unwrap();
+        serde_json::to_value(response).unwrap()
+    };
+    let current = read(json!({}));
+    assert_eq!(current["charge_basis"], json!(expected));
+    let filtered = read(json!({"provider_id":"openai"}));
+    let prices = filtered["prices"].as_array().unwrap();
+    assert!(!prices.is_empty());
+    assert!(prices.iter().all(|row| row["provider_id"] == "openai"));
+    assert_eq!(filtered["charge_basis"], current["charge_basis"]);
+
+    let first = expected
+        .iter()
+        .map(|row| row["established_at_ms"].as_i64().unwrap())
+        .min()
+        .unwrap();
+    assert_eq!(read(json!({"at_ms":first - 1}))["charge_basis"], json!([]));
+}
+
+#[test]
 fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
     let f = fixture_with_curation(false);
     let cap = serde_json::json!({

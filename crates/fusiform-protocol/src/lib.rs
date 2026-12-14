@@ -347,7 +347,59 @@ pub struct QuotaPoolWire {
     pub review_by_ms: i64,
 }
 
-/// Curated subscription prices, model-specific speed modes and quota pool memberships.
+/// A billing-plane sign-in method. Unknown strings survive round-tripping so
+/// adding a method cannot make older readers reject the whole response.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct ChargeAuthMethod(pub String);
+
+impl ChargeAuthMethod {
+    pub const APIKEY: &str = "apikey";
+    pub const CHATGPT: &str = "chatgpt";
+    pub const OAUTH: &str = "oauth";
+    pub const ANTIGRAVITY: &str = "antigravity";
+    pub const GATEWAY: &str = "gateway";
+}
+
+/// The basis for billing usage. Readers must treat unknown strings as unknown,
+/// not as either of the known bases.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct ChargeBasis(pub String);
+
+impl ChargeBasis {
+    pub const METERED_API: &str = "metered_api";
+    pub const SUBSCRIPTION_INCLUDED: &str = "subscription_included";
+}
+
+/// First-party evidence for a charge-basis entry.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChargeBasisSource {
+    #[serde(rename = "ref")]
+    pub source_ref: String,
+    pub quote: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One dated value in a provider and sign-in method's charge-basis timeline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChargeBasisWire {
+    pub provider_id: String,
+    pub auth_method: ChargeAuthMethod,
+    pub basis: ChargeBasis,
+    pub established_at_ms: i64,
+    /// The next entry's start, exclusive. Absent if it has not started yet at
+    /// the read instant, or there is no next entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_by_ms: Option<i64>,
+    pub source: ChargeBasisSource,
+}
+
+/// Curated subscription prices, model-specific speed modes, quota pool memberships,
+/// and charge-basis timelines.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanPricesResponse {
     /// Every row in force, including refusals.
@@ -383,6 +435,11 @@ pub struct PlanPricesResponse {
     /// Unnamed models keep the plan-wide rates, if known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub service_tier_models: Vec<ServiceTierModelWire>,
+    /// All charge-basis entries through `resolved_at_ms`, even when prices are
+    /// filtered by provider. Sorted by provider id, auth method, then start.
+    /// A pair missing from this list has an unknown basis.
+    #[serde(default)]
+    pub charge_basis: Vec<ChargeBasisWire>,
 }
 
 /// Take back a mark on one poll.

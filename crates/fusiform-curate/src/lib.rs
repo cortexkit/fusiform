@@ -14,6 +14,7 @@ pub mod attachment_limits;
 pub mod billing_planes;
 pub mod cache_lifetimes;
 pub mod canonical_links;
+pub mod charge_basis;
 pub mod creators;
 pub mod curated_models;
 pub mod fact_overrides;

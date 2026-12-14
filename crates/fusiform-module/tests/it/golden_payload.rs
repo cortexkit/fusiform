@@ -511,6 +511,10 @@ fn render_all() -> String {
     ordinary
         .as_object_mut()
         .unwrap()
+        .extend(render_charge_basis_cases(true));
+    ordinary
+        .as_object_mut()
+        .unwrap()
         .extend(render_quality_tools());
     ordinary
         .as_object_mut()
@@ -2171,6 +2175,90 @@ const MODEL_TIERS_BEFORE: &str = "plan.prices — before model speed tiers";
 const MODEL_TIERS_PRO_200: &str = "plan.prices — Pro 200 Sol Ultrafast";
 const MODEL_TIERS_BOUNDARY: i64 = 1_795_996_800_000;
 
+const CHARGE_BASIS_CURRENT: &str = "plan.prices — current charge basis";
+const CHARGE_BASIS_BEFORE: &str = "plan.prices — before charge basis";
+const CHARGE_BASIS_SYNTHETIC: &str = "plan.prices — synthetic charge basis timeline";
+const CHARGE_BASIS_SYNTHETIC_BEFORE: &str =
+    "plan.prices — synthetic charge basis before transition";
+
+fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
+    let (store, _dir) = store();
+    let load = |doc, publication| {
+        fusiform_module::curation::append_snapshot_documents(
+            &store,
+            &BTreeMap::from([("charge-basis".into(), doc)]),
+            publication,
+        )
+        .unwrap();
+    };
+    let read = |arguments: Value| {
+        let request = json!({"name":"plan.prices", "arguments":arguments});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        if pin_now && arguments.get("at_ms").is_none() {
+            response["resolved_at_ms"] = json!(NOW_PLACEHOLDER);
+        }
+        json!({"request":request, "response":response})
+    };
+    let real: Value = serde_json::from_str(include_str!("../../data/charge-basis.json")).unwrap();
+    let first = real["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["established_at_ms"].as_i64().unwrap())
+        .min()
+        .unwrap();
+    load(real, first);
+    let current = read(json!({}));
+    let before = read(json!({"at_ms":first - 1}));
+
+    let boundary = first + 1_000;
+    // Both dates concern the same synthetic sign-in; OpenAI's plan rows do
+    // not imply that any OpenAI charge-basis pair is known in this fixture.
+    load(
+        json!({"schema":"charge-basis/v1", "entries":[{
+            "provider_id":"synthetic-billing", "auth_method":"oauth", "basis":"subscription_included",
+            "source":{"ref":"https://example.invalid/included", "quote":"Synthetic: usage is included in the plan."},
+            "established_at_ms":boundary,
+        },{
+            "provider_id":"synthetic-billing", "auth_method":"oauth", "basis":"metered_api",
+            "source":{"ref":"https://example.invalid/metered", "quote":"Synthetic: each token is billed."},
+            "established_at_ms":first, "review_by_ms":first + 60 * 86_400_000,
+        }]}),
+        boundary + 500,
+    );
+    let synthetic = read(json!({"provider_id":"openai", "at_ms":boundary}));
+    let synthetic_before = read(json!({"provider_id":"openai", "at_ms":boundary - 1}));
+    [
+        (CHARGE_BASIS_CURRENT.into(), current),
+        (CHARGE_BASIS_BEFORE.into(), before),
+        (CHARGE_BASIS_SYNTHETIC.into(), synthetic),
+        (CHARGE_BASIS_SYNTHETIC_BEFORE.into(), synthetic_before),
+    ]
+    .into_iter()
+    .collect()
+}
+
+#[test]
+#[ignore = "writes wire samples to CHARGE_BASIS_SAMPLE_DIR"]
+fn write_charge_basis_samples() {
+    let output = std::path::PathBuf::from(std::env::var_os("CHARGE_BASIS_SAMPLE_DIR").unwrap());
+    std::fs::create_dir_all(&output).unwrap();
+    let cases = render_charge_basis_cases(false);
+    for (file, label) in [
+        ("current.json", CHARGE_BASIS_CURRENT),
+        ("before-entries.json", CHARGE_BASIS_BEFORE),
+        ("synthetic-at-transition.json", CHARGE_BASIS_SYNTHETIC),
+        (
+            "synthetic-before-transition.json",
+            CHARGE_BASIS_SYNTHETIC_BEFORE,
+        ),
+    ] {
+        let response = serde_json::to_string_pretty(&cases[label]["response"]).unwrap();
+        std::fs::write(output.join(file), format!("{response}\n")).unwrap();
+    }
+}
+
 fn render_plan_model_speed_tiers() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = store();
     let doc = serde_json::from_str(include_str!("../../data/plan-prices.json")).unwrap();
@@ -2514,6 +2602,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
     let login_methods = render_login_methods();
     let plan_quota_pools = render_plan_quota_pools();
     let plan_model_speed_tiers = render_plan_model_speed_tiers();
+    let charge_basis = render_charge_basis_cases(true);
     let served_history = super::served_history::golden_cases();
     let speed_twins = render_speed_twins();
     let plain_speed_twins = speed_twins
@@ -2541,6 +2630,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + plain_login_cases
                 + plan_quota_pools.len()
                 + plan_model_speed_tiers.len()
+                + charge_basis.len()
                 + render_cache_lifetimes().len()
                 + served_history.len()
                 + render_attachment_limits().len()
@@ -2569,6 +2659,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (render(), cases().len()),
         (serde_json::to_string(&plan_quota_pools).unwrap(), 2),
         (serde_json::to_string(&plan_model_speed_tiers).unwrap(), 3),
+        (serde_json::to_string(&charge_basis).unwrap(), 4),
         (
             serde_json::json!({"search_engines":render_search_engines()}).to_string(),
             1,
@@ -3885,6 +3976,24 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
         );
     }
     let golden: serde_json::Value = serde_json::from_str(GOLDEN).unwrap();
+    let current_basis = &golden[CHARGE_BASIS_CURRENT]["response"]["charge_basis"];
+    assert!(!current_basis.as_array().unwrap().is_empty());
+    assert_eq!(
+        golden[CHARGE_BASIS_BEFORE]["response"]["charge_basis"],
+        json!([])
+    );
+    let synthetic = &golden[CHARGE_BASIS_SYNTHETIC]["response"]["charge_basis"];
+    assert_eq!(synthetic.as_array().unwrap().len(), 2);
+    assert_eq!(synthetic[0]["provider_id"], "synthetic-billing");
+    assert_eq!(synthetic[0]["basis"], "metered_api");
+    assert_eq!(synthetic[1]["basis"], "subscription_included");
+    assert_eq!(synthetic[0]["until_ms"], synthetic[1]["established_at_ms"]);
+    assert!(synthetic[0].get("review_by_ms").is_some());
+    assert!(synthetic[1].get("until_ms").is_none());
+    let before_transition = &golden[CHARGE_BASIS_SYNTHETIC_BEFORE]["response"]["charge_basis"];
+    let mut unsuperseded = synthetic[0].clone();
+    unsuperseded.as_object_mut().unwrap().remove("until_ms");
+    assert_eq!(*before_transition, json!([unsuperseded]));
     let pools = &golden["plan.prices — synthetic quota pool"]["response"]["quota_pools"];
     assert_eq!(pools.as_array().unwrap().len(), 1);
     assert_eq!(pools[0]["pool_id"], "Weekly");

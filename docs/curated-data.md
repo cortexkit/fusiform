@@ -26,6 +26,7 @@ that keep them honest.
 | `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
 | `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored with the dated plan eras; model groups served at the top level of `plan.prices` |
 | `quota-pools.json` | sourced model membership of subscription quota windows | compiled document on current native reads; signed curation history on store reads |
+| `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed generic document history; `plan.prices` cuts the latest document's timeline at the read instant |
 | `models-dev-seed.json` | a copy of the upstream catalog for tests and benchmarks | never served by the daemon |
 | `curated-providers.json` | sourced provider identities models.dev does not list | test-side provider vector generation only; published and retained for completeness of the signed curation set, but never joined into served model rows |
 | `engram-catalog.json` | the backup enrollment descriptor | written beside `store.db` at start; not otherwise read |
@@ -109,6 +110,15 @@ and drops refused entries; the store's draft validator refuses documents with
 rejects. Withdrawal of a model or retirement of an alias does not invalidate
 earlier signed curation. Membership changes open a new document era, not a
 price era. See [Plan prices §5.3](plan-prices.md#53-quota-pools).
+
+`charge-basis.json` uses schema `charge-basis/v1` and an `entries` array. Use the
+exact catalog provider id, a known billing-plane sign-in method, and a first-party
+quote that establishes how usage is billed. Leave an ambiguous pair absent; an
+account-specific difference belongs in the consumer's local override. Keep prior
+entries and append a new dated entry when the basis changes. The same pair cannot
+have two entries with the same `established_at_ms`; `until_ms` is computed by the
+serve route, not authored. Curated current values need review after 60 days.
+See [Wire contract §9](wire-contract.md#9-planprices).
 
 The seed and the enrollment descriptor are covered in
 [`architecture.md`](architecture.md) and

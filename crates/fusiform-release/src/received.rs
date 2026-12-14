@@ -355,6 +355,7 @@ fn validate_received_with(
             BillingPlanes => curate::billing_planes::load_reporting_rejects(text).1,
             CacheLifetimes => curate::cache_lifetimes::load_reporting_rejects(text).1,
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(text).1,
+            ChargeBasis => curate::charge_basis::load_stored_reporting_rejects(text).1,
             CuratedModels => unreachable!("curated models were projected first"),
             // Only the envelope is known to the consumer; no read uses these rows.
             CuratedProviders => Vec::new(),
@@ -440,7 +441,7 @@ fn row_sets(kind: VendorDocument) -> &'static [RowSet] {
             (&["providers", "entries"], false),
         ],
         PlanPrices => &[(&["cells"], false)],
-        QuotaPools => &[(&["entries"], false)],
+        ChargeBasis | QuotaPools => &[(&["entries"], false)],
         SpeedTwins => &[(&["speed_twins"], false)],
         TemperatureRanges => &[(&["ranges"], false)],
         WireCorrections => &[(&["corrections"], false)],

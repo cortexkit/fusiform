@@ -17,7 +17,7 @@ pub fn load_snapshot_curation(
     store: &fusiform_store::CatalogStore,
     boot_at_ms: i64,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut docs = BTreeMap::new();
+    let mut docs = BTreeMap::<String, Value>::new();
     macro_rules! embed {
         ($($name:literal),+ $(,)?) => {$({
             docs.insert($name.to_owned(), serde_json::from_str(include_str!(concat!("../data/", $name, ".json")))?);
@@ -27,6 +27,7 @@ pub fn load_snapshot_curation(
         "attachment-limits",
         "billing-planes",
         "canonical-links",
+        "charge-basis",
         "fact-overrides",
         "input-audio-per-token",
         "login-methods",
@@ -41,6 +42,20 @@ pub fn load_snapshot_curation(
         "wire-families",
     );
     let catalog = crate::seed::catalog()?;
+    let (_, rejects) =
+        fusiform_curate::charge_basis::load_where(&docs["charge-basis"].to_string(), |id| {
+            catalog
+                .providers
+                .iter()
+                .any(|provider| provider.provider_id == id)
+                || crate::curated_models::table()
+                    .models
+                    .keys()
+                    .any(|(provider, _)| provider == id)
+        });
+    if !rejects.is_empty() {
+        return Err(format!("charge-basis: {}", rejects.join("; ")).into());
+    }
     fusiform_release::validate_plan_model_membership(&docs, |provider, model| {
         catalog
             .models()

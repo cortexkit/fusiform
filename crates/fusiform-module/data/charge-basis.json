@@ -1,0 +1,197 @@
+{
+  "schema": "charge-basis/v1",
+  "entries": [
+    {
+      "provider_id": "alibaba-token-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://www.alibabacloud.com/help/en/model-studio/token-plan-usage-quota",
+        "quote": "Token Plan dedicated API keys start with sk-sp- and deduct only from Token Plan quotas and usage packs."
+      }
+    },
+    {
+      "provider_id": "alibaba-token-plan-cn",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://help.aliyun.com/zh/model-studio/token-plan-usage-quota",
+        "quote": "用于 Token Plan 套餐调用，抵扣套餐额度和用量包。"
+      }
+    },
+    {
+      "provider_id": "anthropic",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+        "quote": "$5 / MTok is $5 for every million tokens."
+      }
+    },
+    {
+      "provider_id": "anthropic",
+      "auth_method": "gateway",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+        "quote": "$5 / MTok is $5 for every million tokens.",
+        "note": "This default uses Anthropic's API list rates. A company gateway may bill differently; set a local Spending Tracker override for that gateway."
+      }
+    },
+    {
+      "provider_id": "cerebras",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://www.cerebras.ai/pricing",
+        "quote": "Self-serve pay-as-you-go with free $5 credit to start"
+      }
+    },
+    {
+      "provider_id": "cloudflare-workers-ai",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://developers.cloudflare.com/workers-ai/platform/pricing/#what-are-neurons",
+        "quote": "Our serverless model allows you to pay only for what you use without having to worry about renting, managing, or scaling GPUs."
+      }
+    },
+    {
+      "provider_id": "deepseek",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://api-docs.deepseek.com/quick_start/pricing/",
+        "quote": "We bill model usage based on the total number of input and output tokens by the model."
+      }
+    },
+    {
+      "provider_id": "fireworks-ai",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://fireworks.ai/pricing",
+        "quote": "You buy credits, and usage draws them down: per token for Serverless, per GPU-second for On Demand, and per token or GPU-hour for training."
+      }
+    },
+    {
+      "provider_id": "google",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://ai.google.dev/gemini-api/docs/pricing#gemini-4-carbon",
+        "quote": "Every token the model processes is counted and billed, including thinking tokens and internal tool system instructions and function declarations when using grounding."
+      }
+    },
+    {
+      "provider_id": "google",
+      "auth_method": "antigravity",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://antigravity.google/docs/plans/#baseline-quota",
+        "quote": "A high, generous quota, refreshed every five hours until the weekly limit is reached",
+        "note": "The quota is a benefit of paid Google AI Pro. Optional purchased overage credits are not included usage; a separate Gemini API key bypasses the Antigravity plan."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "The Kimi Code membership API key uses the plan quota, not the metered Moonshot API."
+      }
+    },
+    {
+      "provider_id": "meta",
+      "auth_method": "oauth",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://dev.meta.ai/docs/muse-code/subscriptions",
+        "quote": "With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.",
+        "note": "Applies to the signed-in Muse Code subscription; additional Meta Model API keys are metered."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard",
+        "quote": "Prices per 1M tokens."
+      }
+    },
+    {
+      "provider_id": "openrouter",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://openrouter.ai/pricing.md",
+        "quote": "Inference is billed at each provider's list price on every plan; the plan table below states the platform fee, limits, and features that differ between plans."
+      }
+    },
+    {
+      "provider_id": "typesafe",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://docs.typesafe.ai/models",
+        "quote": "You pay per input token. Output tokens are free."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://docs.x.ai/developers/models#text-api-pricing",
+        "quote": "Prices shown per million tokens."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "auth_method": "oauth",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://docs.x.ai/x-subscription/overview.md",
+        "quote": "Grok and Grok Build share a weekly included usage pool.",
+        "note": "Applies to the included Grok usage pool, not optional overages or third-party models."
+      }
+    }
+  ]
+}

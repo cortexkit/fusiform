@@ -1494,6 +1494,33 @@ no matching entries. A missing entry means **membership is not established**,
 not that its model list is empty. Store reads use the signed document in force at
 `resolved_at_ms`; native reads serve only the current compiled-in document.
 
+Starting with `fusiform-protocol` 0.100, every `plan.prices` reply also carries
+`charge_basis`, an array sorted by `(provider_id, auth_method, established_at_ms)`.
+A `provider_id` request filter still filters plan prices, not `charge_basis`;
+existing refusals for providers without curated plan prices are unchanged. The
+array is `[]` if nothing is established at the read instant. An unlisted pair is
+unknown, not metered or subscription-included by default.
+
+Each entry carries `provider_id`, `auth_method`, `basis`, `established_at_ms`,
+optional `until_ms`, optional `review_by_ms`, and `source: {ref, quote, note?}`.
+`ref` is the first-party URL, `quote` is verbatim evidence, and `note` can
+explain the scope. Known methods are `apikey`, `chatgpt`, `oauth`, `antigravity`,
+and `gateway`; known bases are `metered_api` (usage paid per use) and
+`subscription_included` (usage covered by an included allowance). The publisher
+accepts only known values, but the reply uses open strings: readers must accept
+unknown methods and treat unknown bases as unknown, without rejecting the reply
+or falling back to an older value for that pair.
+
+The array carries the timeline through `resolved_at_ms`, not just the value in
+force. A superseded entry has `until_ms` equal to the next start for the same
+pair; that end is exclusive. No entry established after the read instant is
+included, and an entry whose successor starts later than the read instant has
+no `until_ms` in that reply. A dated read clips the **current published**
+timeline at `at_ms`; a later correction can therefore change the answer for
+a past instant. A store release that changes the document also advances
+`catalog.status.rates_version`, which consumers can use to invalidate a cached
+timeline.
+
 ## 10. Versioning
 
 1. The wire types are the `fusiform-protocol` crate, whose version moves with

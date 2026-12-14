@@ -123,6 +123,16 @@ fn validate_vendor_documents(
             }
             CacheLifetimes => curate::cache_lifetimes::load_reporting_rejects(&doc).1,
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(&doc).1,
+            ChargeBasis => match upstream {
+                Some(upstream) => {
+                    curate::charge_basis::load_where(&doc, |provider| {
+                        upstream.contains_key(provider)
+                            || curated.models.keys().any(|(id, _)| id == provider)
+                    })
+                    .1
+                }
+                None => curate::charge_basis::load_stored_reporting_rejects(&doc).1,
+            },
             ModelCreators => curate::creators::parse_document(&doc).1,
             CuratedModels => continue,
             CuratedProviders => {

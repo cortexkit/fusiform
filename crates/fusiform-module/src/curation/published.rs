@@ -1472,6 +1472,19 @@ mod tests {
             "source_ref":"https://example.test/quota", "quote":"Synthetic pool membership",
             "established_at_ms":1000, "review_by_ms":5_184_001_000_i64,
         }));
+        documents.insert("charge-basis".into(), json!({
+            "schema":"charge-basis/v1", "entries":[{
+                "provider_id":provider, "auth_method":"apikey", "basis":"metered_api",
+                "established_at_ms":1000, "review_by_ms":5_184_001_000_i64,
+                "source":{"ref":"https://example.test/pricing", "quote":"Synthetic API billing."},
+            }],
+        }));
+        upstream
+            .entry(provider.clone())
+            .or_insert_with(|| fusiform_release::ProviderFacts {
+                provider: BTreeMap::new(),
+                models: BTreeMap::new(),
+            });
         validate_published(&documents, &upstream).unwrap();
 
         let dir = tempfile::tempdir().unwrap();
@@ -1543,17 +1556,18 @@ mod tests {
                         .unwrap();
                     served.model_lineage.lookup(model, None, None, false) == lineage.as_str()
                 }
-                PlanPrices | QuotaPools => {
-                    // Quota pools are served by the plan route, not catalog curation.
+                ChargeBasis | PlanPrices | QuotaPools => {
+                    // These documents are served by plan.prices, not catalog.get.
                     let body =
                         serde_json::to_vec(&json!({"name":"plan.prices","arguments":{"at_ms":at}}))
                             .unwrap();
                     let response = crate::route::serve_tool_call(&store, &body).unwrap();
                     let response = serde_json::to_value(response).unwrap();
-                    if kind == PlanPrices {
-                        !response["prices"].as_array().unwrap().is_empty()
-                    } else {
-                        response["quota_pools"] == documents[name]["entries"]
+                    match kind {
+                        PlanPrices => !response["prices"].as_array().unwrap().is_empty(),
+                        QuotaPools => response["quota_pools"] == documents[name]["entries"],
+                        ChargeBasis => response["charge_basis"] == documents[name]["entries"],
+                        _ => unreachable!(),
                     }
                 }
                 SpeedTwins => !served.speed_twins.is_empty(),
@@ -1566,6 +1580,84 @@ mod tests {
             };
             assert!(loaded, "{name} did not reach its serving input");
         }
+    }
+
+    #[test]
+    fn charge_basis_only_release_advances_rates_version_and_adds_vendor_dated_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        let row = |date, basis| {
+            json!({
+                "provider_id":"p", "auth_method":"oauth", "basis":basis,
+                "established_at_ms":date,
+                "source":{"ref":"https://example.test/billing", "quote":"Synthetic billing."},
+            })
+        };
+        let older = row(1000, "metered_api");
+        let newer = row(2000, "subscription_included");
+        let docs = |entries| {
+            Documents::from([(
+                "charge-basis".into(),
+                json!({
+                    "schema":"charge-basis/v1", "entries":entries,
+                }),
+            )])
+        };
+        let first = docs(vec![older.clone()]);
+        let changed = docs(vec![newer.clone(), older.clone()]);
+        let apply = |release, previous, current, curation_hash| {
+            let at = 3000 + release as i64;
+            let base = ImportedTables::new();
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, previous, current, at).unwrap();
+            assert!(rows.keys().all(|table| table == "store_document_era"));
+            store
+                .apply_store_releases(
+                    (release == 1).then_some(&base),
+                    &[ReleaseArrival {
+                        published_at_ms: at,
+                        release: StoreRelease {
+                            release,
+                            state_hash: format!("{release:064x}"),
+                            curation_hash,
+                            applied_at_ms: at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+        };
+        let read = |at_ms| {
+            let request = json!({"name":"plan.prices", "arguments":{"at_ms":at_ms}});
+            let response =
+                crate::route::serve_tool_call(&store, &serde_json::to_vec(&request).unwrap())
+                    .unwrap();
+            serde_json::to_value(response).unwrap()["charge_basis"].clone()
+        };
+        apply(1, None, &first, "a".repeat(64));
+        assert_eq!(store.rates_version(), 3001);
+        assert_eq!(read(2000), json!([older]));
+
+        apply(2, Some(&first), &changed, "b".repeat(64));
+        assert_eq!(store.rates_version(), 3002);
+        assert_eq!(read(999), json!([]));
+        assert_eq!(read(1999), json!([older]));
+        let mut superseded = older;
+        superseded["until_ms"] = json!(2000);
+        assert_eq!(read(2000), json!([superseded, newer]));
+
+        apply(3, Some(&changed), &changed, "b".repeat(64));
+        assert_eq!(store.catalog_version().unwrap(), 3003);
+        assert_eq!(store.rates_version(), 3002);
     }
 
     #[test]
