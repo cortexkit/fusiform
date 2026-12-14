@@ -103,7 +103,8 @@ pub fn load_stored_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>)
     load(doc, false)
 }
 
-/// Recognize exact plan keys from accepted rows of the companion document.
+/// Build an exact plan-key check from the accepted rows of a plan-prices
+/// document, so charge-basis plan entries can only name listed plans.
 pub fn known_keys(doc: Option<&serde_json::Value>) -> impl Fn(&str, &str) -> bool {
     let mut providers = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
     if let Some(doc) = doc {
