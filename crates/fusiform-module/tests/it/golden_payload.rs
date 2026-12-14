@@ -2213,8 +2213,8 @@ fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
     let before = read(json!({"at_ms":first - 1}));
 
     let boundary = first + 1_000;
-    // Both dates concern the same synthetic sign-in; OpenAI's plan rows do
-    // not imply that any OpenAI charge-basis pair is known in this fixture.
+    // The pair is synthetic. OpenAI Plus changes on the same date, without
+    // implying a charge basis for any OpenAI sign-in method.
     load(
         json!({"schema":"charge-basis/v1", "entries":[{
             "provider_id":"synthetic-billing", "auth_method":"oauth", "basis":"subscription_included",
@@ -2224,6 +2224,14 @@ fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
             "provider_id":"synthetic-billing", "auth_method":"oauth", "basis":"metered_api",
             "source":{"ref":"https://example.invalid/metered", "quote":"Synthetic: each token is billed."},
             "established_at_ms":first, "review_by_ms":first + 60 * 86_400_000,
+        }], "plans":[{
+            "provider_id":"openai", "tier":"plus", "basis":"subscription_included",
+            "source":{"ref":"https://example.invalid/included", "quote":"Synthetic: usage is included in the plan."},
+            "established_at_ms":boundary,
+        },{
+            "provider_id":"openai", "tier":"plus", "basis":"metered_api",
+            "source":{"ref":"https://example.invalid/metered", "quote":"Synthetic: each token is billed."},
+            "established_at_ms":first,
         }]}),
         boundary + 500,
     );
@@ -3994,6 +4002,35 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
     let mut unsuperseded = synthetic[0].clone();
     unsuperseded.as_object_mut().unwrap().remove("until_ms");
     assert_eq!(*before_transition, json!([unsuperseded]));
+    let plan_rows = |label: &str| golden[label]["response"]["prices"].as_array().unwrap();
+    let priced_bases = plan_rows(CHARGE_BASIS_CURRENT)
+        .iter()
+        .filter_map(|row| row.get("charge_basis"))
+        .collect::<Vec<_>>();
+    assert_eq!(priced_bases.len(), 11);
+    assert!(priced_bases
+        .iter()
+        .all(|basis| *basis == "subscription_included"));
+    assert!(plan_rows(CHARGE_BASIS_CURRENT)
+        .iter()
+        .any(|row| row.get("charge_basis").is_none()));
+    assert!(plan_rows(CHARGE_BASIS_BEFORE)
+        .iter()
+        .all(|row| row.get("charge_basis").is_none()));
+    for (label, basis) in [
+        (CHARGE_BASIS_SYNTHETIC_BEFORE, "metered_api"),
+        (CHARGE_BASIS_SYNTHETIC, "subscription_included"),
+    ] {
+        let rows = plan_rows(label);
+        let with_basis: Vec<_> = rows
+            .iter()
+            .filter(|row| row.get("charge_basis").is_some())
+            .collect();
+        assert_eq!(with_basis.len(), 1);
+        assert_eq!(with_basis[0]["provider_id"], "openai");
+        assert_eq!(with_basis[0]["tier"], "plus");
+        assert_eq!(with_basis[0]["charge_basis"], basis);
+    }
     let pools = &golden["plan.prices — synthetic quota pool"]["response"]["quota_pools"];
     assert_eq!(pools.as_array().unwrap().len(), 1);
     assert_eq!(pools[0]["pool_id"], "Weekly");

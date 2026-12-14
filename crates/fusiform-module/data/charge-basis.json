@@ -193,5 +193,135 @@
         "note": "Applies to the included Grok usage pool, not optional overages or third-party models."
       }
     }
+  ],
+  "plans": [
+    {
+      "provider_id": "anthropic",
+      "tier": "max_20x",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan",
+        "quote": "With Pro, Max, and Ultra plans, you now have access to both Claude on the web, desktop, and mobile apps and Claude Code in your terminal with one unified subscription.",
+        "note": "Ultra is the current name of the Max 20x tier."
+      }
+    },
+    {
+      "provider_id": "anthropic",
+      "tier": "max_5x",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan",
+        "quote": "With Pro, Max, and Ultra plans, you now have access to both Claude on the web, desktop, and mobile apps and Claude Code in your terminal with one unified subscription.",
+        "note": "Max is the current name of the Max 5x tier."
+      }
+    },
+    {
+      "provider_id": "anthropic",
+      "tier": "pro",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan",
+        "quote": "With Pro, Max, and Ultra plans, you now have access to both Claude on the web, desktop, and mobile apps and Claude Code in your terminal with one unified subscription."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "ultra_5x",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/",
+        "quote": "a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan",
+        "note": "Google attributes this allowance to the $100/month AI Ultra tier. It does not cover calls billed to a separate Gemini API key."
+      }
+    },
+    {
+      "provider_id": "meta",
+      "tier": "power_usage",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription",
+        "quote": "20x more usage than the Everyday Usage plan",
+        "note": "The Power Usage ($50/month) listing includes this allowance. Separately purchased API keys are pay-as-you-go."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "plus",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",
+        "quote": "Codex is included across ChatGPT plans, including Free and Go.",
+        "note": "Applies to the included usage on ChatGPT Plus, not optional overage."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "pro_100",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+        "quote": "Pro 100 and Pro 500 now include twice their previous Work and Codex allowance"
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "pro_200",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+        "quote": "Pro 200 includes more usage than Pro 100. Pro 500 offers the highest included usage of the three plans."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "pro_500",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
+        "quote": "Pro 100 and Pro 500 now include twice their previous Work and Codex allowance"
+      }
+    },
+    {
+      "provider_id": "opencode-go",
+      "tier": "go",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://opencode.ai/v2/docs/console/go/",
+        "quote": "The paid models you use on Go share one allowance",
+        "note": "OpenCode Go can fall back to a separately funded pay-as-you-go balance if enabled."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "premium",
+      "basis": "subscription_included",
+      "established_at_ms": 1797206400000,
+      "review_by_ms": 1802390400000,
+      "source": {
+        "ref": "https://docs.x.ai/x-subscription/pricing",
+        "quote": "Premium | $30/mo | $300/yr ($25/mo) | 4x",
+        "note": "The 4x column is Included usage. The shared allowance covers first-party Grok usage, not third-party models or separately purchased credits."
+      }
+    }
   ]
 }

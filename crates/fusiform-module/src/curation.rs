@@ -42,8 +42,9 @@ pub fn load_snapshot_curation(
         "wire-families",
     );
     let catalog = crate::seed::catalog()?;
-    let (_, rejects) =
-        fusiform_curate::charge_basis::load_where(&docs["charge-basis"].to_string(), |id| {
+    let (_, rejects) = fusiform_curate::charge_basis::load_where(
+        &docs["charge-basis"].to_string(),
+        |id| {
             catalog
                 .providers
                 .iter()
@@ -52,7 +53,9 @@ pub fn load_snapshot_curation(
                     .models
                     .keys()
                     .any(|(provider, _)| provider == id)
-        });
+        },
+        fusiform_curate::plan_prices::known_keys(docs.get("plan-prices")),
+    );
     if !rejects.is_empty() {
         return Err(format!("charge-basis: {}", rejects.join("; ")).into());
     }

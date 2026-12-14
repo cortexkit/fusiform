@@ -580,6 +580,74 @@ fn charge_basis_is_published_and_projects_without_rewriting_history() {
 }
 
 #[test]
+fn charge_basis_plan_rows_are_validated_and_projected() {
+    let first = json!({
+        "provider_id":"p", "tier":"plus", "basis":"subscription_included",
+        "established_at_ms":1000, "source":{"ref":"https://example.test/plan", "quote":"Synthetic included usage."}
+    });
+    let mut second = first.clone();
+    second["established_at_ms"] = json!(2000);
+    second["basis"] = json!("metered_api");
+    let docs = |row| {
+        std::collections::BTreeMap::from([
+            (
+                "charge-basis".into(),
+                json!({"schema":"charge-basis/v1", "entries":[], "plans":[first, row]}),
+            ),
+            (
+                "plan-prices".into(),
+                json!({"schema":"plan-prices/v1", "cells":[{
+                    "provider_id":"p", "tier":"plus", "name":"Plus", "price":null, "refusal_reason":"Synthetic plan without a price.",
+                    "boundary_at_ms":500, "established_at_ms":500, "established_by":"fixture", "review_by_ms":10000,
+                    "source_ref":"https://example.test/plan"
+                }]}),
+            ),
+        ])
+    };
+    let upstream = Upstream::from([(
+        "p".into(),
+        ProviderFacts {
+            provider: Default::default(),
+            models: Default::default(),
+        },
+    )]);
+    let valid = docs(second.clone());
+    validate_published(&valid, &upstream).unwrap();
+    assert_eq!(validate_received(&valid).unwrap().documents, valid);
+
+    for (field, invalid, reason) in [
+        ("tier", json!("not-a-plan"), "unknown plan tier"),
+        ("provider_id", json!("other-provider"), "unknown plan tier"),
+        ("basis", json!("future_basis"), "unknown basis"),
+        (
+            "established_at_ms",
+            json!(1000),
+            "duplicate provider, tier and date",
+        ),
+        (
+            "source",
+            json!({"ref":"https://example.test/plan"}),
+            "missing field `quote`",
+        ),
+        (
+            "source",
+            json!({"ref":"https://example.test/plan", "quote":" "}),
+            "source quote",
+        ),
+    ] {
+        let mut row = second.clone();
+        row[field] = invalid;
+        let invalid = docs(row);
+        let error = validate_published(&invalid, &upstream).expect_err(reason);
+        assert!(error.starts_with("charge-basis: plan 1"), "{error}");
+        assert!(error.contains(reason), "{field}: {error}");
+        let received = validate_received(&invalid).unwrap();
+        assert_eq!(received.documents["charge-basis"]["plans"], json!([first]));
+        assert_eq!(received.skips.report(1).unwrap().count, 1);
+    }
+}
+
+#[test]
 fn quota_pools_validate_against_the_draft_catalog_but_not_when_decoding_history() {
     let pool = json!({
         "provider_id":"p", "pool_id":"Weekly", "models":["p/active", "p/alias"],

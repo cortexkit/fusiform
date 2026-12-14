@@ -120,15 +120,24 @@ fn release_builder_accepts_attachment_request_formats_and_counted_kinds() {
 }
 
 #[test]
-fn release_builder_accepts_a_charge_basis_document() {
+fn release_builder_validates_and_preserves_charge_basis_plans() {
     let mut curation: Value =
         serde_json::from_slice(include_bytes!("../fixtures/curation.json")).unwrap();
     let document = json!({"schema":"charge-basis/v1", "entries":[{
         "provider_id":"openai", "auth_method":"apikey", "basis":"metered_api",
         "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
         "source":{"ref":"https://example.test/pricing", "quote":"Synthetic API billing."},
+    }], "plans":[{
+        "provider_id":"openai", "tier":"plus", "basis":"subscription_included",
+        "established_at_ms":1,
+        "source":{"ref":"https://example.test/plan", "quote":"Synthetic included usage."},
     }]});
     curation["vendor_facts"]["charge-basis"] = document.clone();
+    curation["vendor_facts"]["plan-prices"] = json!({"schema":"plan-prices/v1", "cells":[{
+        "provider_id":"openai", "tier":"plus", "name":"Plus", "price":null, "refusal_reason":"Synthetic plan without a price.",
+        "boundary_at_ms":1, "established_at_ms":1, "established_by":"fixture", "review_by_ms":10000,
+        "source_ref":"https://example.test/plan"
+    }]});
     let empty = FactIndex::from_snapshot_upstream(&Default::default())
         .unwrap()
         .to_bytes();
@@ -140,6 +149,11 @@ fn release_builder_accepts_a_charge_basis_document() {
         unsigned["change"]["curation_set"]["vendor_facts"]["charge-basis"],
         document
     );
+    curation["vendor_facts"]["charge-basis"]["plans"][0]["tier"] = json!("not-a-plan");
+    let error = fusiform_release::build_release(&summary, &canonical_json(&curation), &[], 1, 1, 0)
+        .unwrap_err();
+    assert_eq!(error.class, "invalid_curation");
+    assert!(error.detail.contains("unknown plan tier"), "{error:?}");
 }
 
 #[test]

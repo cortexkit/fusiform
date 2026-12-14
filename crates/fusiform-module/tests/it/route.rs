@@ -2719,6 +2719,70 @@ fn charge_basis_current_and_provider_filtered_replies_carry_the_same_full_list()
 }
 
 #[test]
+fn charge_basis_on_plan_rows_uses_the_value_in_force_at_the_read_instant() {
+    use serde_json::{json, Value};
+
+    let f = fixture();
+    let first = 1_797_206_401_000_i64;
+    let second = first + 1_000;
+    let row = |at, basis| {
+        json!({
+            "provider_id":"openai", "tier":"plus", "basis":basis, "established_at_ms":at,
+            "source":{"ref":"https://example.test/plan", "quote":"Synthetic plan billing."}
+        })
+    };
+    // The later claim is listed first and both claims predate publication.
+    fusiform_module::curation::append_snapshot_documents(
+        &f.store,
+        &std::collections::BTreeMap::from([(
+            "charge-basis".into(),
+            json!({"schema":"charge-basis/v1", "entries":[], "plans":[
+                row(second, "subscription_included"), row(first, "metered_api")
+            ]}),
+        )]),
+        second + 1_000,
+    )
+    .unwrap();
+
+    let read = |arguments| {
+        let call = json!({"name":"plan.prices", "arguments":arguments});
+        let response = serve_tool_call(&f.store, &serde_json::to_vec(&call).unwrap()).unwrap();
+        serde_json::to_value(response).unwrap()
+    };
+    let basis = |reply: &Value, provider: &str, tier: &str| {
+        reply["prices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["provider_id"] == provider && row["tier"] == tier)
+            .unwrap_or_else(|| panic!("missing plan {provider}/{tier}"))
+            .get("charge_basis")
+            .cloned()
+    };
+    let at = |instant| basis(&read(json!({"at_ms":instant})), "openai", "plus");
+    assert_eq!(at(first - 1), None);
+    assert_eq!(at(first), Some(json!("metered_api")));
+    assert_eq!(at(second - 1), Some(json!("metered_api")));
+    assert_eq!(at(second), Some(json!("subscription_included")));
+    let current = read(json!({}));
+    assert_eq!(
+        basis(&current, "openai", "plus"),
+        Some(json!("subscription_included"))
+    );
+    assert_eq!(basis(&current, "openai", "pro_200"), None);
+    let filtered = read(json!({"provider_id":"openai", "at_ms":first}));
+    assert_eq!(
+        basis(&filtered, "openai", "plus"),
+        Some(json!("metered_api"))
+    );
+    assert!(filtered["prices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["provider_id"] == "openai"));
+}
+
+#[test]
 fn plan_prices_joins_current_concurrency_and_omits_unknown_and_retired_caps() {
     let f = fixture_with_curation(false);
     let cap = serde_json::json!({

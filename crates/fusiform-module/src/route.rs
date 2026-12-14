@@ -3008,6 +3008,8 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
     let mut service_tier_models = Vec::new();
+    let charge_basis = crate::charge_basis::load(store).map_err(|e| store_error(&e))?;
+    let plan_bases = crate::charge_basis::plans_at(&charge_basis.plans, now);
     Ok(PlanPricesResponse {
         prices: rows
             .into_iter()
@@ -3030,6 +3032,9 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
                     quota_value: parse_plan_meta(quota)?,
                     service_tiers,
                     concurrency: parse_plan_meta(caps)?,
+                    charge_basis: plan_bases
+                        .get(&(r.provider_id.as_str(), r.tier.as_str()))
+                        .map(|row| row.basis.clone()),
                     provider_name: provider_names.get(&r.provider_id).cloned().flatten(),
                     name: r.name,
                     provider_id: r.provider_id,
@@ -3063,7 +3068,7 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         quota_pools: crate::quota_pools::at(store, now, request.provider_id.as_deref())
             .map_err(|e| store_error(&e))?,
         service_tier_models,
-        charge_basis: crate::charge_basis::at(store, now).map_err(|e| store_error(&e))?,
+        charge_basis: crate::charge_basis::timeline_at(charge_basis.entries, now),
     })
 }
 

@@ -21455,6 +21455,7 @@
       "prices": [
         {
           "boundary_at_ms": 1789689600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Ultra",
@@ -21477,6 +21478,7 @@
         },
         {
           "boundary_at_ms": 1789689600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Max",
@@ -21499,6 +21501,7 @@
         },
         {
           "boundary_at_ms": 1789689600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Pro",
@@ -21521,6 +21524,7 @@
         },
         {
           "boundary_at_ms": 1792886400000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1792886400000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
@@ -21580,6 +21584,7 @@
         },
         {
           "boundary_at_ms": 1791849600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Power Usage",
@@ -21622,6 +21627,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
@@ -21675,6 +21681,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -21716,6 +21723,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -21769,6 +21777,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -21833,6 +21842,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1792627200000,
           "established_by": "fusiform",
           "name": "Go",
@@ -21855,6 +21865,7 @@
         },
         {
           "boundary_at_ms": 1795478400000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1795478400000,
           "established_by": "fusiform",
           "name": "Premium",
@@ -22499,6 +22510,7 @@
       "prices": [
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
@@ -22552,6 +22564,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -22593,6 +22606,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -22646,6 +22660,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -23241,6 +23256,7 @@
       "prices": [
         {
           "boundary_at_ms": 1789689600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Ultra",
@@ -23263,6 +23279,7 @@
         },
         {
           "boundary_at_ms": 1789689600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Max",
@@ -23285,6 +23302,7 @@
         },
         {
           "boundary_at_ms": 1789689600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Pro",
@@ -23307,6 +23325,7 @@
         },
         {
           "boundary_at_ms": 1792886400000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1792886400000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
@@ -23366,6 +23385,7 @@
         },
         {
           "boundary_at_ms": 1791849600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Power Usage",
@@ -23408,6 +23428,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
@@ -23461,6 +23482,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -23502,6 +23524,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -23555,6 +23578,7 @@
         },
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "price": {
@@ -23619,6 +23643,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1792627200000,
           "established_by": "fusiform",
           "name": "Go",
@@ -23641,6 +23666,7 @@
         },
         {
           "boundary_at_ms": 1795478400000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1795478400000,
           "established_by": "fusiform",
           "name": "Premium",
@@ -24136,6 +24162,7 @@
       "prices": [
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "metered_api",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",
@@ -24711,6 +24738,7 @@
       "prices": [
         {
           "boundary_at_ms": 1791504000000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1796515200000,
           "established_by": "fusiform",
           "name": "Plus",

@@ -1521,6 +1521,20 @@ a past instant. A store release that changes the document also advances
 `catalog.status.rates_version`, which consumers can use to invalidate a cached
 timeline.
 
+Each row in `prices` may also carry `charge_basis`, an open string with the
+same values as `basis` in the top-level array. This is the latest plan claim
+for the exact `(provider_id, tier)` established at or before `resolved_at_ms`.
+It is the value in force, not the plan's timeline. It is absent when no claim
+has been established by that instant. This applies to both current and dated
+reads, including provider-filtered replies.
+
+To classify a call in the Spending Tracker, first use the local account row
+for the computer making the call. If it does not supply a basis, use the
+login's exact plan row at the call time, then the provider and sign-in method
+entry in force at that same time. If none supplies a known basis, leave it
+unknown. Don't infer a basis from the plan's price or use a plan name in place
+of its tier key.
+
 ## 10. Versioning
 
 1. The wire types are the `fusiform-protocol` crate, whose version moves with

@@ -350,12 +350,20 @@ fn validate_received_with(
         if kind == CuratedModels {
             continue;
         }
+        let known_plan = (kind == ChargeBasis)
+            .then(|| curate::plan_prices::known_keys(documents.get("plan-prices")));
         let doc = project(name, kind, raw, &mut out, |text| match kind {
             AttachmentLimits => curate::attachment_limits::load_stored(text).1,
             BillingPlanes => curate::billing_planes::load_reporting_rejects(text).1,
             CacheLifetimes => curate::cache_lifetimes::load_reporting_rejects(text).1,
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(text).1,
-            ChargeBasis => curate::charge_basis::load_stored_reporting_rejects(text).1,
+            ChargeBasis => {
+                curate::charge_basis::load_stored_reporting_rejects(
+                    text,
+                    known_plan.as_ref().unwrap(),
+                )
+                .1
+            }
             CuratedModels => unreachable!("curated models were projected first"),
             // Only the envelope is known to the consumer; no read uses these rows.
             CuratedProviders => Vec::new(),
@@ -441,7 +449,8 @@ fn row_sets(kind: VendorDocument) -> &'static [RowSet] {
             (&["providers", "entries"], false),
         ],
         PlanPrices => &[(&["cells"], false)],
-        ChargeBasis | QuotaPools => &[(&["entries"], false)],
+        ChargeBasis => &[(&["entries"], false), (&["plans"], true)],
+        QuotaPools => &[(&["entries"], false)],
         SpeedTwins => &[(&["speed_twins"], false)],
         TemperatureRanges => &[(&["ranges"], false)],
         WireCorrections => &[(&["corrections"], false)],

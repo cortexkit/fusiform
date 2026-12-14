@@ -28,7 +28,7 @@ Response:
 | `unit_policy` | a statement of what the prices are quoted on (§4) |
 | `quota_pools` | optional list of established quota pool memberships (§5.3) |
 | `service_tier_models` | optional list of model-specific speed-mode rates and entitlements (§5.4) |
-| `charge_basis` | all dated billing-basis entries through `resolved_at_ms`, even when prices are filtered by provider; empty if none are established (see [wire contract §9](wire-contract.md#9-planprices)) |
+| `charge_basis` | all dated billing-basis entries for provider/sign-in pairs through `resolved_at_ms`, even when prices are filtered by provider; empty if none are established (see [wire contract §9](wire-contract.md#9-planprices)) |
 
 Each row in `prices`:
 
@@ -42,6 +42,7 @@ Each row in `prices`:
 | `quota_value` | when curated, priced rows only | §5 |
 | `service_tiers` | when curated, priced rows only | §5.1 |
 | `concurrency` | when curated, priced rows only | §5.2 |
+| `charge_basis` | when established for this plan at `resolved_at_ms` | `subscription_included` or `metered_api`; absent means unknown |
 | `boundary_at_ms` | always | when the price took effect, as best the source allows |
 | `established_by`, `established_at_ms` | always | who read the source and when |
 | `review_by_ms` | always | when someone must read the source again |

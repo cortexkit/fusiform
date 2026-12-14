@@ -103,6 +103,24 @@ pub fn load_stored_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>)
     load(doc, false)
 }
 
+/// Recognize exact plan keys from accepted rows of the companion document.
+pub fn known_keys(doc: Option<&serde_json::Value>) -> impl Fn(&str, &str) -> bool {
+    let mut providers = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+    if let Some(doc) = doc {
+        for plan in load_stored_reporting_rejects(&doc.to_string()).0 {
+            providers
+                .entry(plan.provider_id)
+                .or_default()
+                .insert(plan.tier);
+        }
+    }
+    move |provider, tier| {
+        providers
+            .get(provider)
+            .is_some_and(|tiers| tiers.contains(tier))
+    }
+}
+
 // OpenAI has not published a crosswalk from these keys to its current plan names.
 const PRICED_KEYS_WITHOUT_A_SOURCED_NAME: &[(&str, &str)] = &[
     ("openai", "pro_100"),

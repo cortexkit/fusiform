@@ -181,6 +181,9 @@ pub struct PlanPriceWire {
     /// never unlimited and never zero. This is current curation, not history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concurrency: Option<ConcurrencyWire>,
+    /// The plan's billing basis in force at the read instant. Absent means unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_basis: Option<ChargeBasis>,
     /// Why there is no price, when there is none.
     ///
     /// A POSITIVE claim rather than a gap. "Tier not observed" and "tier
