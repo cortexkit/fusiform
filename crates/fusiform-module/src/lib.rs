@@ -617,6 +617,9 @@ pub fn manifest() -> ModuleManifest {
         // the desktop Settings page. `display_name` stays "Model Catalog".
         .module_name(Some("Fusiform".to_owned()))
         .expect("valid module name")
+        // Lucide icon for the module's row on the desktop Settings page.
+        .icon("library")
+        .expect("valid module icon")
         .protocol_ver(PROTOCOL_VERSION)
         // Declared because it is TRUE, not because a signature demanded it.
         //

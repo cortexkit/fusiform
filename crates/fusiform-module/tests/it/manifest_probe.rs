@@ -104,6 +104,7 @@ fn manifest_is_printed(link: &std::path::Path) {
     assert_eq!(printed, fusiform_module::manifest_json());
     assert_eq!(printed["display_name"].as_str(), Some("Model Catalog"));
     assert_eq!(printed["module_name"].as_str(), Some("Fusiform"));
+    assert_eq!(printed["icon"].as_str(), Some("library"));
     assert_eq!(printed["runtime_computed"], serde_json::json!([]));
 
     // Decoded through the protocol's own type, which is what the gate does and
