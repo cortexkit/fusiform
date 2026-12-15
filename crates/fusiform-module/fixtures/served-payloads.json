@@ -21563,18 +21563,6 @@
         {
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
-          "provider_id": "opencode-go",
-          "review_by_ms": 1802390400000,
-          "source": {
-            "note": "OpenCode Go can fall back to a separately funded pay-as-you-go balance if enabled.",
-            "quote": "The paid models you use on Go share one allowance",
-            "ref": "https://opencode.ai/v2/docs/console/go/"
-          },
-          "tier": "go"
-        },
-        {
-          "basis": "subscription_included",
-          "established_at_ms": 1797206400000,
           "provider_id": "xai",
           "review_by_ms": 1802390400000,
           "source": {
@@ -21975,7 +21963,6 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "charge_basis": "subscription_included",
           "established_at_ms": 1792627200000,
           "established_by": "fusiform",
           "name": "Go",
@@ -22744,18 +22731,6 @@
             "ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers"
           },
           "tier": "pro_500"
-        },
-        {
-          "basis": "subscription_included",
-          "established_at_ms": 1797206400000,
-          "provider_id": "opencode-go",
-          "review_by_ms": 1802390400000,
-          "source": {
-            "note": "OpenCode Go can fall back to a separately funded pay-as-you-go balance if enabled.",
-            "quote": "The paid models you use on Go share one allowance",
-            "ref": "https://opencode.ai/v2/docs/console/go/"
-          },
-          "tier": "go"
         },
         {
           "basis": "subscription_included",
@@ -23624,18 +23599,6 @@
         {
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
-          "provider_id": "opencode-go",
-          "review_by_ms": 1802390400000,
-          "source": {
-            "note": "OpenCode Go can fall back to a separately funded pay-as-you-go balance if enabled.",
-            "quote": "The paid models you use on Go share one allowance",
-            "ref": "https://opencode.ai/v2/docs/console/go/"
-          },
-          "tier": "go"
-        },
-        {
-          "basis": "subscription_included",
-          "established_at_ms": 1797206400000,
           "provider_id": "xai",
           "review_by_ms": 1802390400000,
           "source": {
@@ -24036,7 +23999,6 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "charge_basis": "subscription_included",
           "established_at_ms": 1792627200000,
           "established_by": "fusiform",
           "name": "Go",
@@ -26035,18 +25997,6 @@
             "ref": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers"
           },
           "tier": "pro_500"
-        },
-        {
-          "basis": "subscription_included",
-          "established_at_ms": 1797206400000,
-          "provider_id": "opencode-go",
-          "review_by_ms": 1802390400000,
-          "source": {
-            "note": "OpenCode Go can fall back to a separately funded pay-as-you-go balance if enabled.",
-            "quote": "The paid models you use on Go share one allowance",
-            "ref": "https://opencode.ai/v2/docs/console/go/"
-          },
-          "tier": "go"
         },
         {
           "basis": "subscription_included",

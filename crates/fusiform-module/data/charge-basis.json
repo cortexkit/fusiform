@@ -300,18 +300,6 @@
       }
     },
     {
-      "provider_id": "opencode-go",
-      "tier": "go",
-      "basis": "subscription_included",
-      "established_at_ms": 1797206400000,
-      "review_by_ms": 1802390400000,
-      "source": {
-        "ref": "https://opencode.ai/v2/docs/console/go/",
-        "quote": "The paid models you use on Go share one allowance",
-        "note": "OpenCode Go can fall back to a separately funded pay-as-you-go balance if enabled."
-      }
-    },
-    {
       "provider_id": "xai",
       "tier": "premium",
       "basis": "subscription_included",
