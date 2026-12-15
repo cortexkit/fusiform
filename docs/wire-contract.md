@@ -20,10 +20,11 @@ A call is a JSON object `{"name": "<tool>", "arguments": {...}}`
 1. `arguments` absent or `null` means no arguments. An empty request body is a
    `catalog.get` with no arguments, which returns the current catalog
    (`route::an_empty_request_returns_the_current_catalog`).
-2. An unknown tool name is refused with `bad_request` naming the served tools
+2. On a direct route that has not declared `tool-provider/v1`, an unknown tool
+   name is refused with `bad_request` naming the served tools
    (`route::an_unknown_tool_is_refused`).
-3. A call that names a tool preset is refused with `bad_request`; fusiform
-   serves one surface and no presets
+3. On those same direct routes, a call that names any tool preset is refused
+   with `bad_request`
    (`scope_and_preset::a_named_preset_is_refused_and_an_absent_one_is_served`).
 4. The requests for `catalog.get`, `catalog.history`, `catalog.status` and
    `catalog.correct`, `quality.grade`, `quality.withdraw`, `quality.grades`,
@@ -40,19 +41,29 @@ A call is a JSON object `{"name": "<tool>", "arguments": {...}}`
 
 The tools are listed in [`module-surface.md`](module-surface.md).
 
-### Management calls
+### Tool discovery and flow calls
 
-On a management route, send `{"method":"catalog.get","params":{...}}`.
-`params` takes the same fields as the `catalog.get` tool's `arguments`; omit it
-for a read with no filters. The reply is `{"result": <catalog response>}`. The
-catalog inside `result` has the same shape as the tool reply, and the reply
-size limit includes the management envelope. Errors are returned as error
-frames, just as on tool routes.
+`role.describe` and `tool.catalog` are `tool-provider/v1` operations on the
+tool route, using the same `name` and `arguments` envelope. Discover on a
+route without a flow ID. With no preset, a `tool.catalog` request with
+`arguments: {"params": {}}` lists only `catalog.get`, using the manifest's
+input schema, modes `["classic", "flow"]` and tag `fusiform:catalog.read/v1`.
+It lists three presets: `head`, `worker` and `reader`. Each named preset
+returns an empty tool list. The request accepts no `params` keys; an unknown
+preset is `invalid_request` with `detail.field: "preset"`.
 
-On a route the supervisor stamps with a flow ID, only `catalog.get` is served.
-Fusiform refuses all other operations with `refused`, even when `dry_run` is
-true. The supervisor advertises the manifest's `flow_operations` list but does
-not inspect request bodies to enforce it.
+On routes declaring `tool-provider/v1`, unknown tools are `unknown_tool`,
+calls under a known preset are `tool_disabled`, and unknown presets or
+malformed call metadata are `invalid_request` with the field in `detail`.
+Unscoped direct callers continue to use all existing tools without declaring
+the role.
+
+To read from a flow-stamped route, call `catalog.get` with the same tool
+envelope and arguments as a direct caller. The reply is the bare catalog
+response with no management envelope. Before checking call metadata or
+executing any tool, Fusiform refuses every other operation with `refused`,
+regardless of `dry_run`. The flow ID comes from the supervisor's route bind,
+not the request body.
 
 ## 2. Refusals
 

@@ -147,12 +147,8 @@ struct ToolCall {
     name: String,
     #[serde(default)]
     arguments: serde_json::Value,
-    /// The session's tool preset, forwarded by a carrier outside the
-    /// arguments. fusiform serves one surface and no presets, so an absent
-    /// preset gets that surface and any named preset is refused (see
-    /// `serve_tool_call`). Read explicitly rather than left to serde's
-    /// unknown-field tolerance, which would accept the call and silently
-    /// ignore the preset: the caller would believe a restriction applied.
+    /// The legacy dispatcher takes no preset. Read this field explicitly so
+    /// serde cannot silently drop a restriction the caller expects to apply.
     #[serde(default)]
     preset: Option<String>,
 }
@@ -200,7 +196,7 @@ pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
     }
 }
 
-pub(crate) fn catalog_get_work(arguments: &serde_json::Value) -> CatalogWork {
+fn catalog_get_work(arguments: &serde_json::Value) -> CatalogWork {
     let has_string = |key| arguments.get(key).is_some_and(serde_json::Value::is_string);
     if has_string("model_id") {
         CatalogWork::OffReader
@@ -211,7 +207,7 @@ pub(crate) fn catalog_get_work(arguments: &serde_json::Value) -> CatalogWork {
     }
 }
 
-pub(crate) fn encode_arguments(arguments: &serde_json::Value) -> Result<Vec<u8>, RouteError> {
+fn encode_arguments(arguments: &serde_json::Value) -> Result<Vec<u8>, RouteError> {
     // `null` and an absent arguments key both mean no arguments.
     if arguments.is_null() {
         Ok(Vec::new())
@@ -240,9 +236,8 @@ pub fn serve_tool_call(store: &CatalogStore, body: &[u8]) -> Result<ToolResponse
         ))
     })?;
 
-    // A provider refuses a preset it does not serve, by name, instead of
-    // falling back to a default. fusiform serves none, so every named preset
-    // is refused; a call without one gets the only surface there is.
+    // The tool-provider role handles preset-specific refusals before dispatch.
+    // Keep the original refusal for direct callers of the legacy surface.
     if let Some(preset) = &call.preset {
         return Err(RouteError::bad_request(format!(
             "fusiform serves no tool presets, so preset {preset:?} is refused; \
@@ -756,20 +751,7 @@ pub fn serve_catalog_get(
     store: &CatalogStore,
     body: &[u8],
 ) -> Result<CatalogGetResponse, RouteError> {
-    serve_catalog_get_with_envelope(store, body, 0)
-}
-
-pub(crate) fn serve_catalog_get_with_envelope(
-    store: &CatalogStore,
-    body: &[u8],
-    envelope_bytes: usize,
-) -> Result<CatalogGetResponse, RouteError> {
-    serve_catalog_get_with_limits(
-        store,
-        body,
-        CATALOG_PAGE_BYTES,
-        REPLY_FRAME_LIMIT_BYTES - envelope_bytes,
-    )
+    serve_catalog_get_with_limits(store, body, CATALOG_PAGE_BYTES, REPLY_FRAME_LIMIT_BYTES)
 }
 
 // The supervisor refuses any module reply frame larger than 4 MiB. A 3 MiB

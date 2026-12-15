@@ -44,8 +44,7 @@ use std::sync::Arc;
 use fusiform_store::CatalogStore;
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::manifest::{
-    Concurrency, ExecutionMode, ManagementOperation, ManagementOperationKind, ModuleManifest,
-    ProviderRole, Tool, TrustTier,
+    Concurrency, ExecutionMode, ModuleManifest, ProviderRole, Tool, TrustTier,
 };
 use subc_protocol::PROTOCOL_VERSION;
 
@@ -131,30 +130,6 @@ pub async fn serve_request(
     run_request_work(scope, work).await
 }
 
-/// Serve `catalog.get` through the management surface using the same read as the tool.
-pub async fn serve_management_get(
-    store: Arc<CatalogStore>,
-    signals: Arc<signals::Signals>,
-    params: serde_json::Value,
-) -> HandlerOutcome {
-    if signals.store_applied_release().is_none() {
-        return first_catalog_pending();
-    }
-    let scope = route::catalog_get_work(&params);
-    let work = move || {
-        #[derive(serde::Serialize)]
-        struct ManagementReply {
-            result: fusiform_protocol::CatalogGetResponse,
-        }
-        // Leave space for the result envelope without reducing the tool's budget.
-        const ENVELOPE_BYTES: usize = b"{\"result\":}".len();
-        let response = route::encode_arguments(&params)
-            .and_then(|body| route::serve_catalog_get_with_envelope(&store, &body, ENVELOPE_BYTES));
-        response_outcome(response.map(|result| ManagementReply { result }))
-    };
-    run_request_work(scope, work).await
-}
-
 fn response_outcome(response: Result<impl serde::Serialize, route::RouteError>) -> HandlerOutcome {
     match response {
         Ok(response) => match serde_json::to_vec(&response) {
@@ -231,6 +206,36 @@ pub fn manifest_json() -> serde_json::Value {
             serde_json::Value::Array(Vec::new()),
         );
     value
+}
+
+/// The `catalog.get` descriptor is shared by the manifest and `tool.catalog`.
+pub fn catalog_get_tool() -> Tool {
+    Tool {
+        name: route::TOOL_GET.to_string(),
+        description: Some(
+            "Read the model catalog: what models exist, what they can do, what \
+             they cost. Optionally at a past instant."
+                .to_string(),
+        ),
+        execution_mode: ExecutionMode::Pure,
+        schema: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "source": {"type": "string"},
+                "at_ms": {"type": "integer"},
+                "fact_prefixes": {"type": "array", "items": {"type": "string"}},
+                "include_retired": {"type": "boolean"},
+                "provider_id": {"type": "string"},
+                "model_id": {"type": "string"},
+                // The route validates its closed list of billing planes so an
+                // unknown method is refused by name rather than by this schema.
+                "auth_method": {"type": "string", "description": "Select a billing plane: apikey, chatgpt, oauth, antigravity, or gateway (Anthropic only). Requires provider_id; current-only."},
+                "paged": {"type": "boolean", "default": false},
+                "page_token": {"type": "string"}
+            },
+            "additionalProperties": false
+        }),
+    }
 }
 
 /// The module's manifest: identity, served operations, and capabilities.
@@ -335,34 +340,9 @@ pub fn manifest() -> ModuleManifest {
             .expect("CK_BUILD_REV must be a full 40-character commit or unset"),
     );
 
-    const GET_DESCRIPTION: &str =
-        "Read the model catalog: what models exist, what they can do, what \
-        they cost. Optionally at a past instant.";
     let provides = vec![ProviderRole::ToolProvider {
         tools: vec![
-            Tool {
-                name: route::TOOL_GET.to_string(),
-                description: Some(GET_DESCRIPTION.to_string()),
-                execution_mode: ExecutionMode::Pure,
-                schema: serde_json::json!({
-                    "type": "object",
-                    "properties": {
-                        "source": {"type": "string"},
-                        "at_ms": {"type": "integer"},
-                        "fact_prefixes": {"type": "array", "items": {"type": "string"}},
-                        "include_retired": {"type": "boolean"},
-                        "provider_id": {"type": "string"},
-                        "model_id": {"type": "string"},
-                        // Selects a provider's billing plane. Validated by the
-                        // route against its closed list, so an unknown method is
-                        // refused by name rather than by this schema.
-                        "auth_method": {"type": "string", "description": "Select a billing plane: apikey, chatgpt, oauth, antigravity, or gateway (Anthropic only). Requires provider_id; current-only."},
-                        "paged": {"type": "boolean", "default": false},
-                        "page_token": {"type": "string"}
-                    },
-                    "additionalProperties": false
-                }),
-            },
+            catalog_get_tool(),
             Tool {
                 name: route::TOOL_HISTORY.to_string(),
                 description: Some(
@@ -648,16 +628,6 @@ pub fn manifest() -> ModuleManifest {
         // none, so this stays false until it does.
         emits_push: false,
         sub_supervises: true,
-    }, ProviderRole::ManagementSurface {
-        operations: vec![ManagementOperation {
-            name: route::TOOL_GET.to_string(),
-            kind: ManagementOperationKind::Query,
-            description: Some(GET_DESCRIPTION.to_string()),
-        }],
-        config_schema: serde_json::json!({}),
-        observability: Vec::new(),
-        identity_scope: Vec::new(),
-        concurrency: Concurrency::ModuleManaged,
     }];
 
     // `consumes` is the builder's default. Fusiform requests no consumer roles,
@@ -706,11 +676,11 @@ pub fn manifest() -> ModuleManifest {
             provides: vec![
                 subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY.to_string(),
                 subc_protocol::scope::FLOW_SCOPES_CAPABILITY.to_string(),
+                cortexkit_role_tool_provider::PROVIDES.to_string(),
             ],
             requires: Vec::new(),
             must_never_reach: Vec::new(),
         }))
-        .flow_operations(Some(vec![route::TOOL_GET.to_string()]))
         .self_signals(self_signals)
         .provenance(provenance)
         .provides(provides)

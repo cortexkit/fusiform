@@ -29,6 +29,7 @@ use std::{
 mod flow_tests;
 #[cfg(test)]
 mod managed_settings_tests;
+mod tool_provider;
 
 use subc_client_rs::{
     async_trait, BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest,
@@ -48,7 +49,7 @@ use fusiform_module::health;
 use fusiform_module::settings::{managed, Settings};
 use fusiform_module::signals::Signals;
 use fusiform_module::store_poll::StorePoller;
-use fusiform_module::{route, serve_management_get, serve_request};
+use fusiform_module::{route, serve_request};
 
 const USAGE: &str = "\
 Usage: ck-fusiform --subc <connection-file>
@@ -129,20 +130,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 #[derive(Clone, Copy)]
 struct BoundRoute {
     flow_scoped: bool,
-    management: bool,
-}
-
-enum Request {
-    Tool(Vec<u8>),
-    ManagementGet(serde_json::Value),
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ManagementCall {
-    method: String,
-    #[serde(default)]
-    params: serde_json::Value,
+    declares_tool_provider: bool,
 }
 
 fn flow_refusal() -> HandlerOutcome {
@@ -190,10 +178,6 @@ impl Fusiform {
     }
 
     async fn handle_tool(&self, body: Vec<u8>) -> HandlerOutcome {
-        self.serve(Request::Tool(body)).await
-    }
-
-    async fn serve(&self, request: Request) -> HandlerOutcome {
         // Clone the handle rather than holding the mutex across the off-thread
         // read and render. The lock guards the Option, not the store: holding it
         // while awaiting a multi-megabyte render would serialize every concurrent
@@ -215,24 +199,41 @@ impl Fusiform {
             };
         };
 
-        let signals = Arc::clone(&self.signals);
-        match request {
-            Request::Tool(body) => serve_request(store, signals, body).await,
-            Request::ManagementGet(params) => serve_management_get(store, signals, params).await,
+        serve_request(store, Arc::clone(&self.signals), body).await
+    }
+
+    async fn handle_on_route(&self, handle: RouteHandle, body: Vec<u8>) -> HandlerOutcome {
+        let bound = self
+            .routes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&handle)
+            .copied();
+        let Some(bound) = bound else {
+            // A request may have been queued just before its route was torn
+            // down. Without the binding, there is no way to tell whether the
+            // daemon stamped the route with a flow ID, so refuse the request.
+            return HandlerOutcome::Error {
+                code: fusiform_protocol::CODE_REFUSED.into(),
+                message: "catalog request has no active route binding".into(),
+            };
+        };
+        if bound.flow_scoped && !route::is_catalog_get_call(&body) {
+            return flow_refusal();
         }
+        if let Some(reply) = tool_provider::dispatch(&body, bound.declares_tool_provider) {
+            return reply;
+        }
+        self.handle_tool(body).await
     }
 }
 
 #[async_trait]
 impl ModuleHandler for Fusiform {
     async fn on_bind(&self, request: &RouteBindRequest) -> BindDecision {
-        let management = match request.target {
-            RouteTarget::ToolProvider { .. } => false,
-            RouteTarget::ManagementSurface { .. } => true,
-            RouteTarget::InternalService { .. } => {
-                return BindDecision::reject("refused", "fusiform serves no internal routes");
-            }
-        };
+        if !matches!(request.target, RouteTarget::ToolProvider { .. }) {
+            return BindDecision::reject("refused", "fusiform serves only tool routes");
+        }
         // The SDK exposes the daemon's scope stamp at bind time only. The full
         // handle keeps it tied to one binding, even when a channel is recycled.
         let flow_scoped = request
@@ -246,7 +247,9 @@ impl ModuleHandler for Fusiform {
                 request.handle,
                 BoundRoute {
                     flow_scoped,
-                    management,
+                    declares_tool_provider: cortexkit_role_tool_provider::route_declares_v1(
+                        request.role_versions.as_ref(),
+                    ),
                 },
             );
         BindDecision::accept()
@@ -260,48 +263,7 @@ impl ModuleHandler for Fusiform {
     }
 
     async fn handle(&self, ctx: RequestCtx, body: Vec<u8>) -> HandlerOutcome {
-        let bound = self
-            .routes
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&ctx.route_handle())
-            .copied();
-        let Some(bound) = bound else {
-            // A request may have been queued just before its route was torn
-            // down. Without the stamp it must not take the ordinary tool path.
-            return HandlerOutcome::Error {
-                code: fusiform_protocol::CODE_REFUSED.into(),
-                message: "catalog request has no active route binding".into(),
-            };
-        };
-
-        if bound.management {
-            let call: ManagementCall = match serde_json::from_slice(&body) {
-                Ok(call) => call,
-                Err(error) => return HandlerOutcome::Error {
-                    code: fusiform_protocol::CODE_BAD_REQUEST.into(),
-                    message: format!("a management call must be {{\"method\": \"<operation>\", \"params\": {{...}}}}: {error}"),
-                },
-            };
-            if call.method != route::TOOL_GET {
-                return if bound.flow_scoped {
-                    flow_refusal()
-                } else {
-                    HandlerOutcome::Error {
-                        code: fusiform_protocol::CODE_BAD_REQUEST.into(),
-                        message: format!(
-                            "unknown management operation {:?}; fusiform serves catalog.get",
-                            call.method
-                        ),
-                    }
-                };
-            }
-            self.serve(Request::ManagementGet(call.params)).await
-        } else if bound.flow_scoped && !route::is_catalog_get_call(&body) {
-            flow_refusal()
-        } else {
-            self.handle_tool(body).await
-        }
+        self.handle_on_route(ctx.route_handle(), body).await
     }
 
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {

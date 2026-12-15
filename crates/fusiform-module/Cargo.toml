@@ -26,6 +26,7 @@ subc-jsonc = "0.1.5"
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
 cortexkit-bus-client = "0.5.1"
+cortexkit-role-tool-provider = "=0.15.35"
 arc-swap = "1"
 
 async-trait = { workspace = true }

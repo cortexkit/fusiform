@@ -120,10 +120,11 @@ for the curated one). An MCP gateway that accepts only `[A-Za-z0-9_-]+` tool
 names will not expose them; fusiform's consumers call them through the
 supervisor (subc), which routes each tool call to the module.
 
-`catalog.get` is also a management query, with the same arguments and catalog
-result as the tool. Automations can call it from a flow-scoped route. On routes
-the supervisor stamps with a flow ID, Fusiform refuses every other operation,
-including other reads and write previews. See [the management wire envelope](wire-contract.md#management-calls).
+Automations discovers `catalog.get` through `tool-provider/v1` and calls it on
+the same tool surface as classic callers. On routes the supervisor stamps
+with a flow ID, Fusiform refuses every other operation, including other reads,
+write previews and discovery itself. The `head`, `worker` and `reader` presets
+advertise no tools. See [tool discovery and flow calls](wire-contract.md#tool-discovery-and-flow-calls).
 
 ## 2. Manifest
 
@@ -134,15 +135,14 @@ including other reads and write previews. See [the management wire envelope](wir
 | --- | --- | --- |
 | module id | `fusiform` | |
 | trust tier | first-party | |
-| provides | one tool provider with the tools above, and one management surface with the `catalog.get` query | |
+| provides | one tool provider with the tools above | `catalog.get` has no duplicate management operation |
 | `identity_scope` | empty | the answer does not depend on the caller's project or session |
 | concurrency | module-managed | |
 | `emits_push` | `false` | fusiform is pull-only |
 | `sub_supervises` | `true` | |
 | self signal | `catalog_poll`: a poller with effect `observe`, anchored to a fixed interval, literal cadence of one minute, domain `published-store` | the poller reads signed releases without changing the store |
 | provenance | the build's git commit when stamped, otherwise "never derived" | see §5 |
-| capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY` and `flow-scopes/v1` | no project field is read from `route.bind`; binds stamped with a flow ID can read the catalog |
-| `flow_operations` | `["catalog.get"]` | subc advertises the list; Fusiform enforces it |
+| capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY`, `flow-scopes/v1` and `tool-provider/v1` | no project field is read from `route.bind`; flow-stamped binds can read the catalog, and the tool provider serves discovery |
 | storage bindings | none declared | the module makes no storage claim; the supervisor assigns the store and sends its descriptor in the handshake |
 
 `route::the_manifest_declares_what_is_true_and_omits_what_is_not` pins the
