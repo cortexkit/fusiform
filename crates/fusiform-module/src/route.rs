@@ -161,6 +161,12 @@ pub(crate) fn is_status_call(body: &[u8]) -> bool {
     serde_json::from_slice::<ToolCall>(body).is_ok_and(|call| call.name == TOOL_STATUS)
 }
 
+/// Whether the tool envelope selects the read allowed on a flow-scoped route.
+pub fn is_catalog_get_call(body: &[u8]) -> bool {
+    body.is_empty()
+        || serde_json::from_slice::<ToolCall>(body).is_ok_and(|call| call.name == TOOL_GET)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CatalogWork {
     OffReader,
@@ -177,13 +183,7 @@ pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
     };
     let argument = |key| call.arguments.get(key).and_then(serde_json::Value::as_str);
     match call.name.as_str() {
-        TOOL_GET if argument("model_id").is_none() => {
-            if argument("provider_id").is_some() {
-                CatalogWork::Limited
-            } else {
-                CatalogWork::WholeCatalogRead
-            }
-        }
+        TOOL_GET => catalog_get_work(&call.arguments),
         // A grade or mark on a catalog model scans the catalog to count or
         // validate the rows it affects, even on a dry run, so it takes the
         // catalog permit. A `local:` engine key matches no catalog row.
@@ -197,6 +197,28 @@ pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
             CatalogWork::Limited
         }
         _ => CatalogWork::OffReader,
+    }
+}
+
+pub(crate) fn catalog_get_work(arguments: &serde_json::Value) -> CatalogWork {
+    let has_string = |key| arguments.get(key).is_some_and(serde_json::Value::is_string);
+    if has_string("model_id") {
+        CatalogWork::OffReader
+    } else if has_string("provider_id") {
+        CatalogWork::Limited
+    } else {
+        CatalogWork::WholeCatalogRead
+    }
+}
+
+pub(crate) fn encode_arguments(arguments: &serde_json::Value) -> Result<Vec<u8>, RouteError> {
+    // `null` and an absent arguments key both mean no arguments.
+    if arguments.is_null() {
+        Ok(Vec::new())
+    } else {
+        serde_json::to_vec(arguments).map_err(|e| {
+            RouteError::bad_request(format!("tool arguments did not re-serialize: {e}"))
+        })
     }
 }
 
@@ -228,14 +250,7 @@ pub fn serve_tool_call(store: &CatalogStore, body: &[u8]) -> Result<ToolResponse
         )));
     }
 
-    // `null` arguments and an absent `arguments` key both mean "no arguments".
-    let args = if call.arguments.is_null() {
-        Vec::new()
-    } else {
-        serde_json::to_vec(&call.arguments).map_err(|e| {
-            RouteError::bad_request(format!("tool arguments did not re-serialize: {e}"))
-        })?
-    };
+    let args = encode_arguments(&call.arguments)?;
 
     match call.name.as_str() {
         TOOL_GET => serve_catalog_get(store, &args).map(ToolResponse::Catalog),
@@ -741,7 +756,20 @@ pub fn serve_catalog_get(
     store: &CatalogStore,
     body: &[u8],
 ) -> Result<CatalogGetResponse, RouteError> {
-    serve_catalog_get_with_limits(store, body, CATALOG_PAGE_BYTES, REPLY_FRAME_LIMIT_BYTES)
+    serve_catalog_get_with_envelope(store, body, 0)
+}
+
+pub(crate) fn serve_catalog_get_with_envelope(
+    store: &CatalogStore,
+    body: &[u8],
+    envelope_bytes: usize,
+) -> Result<CatalogGetResponse, RouteError> {
+    serve_catalog_get_with_limits(
+        store,
+        body,
+        CATALOG_PAGE_BYTES,
+        REPLY_FRAME_LIMIT_BYTES - envelope_bytes,
+    )
 }
 
 // The supervisor refuses any module reply frame larger than 4 MiB. A 3 MiB

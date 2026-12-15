@@ -44,7 +44,8 @@ use std::sync::Arc;
 use fusiform_store::CatalogStore;
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::manifest::{
-    Concurrency, ExecutionMode, ModuleManifest, ProviderRole, Tool, TrustTier,
+    Concurrency, ExecutionMode, ManagementOperation, ManagementOperationKind, ModuleManifest,
+    ProviderRole, Tool, TrustTier,
 };
 use subc_protocol::PROTOCOL_VERSION;
 
@@ -72,6 +73,13 @@ where
 pub(crate) const FIRST_CATALOG_PENDING: &str =
     "Model Catalog is downloading its first catalog; try again shortly";
 
+fn first_catalog_pending() -> HandlerOutcome {
+    HandlerOutcome::Error {
+        code: "unavailable".into(),
+        message: FIRST_CATALOG_PENDING.into(),
+    }
+}
+
 /// Serve and serialize a tool call on the blocking pool, not the reader runtime.
 pub async fn serve_request(
     store: Arc<CatalogStore>,
@@ -81,45 +89,74 @@ pub async fn serve_request(
     // Neither an empty catalog nor an unsigned catalog is safe for a reader to
     // cache. Only the status tool is useful without a committed release.
     if signals.store_applied_release().is_none() && !route::is_status_call(&body) {
-        return HandlerOutcome::Error {
-            code: "unavailable".into(),
-            message: FIRST_CATALOG_PENDING.into(),
-        };
+        return first_catalog_pending();
     }
     let scope = route::catalog_work(&body);
-    let work = move || match route::serve_tool_call(&store, &body).and_then(|mut response| {
-        if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
-            status.legacy_store_moved_to = signals.legacy_store_moved_to();
-            if let Some(url) = signals.store_url() {
-                let release = store
-                    .latest_store_release()
-                    .map_err(|error| route::store_error(&error))?;
-                let (release, state_hash, curation_hash, applied_at_ms) =
-                    release.map_or((None, None, None, None), |row| {
-                        (
-                            Some(row.release),
-                            Some(row.state_hash),
-                            Some(row.curation_hash),
-                            Some(row.applied_at_ms),
-                        )
+    let work = move || {
+        let response = route::serve_tool_call(&store, &body).and_then(|mut response| {
+            if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
+                status.legacy_store_moved_to = signals.legacy_store_moved_to();
+                if let Some(url) = signals.store_url() {
+                    let release = store
+                        .latest_store_release()
+                        .map_err(|error| route::store_error(&error))?;
+                    let (release, state_hash, curation_hash, applied_at_ms) =
+                        release.map_or((None, None, None, None), |row| {
+                            (
+                                Some(row.release),
+                                Some(row.state_hash),
+                                Some(row.curation_hash),
+                                Some(row.applied_at_ms),
+                            )
+                        });
+                    status.store = Some(fusiform_protocol::StoreStatusWire {
+                        url: url.into(),
+                        release,
+                        state_hash,
+                        curation_hash,
+                        applied_at_ms,
+                        last_error: signals.store_poll_error().map(|error| (*error).clone()),
                     });
-                status.store = Some(fusiform_protocol::StoreStatusWire {
-                    url: url.into(),
-                    release,
-                    state_hash,
-                    curation_hash,
-                    applied_at_ms,
-                    last_error: signals.store_poll_error().map(|error| (*error).clone()),
-                });
-                status.curation_skipped =
-                    signals.curation_skipped().map(|report| (*report).clone());
+                    status.curation_skipped =
+                        signals.curation_skipped().map(|report| (*report).clone());
+                }
+                status.bus_published_version = signals.bus_published_version();
+                status.bus_publish_failures = signals.bus_publish_failures();
+                status.bus_last_error = signals.bus_last_error();
             }
-            status.bus_published_version = signals.bus_published_version();
-            status.bus_publish_failures = signals.bus_publish_failures();
-            status.bus_last_error = signals.bus_last_error();
+            Ok(response)
+        });
+        response_outcome(response)
+    };
+    run_request_work(scope, work).await
+}
+
+/// Serve `catalog.get` through the management surface using the same read as the tool.
+pub async fn serve_management_get(
+    store: Arc<CatalogStore>,
+    signals: Arc<signals::Signals>,
+    params: serde_json::Value,
+) -> HandlerOutcome {
+    if signals.store_applied_release().is_none() {
+        return first_catalog_pending();
+    }
+    let scope = route::catalog_get_work(&params);
+    let work = move || {
+        #[derive(serde::Serialize)]
+        struct ManagementReply {
+            result: fusiform_protocol::CatalogGetResponse,
         }
-        Ok(response)
-    }) {
+        // Leave space for the result envelope without reducing the tool's budget.
+        const ENVELOPE_BYTES: usize = b"{\"result\":}".len();
+        let response = route::encode_arguments(&params)
+            .and_then(|body| route::serve_catalog_get_with_envelope(&store, &body, ENVELOPE_BYTES));
+        response_outcome(response.map(|result| ManagementReply { result }))
+    };
+    run_request_work(scope, work).await
+}
+
+fn response_outcome(response: Result<impl serde::Serialize, route::RouteError>) -> HandlerOutcome {
+    match response {
         Ok(response) => match serde_json::to_vec(&response) {
             Ok(bytes) => HandlerOutcome::Response(bytes),
             Err(e) => HandlerOutcome::Error {
@@ -131,7 +168,13 @@ pub async fn serve_request(
             code: e.code.to_string(),
             message: e.message,
         },
-    };
+    }
+}
+
+async fn run_request_work<F>(scope: route::CatalogWork, work: F) -> HandlerOutcome
+where
+    F: FnOnce() -> HandlerOutcome + Send + 'static,
+{
     if scope != route::CatalogWork::OffReader {
         run_catalog_work(scope, work).await
     } else {
@@ -190,7 +233,7 @@ pub fn manifest_json() -> serde_json::Value {
     value
 }
 
-/// The module's manifest: identity, the tools it serves, and its bindings.
+/// The module's manifest: identity, served operations, and capabilities.
 ///
 /// Lives in the library rather than the binary so a test can assert the
 /// manifest and the dispatch table against each other. A tool declared here and
@@ -292,15 +335,14 @@ pub fn manifest() -> ModuleManifest {
             .expect("CK_BUILD_REV must be a full 40-character commit or unset"),
     );
 
+    const GET_DESCRIPTION: &str =
+        "Read the model catalog: what models exist, what they can do, what \
+        they cost. Optionally at a past instant.";
     let provides = vec![ProviderRole::ToolProvider {
         tools: vec![
             Tool {
                 name: route::TOOL_GET.to_string(),
-                description: Some(
-                    "Read the model catalog: what models exist, what they can do, what \
-                         they cost. Optionally at a past instant."
-                        .to_string(),
-                ),
+                description: Some(GET_DESCRIPTION.to_string()),
                 execution_mode: ExecutionMode::Pure,
                 schema: serde_json::json!({
                     "type": "object",
@@ -606,6 +648,16 @@ pub fn manifest() -> ModuleManifest {
         // none, so this stays false until it does.
         emits_push: false,
         sub_supervises: true,
+    }, ProviderRole::ManagementSurface {
+        operations: vec![ManagementOperation {
+            name: route::TOOL_GET.to_string(),
+            kind: ManagementOperationKind::Query,
+            description: Some(GET_DESCRIPTION.to_string()),
+        }],
+        config_schema: serde_json::json!({}),
+        observability: Vec::new(),
+        identity_scope: Vec::new(),
+        concurrency: Concurrency::ModuleManaged,
     }];
 
     // `consumes` is the builder's default. Fusiform requests no consumer roles,
@@ -651,10 +703,14 @@ pub fn manifest() -> ModuleManifest {
         // declare this capability. Fusiform reads no project field from
         // route.bind: the catalog is the same for every caller.
         .capabilities(Some(subc_protocol::manifest::CapabilityDeclarations {
-            provides: vec![subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY.to_string()],
+            provides: vec![
+                subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY.to_string(),
+                subc_protocol::scope::FLOW_SCOPES_CAPABILITY.to_string(),
+            ],
             requires: Vec::new(),
             must_never_reach: Vec::new(),
         }))
+        .flow_operations(Some(vec![route::TOOL_GET.to_string()]))
         .self_signals(self_signals)
         .provenance(provenance)
         .provides(provides)

@@ -795,7 +795,7 @@ fn the_request_field_scan_sees_a_planted_field() {
     );
 }
 
-/// The manifest and the dispatch table describe the same tools.
+/// The manifest and dispatch describe the same tools and management query.
 ///
 /// Two lists of tool names in different files, with nothing comparing them: a
 /// tool declared in the manifest and not dispatched is advertised and broken,
@@ -803,13 +803,15 @@ fn the_request_field_scan_sees_a_planted_field() {
 /// failure anywhere else, because each file is internally consistent.
 #[test]
 fn the_manifest_and_the_dispatch_agree_on_which_tools_exist() {
+    use subc_protocol::manifest::{ManagementOperationKind, ProviderRole};
+
     let manifest = fusiform_module::manifest();
 
     let declared: Vec<String> = manifest
         .provides
         .iter()
         .flat_map(|role| match role {
-            subc_protocol::manifest::ProviderRole::ToolProvider { tools, .. } => {
+            ProviderRole::ToolProvider { tools, .. } => {
                 tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>()
             }
             _ => Vec::new(),
@@ -826,6 +828,24 @@ fn the_manifest_and_the_dispatch_agree_on_which_tools_exist() {
         declared, dispatched,
         "the manifest declares {declared:?} but the dispatch handles {dispatched:?}"
     );
+
+    // The management descriptor has no per-operation input schema.
+    // `catalog.get` uses the tool's checked CatalogGetRequest fields on both
+    // surfaces; the binary tests exercise both bind targets against the store.
+    let queries: Vec<_> = manifest
+        .provides
+        .iter()
+        .flat_map(|role| match role {
+            ProviderRole::ManagementSurface { operations, .. } => operations.as_slice(),
+            _ => &[],
+        })
+        .map(|op| (op.name.as_str(), &op.kind))
+        .collect();
+    assert_eq!(queries, [("catalog.get", &ManagementOperationKind::Query)]);
+    let wire = serde_json::to_value(&manifest).unwrap();
+    subc_protocol::manifest::validate_hello_flow_operations(&serde_json::json!({"manifest": wire}))
+        .expect("the daemon must accept the flow operation list at HELLO");
+    assert_eq!(wire["flow_operations"], serde_json::json!(["catalog.get"]));
 
     // And every declared tool actually answers rather than falling through to
     // the unknown-tool arm. A name present in both lists still proves nothing
@@ -2402,11 +2422,14 @@ fn the_manifest_declares_what_is_true_and_omits_what_is_not() {
     assert_eq!(
         wire["capabilities"],
         serde_json::json!({
-            "provides": [subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY],
+            "provides": [
+                subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY,
+                subc_protocol::scope::FLOW_SCOPES_CAPABILITY,
+            ],
             "requires": [],
             "must_never_reach": [],
         }),
-        "the manifest must declare that route.bind project fields are unused"
+        "the manifest must declare project-free binds and flow-scoped routes"
     );
 
     // identity_scope EMPTY, which is a claim and not an omission: the set of

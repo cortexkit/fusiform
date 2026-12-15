@@ -20,29 +20,35 @@
 //! The poll loop starts only once both the source and the store are ready.
 
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
 };
 
 #[cfg(test)]
+mod flow_tests;
+#[cfg(test)]
 mod managed_settings_tests;
 
-use subc_client_rs::{async_trait, HandlerOutcome, ModuleHandler, RequestCtx};
+use subc_client_rs::{
+    async_trait, BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest,
+    RouteHandle,
+};
 use subc_protocol::config::{
     ConfigDeclareRequest, ConfigReviewReply, ConfigReviewRequest, ConfigView,
 };
 use subc_protocol::session::{HealthReport, HealthStatus};
-use subc_protocol::ModuleHelloAckBody;
+use subc_protocol::{ModuleHelloAckBody, RouteTarget};
 use tokio::time::Instant;
 
 use fusiform_store::CatalogStore;
 
 use fusiform_module::enrollment;
 use fusiform_module::health;
-use fusiform_module::serve_request;
 use fusiform_module::settings::{managed, Settings};
 use fusiform_module::signals::Signals;
 use fusiform_module::store_poll::StorePoller;
+use fusiform_module::{route, serve_management_get, serve_request};
 
 const USAGE: &str = "\
 Usage: ck-fusiform --subc <connection-file>
@@ -120,8 +126,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct BoundRoute {
+    flow_scoped: bool,
+    management: bool,
+}
+
+enum Request {
+    Tool(Vec<u8>),
+    ManagementGet(serde_json::Value),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManagementCall {
+    method: String,
+    #[serde(default)]
+    params: serde_json::Value,
+}
+
+fn flow_refusal() -> HandlerOutcome {
+    HandlerOutcome::Error {
+        code: fusiform_protocol::CODE_REFUSED.into(),
+        message: "only catalog.get is served on flow-scoped routes".into(),
+    }
+}
+
 struct Fusiform {
     signals: Arc<Signals>,
+    routes: Mutex<HashMap<RouteHandle, BoundRoute>>,
     /// Captured before the SDK starts the settings session.
     storage: OnceLock<Option<serde_json::Value>>,
     /// Set once, when the catalog store opens.
@@ -143,6 +176,7 @@ impl Fusiform {
     fn new(user_file: String, process_start: Instant) -> Self {
         Self {
             signals: Arc::new(Signals::new().with_process_start(process_start)),
+            routes: Mutex::new(HashMap::new()),
             storage: OnceLock::new(),
             store: Mutex::new(None),
             user_file,
@@ -156,6 +190,10 @@ impl Fusiform {
     }
 
     async fn handle_tool(&self, body: Vec<u8>) -> HandlerOutcome {
+        self.serve(Request::Tool(body)).await
+    }
+
+    async fn serve(&self, request: Request) -> HandlerOutcome {
         // Clone the handle rather than holding the mutex across the off-thread
         // read and render. The lock guards the Option, not the store: holding it
         // while awaiting a multi-megabyte render would serialize every concurrent
@@ -177,14 +215,93 @@ impl Fusiform {
             };
         };
 
-        serve_request(store, Arc::clone(&self.signals), body).await
+        let signals = Arc::clone(&self.signals);
+        match request {
+            Request::Tool(body) => serve_request(store, signals, body).await,
+            Request::ManagementGet(params) => serve_management_get(store, signals, params).await,
+        }
     }
 }
 
 #[async_trait]
 impl ModuleHandler for Fusiform {
-    async fn handle(&self, _ctx: RequestCtx, body: Vec<u8>) -> HandlerOutcome {
-        self.handle_tool(body).await
+    async fn on_bind(&self, request: &RouteBindRequest) -> BindDecision {
+        let management = match request.target {
+            RouteTarget::ToolProvider { .. } => false,
+            RouteTarget::ManagementSurface { .. } => true,
+            RouteTarget::InternalService { .. } => {
+                return BindDecision::reject("refused", "fusiform serves no internal routes");
+            }
+        };
+        // The SDK exposes the daemon's scope stamp at bind time only. The full
+        // handle keeps it tied to one binding, even when a channel is recycled.
+        let flow_scoped = request
+            .scope
+            .as_ref()
+            .is_some_and(|stamp| stamp.attributes.flow_id.is_some());
+        self.routes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                request.handle,
+                BoundRoute {
+                    flow_scoped,
+                    management,
+                },
+            );
+        BindDecision::accept()
+    }
+
+    async fn on_route_gone(&self, handle: &RouteHandle) {
+        self.routes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(handle);
+    }
+
+    async fn handle(&self, ctx: RequestCtx, body: Vec<u8>) -> HandlerOutcome {
+        let bound = self
+            .routes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&ctx.route_handle())
+            .copied();
+        let Some(bound) = bound else {
+            // A request may have been queued just before its route was torn
+            // down. Without the stamp it must not take the ordinary tool path.
+            return HandlerOutcome::Error {
+                code: fusiform_protocol::CODE_REFUSED.into(),
+                message: "catalog request has no active route binding".into(),
+            };
+        };
+
+        if bound.management {
+            let call: ManagementCall = match serde_json::from_slice(&body) {
+                Ok(call) => call,
+                Err(error) => return HandlerOutcome::Error {
+                    code: fusiform_protocol::CODE_BAD_REQUEST.into(),
+                    message: format!("a management call must be {{\"method\": \"<operation>\", \"params\": {{...}}}}: {error}"),
+                },
+            };
+            if call.method != route::TOOL_GET {
+                return if bound.flow_scoped {
+                    flow_refusal()
+                } else {
+                    HandlerOutcome::Error {
+                        code: fusiform_protocol::CODE_BAD_REQUEST.into(),
+                        message: format!(
+                            "unknown management operation {:?}; fusiform serves catalog.get",
+                            call.method
+                        ),
+                    }
+                };
+            }
+            self.serve(Request::ManagementGet(call.params)).await
+        } else if bound.flow_scoped && !route::is_catalog_get_call(&body) {
+            flow_refusal()
+        } else {
+            self.handle_tool(body).await
+        }
     }
 
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {
@@ -467,7 +584,7 @@ mod store_boot_tests {
 
     const ARCHIVE: &str = "store.models-dev-20231114T221320Z.db";
 
-    fn store_descriptor(dir: &std::path::Path) -> StorageDescriptor {
+    pub(super) fn store_descriptor(dir: &std::path::Path) -> StorageDescriptor {
         StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),
@@ -866,7 +983,7 @@ mod store_boot_tests {
         );
     }
 
-    fn apply_first_release(store: &CatalogStore) {
+    pub(super) fn apply_first_release(store: &CatalogStore) {
         let at = now_ms();
         let era = serde_json::json!({
             "id": 1, "source": "models.dev", "provider_id": "opencode",

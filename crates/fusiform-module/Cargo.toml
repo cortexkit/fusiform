@@ -44,6 +44,7 @@ libc = "0.2.189"
 
 [dev-dependencies]
 fusiform-publish = { path = "../fusiform-publish" }
+subc-client-rs = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 fusiform-testkit = { workspace = true }
 # Only to POISON a store in a test: dropping the table an adoption read queries

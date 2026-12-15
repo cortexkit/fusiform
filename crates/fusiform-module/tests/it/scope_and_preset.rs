@@ -1,8 +1,8 @@
 //! What fusiform does with the two caller facts subc-protocol 0.29 added:
 //! a session's tool preset and a scope's flow id.
 //!
-//! Neither is something fusiform acts on. Both still reach it, and each has a
-//! failure that a module ignoring them would ship without noticing.
+//! Fusiform refuses named presets and uses the flow id to restrict the
+//! operations a route may call. These tests cover the wire fields themselves.
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_module::route::serve_tool_call;
@@ -53,14 +53,9 @@ fn a_named_preset_is_refused_and_an_absent_one_is_served() {
 
 /// A scope stamp carrying `flow_id` decodes.
 ///
-/// fusiform never reads a scope, but its SDK decodes every `route.bind` the
-/// daemon relays, and a scoped bind carries this stamp, whose attributes refuse
-/// unknown fields. On subc-protocol 0.28 or older this stamp fails to decode,
-/// so a scoped route to fusiform would be refused at bind the moment an
-/// authority owner starts stamping flows. Written as wire JSON rather than a
-/// struct literal, so a lock moving back to an older protocol fails here at
-/// run time instead of at a compile error someone might "fix" by dropping the
-/// field.
+/// The route restriction depends on the SDK preserving `flow_id` from the
+/// daemon's `route.bind`. Decode wire JSON so the test also checks the field's
+/// spelling on the wire.
 #[test]
 fn a_scope_stamp_naming_a_flow_decodes() {
     let stamp = serde_json::json!({

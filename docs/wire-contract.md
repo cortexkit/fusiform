@@ -40,6 +40,20 @@ A call is a JSON object `{"name": "<tool>", "arguments": {...}}`
 
 The tools are listed in [`module-surface.md`](module-surface.md).
 
+### Management calls
+
+On a management route, send `{"method":"catalog.get","params":{...}}`.
+`params` takes the same fields as the `catalog.get` tool's `arguments`; omit it
+for a read with no filters. The reply is `{"result": <catalog response>}`. The
+catalog inside `result` has the same shape as the tool reply, and the reply
+size limit includes the management envelope. Errors are returned as error
+frames, just as on tool routes.
+
+On a route the supervisor stamps with a flow ID, only `catalog.get` is served.
+Fusiform refuses all other operations with `refused`, even when `dry_run` is
+true. The supervisor advertises the manifest's `flow_operations` list but does
+not inspect request bodies to enforce it.
+
 ## 2. Refusals
 
 A refused call returns an error with a `code` and a human-readable `message`.
@@ -52,7 +66,7 @@ maps a code to what the consumer should do
 | `bad_request` | `malformed` | the request could not be read: bad JSON, a missing field, an incomplete identity, an unknown tool, source or `auth_method` | no; fix the request |
 | `no_coverage` | `outside_coverage` | the request was well formed and fusiform has no catalog to answer it: unknown provider or model, an instant before the record begins, an undeclared billing plane, an unknown observation id | no; accept the answer |
 | `unavailable` | `retryable` | fusiform cannot answer now: no store is open, or a store read failed | yes |
-| `refused` | `declined` | a write fusiform declines because performing it would be wrong (a correction the planner rejects) | no; reconsider the request |
+| `refused` | `declined` | fusiform declines the operation, such as a correction the planner rejects or an operation other than `catalog.get` on a flow-scoped route | no; reconsider the request |
 | `catalog_changed` | `restart_from_first_page` | a paged read's continuation arrived after the catalog changed since its first page | no; restart the paged read from page one |
 | any other code | `unrecognized` | a code this build of the protocol crate does not know | no |
 

@@ -4,7 +4,7 @@ Fusiform ships two binaries:
 
 - `ck-fusiform` (crate `fusiform-module`): the module. It runs under the
   CortexKit supervisor (subc), polls the upstream catalog, keeps the store, and
-  answers tool calls.
+  answers tool calls and the `catalog.get` management query.
 - `ck-models` (crate `fusiform-cli`): the operator CLI, run as `ck models
   <verb>`. It is a subc consumer that calls the module's tools; it never opens
   the database. Commands are in [`operations.md`](operations.md).
@@ -120,6 +120,11 @@ for the curated one). An MCP gateway that accepts only `[A-Za-z0-9_-]+` tool
 names will not expose them; fusiform's consumers call them through the
 supervisor (subc), which routes each tool call to the module.
 
+`catalog.get` is also a management query, with the same arguments and catalog
+result as the tool. Automations can call it from a flow-scoped route. On routes
+the supervisor stamps with a flow ID, Fusiform refuses every other operation,
+including other reads and write previews. See [the management wire envelope](wire-contract.md#management-calls).
+
 ## 2. Manifest
 
 `ck-fusiform` registers with this manifest (`fusiform_module::manifest()` in
@@ -129,14 +134,15 @@ supervisor (subc), which routes each tool call to the module.
 | --- | --- | --- |
 | module id | `fusiform` | |
 | trust tier | first-party | |
-| provides | one tool provider with the seven tools above | |
+| provides | one tool provider with the tools above, and one management surface with the `catalog.get` query | |
 | `identity_scope` | empty | the answer does not depend on the caller's project or session |
 | concurrency | module-managed | |
 | `emits_push` | `false` | fusiform is pull-only |
 | `sub_supervises` | `true` | |
 | self signal | `catalog_poll`: a poller with effect `observe`, anchored to a fixed interval, literal cadence of one minute, domain `published-store` | the poller reads signed releases without changing the store |
 | provenance | the build's git commit when stamped, otherwise "never derived" | see §5 |
-| capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY` | the catalog is the same for every caller; no project field is read from `route.bind` |
+| capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY` and `flow-scopes/v1` | no project field is read from `route.bind`; binds stamped with a flow ID can read the catalog |
+| `flow_operations` | `["catalog.get"]` | subc advertises the list; Fusiform enforces it |
 | storage bindings | none declared | the module makes no storage claim; the supervisor assigns the store and sends its descriptor in the handshake |
 
 `route::the_manifest_declares_what_is_true_and_omits_what_is_not` pins the
