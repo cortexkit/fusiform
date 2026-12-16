@@ -3647,6 +3647,89 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — OpenAI context band in a named mode": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "rate.input.above_context.272000",
+          "rate.input.mode."
+        ],
+        "model_id": "gpt-6.2-sol",
+        "provider_id": "openai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "login_methods": [
+        {
+          "auth_methods": [
+            "apikey",
+            "chatgpt"
+          ],
+          "model": "openai/gpt-6.2-sol",
+          "review_by_ms": 1800144000000,
+          "source_ref": "https://developers.openai.com/codex/models"
+        }
+      ],
+      "models": {
+        "openai/gpt-6.2-sol": {
+          "rate.input.above_context.272000": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.input.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.input.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 12000000000
+          },
+          "rate.input.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.input.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 6000000000
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — OpenAI file input byte limits": {
     "request": {
       "arguments": {
@@ -6230,6 +6313,36 @@
             },
             "units": 200000000
           },
+          "rate.cache_read.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 400000000
+          },
+          "rate.cache_read.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 100000000
+          },
+          "rate.cache_read.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1200000000
+          },
           "rate.cache_read.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -6279,6 +6392,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 5000000000
+          },
+          "rate.cache_write.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 10000000000
+          },
+          "rate.cache_write.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.cache_write.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
           },
           "rate.cache_write.above_context.272000.ttl.12h": {
             "currency": "USD",
@@ -6370,6 +6513,36 @@
             },
             "units": 4000000000
           },
+          "rate.input.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.input.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
+          "rate.input.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 24000000000
+          },
           "rate.input.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -6419,6 +6592,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 15000000000
+          },
+          "rate.output.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
+          },
+          "rate.output.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 7500000000
+          },
+          "rate.output.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 90000000000
           },
           "rate.output.mode.fast": {
             "currency": "USD",
@@ -6764,6 +6967,36 @@
             },
             "units": 200000000
           },
+          "rate.cache_read.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 400000000
+          },
+          "rate.cache_read.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 100000000
+          },
+          "rate.cache_read.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1200000000
+          },
           "rate.cache_read.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -6813,6 +7046,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 5000000000
+          },
+          "rate.cache_write.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 10000000000
+          },
+          "rate.cache_write.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.cache_write.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
           },
           "rate.cache_write.above_context.272000.ttl.12h": {
             "currency": "USD",
@@ -6904,6 +7167,36 @@
             },
             "units": 4000000000
           },
+          "rate.input.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.input.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
+          "rate.input.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 24000000000
+          },
           "rate.input.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -6953,6 +7246,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 15000000000
+          },
+          "rate.output.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
+          },
+          "rate.output.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 7500000000
+          },
+          "rate.output.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 90000000000
           },
           "rate.output.mode.fast": {
             "currency": "USD",
@@ -11748,6 +12071,36 @@
             },
             "units": 200000000
           },
+          "rate.cache_read.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 400000000
+          },
+          "rate.cache_read.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 100000000
+          },
+          "rate.cache_read.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1200000000
+          },
           "rate.cache_read.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -11797,6 +12150,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 5000000000
+          },
+          "rate.cache_write.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 10000000000
+          },
+          "rate.cache_write.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.cache_write.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
           },
           "rate.cache_write.above_context.272000.ttl.12h": {
             "currency": "USD",
@@ -11888,6 +12271,36 @@
             },
             "units": 4000000000
           },
+          "rate.input.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.input.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
+          "rate.input.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 24000000000
+          },
           "rate.input.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -11937,6 +12350,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 15000000000
+          },
+          "rate.output.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
+          },
+          "rate.output.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 7500000000
+          },
+          "rate.output.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 90000000000
           },
           "rate.output.mode.fast": {
             "currency": "USD",
@@ -14033,6 +14476,26 @@
             },
             "units": 1000000000
           },
+          "rate.cache_read.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.cache_read.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 500000000
+          },
           "rate.cache_read.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -14073,6 +14536,26 @@
             },
             "units": 10000000000
           },
+          "rate.input.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 25000000000
+          },
+          "rate.input.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 5000000000
+          },
           "rate.input.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -14112,6 +14595,26 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 45000000000
+          },
+          "rate.output.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 112500000000
+          },
+          "rate.output.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 22500000000
           },
           "rate.output.mode.fast": {
             "currency": "USD",
@@ -14208,6 +14711,36 @@
             },
             "units": 200000000
           },
+          "rate.cache_read.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 400000000
+          },
+          "rate.cache_read.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 100000000
+          },
+          "rate.cache_read.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1200000000
+          },
           "rate.cache_read.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -14257,6 +14790,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 5000000000
+          },
+          "rate.cache_write.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 10000000000
+          },
+          "rate.cache_write.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.cache_write.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
           },
           "rate.cache_write.above_context.272000.ttl.12h": {
             "currency": "USD",
@@ -14348,6 +14911,36 @@
             },
             "units": 4000000000
           },
+          "rate.input.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.input.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
+          "rate.input.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 24000000000
+          },
           "rate.input.mode.fast": {
             "currency": "USD",
             "exponent": 9,
@@ -14397,6 +14990,36 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 15000000000
+          },
+          "rate.output.above_context.272000.mode.fast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 30000000000
+          },
+          "rate.output.above_context.272000.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 7500000000
+          },
+          "rate.output.above_context.272000.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 90000000000
           },
           "rate.output.mode.fast": {
             "currency": "USD",
@@ -15114,6 +15737,7 @@
         "rate.output",
         "rate.cache_read",
         "rate.cache_write",
+        "rate.<role>.above_context.<n>.mode.<value>",
         "rate.reasoning",
         "rate.input_audio",
         "rate.cached_input_audio",
@@ -15242,6 +15866,7 @@
         "rate.output",
         "rate.cache_read",
         "rate.cache_write",
+        "rate.<role>.above_context.<n>.mode.<value>",
         "rate.reasoning",
         "rate.input_audio",
         "rate.cached_input_audio",
@@ -15385,6 +16010,7 @@
         "rate.output",
         "rate.cache_read",
         "rate.cache_write",
+        "rate.<role>.above_context.<n>.mode.<value>",
         "rate.reasoning",
         "rate.input_audio",
         "rate.cached_input_audio",
@@ -15521,6 +16147,7 @@
         "rate.output",
         "rate.cache_read",
         "rate.cache_write",
+        "rate.<role>.above_context.<n>.mode.<value>",
         "rate.reasoning",
         "rate.input_audio",
         "rate.cached_input_audio",
@@ -15656,6 +16283,7 @@
         "rate.output",
         "rate.cache_read",
         "rate.cache_write",
+        "rate.<role>.above_context.<n>.mode.<value>",
         "rate.reasoning",
         "rate.input_audio",
         "rate.cached_input_audio",

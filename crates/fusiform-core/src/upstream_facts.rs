@@ -168,6 +168,46 @@ impl FactKey {
         ))
     }
 
+    pub(crate) fn for_rate(
+        basis: &crate::ChargeBasis,
+        condition: &crate::RateCondition,
+    ) -> Option<Self> {
+        use crate::{ChargeBasis, MediaTokenClass, RateCondition};
+        let base = match basis {
+            ChargeBasis::PerMillionTokens { class } => Self::rate(*class).0,
+            ChargeBasis::PerMillionMediaTokens { class } => match class {
+                MediaTokenClass::CachedInputAudio => "rate.cached_input_audio",
+                MediaTokenClass::InputImage => "rate.input_image",
+                MediaTokenClass::OutputImage => "rate.output_image",
+                MediaTokenClass::OutputVideo => "rate.output_video",
+            }
+            .to_owned(),
+            ChargeBasis::PerCharacter if *condition == RateCondition::Always => {
+                return Some(Self("rate.input.per_character".to_owned()));
+            }
+            ChargeBasis::PerSecond | ChargeBasis::PerMinute
+                if *condition == RateCondition::Always =>
+            {
+                return Some(Self("rate.input_audio.per_second".to_owned()));
+            }
+            _ => return None,
+        };
+        Some(Self(match condition {
+            RateCondition::Always => base,
+            RateCondition::MinContextTokens { tokens } => {
+                format!("{base}{}{tokens}", rate_key::ABOVE_CONTEXT)
+            }
+            RateCondition::Mode { name } => format!("{base}{}{name}", rate_key::MODE),
+            RateCondition::ModeAboveContext { tokens, name } => {
+                format!(
+                    "{base}{}{tokens}{}{name}",
+                    rate_key::ABOVE_CONTEXT,
+                    rate_key::MODE
+                )
+            }
+        }))
+    }
+
     /// Rebuild a key from its stored text.
     ///
     /// Stored rows are text. An unrecognised key can indicate a hand-edited
@@ -360,40 +400,9 @@ pub fn facts_of(model: &NormalizedModel) -> ModelFacts {
 
     // A rate's key carries every discriminator needed to select it, so a
     // consumer never joins capability rows to price rows.
-    use crate::{ChargeBasis, MediaTokenClass, RateCondition};
     for rate in &model.rates {
-        let key = match (&rate.basis, &rate.condition) {
-            (ChargeBasis::PerMillionTokens { class }, condition) => match *condition {
-                RateCondition::Always => FactKey::rate(*class),
-                RateCondition::MinContextTokens { tokens } => {
-                    FactKey::rate_above_context(*class, tokens)
-                }
-                RateCondition::Mode { ref name } => FactKey::rate_in_mode(*class, name),
-            },
-            (ChargeBasis::PerMillionMediaTokens { class }, condition) => {
-                let base = match class {
-                    MediaTokenClass::CachedInputAudio => "rate.cached_input_audio",
-                    MediaTokenClass::InputImage => "rate.input_image",
-                    MediaTokenClass::OutputImage => "rate.output_image",
-                    MediaTokenClass::OutputVideo => "rate.output_video",
-                };
-                match condition {
-                    RateCondition::Always => FactKey(base.to_owned()),
-                    RateCondition::MinContextTokens { tokens } => {
-                        FactKey(format!("{base}{}{tokens}", rate_key::ABOVE_CONTEXT))
-                    }
-                    RateCondition::Mode { name } => {
-                        FactKey(format!("{base}{}{name}", rate_key::MODE))
-                    }
-                }
-            }
-            (ChargeBasis::PerCharacter, RateCondition::Always) => {
-                FactKey("rate.input.per_character".to_owned())
-            }
-            (ChargeBasis::PerSecond | ChargeBasis::PerMinute, RateCondition::Always) => {
-                FactKey("rate.input_audio.per_second".to_owned())
-            }
-            _ => continue,
+        let Some(key) = FactKey::for_rate(&rate.basis, &rate.condition) else {
+            continue;
         };
         let mut value = json_rate(&rate.value);
         // A stated zero is not a priced amount, but a v2 unit rate still

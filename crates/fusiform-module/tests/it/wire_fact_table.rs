@@ -77,6 +77,15 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
     // Every produced fact must be in the table. A fact a consumer receives and
     // cannot classify is exactly the gap this closes.
     for key in &produced {
+        if key.contains(".above_context.") && key.contains(".mode.") {
+            assert!(
+                tabled
+                    .iter()
+                    .any(|fact| fusiform_protocol::served_fact_key_matches(fact, key)),
+                "combined rate {key:?} has no registered fact family"
+            );
+            continue;
+        }
         if key.contains(".above_context.") {
             // Tiered keys carry an upstream threshold; the base class is what
             // the table describes, checked below.
@@ -877,7 +886,9 @@ fn unproduced_tabled_facts(
                 .iter()
                 .any(|p| fusiform_protocol::served_fact_key_matches(key, p))
         } else {
-            normalized.iter().any(|p| p == key)
+            normalized
+                .iter()
+                .any(|p| fusiform_protocol::served_fact_key_matches(key, p))
         };
         if !produced {
             problems.push(format!(

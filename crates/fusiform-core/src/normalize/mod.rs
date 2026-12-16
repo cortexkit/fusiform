@@ -162,7 +162,10 @@ impl RefusedFactScope {
         match self {
             Self::Model => key != "existence" && !key.starts_with(prefix::PROVIDER),
             Self::Fact(refused) => refused == fact,
-            Self::BaseAndTierRates => key.starts_with(prefix::RATE) && !rate_key::is_mode_rate(key),
+            Self::BaseAndTierRates => {
+                key.starts_with(prefix::RATE)
+                    && (!rate_key::is_mode_rate(key) || key.contains(rate_key::ABOVE_CONTEXT))
+            }
             Self::ModeRates(mode) => key
                 .strip_prefix(prefix::RATE)
                 .and_then(|rate| rate.split_once(rate_key::MODE))

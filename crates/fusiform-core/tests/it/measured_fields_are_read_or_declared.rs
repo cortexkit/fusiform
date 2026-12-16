@@ -103,7 +103,10 @@ fn every_saved_v2_key_is_read_or_declared_and_v2_only_facts_are_admitted() {
                     assert_eq!(
                         actual
                             .keys()
-                            .filter(|key| key.ends_with(".mode.priority"))
+                            .filter(|key| {
+                                key.ends_with(".mode.priority")
+                                    && !key.contains(rate_key::ABOVE_CONTEXT)
+                            })
                             .count(),
                         priority
                     );
@@ -117,7 +120,16 @@ fn every_saved_v2_key_is_read_or_declared_and_v2_only_facts_are_admitted() {
                     key,
                     "rate.input.per_character" | "rate.input_audio.per_second"
                 );
-                if only_in_v2 {
+                if key.contains(rate_key::ABOVE_CONTEXT) && key.contains(rate_key::MODE) {
+                    assert!(
+                        SERVED_FACTS
+                            .iter()
+                            .any(|fact| served_fact_key_matches(fact.key, key)),
+                        "unadmitted combined rate {key} on {}/{}",
+                        provider.provider_id,
+                        model.key.model_id
+                    );
+                } else if only_in_v2 {
                     let base =
                         if let Some((base, threshold)) = key.split_once(rate_key::ABOVE_CONTEXT) {
                             assert!(base.starts_with("rate."));

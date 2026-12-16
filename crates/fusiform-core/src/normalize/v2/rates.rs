@@ -9,6 +9,7 @@ use serde_json::value::RawValue;
 use super::raw::Object;
 use super::{Context, DateBoundaries, FindingKey, Findings, RecordFinding};
 use crate::normalize::{rate_value, NormalizedRate, RefusedFactScope};
+use crate::upstream_facts::FactKey;
 use crate::{ChargeBasis, MediaTokenClass, ModelKey, RateCondition, RateValue, TokenClass};
 use condition::{factor_at, DateGate, Decimal, Parsed};
 
@@ -37,6 +38,7 @@ pub(super) fn normalize_rates(
         modes: Vec::new(),
         mode_prices: BTreeMap::new(),
         shadowed_prices: BTreeMap::new(),
+        mode_factors: BTreeMap::new(),
         date_factors: Vec::new(),
     };
     if let Some(modes) = modes {
@@ -75,6 +77,7 @@ struct Prices<'a, 'raw> {
     modes: Vec<Mode<'raw>>,
     mode_prices: BTreeMap<(String, ChargeBasis), Decimal>,
     shadowed_prices: BTreeMap<(String, ChargeBasis), Decimal>,
+    mode_factors: BTreeMap<ChargeBasis, BTreeMap<String, Vec<Decimal>>>,
     date_factors: Vec<&'raw RawValue>,
 }
 
@@ -673,7 +676,7 @@ impl<'raw> Prices<'_, 'raw> {
     }
 
     fn multiply(
-        &self,
+        &mut self,
         factor: Option<&RawValue>,
         name: &str,
         source: ModeSource,
@@ -692,11 +695,9 @@ impl<'raw> Prices<'_, 'raw> {
                     base.path
                 ));
             }
-            // Models.dev's v1 export derived a named mode from the first
-            // matching service-tier multiplier and scaled only base prices.
-            // Keep those named prices, but don't apply this shorthand to a new
-            // standalone tier key: it cannot express context size as well as
-            // service tier.
+            // Only a declared mode without its own cost inherits a multiplier
+            // for a role with an explicit context override. Keep rejecting
+            // other sources rather than creating new standalone mode rates.
             if source != ModeSource::BaseCost
                 && self.overrides.keys().any(|(condition, role)| {
                     role == basis && matches!(condition, RateCondition::MinContextTokens { .. })
@@ -715,6 +716,14 @@ impl<'raw> Prices<'_, 'raw> {
                 None => self.dated_amount(base)?,
             };
             products.insert(key, amount.product(factor)?);
+            if source != ModeSource::ShadowedTier {
+                self.mode_factors
+                    .entry(basis.clone())
+                    .or_default()
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(factor);
+            }
         }
         if !matched {
             return Err("multiplier factor names no priced base roles".to_owned());
@@ -751,6 +760,7 @@ impl Prices<'_, '_> {
     fn finish(mut self) -> Vec<NormalizedRate> {
         let overrides = std::mem::take(&mut self.overrides);
         let base = std::mem::take(&mut self.base);
+        let mut bands = Vec::new();
         // A text override names a context band even if it only prices cache.
         // Carry both text prices into the band unless the band overrides one.
         // Cache and reasoning prices get tier keys only when written for it.
@@ -761,12 +771,7 @@ impl Prices<'_, '_> {
             for basis in &text_pair {
                 if !overrides.contains_key(&(condition.clone(), basis.clone())) {
                     if let Some(price) = base.get(basis) {
-                        self.publish(
-                            basis.clone(),
-                            condition.clone(),
-                            &price.path,
-                            self.dated_amount(price),
-                        );
+                        self.publish_band(basis.clone(), tokens, price, &mut bands);
                     }
                 }
             }
@@ -780,8 +785,8 @@ impl Prices<'_, '_> {
             );
         }
         for ((condition, basis), price) in overrides {
-            let amount = self.dated_amount(&price);
             if let RateCondition::Mode { name: tier } = condition {
+                let amount = self.dated_amount(&price);
                 for (name, source) in self.targets(&tier) {
                     match &amount {
                         Ok(amount) => {
@@ -804,8 +809,10 @@ impl Prices<'_, '_> {
                         Err(detail) => self.refuse(scope(Some(&name)), &price.path, detail),
                     }
                 }
+            } else if let RateCondition::MinContextTokens { tokens } = condition {
+                self.publish_band(basis, tokens, &price, &mut bands);
             } else {
-                self.publish(basis, condition, &price.path, amount);
+                self.publish(basis, condition, &price.path, self.dated_amount(&price));
             }
         }
         for ((name, basis), amount) in std::mem::take(&mut self.shadowed_prices) {
@@ -821,7 +828,52 @@ impl Prices<'_, '_> {
             let role = format!("{basis:?}");
             self.publish(basis, RateCondition::Mode { name }, &role, Ok(amount));
         }
+        self.publish_combined(bands);
         self.rates
+    }
+
+    fn publish_band(
+        &mut self,
+        basis: ChargeBasis,
+        tokens: u64,
+        price: &Price<'_>,
+        bands: &mut Vec<(ChargeBasis, u64, Decimal)>,
+    ) {
+        let amount = self.dated_amount(price);
+        if let Ok(amount) = amount {
+            bands.push((basis.clone(), tokens, amount));
+        }
+        self.publish(
+            basis,
+            RateCondition::MinContextTokens { tokens },
+            &price.path,
+            amount,
+        );
+    }
+
+    fn publish_combined(&mut self, bands: Vec<(ChargeBasis, u64, Decimal)>) {
+        let mode_factors = std::mem::take(&mut self.mode_factors);
+        for (basis, tokens, amount) in bands {
+            let Some(modes) = mode_factors.get(&basis) else {
+                continue;
+            };
+            for (name, factors) in modes {
+                let condition = RateCondition::ModeAboveContext {
+                    tokens,
+                    name: name.clone(),
+                };
+                let key = FactKey::for_rate(&basis, &condition).expect("conditional token rate");
+                // A failed base mode or band must not produce a combined rate.
+                if self.refused.iter().any(|scope| scope.covers(&key)) {
+                    continue;
+                }
+                // Reuse the factors, not the ratio of rounded mode and base prices.
+                let amount = factors
+                    .iter()
+                    .try_fold(amount, |amount, factor| amount.product(*factor));
+                self.publish(basis.clone(), condition, key.as_str(), amount);
+            }
+        }
     }
 
     fn publish(
@@ -846,12 +898,14 @@ impl Prices<'_, '_> {
                 });
             }
             Err(detail) => {
-                let owner = if let RateCondition::Mode { name } = &condition {
-                    Some(name.as_str())
-                } else {
-                    None
+                let scope = match &condition {
+                    RateCondition::ModeAboveContext { .. } => RefusedFactScope::Fact(
+                        FactKey::for_rate(&basis, &condition).expect("conditional token rate"),
+                    ),
+                    RateCondition::Mode { name } => scope(Some(name)),
+                    _ => scope(None),
                 };
-                self.refuse(scope(owner), role, detail);
+                self.refuse(scope, role, detail);
             }
         }
     }

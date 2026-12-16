@@ -1839,6 +1839,11 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "per million cache-write tokens",
     },
     ServedFact {
+        key: "rate.<role>.above_context.<n>.mode.<value>",
+        class: FactClass::Money,
+        note: "per million tokens for the role strictly above n context tokens in the named mode; derived only when both the context-band rate and the multiplier-derived mode rate exist.",
+    },
+    ServedFact {
         key: "rate.reasoning",
         class: FactClass::Money,
         note: "per million reasoning tokens",
@@ -2074,12 +2079,27 @@ fn unit_billed_selector_matches(registered: &str, key: &str) -> bool {
 /// Numeric selectors are positive decimal integers without leading zeros.
 /// Unit-billed rate selector values are nonempty lowercase ASCII key segments.
 pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
-    if let Some(prefix) = registered.strip_suffix("<n>") {
-        key.strip_prefix(prefix).is_some_and(|suffix| {
-            suffix
-                .parse::<u64>()
-                .is_ok_and(|n| n > 0 && suffix == n.to_string())
-        })
+    fn positive_decimal(s: &str) -> bool {
+        s.parse::<u64>().is_ok_and(|n| n > 0 && s == n.to_string())
+    }
+
+    if registered == "rate.<role>.above_context.<n>.mode.<value>" {
+        key.split_once(".above_context.")
+            .is_some_and(|(base, rest)| {
+                let token_rate = base
+                    .strip_prefix("rate.")
+                    .is_some_and(|role| !role.contains('.'))
+                    && SERVED_FACTS
+                        .iter()
+                        .any(|fact| fact.key == base && fact.class == FactClass::Money);
+                token_rate
+                    && rest.split_once(".mode.").is_some_and(|(threshold, mode)| {
+                        positive_decimal(threshold)
+                            && matches!(mode, "fast" | "flex" | "priority" | "ultrafast")
+                    })
+            })
+    } else if let Some(prefix) = registered.strip_suffix("<n>") {
+        key.strip_prefix(prefix).is_some_and(positive_decimal)
     } else if let Some(prefix) = registered.strip_suffix("<effort>") {
         key.strip_prefix(prefix)
             .is_some_and(|effort| !effort.is_empty() && effort != "<effort>")

@@ -437,6 +437,10 @@ fn render_all() -> String {
         .as_object_mut()
         .unwrap()
         .extend(render_attachment_limits());
+    ordinary.as_object_mut().unwrap().insert(
+        "catalog.get — OpenAI context band in a named mode".into(),
+        render_combined_context_mode_rate(),
+    );
     ordinary
         .as_object_mut()
         .unwrap()
@@ -668,6 +672,18 @@ fn render_hydrogen_alias() -> serde_json::Value {
     serde_json::json!({"request":request,"response":response})
 }
 
+fn render_combined_context_mode_rate() -> Value {
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[("openai", "gpt-6.2-sol")]);
+    let request = json!({"name":"catalog.get", "arguments":{
+        "provider_id":"openai", "model_id":"gpt-6.2-sol",
+        "fact_prefixes":["rate.input.above_context.272000", "rate.input.mode."]
+    }});
+    let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+    let mut response = serde_json::to_value(response).unwrap();
+    response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+    json!({"request":request, "response":response})
+}
+
 /// Keep consumer price vectors separate so adding seed rows changes no
 /// unrelated status counts or existing fixture model cards.
 pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Value> {
@@ -707,7 +723,7 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
         ),
         (
             "openai/gpt-6.1-sol",
-            "914b408667521ffe3b1d564da944c8354918b3d03bf754506ba81cee4d9bc3bf",
+            "0a3fc2bcf4d7d8cfb3e8848e7f69ae21eec7dffcc672f51f3ea268543b63f75f",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
@@ -2704,7 +2720,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 16;
+    let individually_inserted_cases = 17;
     for (text, expected) in [
         (
             GOLDEN.to_string(),
@@ -2757,6 +2773,10 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (
             serde_json::to_string(&render_attachment_limits()).unwrap(),
             8,
+        ),
+        (
+            json!({"combined_context_mode_rate":render_combined_context_mode_rate()}).to_string(),
+            1,
         ),
         (serde_json::to_string(&render_temperature()).unwrap(), 6),
         (

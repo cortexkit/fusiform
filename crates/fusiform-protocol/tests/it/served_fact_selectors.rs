@@ -48,6 +48,35 @@ fn image_count_selector_family_rejects_bad_suffixes() {
 }
 
 #[test]
+fn combined_context_mode_family_matches_only_canonical_token_rate_keys() {
+    let family = "rate.<role>.above_context.<n>.mode.<value>";
+    let fact = SERVED_FACTS.iter().find(|fact| fact.key == family).unwrap();
+    assert_eq!(fact.class, FactClass::Money);
+    for key in [
+        "rate.input.above_context.272000.mode.ultrafast",
+        "rate.output.above_context.200000.mode.priority",
+        "rate.cache_read.above_context.1.mode.fast",
+        "rate.cache_write.above_context.1.mode.flex",
+    ] {
+        assert!(served_fact_key_matches(family, key), "{key}");
+    }
+    for key in [
+        "rate.input.above_context.272000",
+        "rate.input.mode.ultrafast",
+        "rate.input.mode.ultrafast.above_context.272000",
+        "rate.input.above_context.0272000.mode.ultrafast",
+        "rate.input.above_context.0.mode.fast",
+        "rate.input.above_context.1.mode.unknown",
+        "rate.input.above_context.1.mode.fast.mode.flex",
+        "rate.input.per_character.above_context.1.mode.fast",
+        "rate.unknown.above_context.1.mode.fast",
+        family,
+    ] {
+        assert!(!served_fact_key_matches(family, key), "{key}");
+    }
+}
+
+#[test]
 fn unit_billed_rate_selectors_match_only_the_registered_dimension_and_value_shape() {
     let rows = [
         (

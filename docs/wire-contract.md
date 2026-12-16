@@ -429,8 +429,7 @@ The table matches what the producer emits, in both directions
 reaches the golden fixture
 (`golden_payload::every_served_fact_key_reaches_the_fixture`).
 
-Two families of keys extend the rate keys and are matched by prefix, because
-their suffix comes from the upstream:
+Rate keys can carry selectors whose values come from the upstream:
 
 - **Context tiers**: `rate.<class>.above_context.<threshold>`, the rate that
   applies when the request's context exceeds the threshold
@@ -444,8 +443,16 @@ their suffix comes from the upstream:
   (`mode_rates::a_rate_read_returns_mode_rates_shaped_like_base_rates`). A
   class the mode does not price has no key, which means unpriced in that mode,
   never the base rate (`mode_rates::a_dimension_the_mode_omits_stays_absent`).
-  The request bytes that select a mode are never served
-  (`mode_rates::a_modes_request_bytes_are_never_served`).
+   The request bytes that select a mode are never served
+   (`mode_rates::a_modes_request_bytes_are_never_served`).
+- **Context tier in a mode**: `rate.<role>.above_context.<n>.mode.<mode>`
+  applies only when both selectors match. Fusiform always writes `above_context`
+  first. When a models.dev v2 row publishes a context-band rate for a role
+  and a mode rate derived from a multiplier for the same role, this key gives
+  the band price times the same multiplier. A date-conditioned multiplier is
+  evaluated at the upstream observation time. An absent band or mode rate
+  has no combined key; neither the base mode rate nor the band rate changes.
+  Added in `fusiform-protocol` 0.103.0.
 
 The base rate is the upstream price when no price condition applies. An
 override or multiplier with an unsupported condition (including a combined

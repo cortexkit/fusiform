@@ -364,6 +364,24 @@ fn v2_regional_multipliers_leave_saved_base_tier_and_mode_prices_intact() {
                 ("cache_write.mode.ultrafast", 15_000_000_000),
                 ("input.mode.ultrafast", 12_000_000_000),
                 ("output.mode.ultrafast", 60_000_000_000),
+                ("cache_read.above_context.272000.mode.fast", 400_000_000),
+                ("cache_write.above_context.272000.mode.fast", 10_000_000_000),
+                ("input.above_context.272000.mode.fast", 8_000_000_000),
+                ("output.above_context.272000.mode.fast", 30_000_000_000),
+                ("cache_read.above_context.272000.mode.flex", 100_000_000),
+                ("cache_write.above_context.272000.mode.flex", 2_500_000_000),
+                ("input.above_context.272000.mode.flex", 2_000_000_000),
+                ("output.above_context.272000.mode.flex", 7_500_000_000),
+                (
+                    "cache_read.above_context.272000.mode.ultrafast",
+                    1_200_000_000,
+                ),
+                (
+                    "cache_write.above_context.272000.mode.ultrafast",
+                    30_000_000_000,
+                ),
+                ("input.above_context.272000.mode.ultrafast", 24_000_000_000),
+                ("output.above_context.272000.mode.ultrafast", 90_000_000_000),
             ][..],
         ),
         (
@@ -536,6 +554,11 @@ fn v2_declared_multiplier_mode_keeps_v1_base_scaling_without_tier_keys() {
         1_000_000_000
     );
     assert!(!actual.contains_key("rate.output.mode.priority"));
+    assert_eq!(
+        actual["rate.output.above_context.32.mode.fast"]["units"],
+        2_000_000_000u64
+    );
+    assert!(!actual.contains_key("rate.output.above_context.32.mode.flex"));
     assert!(actual.keys().all(|key| !key.contains(".mode.fast.")));
 }
 
@@ -591,7 +614,7 @@ fn v2_conflicting_named_and_direct_mode_rates_refuse_the_mode() {
 }
 
 #[test]
-fn v2_context_and_service_tier_cannot_be_combined() {
+fn v2_override_with_both_context_and_service_tier_is_still_refused() {
     let mut input = document();
     model(&mut input)["cost"]["text"]["output"]["overrides"] = json!([
         {"when": {"service_tier": {"equals": "priority"}, "context": {"gt": 32}}, "price": 2},
@@ -761,6 +784,100 @@ fn v2_dated_service_tier_multipliers_switch_at_the_observation_boundary() {
         assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
         assert_refused_finding(&outcome, "region");
         assert_eq!(outcome.next_date_boundary_ms, next);
+    }
+}
+
+#[test]
+fn v2_combined_context_mode_rates_require_both_rates_and_use_the_observed_factor() {
+    use fusiform_core::{normalize_models_dev_with, Timestamp};
+
+    let mut body = document();
+    let row = model(&mut body);
+    row["experimental"]["modes"] = json!({
+        "fast": {"service_tier": "priority"},
+        "ultrafast": {},
+        "flex": {"cost": {"text": {"input": {"price": 1}}}}
+    });
+    let band = json!([
+        {"when": {"context": {"gt": 272000}}, "price": 4, "cache": {"read": 0.2}}
+    ]);
+    row["cost"]["text"]["input"] = json!({
+        "price": 2, "cache": {"read": 0.1, "write": 2.5}, "overrides": band
+    });
+    row["cost"]["multipliers"] = json!([
+        {"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": {"input": 2}}},
+        {"when": {"service_tier": {"equals": "ultrafast"}, "date": {"lt": "2027-03-01"}}, "factor": {"text": 3}},
+        {"when": {"service_tier": {"equals": "ultrafast"}, "date": {"gte": "2027-03-01"}}, "factor": {"text": 6}}
+    ]);
+
+    let mut without_band = body.clone();
+    model(&mut without_band)["cost"]["text"]["input"]
+        .as_object_mut()
+        .unwrap()
+        .remove("overrides");
+    let midnight = 1_803_859_200_000;
+    for (at, input, output, cache_read) in [
+        (midnight - 1, 12_000_000_000u64, 375_000_000, 600_000_000),
+        (midnight, 24_000_000_000, 750_000_000, 1_200_000_000),
+    ] {
+        let at = Timestamp(at);
+        let read = |doc| {
+            facts(
+                &normalize_models_dev_with(
+                    &serde_json::to_vec(doc).unwrap(),
+                    &ChargeUnitEvidence::none(),
+                    at,
+                )
+                .unwrap(),
+            )
+        };
+        let priced = |units: u64| json!({"state": "priced", "units": units, "exponent": 9, "currency": "USD"});
+        let mut existing = read(&without_band);
+        existing.extend([
+            (
+                "rate.input.above_context.272000".to_owned(),
+                priced(4_000_000_000),
+            ),
+            (
+                "rate.output.above_context.272000".to_owned(),
+                priced(125_000_000),
+            ),
+            (
+                "rate.cache_read.above_context.272000".to_owned(),
+                priced(200_000_000),
+            ),
+        ]);
+        let actual = read(&body);
+        let (combined, other): (BTreeMap<_, _>, BTreeMap<_, _>) = actual
+            .into_iter()
+            .partition(|(key, _)| key.contains(".above_context.") && key.contains(".mode."));
+        assert_eq!(other, existing);
+        assert_eq!(
+            combined,
+            BTreeMap::from([
+                (
+                    "rate.input.above_context.272000.mode.ultrafast".to_owned(),
+                    priced(input)
+                ),
+                (
+                    "rate.output.above_context.272000.mode.ultrafast".to_owned(),
+                    priced(output)
+                ),
+                (
+                    "rate.cache_read.above_context.272000.mode.ultrafast".to_owned(),
+                    priced(cache_read)
+                ),
+                (
+                    "rate.input.above_context.272000.mode.fast".to_owned(),
+                    priced(8_000_000_000)
+                ),
+                (
+                    "rate.cache_read.above_context.272000.mode.fast".to_owned(),
+                    priced(400_000_000)
+                ),
+            ]),
+            "observed at {at:?}"
+        );
     }
 }
 

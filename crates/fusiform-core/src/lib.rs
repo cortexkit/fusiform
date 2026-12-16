@@ -444,6 +444,11 @@ pub enum RateCondition {
     Mode {
         name: String,
     },
+    /// Applies in the named mode and strictly above this prompt size.
+    ModeAboveContext {
+        tokens: u64,
+        name: String,
+    },
 }
 
 /// Why a rate has no price.
