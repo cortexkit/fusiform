@@ -2886,7 +2886,8 @@ pub struct StatusResponse {
     /// matched by prefix against the keys listed here. Mode rates are not
     /// enumerated either, for the same reason: they appear as
     /// `<key>.mode.<name>` under the upstream's mode name (see
-    /// [`ServedFact::key`]).
+    /// [`ServedFact::key`]). Combined rates also stay out of this list; look
+    /// for `<key>.above_context.<size>.mode.<name>` on the model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub served_facts: Vec<String>,
     /// How many polls have EVER failed, and when the last one was.

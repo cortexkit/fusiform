@@ -7,7 +7,7 @@
 //! holds), then a poll is ingested with the shipped evidence, which is what
 //! the first poll after deploying this change does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::{
@@ -567,20 +567,6 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
         .eras
         .iter()
         .map(|era| {
-            let key = era.fact_key.as_str();
-            let base = key.split(".mode.").next().unwrap();
-            assert!(
-                [
-                    "rate.input_audio",
-                    "rate.output_audio",
-                    "rate.cached_input_audio"
-                ]
-                .contains(&base)
-                    || ASTRA_AUDIO_TIERS.contains(&key),
-                "{}/{} {key}: only the evidenced audio rates may open eras",
-                era.provider_id,
-                era.model_id
-            );
             (
                 (
                     era.provider_id.clone(),
@@ -598,10 +584,24 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     );
     let mut modes = BTreeMap::new();
     let mut base_and_context = BTreeMap::new();
+    let mut combined = BTreeSet::new();
     for ((provider, model, key), ()) in &written {
-        if let Some((base, _)) = key.split_once(".mode.") {
-            assert!(expected.contains_key(&(provider.clone(), model.clone(), base.to_owned())));
-            *modes.entry(key.as_str()).or_insert(0) += 1;
+        if let Some((base_or_band, mode)) = key.split_once(".mode.") {
+            let identity = |fact: &str| (provider.clone(), model.clone(), fact.to_owned());
+            assert!(
+                expected.contains_key(&identity(base_or_band)),
+                "{provider}/{model} {key}: no evidenced audio rate {base_or_band}"
+            );
+            if let Some((base, _)) = base_or_band.split_once(".above_context.") {
+                let mode_key = format!("{base}.mode.{mode}");
+                assert!(
+                    written.contains_key(&identity(&mode_key)),
+                    "{provider}/{model} {key}: no evidenced audio mode rate {mode_key}"
+                );
+                combined.insert((provider.as_str(), model.as_str(), key.as_str()));
+            } else {
+                *modes.entry(key.as_str()).or_insert(0) += 1;
+            }
         } else {
             base_and_context.insert((provider.clone(), model.clone(), key.clone()), ());
         }
@@ -626,11 +626,26 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     ] {
         assert!(written.contains_key(&("openai".into(), "gpt-6.3-astra".into(), key.into())));
     }
+    assert_eq!(
+        combined,
+        BTreeSet::from([
+            (
+                "openai",
+                "gpt-6.3-astra",
+                "rate.input_audio.above_context.272000.mode.fast",
+            ),
+            (
+                "openai",
+                "gpt-6.3-astra",
+                "rate.cached_input_audio.above_context.272000.mode.fast",
+            ),
+        ])
+    );
     assert_eq!(plan.new_models, 0);
     assert_eq!(plan.disappeared_models, 0);
-    // The seed has 57 evidenced base rates, 58 named-mode rates, and 2 context
-    // tiers. Astra adds input and cached input at base, Fast, and long context.
-    assert_eq!(plan.eras.len(), 117, "{:?}", written.keys());
+    // The seed has 57 evidenced base rates, 58 named-mode rates, 2 context
+    // tiers, and 2 rates for the Astra tiers in Fast mode.
+    assert_eq!(plan.eras.len(), 119, "{:?}", written.keys());
     assert_eq!(
         written
             .keys()

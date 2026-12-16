@@ -161,9 +161,11 @@ many providers (`crates/fusiform-core/src/lib.rs`:
 
 ### 4.1 The served fact keys
 
-The closed set is `SERVED_FACTS` in the protocol crate, also served as
-`served_facts` by `catalog.status`. Each key has a class saying what a wrong
-value would do to a consumer:
+The protocol crate's `SERVED_FACTS` table classifies the served vocabulary.
+`catalog.status` lists the vocabulary under `served_facts`, omitting context
+tier and mode rates (including their combination): their selector values come
+from the upstream, so consumers find them on models under the base rate keys.
+Each key has a class saying what a wrong value would do to a consumer:
 
 | Key | Class | Value |
 | --- | --- | --- |
@@ -1332,7 +1334,7 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | `bus_last_error` | text from the last observed publication error, null before any error; retained after recovery |
 | `model_count` | stored upstream models present now; curated rows and aliases are not counted |
 | `models_priced` | how many of those carry at least one rate (`route::status_reports_how_many_models_can_be_priced`) |
-| `served_facts` | every key fusiform can serve, whether or not any model carries it (`route::status_names_served_keys_no_model_in_this_store_carries`) |
+| `served_facts` | the served vocabulary, whether or not any model carries a key; context-tier and mode rates are discovered on models under the listed base keys (§4.1) (`route::status_names_served_keys_no_model_in_this_store_carries`) |
 | `history_begins_at_ms` | the earliest instant a point-in-time read accepts; absent on an empty store |
 | `era_count` | total stored eras |
 | `failures` | absent when no poll has ever failed; otherwise `ever`, `last_at_ms`, `polls_back` and `last_class` (`served_corrections::a_failure_older_than_the_poll_window_is_still_reported`) |
