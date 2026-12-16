@@ -99,6 +99,18 @@ fn transcription_grade_reaches_only_audio_input_rows() {
     )
     .unwrap();
     assert!(catalog.get("quality_scores").is_none());
+    for (model_id, expected) in [
+        ("audio-input", json!({"quality.grade.transcription":98})),
+        ("text-input", json!({})),
+    ] {
+        let filtered = call(
+            &store,
+            "catalog.get",
+            json!({"provider_id":"test","model_id":model_id,"fact_prefixes":["quality.grade.transcription"]}),
+        )
+        .unwrap();
+        assert_eq!(filtered["models"][format!("test/{model_id}")], expected);
+    }
     assert_eq!(accepted["affected_ids"], json!(["test/audio-input"]));
     assert_eq!(accepted["affected_count"], 1);
     let withdrawn = call(
@@ -487,6 +499,30 @@ fn search_kind_requires_search_type_not_modalities_and_supports_local_keys() {
         .unwrap_err()
         .message
         .contains("kind must be"));
+    }
+}
+
+#[test]
+fn decision_grade_key_as_prefix_returns_only_the_grade() {
+    let (store, _dir) = fixture();
+    let model = "test/type-only-decision";
+    seed(&store, model, vec![("model.type", json!("decision"))]);
+    let accepted = grade(&store, model, "decision", 79);
+    let fact_prefixes = ["quality.grade.decision"];
+
+    for args in [
+        json!({"provider_id":"test","model_id":"type-only-decision","fact_prefixes":fact_prefixes}),
+        json!({"provider_id":"test","fact_prefixes":fact_prefixes}),
+        json!({"paged":true,"fact_prefixes":fact_prefixes}),
+        json!({"provider_id":"test","model_id":"type-only-decision","at_ms":accepted["new"]["recorded_at_ms"],"fact_prefixes":fact_prefixes}),
+        json!({"provider_id":"test","fact_prefixes":["quality.grade."]}),
+    ] {
+        let catalog = call(&store, "catalog.get", args.clone()).unwrap();
+        assert_eq!(
+            catalog["models"][model],
+            json!({"quality.grade.decision":79}),
+            "{args}"
+        );
     }
 }
 

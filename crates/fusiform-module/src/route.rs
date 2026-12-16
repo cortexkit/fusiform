@@ -1064,9 +1064,14 @@ fn serve_catalog_get_snapshot(
                 wide.push(fact.to_owned());
             }
         }
-        if prefixes.iter().any(|p| "model.kind".starts_with(p)) {
-            wide.push("model.type".to_string());
-            wide.push("existence".to_string());
+        // The quality.grade.decision guard can widen the filter to include
+        // model.kind. Fetch model.type too so render_row can derive the kind.
+        if wide.iter().any(|p| "model.kind".starts_with(p)) {
+            for fact in ["model.type", "existence"] {
+                if !wide.iter().any(|p| fact.starts_with(p)) {
+                    wide.push(fact.to_string());
+                }
+            }
         }
         if prefixes.iter().any(|p| "wire.family".starts_with(p)) {
             // The recorded protocol also identifies the family on dated reads.
