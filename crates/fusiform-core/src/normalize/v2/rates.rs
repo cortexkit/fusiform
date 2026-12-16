@@ -10,7 +10,7 @@ use super::raw::Object;
 use super::{Context, DateBoundaries, FindingKey, Findings, RecordFinding};
 use crate::normalize::{rate_value, NormalizedRate, RefusedFactScope};
 use crate::{ChargeBasis, MediaTokenClass, ModelKey, RateCondition, RateValue, TokenClass};
-use condition::{factor_at, Decimal, Parsed};
+use condition::{factor_at, DateGate, Decimal, Parsed};
 
 pub(super) fn normalize_rates(
     model: &ModelKey,
@@ -83,6 +83,14 @@ struct Schedule<'a> {
     unit: &'a str,
     token_basis: Option<ChargeBasis>,
     established: bool,
+}
+
+enum ConditionUse<'a> {
+    Override {
+        role: &'a str,
+        owner: Option<&'a str>,
+    },
+    Multiplier,
 }
 
 impl<'raw> Prices<'_, 'raw> {
@@ -277,7 +285,7 @@ impl<'raw> Prices<'_, 'raw> {
                         self.refuse(scope(owner), role, "override is not an object");
                         continue;
                     };
-                    match self.read_condition(&rule, role, owner) {
+                    match self.read_condition(&rule, ConditionUse::Override { role, owner }) {
                         Some(Parsed::Rate(condition)) => {
                             match condition {
                                 RateCondition::MinContextTokens { tokens }
@@ -300,17 +308,33 @@ impl<'raw> Prices<'_, 'raw> {
         }
     }
 
-    fn read_condition(
-        &mut self,
-        rule: &Object<'_>,
-        role: &str,
-        owner: Option<&str>,
-    ) -> Option<Parsed> {
+    fn read_condition(&mut self, rule: &Object<'_>, context: ConditionUse<'_>) -> Option<Parsed> {
+        let (role, owner) = match context {
+            ConditionUse::Override { role, owner } => (role, owner),
+            ConditionUse::Multiplier => ("multipliers", None),
+        };
         let Some(when) = rule.object("when") else {
             self.refuse(scope(owner), role, "missing or malformed when");
             return None;
         };
-        match condition::parse(&when) {
+        let parsed = match context {
+            ConditionUse::Override { .. } => condition::parse(&when),
+            ConditionUse::Multiplier => match condition::parse_multiplier(&when) {
+                Ok((parsed, date)) => {
+                    let active = match date {
+                        Some(DateGate::From(at)) => self.dates.is_active(at),
+                        Some(DateGate::Before(at)) => !self.dates.is_active(at),
+                        None => true,
+                    };
+                    if !active {
+                        return None;
+                    }
+                    Ok(parsed)
+                }
+                Err(detail) => Err(detail),
+            },
+        };
+        match parsed {
             Ok(Parsed::Date(at)) => self.dates.is_active(at).then_some(Parsed::Date(at)),
             Ok(Parsed::Rate(condition))
                 if owner.is_none() || condition == RateCondition::Always =>
@@ -607,7 +631,7 @@ impl<'raw> Prices<'_, 'raw> {
                 self.refuse(scope(None), "multipliers", "multiplier is not an object");
                 continue;
             };
-            let Some(condition) = self.read_condition(&rule, "multipliers", None) else {
+            let Some(condition) = self.read_condition(&rule, ConditionUse::Multiplier) else {
                 continue;
             };
             match condition {

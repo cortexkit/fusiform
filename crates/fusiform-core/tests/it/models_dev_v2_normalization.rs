@@ -722,6 +722,49 @@ refused_condition!(v2_quality_is_refused, "quality", {"quality": {"equals": "hig
 refused_condition!(v2_duration_is_refused, "duration", {"duration": {"gt": 32}});
 
 #[test]
+fn v2_dated_service_tier_multipliers_switch_at_the_observation_boundary() {
+    use fusiform_core::{normalize_models_dev_with, Timestamp};
+
+    let mut body = document();
+    let row = model(&mut body);
+    row["experimental"]["modes"] = json!({
+        "fast": {"service_tier": "priority"},
+        "ultrafast": {}
+    });
+    row["cost"]["text"]["output"]["overrides"] = json!([
+        {"when": {"context": {"gt": 32}}, "price": 1}
+    ]);
+    row["cost"]["multipliers"] = json!([
+        {"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": 2}},
+        {"when": {"service_tier": {"equals": "ultrafast"}, "date": {"lt": "2027-03-01"}}, "factor": {"text": 3}},
+        {"when": {"date": {"gte": "2027-03-01"}, "service_tier": {"equals": "ultrafast"}}, "factor": {"text": 6}},
+        {"when": {"date": {"gte": "2027-03-02"}, "service_tier": {"equals": "ultrafast"}, "region": {"equals": "us"}}, "factor": {"text": 9}}
+    ]);
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let midnight = 1_803_859_200_000;
+    for (at, ultrafast, next) in [
+        (midnight - 1, 375_000_000, Some(midnight)),
+        (midnight, 750_000_000, None),
+        (midnight + 1, 750_000_000, None),
+    ] {
+        let outcome =
+            normalize_models_dev_with(&bytes, &ChargeUnitEvidence::none(), Timestamp(at)).unwrap();
+        let actual = facts(&outcome);
+        assert_eq!(actual["rate.output.mode.ultrafast"]["units"], ultrafast);
+        assert_eq!(actual["rate.output.mode.fast"]["units"], 250_000_000);
+        assert_eq!(
+            actual["rate.output.above_context.32"]["units"],
+            1_000_000_000
+        );
+        assert!(actual.keys().all(|key| !key.contains(".mode.ultrafast.")));
+        assert_unaffected(&actual);
+        assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+        assert_refused_finding(&outcome, "region");
+        assert_eq!(outcome.next_date_boundary_ms, next);
+    }
+}
+
+#[test]
 fn v2_gt_and_gte_date_prices_use_the_observation_millisecond() {
     use fusiform_core::{normalize_models_dev_with, Timestamp};
 

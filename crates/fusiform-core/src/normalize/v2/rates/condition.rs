@@ -9,6 +9,33 @@ pub(super) enum Parsed {
     Date(i64),
 }
 
+pub(super) enum DateGate {
+    From(i64),
+    Before(i64),
+}
+
+pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<DateGate>), String> {
+    if let [(first, left), (second, right)] = when.0.as_slice() {
+        // The date only selects the active factor; the service tier still
+        // supplies the entire served rate condition.
+        let (tier, date) = match (first.as_str(), second.as_str()) {
+            ("service_tier", "date") => (left, right),
+            ("date", "service_tier") => (right, left),
+            _ => return parse(when).map(|parsed| (parsed, None)),
+        };
+        let (op, value) = operator("service_tier", tier)?;
+        let name = service_tier(&op, value)?;
+        let (op, value) = operator("date", date)?;
+        let gate = match op.as_str() {
+            "gt" | "gte" => DateGate::From(date_boundary_ms(&op, value)?),
+            "lt" => DateGate::Before(date_boundary_ms(&op, value)?),
+            _ => return Err(format!("unsupported condition date ({op})")),
+        };
+        return Ok((Parsed::Rate(RateCondition::Mode { name }), Some(gate)));
+    }
+    parse(when).map(|parsed| (parsed, None))
+}
+
 pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
     let [(key, predicate)] = when.0.as_slice() else {
         return if when.0.is_empty() {
@@ -17,11 +44,7 @@ pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
             Err(format!("combined conditions: {}", describe(when)))
         };
     };
-    let fields = Object::parse(predicate)
-        .map_err(|_| format!("{key} predicate is not an object: {}", predicate.get()))?;
-    let [(op, value)] = fields.0.as_slice() else {
-        return Err(format!("{key} requires one operator: {}", predicate.get()));
-    };
+    let (op, value) = operator(key, predicate)?;
     match (key.as_str(), op.as_str()) {
         ("context", "gt" | "gte") => {
             // Both spellings describe an integer-token boundary. The fact
@@ -38,18 +61,34 @@ pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
                 })?;
             Ok(Parsed::Rate(RateCondition::MinContextTokens { tokens }))
         }
-        ("service_tier", "equals") => {
-            let name =
-                read_name(value).ok_or_else(|| format!("invalid service_tier: {}", value.get()))?;
-            Ok(Parsed::Rate(RateCondition::Mode { name }))
-        }
-        ("date", "gt" | "gte") => {
-            let at = date_ms(value).ok_or_else(|| format!("invalid date: {}", value.get()))?;
-            Ok(Parsed::Date(at + i64::from(op == "gt")))
-        }
-        ("context" | "service_tier", _) => Err(format!("unsupported {key} operator {op}")),
+        ("service_tier", _) => Ok(Parsed::Rate(RateCondition::Mode {
+            name: service_tier(&op, value)?,
+        })),
+        ("date", "gt" | "gte") => Ok(Parsed::Date(date_boundary_ms(&op, value)?)),
+        ("context", _) => Err(format!("unsupported {key} operator {op}")),
         _ => Err(format!("unsupported condition {key} ({op})")),
     }
+}
+
+fn operator<'a>(key: &str, predicate: &'a RawValue) -> Result<(String, &'a RawValue), String> {
+    let fields = Object::parse(predicate)
+        .map_err(|_| format!("{key} predicate is not an object: {}", predicate.get()))?;
+    match <[_; 1]>::try_from(fields.0) {
+        Ok([(op, value)]) => Ok((op, value)),
+        Err(_) => Err(format!("{key} requires one operator: {}", predicate.get())),
+    }
+}
+
+fn service_tier(op: &str, value: &RawValue) -> Result<String, String> {
+    if op != "equals" {
+        return Err(format!("unsupported service_tier operator {op}"));
+    }
+    read_name(value).ok_or_else(|| format!("invalid service_tier: {}", value.get()))
+}
+
+fn date_boundary_ms(op: &str, value: &RawValue) -> Result<i64, String> {
+    let at = date_ms(value).ok_or_else(|| format!("invalid date: {}", value.get()))?;
+    Ok(at + i64::from(op == "gt"))
 }
 
 fn date_ms(raw: &RawValue) -> Option<i64> {
