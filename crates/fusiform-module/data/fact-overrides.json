@@ -2489,6 +2489,19 @@
       "established_by": "fusiform",
       "established_at_ms": 1797033600000,
       "review_by_ms": 1802217600000
+    },
+    {
+      "provider_id": "opencode-go",
+      "model_id": "muse-spark-1.3-contributor",
+      "fact_key": "model.status",
+      "value": "deprecated",
+      "replaces": null,
+      "reason": "OpenCode Go retired this model on 16 Dec 2026: every call returns HTTP 410 ModelDeprecated, and OpenCode's live models list no longer includes it. models.dev still lists it as current.",
+      "source_ref": "OpenCode Go API chat reply, HTTP 410 ModelDeprecated (observed 2026-12-16); https://opencode.ai/inference/go/v1/models (accessed 2026-12-16)",
+      "quote": "Model muse-spark-1.3-contributor has been deprecated. Use muse-ember-1.1 instead",
+      "established_by": "fusiform",
+      "established_at_ms": 1797379200000,
+      "review_by_ms": 1802563200000
     }
   ]
 }
