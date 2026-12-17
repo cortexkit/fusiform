@@ -278,11 +278,16 @@ pub fn retirement_applies(upstream_known: bool) -> bool {
     !upstream_known
 }
 
+pub struct CuratedRowRules<'a> {
+    pub wire_corrections: Option<&'a crate::wire_corrections::WireCorrections>,
+    pub fact_overrides: &'a crate::fact_overrides::FactOverrides,
+}
+
 pub fn apply_curated_row(
     response: &mut ServedState,
     row: &CuratedModel,
     provider_name: Option<&str>,
-    wire_corrections: Option<&crate::wire_corrections::WireCorrections>,
+    rules: CuratedRowRules<'_>,
     auth_method: Option<&str>,
     prefixes: Option<&Vec<String>>,
     named: bool,
@@ -304,9 +309,8 @@ pub fn apply_curated_row(
     response
         .wire_corrections
         .retain(|c| c.provider != row.provider_id || c.model != row.model_id);
-    // Remove fact-override disclosures too: they describe the withdrawn
-    // upstream row, while the curated row's facts are fusiform's own and
-    // replace no upstream value.
+    // Drop the withdrawn row's disclosures before evaluating the vendor's
+    // reasoning billing rule against the curated price card.
     response.fact_overrides.retain(|o| o.model != id);
     // A plain read lists availability; a plane read must respect the login
     // restriction even when the provider has other unrestricted rows.
@@ -315,7 +319,7 @@ pub fn apply_curated_row(
     }
     let mut facts = row.facts.clone();
     add_provider_name(provider_name, &mut facts);
-    if let Some(correction) = wire_corrections.and_then(|rows| {
+    if let Some(correction) = rules.wire_corrections.and_then(|rows| {
         crate::wire_corrections::apply_provider_api(
             rows,
             &row.provider_id,
@@ -326,6 +330,15 @@ pub fn apply_curated_row(
     }) {
         response.wire_corrections.push(correction);
     }
+    response
+        .fact_overrides
+        .extend(crate::fact_overrides::apply_curated_reasoning(
+            rules.fact_overrides,
+            &row.provider_id,
+            &row.model_id,
+            &mut facts,
+            prefixes,
+        ));
     narrow_to_requested(&mut facts, prefixes);
     if !named && facts.is_empty() {
         return;

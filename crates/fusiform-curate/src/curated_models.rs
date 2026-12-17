@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 // Grow this list one deliberate key at a time, never by a key pattern.
 pub const UNIT_BILLED_RATE_KEYS: &[&str] = &[
     "rate.input_audio.per_second",
+    "rate.input_video.per_second",
     "rate.input.per_character",
     "rate.request.per_request",
     "rate.output_image.per_image.resolution.768sq",

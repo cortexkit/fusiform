@@ -56,6 +56,13 @@ pub fn derive_row_facts(
     if let Some(current) = current {
         for (identity, facts) in &mut response.models {
             if let Some((provider, model)) = identity.split_once('/') {
+                // Google's GenerateContent temperature range and generic audio
+                // conversion are not verified for these Live Interactions rows.
+                let curated_live_interactions =
+                    matches!(
+                        identity.as_str(),
+                        "google/gemini-live-1" | "google/gemini-live-duplex-1"
+                    ) && response.curated.iter().any(|row| row.model == *identity);
                 // Attachment limits are rules of the endpoint that receives the
                 // request, not of the model. An alias routes through another
                 // backend (Code Assist for the Antigravity rows), whose limits no
@@ -71,11 +78,18 @@ pub fn derive_row_facts(
                         model,
                         facts,
                     );
-                    crate::temperature_ranges::apply(current.temperature_ranges, provider, facts);
+                    if !curated_live_interactions {
+                        crate::temperature_ranges::apply(
+                            current.temperature_ranges,
+                            provider,
+                            facts,
+                        );
+                    }
                 }
                 // A curated model can state a more specific conversion than
                 // the provider default; keep that sourced claim intact.
-                if facts.contains_key("rate.input_audio")
+                if !curated_live_interactions
+                    && facts.contains_key("rate.input_audio")
                     && !facts.contains_key("limit.audio_tokens_per_second")
                 {
                     // An alias borrows the target's conversion as well as its audio rate.

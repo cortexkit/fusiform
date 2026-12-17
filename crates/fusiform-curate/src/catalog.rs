@@ -94,7 +94,10 @@ pub fn curate(
             &mut response,
             row,
             upstream.provider_name(&row.provider_id),
-            Some(curation.wire_corrections),
+            crate::CuratedRowRules {
+                wire_corrections: Some(curation.wire_corrections),
+                fact_overrides: curation.fact_overrides,
+            },
             None,
             None,
             false,

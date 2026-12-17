@@ -5,6 +5,65 @@ use fusiform_release::{
 use serde_json::{Value, json};
 
 #[test]
+fn published_gemini_live_curated_rates_accept_only_registered_keys() {
+    let shipped: Value = serde_json::from_str(include_str!(
+        "../../fusiform-module/data/curated-models.json"
+    ))
+    .unwrap();
+    let rows: Vec<_> = shipped["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            row["provider_id"] == "google"
+                && matches!(
+                    row["model_id"].as_str(),
+                    Some("gemini-live-1" | "gemini-live-duplex-1")
+                )
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    let doc = json!({"schema":"curated-models/v1", "models":rows});
+    let docs = |value: Value| std::collections::BTreeMap::from([("curated-models".into(), value)]);
+    let upstream = Upstream::new();
+    validate_published(&docs(doc.clone()), &upstream).unwrap();
+    let received = validate_received(&docs(doc.clone())).unwrap();
+    assert_eq!(
+        received.documents["curated-models"]["models"],
+        doc["models"]
+    );
+
+    for (model, valid_key, unknown_key) in [
+        (
+            "gemini-live-1",
+            "rate.cached_input_video",
+            "rate.cached_input_picture",
+        ),
+        (
+            "gemini-live-duplex-1",
+            "rate.input_video.per_second",
+            "rate.input_video.per_second.framerate.2",
+        ),
+    ] {
+        let mut invalid = doc.clone();
+        let row = invalid["models"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|row| row["model_id"] == model)
+            .unwrap();
+        let facts = row["facts"].as_object_mut().unwrap();
+        let rate = facts.remove(valid_key).unwrap();
+        facts.insert(unknown_key.into(), rate);
+        let err = validate_published(&docs(invalid), &upstream).unwrap_err();
+        assert!(
+            err.contains(&format!("fact key is not in SERVED_FACTS: {unknown_key}")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn published_scoped_fact_overrides_require_the_declared_billing_plane() {
     let shipped: Value = serde_json::from_str(include_str!(
         "../../fusiform-module/data/fact-overrides.json"

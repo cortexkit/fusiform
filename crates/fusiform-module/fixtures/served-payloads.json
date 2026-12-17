@@ -1353,6 +1353,24 @@
         }
       ],
       "catalog_version": 0,
+      "curated": [
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "google/gemini-live-1",
+          "review_by_ms": 1802563200000,
+          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-1: \"Gemini Live 1\"; \"Model code\": \"gemini-live-1\"; \"Inputs\": \"Text, images, audio, video\"; \"Output\": \"Text (transcripts) and audio\"; \"Input token limit\": \"131,072\"; \"Output token limit\": \"65,536\"; \"Thinking\": \"Supported (configurable)\". https://ai.google.dev/gemini-api/docs/pricing#gemini-live-1: \"Production real-time conversational audio and video model\"; \"Paid Tier, per 1M tokens in USD\". Input: \"$0.75 (text)\", \"$3.00 or $0.005/min (audio)\", \"$1.00 or ~$0.015/min (image/video at 1 FPS)\". \"Output price (including thinking tokens)\": \"$4.50 (text)\", \"$12.00 or $0.018/min (audio)\". \"Context caching price\": \"$0.0375 (text)\", \"$0.15 (audio)\", \"$0.05 (image/video)\", \"Implicit caching only (95% discount; explicit caching is not supported).\" https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. Only the paid token rates are served, not the per-minute equivalents."
+        },
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "google/gemini-live-duplex-1",
+          "review_by_ms": 1802563200000,
+          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-duplex-1: \"Gemini Live Duplex 1\"; \"Model code\": \"gemini-live-duplex-1\"; \"Full-duplex audio\"; \"Streaming 16 kHz PCM audio (or WebRTC Opus RTP) and 1 FPS JPEG video (or WebRTC video track)\"; \"Mid-session discrete text turns, static files, and URIs are not supported.\" Output: \"Continuous 24 kHz PCM audio (or WebRTC Opus RTP) and streaming user and model transcripts (`output.transcript.*`).\" \"Thinking\": \"low, medium, high\". https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. https://ai.google.dev/gemini-api/docs/pricing#gemini-live-duplex-1, \"Paid Tier, in USD\": \"Session time: audio\" is \"$0.09 per minute, billed per second\"; \"Session time: audio + video (1 FPS)\" is \"$0.105 per minute, billed per second ($0.09 audio + $0.015 video)\". https://ai.google.dev/gemini-api/docs/pricing#duplex-billing: \"You pay per second (rounded down to whole seconds)\"; \"Each second with an active 1 FPS video frame bills at the audio + video rate instead of the audio rate.\" Google reports \"cumulative `total_audio_seconds`, `total_audio_video_seconds`, and thinking token counts\". Each stated minute price is divided by 60; the reported whole seconds require no further rounding. The conditional minimum is not asserted. \"Thinking input (text)\": \"$1.50 per 1M tokens\"; \"Thinking output (including thoughts and function calls)\": \"$7.50 per 1M tokens\"; \"Context caching (thinking input)\": \"$0.075 per 1M tokens (implicit caching only, 95% discount)\". Standby and search grounding are not served."
+        }
+      ],
       "login_methods": [
         {
           "auth_methods": [
@@ -1431,6 +1449,12 @@
           "existence": "present"
         },
         "google/gemini-4-neon": {
+          "existence": "present"
+        },
+        "google/gemini-live-1": {
+          "existence": "present"
+        },
+        "google/gemini-live-duplex-1": {
           "existence": "present"
         }
       },
@@ -8205,6 +8229,297 @@
           "withheld": false
         }
       ]
+    }
+  },
+  "catalog.get — curated Gemini Live 1": {
+    "request": {
+      "arguments": {
+        "model_id": "gemini-live-1",
+        "provider_id": "google"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "curated": [
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "google/gemini-live-1",
+          "review_by_ms": 1802563200000,
+          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-1: \"Gemini Live 1\"; \"Model code\": \"gemini-live-1\"; \"Inputs\": \"Text, images, audio, video\"; \"Output\": \"Text (transcripts) and audio\"; \"Input token limit\": \"131,072\"; \"Output token limit\": \"65,536\"; \"Thinking\": \"Supported (configurable)\". https://ai.google.dev/gemini-api/docs/pricing#gemini-live-1: \"Production real-time conversational audio and video model\"; \"Paid Tier, per 1M tokens in USD\". Input: \"$0.75 (text)\", \"$3.00 or $0.005/min (audio)\", \"$1.00 or ~$0.015/min (image/video at 1 FPS)\". \"Output price (including thinking tokens)\": \"$4.50 (text)\", \"$12.00 or $0.018/min (audio)\". \"Context caching price\": \"$0.0375 (text)\", \"$0.15 (audio)\", \"$0.05 (image/video)\", \"Implicit caching only (95% discount; explicit caching is not supported).\" https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. Only the paid token rates are served, not the per-minute equivalents."
+        }
+      ],
+      "fact_overrides": [
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "google/gemini-live-1",
+          "model_id": "*",
+          "provider_id": "google",
+          "quote": "Gemini Developer API pricing: \"Output price (including thinking tokens)\". Gemini thinking: \"When thinking is turned on, response pricing is the sum of output tokens and thinking tokens.\"",
+          "reason": "Google includes thinking tokens in its Gemini output price.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing; https://ai.google.dev/gemini-api/docs/thinking#pricing (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "google/gemini-live-1": {
+          "capability.input_modalities": [
+            "audio",
+            "image",
+            "text",
+            "video"
+          ],
+          "capability.output_modalities": [
+            "audio",
+            "text"
+          ],
+          "capability.reasoning": true,
+          "existence": "present",
+          "limit.context": 131072,
+          "limit.output": 65536,
+          "model.lineage": "gemini",
+          "model.name": "Gemini Live 1",
+          "model.type": "realtime",
+          "provider.name": "Google",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 37500000
+          },
+          "rate.cached_input_audio": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 150000000
+          },
+          "rate.cached_input_image": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 50000000
+          },
+          "rate.cached_input_video": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 50000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 750000000
+          },
+          "rate.input_audio": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 3000000000
+          },
+          "rate.input_image": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1000000000
+          },
+          "rate.input_video": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1000000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 4500000000
+          },
+          "rate.output_audio": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 12000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "curated",
+            "value": "https://generativelanguage.googleapis.com/v1beta"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — curated Gemini Live Duplex 1": {
+    "request": {
+      "arguments": {
+        "model_id": "gemini-live-duplex-1",
+        "provider_id": "google"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "curated": [
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "google/gemini-live-duplex-1",
+          "review_by_ms": 1802563200000,
+          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-duplex-1: \"Gemini Live Duplex 1\"; \"Model code\": \"gemini-live-duplex-1\"; \"Full-duplex audio\"; \"Streaming 16 kHz PCM audio (or WebRTC Opus RTP) and 1 FPS JPEG video (or WebRTC video track)\"; \"Mid-session discrete text turns, static files, and URIs are not supported.\" Output: \"Continuous 24 kHz PCM audio (or WebRTC Opus RTP) and streaming user and model transcripts (`output.transcript.*`).\" \"Thinking\": \"low, medium, high\". https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. https://ai.google.dev/gemini-api/docs/pricing#gemini-live-duplex-1, \"Paid Tier, in USD\": \"Session time: audio\" is \"$0.09 per minute, billed per second\"; \"Session time: audio + video (1 FPS)\" is \"$0.105 per minute, billed per second ($0.09 audio + $0.015 video)\". https://ai.google.dev/gemini-api/docs/pricing#duplex-billing: \"You pay per second (rounded down to whole seconds)\"; \"Each second with an active 1 FPS video frame bills at the audio + video rate instead of the audio rate.\" Google reports \"cumulative `total_audio_seconds`, `total_audio_video_seconds`, and thinking token counts\". Each stated minute price is divided by 60; the reported whole seconds require no further rounding. The conditional minimum is not asserted. \"Thinking input (text)\": \"$1.50 per 1M tokens\"; \"Thinking output (including thoughts and function calls)\": \"$7.50 per 1M tokens\"; \"Context caching (thinking input)\": \"$0.075 per 1M tokens (implicit caching only, 95% discount)\". Standby and search grounding are not served."
+        }
+      ],
+      "fact_overrides": [
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "google/gemini-live-duplex-1",
+          "model_id": "*",
+          "provider_id": "google",
+          "quote": "Gemini Developer API pricing: \"Output price (including thinking tokens)\". Gemini thinking: \"When thinking is turned on, response pricing is the sum of output tokens and thinking tokens.\"",
+          "reason": "Google includes thinking tokens in its Gemini output price.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing; https://ai.google.dev/gemini-api/docs/thinking#pricing (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "google/gemini-live-duplex-1": {
+          "capability.input_modalities": [
+            "audio",
+            "video"
+          ],
+          "capability.output_modalities": [
+            "audio",
+            "text"
+          ],
+          "capability.reasoning": true,
+          "existence": "present",
+          "model.lineage": "gemini",
+          "model.name": "Gemini Live Duplex 1",
+          "model.type": "realtime",
+          "provider.name": "Google",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 75000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1500000000
+          },
+          "rate.input_audio.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "increment": {
+              "kind": "none"
+            },
+            "minimum_quantity": {
+              "kind": "unknown"
+            },
+            "per": 1,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1500000
+          },
+          "rate.input_video.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "increment": {
+              "kind": "none"
+            },
+            "minimum_quantity": {
+              "kind": "unknown"
+            },
+            "per": 1,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1750000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 7500000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "curated",
+            "value": "https://generativelanguage.googleapis.com/v1beta"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
     }
   },
   "catalog.get — curated Ideogram 4.6": {
@@ -15742,6 +16057,10 @@
         "rate.cached_input_audio",
         "rate.output_audio",
         "rate.input_image",
+        "rate.cached_input_image",
+        "rate.input_video",
+        "rate.cached_input_video",
+        "rate.input_video.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -15870,6 +16189,10 @@
         "rate.cached_input_audio",
         "rate.output_audio",
         "rate.input_image",
+        "rate.cached_input_image",
+        "rate.input_video",
+        "rate.cached_input_video",
+        "rate.input_video.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16013,6 +16336,10 @@
         "rate.cached_input_audio",
         "rate.output_audio",
         "rate.input_image",
+        "rate.cached_input_image",
+        "rate.input_video",
+        "rate.cached_input_video",
+        "rate.input_video.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16149,6 +16476,10 @@
         "rate.cached_input_audio",
         "rate.output_audio",
         "rate.input_image",
+        "rate.cached_input_image",
+        "rate.input_video",
+        "rate.cached_input_video",
+        "rate.input_video.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16284,6 +16615,10 @@
         "rate.cached_input_audio",
         "rate.output_audio",
         "rate.input_image",
+        "rate.cached_input_image",
+        "rate.input_video",
+        "rate.cached_input_video",
+        "rate.input_video.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",

@@ -1871,6 +1871,26 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "per million image input tokens, not an image-count price; absent means not established, never free.",
     },
     ServedFact {
+        key: "rate.cached_input_image",
+        class: FactClass::Money,
+        note: "per million cached image input tokens; absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.input_video",
+        class: FactClass::Money,
+        note: "per million video input tokens, not seconds; absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.cached_input_video",
+        class: FactClass::Money,
+        note: "per million cached video input tokens; absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.input_video.per_second",
+        class: FactClass::Money,
+        note: "time-billed video input; on Gemini Live Duplex 1 this is the full audio-plus-video session rate for each active video second, instead of the audio-only rate.",
+    },
+    ServedFact {
         key: "rate.output_image",
         class: FactClass::Money,
         note: "per million image output tokens, distinct from text output; absent means not established, never free.",

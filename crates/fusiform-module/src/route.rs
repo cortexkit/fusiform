@@ -1509,7 +1509,12 @@ fn serve_catalog_get_snapshot(
             &mut response,
             &row,
             name.as_deref(),
-            at.is_none().then_some(tables.wire_corrections),
+            curate::CuratedRowRules {
+                wire_corrections: at.is_none().then_some(tables.wire_corrections),
+                fact_overrides: historical_overrides
+                    .as_ref()
+                    .unwrap_or(tables.fact_overrides),
+            },
             method,
             curated_prefixes.as_ref(),
             named,

@@ -254,6 +254,10 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `rate.reasoning` | money | per million reasoning tokens |
 | `rate.input_audio` | money | per million audio input tokens, only for providers whose docs establish per-token audio billing |
 | `rate.cached_input_audio` | money | per million cached audio input tokens, distinct from cached text (`rate.cache_read`); absent means not established, never free |
+| `rate.input_video` | money | per million video input tokens, not seconds |
+| `rate.cached_input_image` | money | per million cached image input tokens |
+| `rate.cached_input_video` | money | per million cached video input tokens |
+| `rate.input_video.per_second` | money | time-billed video input; for Gemini Live Duplex 1, the full audio-plus-video session rate, not a surcharge |
 
 Names are for consumer display only, never identifiers. Names on upstream rows are
 stored as ordinary eras, so renames are preserved and `at_ms` reads return the
@@ -351,10 +355,20 @@ ElevenLabs Flash uses `rate.input.per_character`: $0.04 per 1,000 characters,
 with unknown `increment` and `minimum_quantity`, in the same unit-billed shape
 as transcription's `rate.input_audio.per_second`.
 
-Image and video token prices use `rate.input_image`, `rate.output_image` and
+Image and video token prices use `rate.input_image`, `rate.input_video`,
+`rate.cached_input_image`, `rate.cached_input_video`, `rate.output_image` and
 `rate.output_video` (USD per million tokens of the named modality, never per
 image or second). An unstated modality price remains absent, not zero or the
-text price. Gemini Omni's output conversion keys are
+text price. Gemini Live 1 serves token prices, not the per-minute equivalents.
+Gemini Live Duplex 1 uses `rate.input_audio.per_second` for connected audio-only
+seconds and `rate.input_video.per_second` for connected seconds with active video.
+Apply exactly one rate to each second. Google reports separate whole-second
+totals for the two meters; no further rounding increment applies to these
+quantities. These rates do not encode the 15-second WebRTC minimum that applies
+when a session ends with no conversation. Thinking is billed separately as text
+tokens.
+
+Gemini Omni's output conversion keys are
 `limit.output_video_tokens_per_second.resolution.<resolution>` for `360p`,
 `720p`, `1080p` and `4k`. The last two include upsampling. The explicit
 resolution selector follows the same dotted selector convention as rate
@@ -510,7 +524,9 @@ A rate is a JSON object tagged by `state` (`RateValue` in
   reasoning tokens at the `rate.output` key that applies to the request,
   including its `.above_context.<n>` and `.mode.<m>` variants. On ordinary
   current and dated reads, a sourced addition supplies this value only when
-  the stored row has `capability.reasoning: true` and no `rate.reasoning` key.
+  the row has `capability.reasoning: true` and no `rate.reasoning` key. For a
+  curated row, only the provider-wide reasoning addition applies, and only if
+  that row has a priced `rate.output` target.
   A false or unknown capability gets no addition. Any published price, stated
   zero, or unpriced value wins. On a billing-plane read, a plane rule for that
   key takes precedence over the addition.

@@ -601,6 +601,34 @@ pub fn apply_rows(
     apply_rows_for_plane(rows, provider_id, model_id, facts, prefixes, withheld, None)
 }
 
+/// A provider-wide reasoning override applies to a curated price card
+/// only when it has a priced output target. Model-specific overrides still
+/// belong to upstream rows, not replacements authored by fusiform.
+pub(crate) fn apply_curated_reasoning(
+    rows: &FactOverrides,
+    provider_id: &str,
+    model_id: &str,
+    facts: &mut BTreeMap<String, serde_json::Value>,
+    prefixes: Option<&Vec<String>>,
+) -> Option<fusiform_protocol::FactOverrideWire> {
+    let key = "rate.reasoning";
+    if facts.contains_key(key)
+        || facts
+            .get("rate.output")
+            .and_then(|rate| rate["state"].as_str())
+            != Some("priced")
+        || prefixes.is_some_and(|p| !p.iter().any(|prefix| key.starts_with(prefix.as_str())))
+    {
+        return None;
+    }
+    let row = rows.get(&(provider_id.into(), "*".into(), key.into(), None))?;
+    if !consistent_with_row(row, facts) {
+        return None;
+    }
+    facts.insert(key.into(), row.value.clone());
+    Some(disclosure(row, provider_id, model_id))
+}
+
 pub fn apply_rows_for_plane(
     rows: &FactOverrides,
     provider_id: &str,
@@ -682,21 +710,29 @@ pub fn apply_rows_for_plane(
             }
             *served = row.value.clone();
         }
-        applied.push(fusiform_protocol::FactOverrideWire {
-            model: format!("{provider_id}/{model_id}"),
-            provider_id: row.provider_id.clone(),
-            model_id: row.model_id.clone(),
-            fact_key: row.fact_key.clone(),
-            value: row.value.clone(),
-            replaces: disclosed_replacement(row),
-            reason: row.reason.clone(),
-            source_ref: row.source_ref.clone(),
-            quote: row.quote.clone(),
-            notes: row.notes.clone(),
-            established_by: row.established_by.clone(),
-            established_at_ms: row.established_at_ms,
-            review_by_ms: row.review_by_ms,
-        });
+        applied.push(disclosure(row, provider_id, model_id));
     }
     applied
+}
+
+fn disclosure(
+    row: &FactOverride,
+    provider_id: &str,
+    model_id: &str,
+) -> fusiform_protocol::FactOverrideWire {
+    fusiform_protocol::FactOverrideWire {
+        model: format!("{provider_id}/{model_id}"),
+        provider_id: row.provider_id.clone(),
+        model_id: row.model_id.clone(),
+        fact_key: row.fact_key.clone(),
+        value: row.value.clone(),
+        replaces: disclosed_replacement(row),
+        reason: row.reason.clone(),
+        source_ref: row.source_ref.clone(),
+        quote: row.quote.clone(),
+        notes: row.notes.clone(),
+        established_by: row.established_by.clone(),
+        established_at_ms: row.established_at_ms,
+        review_by_ms: row.review_by_ms,
+    }
 }
