@@ -4319,12 +4319,38 @@
           "auth_methods": [
             "apikey"
           ],
+          "model": "exa/contents",
+          "review_by_ms": 1802649600000,
+          "source_ref": "Read 2026-12-17. https://exa.ai/docs/pricing: \"Exa charges per request, at the rates below. On the Developer plan (pay as you go), you load prepaid credits with no subscription or minimum spend.\" Contents: \"$1 / 1k pages\", \"Full page text, highlights, and summaries for known URLs.\" The endpoint table lists `/contents` at \"$1 / 1k pages, per content type\" with AI page summaries at \"$1 / 1k pages\". \"A page is one URL that Exa returns content for. A content type is one view of that page: `text`, `highlights`, or `summary`. `/contents` bills each content type separately, so one page with `text` and `highlights` counts as two.\" The charge is per page and content type, not per request, and the catalog has no per-page rate key, so no rate is served."
+        },
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "exa/find-similar",
+          "review_by_ms": 1802649600000,
+          "source_ref": "Read 2026-12-17. https://exa.ai/docs/reference/deprecations: \"`POST /findSimilar` is deprecated. Search has no direct URL-similarity equivalent. Use `/search` with a descriptive query based on the source page.\" \"Deprecated APIs remain available unless otherwise noted, but should not be used for new integrations.\" https://exa.ai/docs/pricing lists `/search`, `/answer`, `/monitors` and `/contents` but no `/findSimilar` price, so no rate is served; the `/search` price is not borrowed."
+        },
+        {
+          "auth_methods": [
+            "apikey"
+          ],
           "model": "exa/search",
           "review_by_ms": 1799884800000,
           "source_ref": "Read 2026-11-15. https://exa.ai/pricing: \"Each endpoint has a base price per request that includes up to 10 results.\" The `/search` (`auto`, `fast`) row states \"$7 / 1k requests\" as its base price and \"$1 / 1k results\" for each result above 10. Results above 10 incur that additional charge, which is not served as a rate. https://docs.exa.ai/reference/search, `type`: \"The search mode to use. Defaults to `auto`, a balanced mode recommended for most applications.\" Text and highlights inside `/search` have no separate published charge. https://exa.ai/docs/search/quickstart sets `type=\"auto\"` and `contents={\"highlights\": True}`; its example response itemises `\"costDollars\": { \"total\": 0.007, \"search\": { \"neural\": 0.007 } }`, the base $0.007. AI page summaries are separately priced, not included in this rate. No increment or minimum is stated, so both are unknown."
         }
       ],
       "models": {
+        "exa/contents": {
+          "existence": "present",
+          "model.name": "Exa Contents",
+          "model.type": "search"
+        },
+        "exa/find-similar": {
+          "existence": "present",
+          "model.name": "Exa Find Similar",
+          "model.type": "search"
+        },
         "exa/search": {
           "existence": "present",
           "model.name": "Exa Search",
@@ -4777,12 +4803,38 @@
           "auth_methods": [
             "apikey"
           ],
+          "model": "exa/contents",
+          "review_by_ms": 1802649600000,
+          "source_ref": "Read 2026-12-17. https://exa.ai/docs/pricing: \"Exa charges per request, at the rates below. On the Developer plan (pay as you go), you load prepaid credits with no subscription or minimum spend.\" Contents: \"$1 / 1k pages\", \"Full page text, highlights, and summaries for known URLs.\" The endpoint table lists `/contents` at \"$1 / 1k pages, per content type\" with AI page summaries at \"$1 / 1k pages\". \"A page is one URL that Exa returns content for. A content type is one view of that page: `text`, `highlights`, or `summary`. `/contents` bills each content type separately, so one page with `text` and `highlights` counts as two.\" The charge is per page and content type, not per request, and the catalog has no per-page rate key, so no rate is served."
+        },
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "exa/find-similar",
+          "review_by_ms": 1802649600000,
+          "source_ref": "Read 2026-12-17. https://exa.ai/docs/reference/deprecations: \"`POST /findSimilar` is deprecated. Search has no direct URL-similarity equivalent. Use `/search` with a descriptive query based on the source page.\" \"Deprecated APIs remain available unless otherwise noted, but should not be used for new integrations.\" https://exa.ai/docs/pricing lists `/search`, `/answer`, `/monitors` and `/contents` but no `/findSimilar` price, so no rate is served; the `/search` price is not borrowed."
+        },
+        {
+          "auth_methods": [
+            "apikey"
+          ],
           "model": "exa/search",
           "review_by_ms": 1799884800000,
           "source_ref": "Read 2026-11-15. https://exa.ai/pricing: \"Each endpoint has a base price per request that includes up to 10 results.\" The `/search` (`auto`, `fast`) row states \"$7 / 1k requests\" as its base price and \"$1 / 1k results\" for each result above 10. Results above 10 incur that additional charge, which is not served as a rate. https://docs.exa.ai/reference/search, `type`: \"The search mode to use. Defaults to `auto`, a balanced mode recommended for most applications.\" Text and highlights inside `/search` have no separate published charge. https://exa.ai/docs/search/quickstart sets `type=\"auto\"` and `contents={\"highlights\": True}`; its example response itemises `\"costDollars\": { \"total\": 0.007, \"search\": { \"neural\": 0.007 } }`, the base $0.007. AI page summaries are separately priced, not included in this rate. No increment or minimum is stated, so both are unknown."
         }
       ],
       "models": {
+        "exa/contents": {
+          "existence": "present",
+          "model.name": "Exa Contents",
+          "model.type": "search"
+        },
+        "exa/find-similar": {
+          "existence": "present",
+          "model.name": "Exa Find Similar",
+          "model.type": "search"
+        },
         "exa/search": {
           "existence": "present",
           "model.name": "Exa Search",
@@ -10642,10 +10694,23 @@
     },
     "response": {
       "catalog_version": -1,
+      "curated": [
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "synthetic/search",
+          "review_by_ms": 1802649600000,
+          "source_ref": "Read 2026-12-17. https://dev.synthetic.new/docs/synthetic/search: `POST https://api.synthetic.new/v2/search`, \"Synthetic provides a zero-data-retention web search API, meant for use in coding agents!\" https://synthetic.new/pricing lists \"Web Search API\" among the features of every subscription plan (Go, Standard, Big, Bigger). No per-search price is published, so no rate is served."
+        }
+      ],
       "models": {
         "synthetic/model": {
           "existence": "present",
           "quality.decommissioned": true
+        },
+        "synthetic/search": {
+          "existence": "present"
         },
         "synthetic/unmarked": {
           "existence": "present"
@@ -22370,6 +22435,28 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "jina",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The easiest way to access all of our products. Top-up tokens as you go.",
+            "ref": "https://jina.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "kagi",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The Kagi Search API is priced at $12 per 1,000 queries ($0.012 per search). You can add funds to your API balance from the API Billing panel.",
+            "ref": "https://help.kagi.com/kagi/api/api-portal.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
           "provider_id": "kimi-code-plan-global",
@@ -22412,6 +22499,29 @@
           "source": {
             "quote": "Inference is billed at each provider's list price on every plan; the plan table below states the platform fee, limits, and features that differ between plans.",
             "ref": "https://openrouter.ai/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "parallel",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Eligible organizations also receive $5 in free credits each month; usage beyond that is billed at standard rates (https://docs.parallel.ai/resources/changelog).",
+            "quote": "Add to the prepaid credit balance by charging the organization's default payment method, or its first saved card if no default is set.",
+            "ref": "https://docs.parallel.ai/service-api/balance/add-to-balance"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "perplexity",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "API credits are purchased separately from Perplexity Pro and Max subscriptions. A subscription does not include API credits and is not required to use the API.",
+            "ref": "https://docs.perplexity.ai/docs/getting-started/projects"
           }
         },
         {
@@ -23589,6 +23699,28 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "jina",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The easiest way to access all of our products. Top-up tokens as you go.",
+            "ref": "https://jina.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "kagi",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The Kagi Search API is priced at $12 per 1,000 queries ($0.012 per search). You can add funds to your API balance from the API Billing panel.",
+            "ref": "https://help.kagi.com/kagi/api/api-portal.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
           "provider_id": "kimi-code-plan-global",
@@ -23631,6 +23763,29 @@
           "source": {
             "quote": "Inference is billed at each provider's list price on every plan; the plan table below states the platform fee, limits, and features that differ between plans.",
             "ref": "https://openrouter.ai/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "parallel",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Eligible organizations also receive $5 in free credits each month; usage beyond that is billed at standard rates (https://docs.parallel.ai/resources/changelog).",
+            "quote": "Add to the prepaid credit balance by charging the organization's default payment method, or its first saved card if no default is set.",
+            "ref": "https://docs.parallel.ai/service-api/balance/add-to-balance"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "perplexity",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "API credits are purchased separately from Perplexity Pro and Max subscriptions. A subscription does not include API credits and is not required to use the API.",
+            "ref": "https://docs.perplexity.ai/docs/getting-started/projects"
           }
         },
         {
@@ -24500,6 +24655,28 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "jina",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The easiest way to access all of our products. Top-up tokens as you go.",
+            "ref": "https://jina.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "kagi",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The Kagi Search API is priced at $12 per 1,000 queries ($0.012 per search). You can add funds to your API balance from the API Billing panel.",
+            "ref": "https://help.kagi.com/kagi/api/api-portal.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
           "provider_id": "kimi-code-plan-global",
@@ -24542,6 +24719,29 @@
           "source": {
             "quote": "Inference is billed at each provider's list price on every plan; the plan table below states the platform fee, limits, and features that differ between plans.",
             "ref": "https://openrouter.ai/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "parallel",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Eligible organizations also receive $5 in free credits each month; usage beyond that is billed at standard rates (https://docs.parallel.ai/resources/changelog).",
+            "quote": "Add to the prepaid credit balance by charging the organization's default payment method, or its first saved card if no default is set.",
+            "ref": "https://docs.parallel.ai/service-api/balance/add-to-balance"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "perplexity",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "API credits are purchased separately from Perplexity Pro and Max subscriptions. A subscription does not include API credits and is not required to use the API.",
+            "ref": "https://docs.perplexity.ai/docs/getting-started/projects"
           }
         },
         {
@@ -26949,6 +27149,28 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "jina",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The easiest way to access all of our products. Top-up tokens as you go.",
+            "ref": "https://jina.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "kagi",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "The Kagi Search API is priced at $12 per 1,000 queries ($0.012 per search). You can add funds to your API balance from the API Billing panel.",
+            "ref": "https://help.kagi.com/kagi/api/api-portal.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
           "provider_id": "kimi-code-plan-global",
@@ -26991,6 +27213,29 @@
           "source": {
             "quote": "Inference is billed at each provider's list price on every plan; the plan table below states the platform fee, limits, and features that differ between plans.",
             "ref": "https://openrouter.ai/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "parallel",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Eligible organizations also receive $5 in free credits each month; usage beyond that is billed at standard rates (https://docs.parallel.ai/resources/changelog).",
+            "quote": "Add to the prepaid credit balance by charging the organization's default payment method, or its first saved card if no default is set.",
+            "ref": "https://docs.parallel.ai/service-api/balance/add-to-balance"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "perplexity",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "API credits are purchased separately from Perplexity Pro and Max subscriptions. A subscription does not include API credits and is not required to use the API.",
+            "ref": "https://docs.perplexity.ai/docs/getting-started/projects"
           }
         },
         {

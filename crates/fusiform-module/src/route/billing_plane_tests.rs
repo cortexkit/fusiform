@@ -1323,7 +1323,8 @@ fn a_read_without_auth_method_keeps_the_pre_plane_wire_bytes() {
     // adds an `openai` decision row to it, which is unrelated to billing
     // planes, so this test reads against the shipped table without its
     // `openai` rows. The other rows stay because the bundled charge-basis
-    // document names providers that only the curated table lists.
+    // document names providers that only the curated table lists (such as
+    // `voyage` or `kagi`); without them the store refuses those entries.
     let mut curated: Value =
         serde_json::from_str(include_str!("../../data/curated-models.json")).unwrap();
     curated["models"]

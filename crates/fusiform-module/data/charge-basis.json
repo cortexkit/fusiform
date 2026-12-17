@@ -150,6 +150,28 @@
       }
     },
     {
+      "provider_id": "jina",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000,
+      "source": {
+        "ref": "https://jina.ai/pricing",
+        "quote": "The easiest way to access all of our products. Top-up tokens as you go."
+      }
+    },
+    {
+      "provider_id": "kagi",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000,
+      "source": {
+        "ref": "https://help.kagi.com/kagi/api/api-portal.html",
+        "quote": "The Kagi Search API is priced at $12 per 1,000 queries ($0.012 per search). You can add funds to your API balance from the API Billing panel."
+      }
+    },
+    {
       "provider_id": "kimi-code-plan-global",
       "auth_method": "apikey",
       "basis": "subscription_included",
@@ -193,6 +215,29 @@
       "source": {
         "ref": "https://openrouter.ai/pricing.md",
         "quote": "Inference is billed at each provider's list price on every plan; the plan table below states the platform fee, limits, and features that differ between plans."
+      }
+    },
+    {
+      "provider_id": "parallel",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000,
+      "source": {
+        "ref": "https://docs.parallel.ai/service-api/balance/add-to-balance",
+        "quote": "Add to the prepaid credit balance by charging the organization's default payment method, or its first saved card if no default is set.",
+        "note": "Eligible organizations also receive $5 in free credits each month; usage beyond that is billed at standard rates (https://docs.parallel.ai/resources/changelog)."
+      }
+    },
+    {
+      "provider_id": "perplexity",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000,
+      "source": {
+        "ref": "https://docs.perplexity.ai/docs/getting-started/projects",
+        "quote": "API credits are purchased separately from Perplexity Pro and Max subscriptions. A subscription does not include API credits and is not required to use the API."
       }
     },
     {
