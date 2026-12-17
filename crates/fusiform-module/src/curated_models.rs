@@ -186,6 +186,8 @@ mod tests {
         ("fal", "fal-ai/kling-video/v3/pro/text-to-video"),
         ("fal", "fal-ai/minimax/speech-02-hd"),
         ("fish-audio", "s3-pro"),
+        ("google", "gemini-live-1"),
+        ("google", "gemini-live-duplex-1"),
         ("ideogram", "ideogram-4-6"),
         ("inworld", "inworld-tts-2"),
         ("kimi-for-coding", "search"),
