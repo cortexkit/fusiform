@@ -22268,6 +22268,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "brave",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
+            "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
+            "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cerebras",
           "review_by_ms": 1802390400000,
@@ -22290,12 +22302,36 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "cohere",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
+            "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
+            "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "deepseek",
           "review_by_ms": 1802390400000,
           "source": {
             "quote": "We bill model usage based on the total number of input and output tokens by the model.",
             "ref": "https://api-docs.deepseek.com/quick_start/pricing/"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "exa",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "The annual Growth plan is paid upfront as prepaid credits, which requests draw down at the same per-request rates.",
+            "quote": "Exa charges per request, at the rates below.",
+            "ref": "https://exa.ai/docs/pricing"
           }
         },
         {
@@ -22387,6 +22423,17 @@
           "source": {
             "quote": "You pay per input token. Output tokens are free.",
             "ref": "https://docs.typesafe.ai/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "voyage",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "Voyage model pricing is usage-based, with charges billed to the account linked to the API key used for access.",
+            "ref": "https://docs.voyageai.com/docs/pricing"
           }
         },
         {
@@ -23440,6 +23487,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "brave",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
+            "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
+            "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cerebras",
           "review_by_ms": 1802390400000,
@@ -23462,12 +23521,36 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "cohere",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
+            "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
+            "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "deepseek",
           "review_by_ms": 1802390400000,
           "source": {
             "quote": "We bill model usage based on the total number of input and output tokens by the model.",
             "ref": "https://api-docs.deepseek.com/quick_start/pricing/"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "exa",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "The annual Growth plan is paid upfront as prepaid credits, which requests draw down at the same per-request rates.",
+            "quote": "Exa charges per request, at the rates below.",
+            "ref": "https://exa.ai/docs/pricing"
           }
         },
         {
@@ -23559,6 +23642,17 @@
           "source": {
             "quote": "You pay per input token. Output tokens are free.",
             "ref": "https://docs.typesafe.ai/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "voyage",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "Voyage model pricing is usage-based, with charges billed to the account linked to the API key used for access.",
+            "ref": "https://docs.voyageai.com/docs/pricing"
           }
         },
         {
@@ -24304,6 +24398,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "brave",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
+            "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
+            "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cerebras",
           "review_by_ms": 1802390400000,
@@ -24326,12 +24432,36 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "cohere",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
+            "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
+            "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "deepseek",
           "review_by_ms": 1802390400000,
           "source": {
             "quote": "We bill model usage based on the total number of input and output tokens by the model.",
             "ref": "https://api-docs.deepseek.com/quick_start/pricing/"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "exa",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "The annual Growth plan is paid upfront as prepaid credits, which requests draw down at the same per-request rates.",
+            "quote": "Exa charges per request, at the rates below.",
+            "ref": "https://exa.ai/docs/pricing"
           }
         },
         {
@@ -24423,6 +24553,17 @@
           "source": {
             "quote": "You pay per input token. Output tokens are free.",
             "ref": "https://docs.typesafe.ai/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "voyage",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "Voyage model pricing is usage-based, with charges billed to the account linked to the API key used for access.",
+            "ref": "https://docs.voyageai.com/docs/pricing"
           }
         },
         {
@@ -26706,6 +26847,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "brave",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
+            "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
+            "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cerebras",
           "review_by_ms": 1802390400000,
@@ -26728,12 +26881,36 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "cohere",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
+            "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
+            "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "deepseek",
           "review_by_ms": 1802390400000,
           "source": {
             "quote": "We bill model usage based on the total number of input and output tokens by the model.",
             "ref": "https://api-docs.deepseek.com/quick_start/pricing/"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "exa",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "note": "The annual Growth plan is paid upfront as prepaid credits, which requests draw down at the same per-request rates.",
+            "quote": "Exa charges per request, at the rates below.",
+            "ref": "https://exa.ai/docs/pricing"
           }
         },
         {
@@ -26825,6 +27002,17 @@
           "source": {
             "quote": "You pay per input token. Output tokens are free.",
             "ref": "https://docs.typesafe.ai/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797465600000,
+          "provider_id": "voyage",
+          "review_by_ms": 1802649600000,
+          "source": {
+            "quote": "Voyage model pricing is usage-based, with charges billed to the account linked to the API key used for access.",
+            "ref": "https://docs.voyageai.com/docs/pricing"
           }
         },
         {
