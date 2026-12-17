@@ -95,6 +95,32 @@
       "review_by_ms": 1799884800000
     },
     {
+      "provider_id": "exa",
+      "model_id": "contents",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Exa Contents",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-17. https://exa.ai/docs/pricing: \"Exa charges per request, at the rates below. On the Developer plan (pay as you go), you load prepaid credits with no subscription or minimum spend.\" Contents: \"$1 / 1k pages\", \"Full page text, highlights, and summaries for known URLs.\" The endpoint table lists `/contents` at \"$1 / 1k pages, per content type\" with AI page summaries at \"$1 / 1k pages\". \"A page is one URL that Exa returns content for. A content type is one view of that page: `text`, `highlights`, or `summary`. `/contents` bills each content type separately, so one page with `text` and `highlights` counts as two.\" The charge is per page and content type, not per request, and the catalog has no per-page rate key, so no rate is served.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "exa",
+      "model_id": "find-similar",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Exa Find Similar",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-17. https://exa.ai/docs/reference/deprecations: \"`POST /findSimilar` is deprecated. Search has no direct URL-similarity equivalent. Use `/search` with a descriptive query based on the source page.\" \"Deprecated APIs remain available unless otherwise noted, but should not be used for new integrations.\" https://exa.ai/docs/pricing lists `/search`, `/answer`, `/monitors` and `/contents` but no `/findSimilar` price, so no rate is served; the `/search` price is not borrowed.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
       "provider_id": "deepseek",
       "model_id": "search",
       "auth_methods": ["apikey"],
@@ -188,6 +214,150 @@
       "source_ref": "Read 2026-11-15. https://brave.com/search/api, Search plan: \"$5 per 1,000 requests\". https://brave.com/search/api/guides/what-sets-brave-search-api-apart: \"Brave Search API paid plans begin at $3 CPM.\" The rate depends on the plan; the served rate is the Search plan displayed on the pricing page, not the guide's starting price. No increment or minimum is stated, so both are unknown.",
       "established_at_ms": 1794700800000,
       "review_by_ms": 1799884800000
+    },
+    {
+      "provider_id": "firecrawl",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Firecrawl Search",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-17. https://docs.firecrawl.dev/billing: \"Firecrawl billing is credit-based. Every API call that you make consumes credits.\" \"Your plan gives you a monthly credit allotment. Pay-as-you-go adds more credits when the allotment runs out.\" Search: \"2 credits / 10 results\", \"Rounded up per 10 results (e.g., 11 results = 4 credits).\" https://www.firecrawl.dev/pricing: \"Pay-as-you-go needs a paid plan.\" \"A 5 USD increment is 1,000 credits on Hobby, 2,000 on Standard, 2,500 on Growth, and 5,000 on Scale.\" Searches are drawn from monthly subscription credits, the dollar price of a credit depends on the plan, and the charge scales with results, so no rate is served.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "jina",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Jina Search",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-17. https://jina.ai/pricing: \"The easiest way to access all of our products. Top-up tokens as you go.\" The rate-limit table lists `https://s.jina.ai`, \"Search the web and convert results to LLM-friendly text\", with token usage counting \"Every request costs a fixed number of tokens, starting from 10,000 tokens\". The tokens per search are a minimum, not a fixed count, so no dollar price per search can be derived and no rate is served.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "kagi",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Kagi Search API",
+        "model.type": "search",
+        "rate.request.per_request": {
+          "state": "priced",
+          "units": 12,
+          "exponent": 0,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-17. https://kagi.com/api/pricing, Search: \"Real-time search results from Kagi\", \"$12 /1k requests\", \"Pay only for what you use\". https://help.kagi.com/kagi/api/api-portal.html: \"The Kagi Search API is priced at $12 per 1,000 queries ($0.012 per search). You can add funds to your API balance from the API Billing panel.\" The served rate is $12 per 1,000 requests to `https://kagi.com/api/v1/search`; Extract and enterprise volume pricing are not served. No increment or minimum is stated, so both are unknown.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "parallel",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Parallel Search",
+        "model.type": "search",
+        "rate.request.per_request": {
+          "state": "priced",
+          "units": 5,
+          "exponent": 0,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-17. https://docs.parallel.ai/getting-started/pricing, Search API: \"By default, the Search API returns 10 page results and their excerpts per request. Pricing varies by mode.\" \"Per 1,000 `turbo` or `fast` requests (default 10 results)\": 1; \"Per 1,000 `basic` or `advanced` requests (default 10 results)\": 5; \"Per 1,000 results beyond the first 10 in a request\": 1. https://docs.parallel.ai/search/modes: \"If `mode` isn't set, requests default to `advanced`.\" The served rate is the default mode's price, $5 per 1,000 requests; the `turbo` and `fast` modes cost less, $1 per 1,000, so a request in those modes is priced high. Results beyond 10 are not served as a rate. No increment or minimum is stated, so both are unknown.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "perplexity",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Perplexity Search API",
+        "model.type": "search",
+        "rate.request.per_request": {
+          "state": "priced",
+          "units": 5,
+          "exponent": 0,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-17. https://docs.perplexity.ai/docs/getting-started/pricing, Search API Pricing: \"Search API\" \"$5.00\" per 1K requests; \"Search API with Fast Search\" \"$1.00\", \"Set `search_type: \"fast\"`\". \"Search API charges for each successful `POST /search` request, not for each query in the request.\" \"Invalid requests, rate-limited requests, and upstream failures are not billed. A successful response is billed even when it returns no results. There are no additional token-based charges.\" https://docs.perplexity.ai/docs/search/fast-search: \"If you omit `search_type`, the request uses standard web search.\" The served rate is the default standard price, $5 per 1,000 successful requests; Fast Search costs less, $1 per 1,000, so a Fast Search request is priced high. No increment or minimum is stated, so both are unknown.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "synthetic",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Synthetic Search",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-17. https://dev.synthetic.new/docs/synthetic/search: `POST https://api.synthetic.new/v2/search`, \"Synthetic provides a zero-data-retention web search API, meant for use in coding agents!\" https://synthetic.new/pricing lists \"Web Search API\" among the features of every subscription plan (Go, Standard, Big, Bigger). No per-search price is published, so no rate is served.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "tinyfish",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "TinySearch",
+        "model.type": "search",
+        "rate.request.per_request": {
+          "state": "priced",
+          "units": 5,
+          "exponent": 0,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1000,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-17. https://www.tinyfish.ai/pricing: \"Use Hobby for free, or switch to Builder for higher rate limits, billed per search and per URL. No subscription and no monthly minimum\". TinySearch on Hobby: \"500 requests / hour free\"; on Builder (\"Pay as you go\", \"Higher limits, every request billed\"): \"$0.005 per search\". \"On Builder, it goes through and costs $0.005 per search or $0.001 per fetched URL. From then on, Builder bills every request.\" The served rate is the Builder price, $5 per 1,000 searches; Hobby searches within the free allowance are not charged, and included access is not a zero-dollar rate. No increment or minimum is stated, so both are unknown.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
+    },
+    {
+      "provider_id": "zai-coding-plan",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Z.AI Web Search MCP",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-17. https://docs.z.ai/devpack/overview: \"The GLM Coding Plan is your AI partner for tasks and code — a single subscription that unlocks a suite of agent tools\"; \"All plans support Vision Understanding, Web Search MCP， Web Reader MCP and Zread MCP\". \"MCP tool credit usage = Number of calls × Output multiplier\", and the Web Search MCP Server output multiplier is 1.2 plan credits. https://docs.z.ai/devpack/mcp/search-mcp-server: \"The Web Search MCP Server is an exclusive Remote MCP Server developed by Z.AI for GLM Coding Plan users.\" Searches draw on the plan's 5-hour and weekly credits; no per-search price is published, so no rate is served.",
+      "established_at_ms": 1797465600000,
+      "review_by_ms": 1802649600000
     },
     {
       "provider_id": "fal",

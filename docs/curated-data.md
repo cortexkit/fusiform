@@ -336,6 +336,18 @@ basic depth at the pay-as-you-go credit price, Brave's is for its Search plan,
 and DeepSeek bills only successful, non-empty requests. `kimi-for-coding/search`
 shares a membership quota and `ollama-cloud/web-search` is included with an
 account; neither has a published per-search price, so neither serves a rate.
+`kagi/search` serves $12 per 1,000 requests. `perplexity/search`,
+`parallel/search` and `tinyfish/search` serve $5 per 1,000 requests. Perplexity
+and Parallel charge by search mode, and their rows serve the price of the mode a
+request gets when it names none. Their faster modes cost $1 per 1,000, so a
+fast-mode request is priced high rather than low. TinyFish's rate is its Builder
+price; searches within the free Hobby allowance are not charged.
+`firecrawl/search`, `jina/search`, `synthetic/search`, `zai-coding-plan/search`,
+`exa/contents` and `exa/find-similar` serve no rate. Firecrawl draws plan credits
+whose dollar price depends on the plan. Jina charges a token count with only a
+stated minimum. Synthetic and the Z.AI Coding Plan include search in a
+subscription. Exa bills `/contents` per page and content type, which no rate key
+expresses, and publishes no price for the deprecated `/findSimilar`.
 These rows make no claims in the `wire.*`, context-limit or capability fields.
 
 A curated row may declare a sourced HTTPS `wire.api` as exactly

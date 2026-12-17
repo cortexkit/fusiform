@@ -1321,10 +1321,17 @@ fn plane_views_preserve_non_rate_facts() {
 fn a_read_without_auth_method_keeps_the_pre_plane_wire_bytes() {
     // These bytes pin a plain `openai` read. The shipped curated table now
     // adds an `openai` decision row to it, which is unrelated to billing
-    // planes, so this test reads against an empty curated table.
-    let _curated = crate::curated_models::plant(
-        r#"{"schema":"curated-models/v1","purpose":"empty","models":[]}"#,
-    );
+    // planes, so this test reads against the shipped table without its
+    // `openai` rows. The other rows stay: providers known only through a
+    // curated row (such as `kagi`) must remain known, or the store refuses
+    // the charge-basis entries that name them.
+    let mut doc: serde_json::Value =
+        serde_json::from_str(include_str!("../../data/curated-models.json")).unwrap();
+    doc["models"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["provider_id"] != "openai");
+    let _curated = crate::curated_models::plant(&doc.to_string());
     let (store, _dir) = store();
     seed(
         &store,
