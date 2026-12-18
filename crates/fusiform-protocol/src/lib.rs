@@ -1888,7 +1888,7 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "rate.input_video.per_second",
         class: FactClass::Money,
-        note: "time-billed video input; on Gemini Live Duplex 1 this is the full audio-plus-video session rate for each active video second, instead of the audio-only rate.",
+        note: "time-billed video add-on: the extra charge per second while video is shared, billed on top of rate.input_audio.per_second. A second with video bills the audio rate plus this rate; a second without video bills the audio rate alone.",
     },
     ServedFact {
         key: "rate.output_image",

@@ -407,6 +407,11 @@ pub enum ChargeBasis {
     },
     PerSecond,
     PerMinute,
+    /// A per-minute price for time with video shared, charged on top of the
+    /// audio time rate. The bare per-second and per-minute bases above price
+    /// audio input; this one names the video add-on separately so the two
+    /// meters keep distinct keys.
+    PerVideoMinute,
     PerCharacter,
     PerRequest,
 }
@@ -416,7 +421,7 @@ impl ChargeBasis {
         match self {
             Self::PerCharacter => Some(1_000_000),
             Self::PerSecond => Some(1),
-            Self::PerMinute => Some(60),
+            Self::PerMinute | Self::PerVideoMinute => Some(60),
             _ => None,
         }
     }

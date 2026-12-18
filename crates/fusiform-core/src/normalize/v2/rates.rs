@@ -448,6 +448,9 @@ impl<'raw> Prices<'_, 'raw> {
             ("character", "text.input") => Some(ChargeBasis::PerCharacter),
             ("second", "audio.input") => Some(ChargeBasis::PerSecond),
             ("minute", "audio.input") => Some(ChargeBasis::PerMinute),
+            // Realtime vendors publish video time as an add-on to the audio
+            // time rate, so it gets its own key rather than the audio one.
+            ("minute", "video.input") => Some(ChargeBasis::PerVideoMinute),
             (
                 "character" | "second" | "minute" | "image" | "megapixel" | "thousand_searches",
                 _,

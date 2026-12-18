@@ -283,6 +283,36 @@ fn v2_video_input_and_cached_image_video_input_keep_token_prices() {
 }
 
 #[test]
+fn v2_per_minute_video_input_serves_the_video_time_add_on() {
+    // Shaped like the realtime rows upstream publishes: audio time and a video
+    // add-on, both per minute, beside token prices for thinking text.
+    let mut input = document();
+    let cost = &mut model(&mut input)["cost"];
+    cost["audio"]["input"] = json!({"unit": "minute", "price": 0.09});
+    cost["video"]["input"] = json!({"unit": "minute", "price": 0.015});
+    let outcome = normalize(&input);
+    let actual = facts(&outcome);
+    assert_eq!(
+        actual.get("rate.input_video.per_second"),
+        Some(&json!({"state": "priced", "units": 15_000_000, "exponent": 9, "currency": "USD", "per": 60}))
+    );
+    assert_eq!(
+        actual.get("rate.input_audio.per_second"),
+        Some(&json!({"state": "priced", "units": 90_000_000, "exponent": 9, "currency": "USD", "per": 60}))
+    );
+    // Time-billed video is not a token price.
+    assert!(!actual.contains_key("rate.input_video"));
+    assert!(!outcome.finding_counts().contains_key("unserved_cost"));
+
+    // A per-second video price still has no served key.
+    model(&mut input)["cost"]["video"]["input"]["unit"] = json!("second");
+    let outcome = normalize(&input);
+    let actual = facts(&outcome);
+    assert!(actual.keys().all(|key| !key.starts_with("rate.input_video")));
+    assert_eq!(outcome.finding_counts()["unserved_cost"], 1);
+}
+
+#[test]
 fn v2_mode_audio_needs_directional_evidence_and_does_not_reprice_unit_audio() {
     let mut input = document();
     let row = model(&mut input);

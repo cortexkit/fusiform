@@ -257,7 +257,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `rate.input_video` | money | per million video input tokens, not seconds |
 | `rate.cached_input_image` | money | per million cached image input tokens |
 | `rate.cached_input_video` | money | per million cached video input tokens |
-| `rate.input_video.per_second` | money | time-billed video input; for Gemini Live Duplex 1, the full audio-plus-video session rate, not a surcharge |
+| `rate.input_video.per_second` | money | time-billed video add-on: the extra charge per second while video is shared, billed on top of `rate.input_audio.per_second` |
 
 Names are for consumer display only, never identifiers. Names on upstream rows are
 stored as ordinary eras, so renames are preserved and `at_ms` reads return the
@@ -360,10 +360,13 @@ Image and video token prices use `rate.input_image`, `rate.input_video`,
 `rate.output_video` (USD per million tokens of the named modality, never per
 image or second). An unstated modality price remains absent, not zero or the
 text price. Gemini Live 1 serves token prices, not the per-minute equivalents.
-Gemini Live Duplex 1 uses `rate.input_audio.per_second` for connected audio-only
-seconds and `rate.input_video.per_second` for connected seconds with active video.
-Apply exactly one rate to each second. Google reports separate whole-second
-totals for the two meters; no further rounding increment applies to these
+Time-billed realtime rows use `rate.input_audio.per_second` for every connected
+second and `rate.input_video.per_second` as an add-on for each second with
+video shared: a second with video bills the audio rate plus the video rate, and
+a second without video bills the audio rate alone. Upstream publishes both as
+per-minute prices (`per: 60`); for Gemini Live Duplex 1 Google states "$0.09
+audio + $0.015 video". Google reports separate whole-second totals for audio-only
+and audio-plus-video seconds; no further rounding increment applies to these
 quantities. These rates do not encode the 15-second WebRTC minimum that applies
 when a session ends with no conversation. Thinking is billed separately as text
 tokens.

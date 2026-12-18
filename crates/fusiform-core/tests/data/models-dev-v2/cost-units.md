@@ -10,7 +10,7 @@ defines the quantity basis. Amounts are in USD.
 | `image` | 1 image | Unserved; an image is not a request. |
 | `megapixel` | 1 megapixel | Unserved; there is no admitted megapixel key. |
 | `second` | 1 second | Audio input only: `rate.input_audio.per_second`, `per: 1`. Other roles are unserved. |
-| `minute` | 1 minute | Audio input only: `rate.input_audio.per_second`, `per: 60`. Other roles are unserved. |
+| `minute` | 1 minute | Audio input: `rate.input_audio.per_second`, `per: 60`. Video input: `rate.input_video.per_second`, `per: 60`, the add-on charged on top of the audio time rate while video is shared. Other roles are unserved. |
 
 The published amount is unchanged when the denominator is explicit. None of
 these units prices a request. A value outside the list, such as `hour`, has no

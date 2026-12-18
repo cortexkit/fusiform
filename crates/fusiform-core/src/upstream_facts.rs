@@ -193,6 +193,9 @@ impl FactKey {
             {
                 return Some(Self("rate.input_audio.per_second".to_owned()));
             }
+            ChargeBasis::PerVideoMinute if *condition == RateCondition::Always => {
+                return Some(Self("rate.input_video.per_second".to_owned()));
+            }
             _ => return None,
         };
         Some(Self(match condition {
