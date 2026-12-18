@@ -417,3 +417,33 @@ fn doctor_conformance() {
         );
     }
 }
+
+// The doctor runner passes canonical homes. On Windows those are verbatim
+// `\\?\C:\...` paths, in which `/` is not a separator, so a store path joined
+// with `/` or an escaped `\` in the SQLite URI fails as a check error.
+#[test]
+fn check_reads_a_store_under_canonical_homes() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let data = root.join("data");
+    let config = root.join("config");
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(config.join("cortexkit")).unwrap();
+    DoctorAdapter.seed(&data, &config).unwrap();
+    for args in [
+        &["doctor", "check", "--json"][..],
+        &["doctor", "check", "--full", "--json"][..],
+    ] {
+        let out = std::process::Command::new(PROGRAM)
+            .args(args)
+            .env_clear()
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_CONFIG_HOME", &config)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {:?}", out.status);
+        let output = CheckOutput::decode(&out.stdout).unwrap();
+        finding(&output, "catalog.first_release_pending", Severity::Info);
+    }
+}

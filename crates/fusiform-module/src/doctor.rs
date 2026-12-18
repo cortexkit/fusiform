@@ -16,7 +16,7 @@ use cortexkit_doctor::{
     module::{self, CheckError, FixOutcome, FixRefusal},
     Evidence, EvidenceValue, Finding, FindingId, Fix, Mode, PathCategory, Severity,
 };
-use cortexkit_store_types::{module_store_path, resolve_config_home, resolve_data_home};
+use cortexkit_store_types::{resolve_config_home, resolve_data_home};
 use fusiform_store::{is_legacy_archive_name, schema};
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 
@@ -65,7 +65,10 @@ fn check_files(mode: Mode) -> Result<Vec<Finding>, CheckError> {
     let mut findings = Vec::new();
     check_settings(&mut findings, &config_home);
 
-    let db = PathBuf::from(module_store_path(MODULE_ID));
+    // Join with platform separators rather than using `module_store_path`, which
+    // joins with `/`: the doctor runner passes canonical homes, and on Windows a
+    // canonical `\\?\` path treats `/` as part of a file name.
+    let db = data_home.join("cortexkit").join(MODULE_ID).join("store.db");
     match confined_parent(&data_home, &db) {
         Ok(()) => {
             let dir = db.parent().ok_or(CheckError)?;
@@ -324,6 +327,9 @@ fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
     // Escape the filesystem path, not the URI parameters. A data-home directory
     // can contain characters SQLite would otherwise interpret as URI syntax.
     let path = path.to_str().ok_or(Error::InvalidPath(path.to_owned()))?;
+    // SQLite URIs use `/` separators on every platform, and a Windows drive
+    // path is written `file:/C:/...`; an escaped `\` makes the open fail.
+    let path = uri_path(path);
     for byte in path.bytes() {
         if byte.is_ascii_alphanumeric() || b"/:-_.".contains(&byte) {
             uri.push(char::from(byte));
@@ -339,6 +345,21 @@ fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
     conn.busy_timeout(Duration::ZERO)?;
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     Ok(conn)
+}
+
+fn uri_path(path: &str) -> String {
+    if !cfg!(windows) {
+        return path.to_owned();
+    }
+    let path = path
+        .strip_prefix(r"\\?\")
+        .unwrap_or(path)
+        .replace('\\', "/");
+    if path.as_bytes().get(1) == Some(&b':') {
+        format!("/{path}")
+    } else {
+        path
+    }
 }
 
 fn store_ahead(findings: &mut Vec<Finding>, recorded: u32, known: u32) {
