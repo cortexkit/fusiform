@@ -108,7 +108,7 @@ fn check_settings(findings: &mut Vec<Finding>, home: &Path) {
     let problem = match contents {
         Ok(bytes) => settings::managed::doctor_problem(&bytes).err(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(_) => Some("fusiform.jsonc cannot be read; make it a readable settings file or remove it to use the official catalog."),
+        Err(_) => Some("Model Catalog can't read its settings file fusiform.jsonc. Correct it, or delete it to use the official catalog."),
     };
     if let Some(summary) = problem {
         findings.push(finding(
@@ -128,7 +128,7 @@ fn check_backup(findings: &mut Vec<Finding>, dir: &Path) {
     if !readable {
         findings.push(finding(
             "backup.descriptor_missing", Severity::Warning,
-            "engram-catalog.json is missing or unreadable; restart Model Catalog to regenerate the backup descriptor.",
+            "Model Catalog's backup description file is missing or unreadable, so its data isn't backed up. Run `ck module restart fusiform` to write it again.",
             path_evidence("descriptor_path", PathCategory::Data, &path),
         ));
     }
@@ -149,7 +149,7 @@ fn check_legacy(findings: &mut Vec<Finding>, dir: &Path) -> io::Result<()> {
     if let Some(path) = latest {
         findings.push(finding(
             "store.legacy_moved", Severity::Info,
-            "The old models.dev database was moved aside; once Model Catalog is serving again, delete the archive when you no longer need it.",
+            "An old Model Catalog database from before the online catalog was moved aside. You can delete it at the path shown once you no longer need it.",
             path_evidence("archive_path", PathCategory::Data, &path),
         ));
     }
@@ -185,8 +185,9 @@ fn path_evidence(name: &str, category: PathCategory, path: &Path) -> Vec<Evidenc
 
 fn store_missing(findings: &mut Vec<Finding>) {
     findings.push(finding(
-        "store.missing", Severity::Info,
-        "Model Catalog's store.db is missing; start Model Catalog to create it and download the catalog.",
+        "store.missing",
+        Severity::Info,
+        "Model Catalog hasn't started on this computer yet, so there's no store to check.",
         vec![],
     ));
 }
@@ -194,7 +195,7 @@ fn store_missing(findings: &mut Vec<Finding>) {
 fn store_in_use(findings: &mut Vec<Finding>) {
     findings.push(finding(
         "store.in_use", Severity::Info,
-        "Model Catalog is running, so its database wasn't checked. Run ck health fusiform for its live state.",
+        "Model Catalog's store is in use, so this check skipped it. Run `ck health fusiform` for its live state.",
         vec![],
     ));
 }
@@ -343,7 +344,7 @@ fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
 fn store_ahead(findings: &mut Vec<Finding>, recorded: u32, known: u32) {
     findings.push(finding(
         "store.ahead", Severity::Error,
-        "Model Catalog's database was upgraded by a newer build, so this build won't start on it. Run ck upgrade to install the newest release.",
+        "Model Catalog's store was upgraded by a newer build, so this build won't start on it. Run `ck upgrade` to install the newest release.",
         vec![
             Evidence::new("store_version", EvidenceValue::Count(recorded.into())).expect("valid version"),
             Evidence::new("supported_version", EvidenceValue::Count(known.into())).expect("valid version"),
@@ -365,7 +366,7 @@ fn check_release(findings: &mut Vec<Finding>, conn: &Connection) -> rusqlite::Re
     match applied_at {
         None => findings.push(finding(
             "catalog.first_release_pending", Severity::Info,
-            "Model Catalog answers starting up until it applies its first signed release; start it and allow it to download and verify the catalog.",
+            "Model Catalog hasn't applied its first signed release yet, so it answers starting up. Start it and give it about a minute to download the catalog.",
             vec![],
         )),
         Some(applied_at) if now_ms().saturating_sub(applied_at) > STALE_AFTER_MS => {
@@ -374,7 +375,7 @@ fn check_release(findings: &mut Vec<Finding>, conn: &Connection) -> rusqlite::Re
             });
             findings.push(finding(
                 "catalog.stale", Severity::Warning,
-                "No signed release was applied in over 24 hours; start Model Catalog if stopped and check access to the configured catalog.",
+                "Model Catalog hasn't applied a signed release in over 24 hours. Start it if it's stopped, and check this computer's access to the online catalog.",
                 evidence.into_iter().collect(),
             ));
         }
@@ -386,7 +387,7 @@ fn check_release(findings: &mut Vec<Finding>, conn: &Connection) -> rusqlite::Re
 fn store_corrupt(findings: &mut Vec<Finding>) {
     findings.push(finding(
         "store.corrupt", Severity::Error,
-        "While stopped, move store.db aside to rebuild from the online catalog; overrides from ck models grade and ck models decommission are lost. Backup & Restore can recover a separate copy.",
+        "Model Catalog's store failed its integrity check. Stop it, move store.db aside and start it again to rebuild from the online catalog; local `ck models` grades are lost.",
         vec![],
     ));
 }

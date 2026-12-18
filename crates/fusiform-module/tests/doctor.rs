@@ -153,7 +153,7 @@ fn store_ahead_by_header_or_migration_chain() {
         let output = homes.check(Mode::Quick);
         assert!(finding(&output, "store.ahead", Severity::Error)
             .summary()
-            .contains("Run ck upgrade"));
+            .contains("Run `ck upgrade`"));
         absent(&output, "catalog.first_release_pending");
     }
 }
@@ -304,8 +304,8 @@ fn store_corrupt_requires_full_check() {
     let output = homes.check(Mode::Full);
     finding(&output, "catalog.first_release_pending", Severity::Info);
     let corrupt = finding(&output, "store.corrupt", Severity::Error);
-    assert!(corrupt.summary().contains("While stopped"));
-    assert!(corrupt.summary().contains("overrides"));
+    assert!(corrupt.summary().contains("move store.db aside"));
+    assert!(corrupt.summary().contains("grades are lost"));
 }
 
 #[test]
