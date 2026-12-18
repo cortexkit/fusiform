@@ -120,9 +120,28 @@ On `get`, `history`, and `correct`, use `--model <provider>/<model>` or
 model ID. Use the full key when the model ID itself contains a slash. If you also
 pass `--provider` with a model key, it must match the key's provider.
 
+## Doctor checks
+
+`ck doctor` can check Model Catalog's on-disk files without the daemon. It
+reports a missing database, a schema that needs a newer Model Catalog build,
+invalid catalog source settings, a missing or unreadable backup descriptor,
+and a models.dev database that was moved aside. It also reports when no
+signed release has been applied yet or the last applied release is more than
+24 hours old. That age is not the time of the last successful online check;
+use `ck models status` for live information.
+
+The checks don't change files or apply fixes. If SQLite sidecars are present,
+the database checks are skipped; stop Model Catalog normally and rerun them.
+The full check also looks for database corruption. To rebuild from the online
+catalog, stop Model Catalog, move `store.db` aside, then start Model Catalog
+again. The rebuilt database will not contain your local `ck models grade` and
+`ck models decommission` overrides. To recover a separate copy instead, open
+Backup & Restore in Alfonso Desktop, choose a restore point, and select
+**Restore…** beside the database. That does not replace the live database.
+
 ## Troubleshooting
 
-`ck doctor` checks that its program is installed and that it runs healthy. `ck health fusiform` gives its status. It reports **degraded** when it can still answer but something needs a look:
+`ck health fusiform` gives its live status. It reports **degraded** when it can still answer but something needs a look:
 
 - **"published head was last verified N minutes ago" or "N consecutive published store poll failures".** It can't reach the online catalog. Check the network. The last good catalog keeps serving.
 - **"waiting for verified store head".** It has just started, or has not reached the online catalog yet.

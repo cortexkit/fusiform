@@ -21,7 +21,9 @@
 
 use std::{
     collections::HashMap,
+    ffi::OsString,
     path::Path,
+    process::ExitCode,
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -60,14 +62,30 @@ For the command line, run 'ck models --help'.
 Options:
   --version, -V             Print the module version.
   --manifest                Print the module's registration manifest as JSON.
+  doctor                    Check the module's files without the daemon.
   --subc <connection-file>  Connect to the daemon using this file.
   --help, -h                Print this help.";
 
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some((command, args)) = args.split_first() {
+        if command == "doctor" {
+            return fusiform_module::doctor::run(args);
+        }
+    }
+    match run_daemon(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let process_start = Instant::now();
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
     // Answered BEFORE any argument validation, and before the subc connection
     // arg is required.
     //

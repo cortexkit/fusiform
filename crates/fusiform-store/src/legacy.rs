@@ -75,7 +75,7 @@ pub fn move_aside_legacy_store(
         }
         let intent: LegacyStoreArchive = serde_json::from_slice(&fs::read(&pending)?)
             .map_err(|error| format!("cannot read {PENDING}: {error}"))?;
-        if !is_archive_name(&intent.archive_name) {
+        if !is_legacy_archive_name(&intent.archive_name) {
             return Err(format!("invalid archive name in {PENDING}").into());
         }
         finish_renames(parent, &intent.archive_name)?;
@@ -100,7 +100,7 @@ pub fn move_aside_legacy_store(
         utc.minute(),
         utc.second(),
     );
-    if !is_archive_name(&name) {
+    if !is_legacy_archive_name(&name) {
         return Err("cannot format an archive name for the current UTC time".into());
     }
     for suffix in SIDECARS.into_iter().chain([""]) {
@@ -134,7 +134,8 @@ fn store_parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-fn is_archive_name(name: &str) -> bool {
+/// Recognize a moved-aside models.dev database, excluding its sidecar files.
+pub fn is_legacy_archive_name(name: &str) -> bool {
     let Some(stamp) = name
         .strip_prefix(ARCHIVE_PREFIX)
         .and_then(|name| name.strip_suffix("Z.db"))

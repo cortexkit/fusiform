@@ -19,6 +19,7 @@ mod charge_basis;
 pub mod creators;
 pub mod curated_models;
 pub mod curation;
+pub mod doctor;
 pub mod enrollment;
 pub mod fact_overrides;
 pub mod health;
@@ -677,6 +678,7 @@ pub fn manifest() -> ModuleManifest {
                 subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY.to_string(),
                 subc_protocol::scope::FLOW_SCOPES_CAPABILITY.to_string(),
                 cortexkit_role_tool_provider::PROVIDES.to_string(),
+                "doctor/v1".to_string(),
             ],
             requires: Vec::new(),
             must_never_reach: Vec::new(),

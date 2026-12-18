@@ -82,7 +82,32 @@ impl PinnedKey {
 pub type ReleaseKeys = BTreeMap<String, VerifyingKey>;
 
 pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys), String> {
-    let mut url = Url::parse(url).map_err(|err| format!("invalid store URL: {err}"))?;
+    validate_source(url, keys).map_err(|problem| problem.message())
+}
+
+pub(crate) enum SourceProblem {
+    Url(String),
+    KeyIds,
+    PublicKey(String),
+    NoKeys,
+}
+
+impl SourceProblem {
+    pub(crate) fn message(&self) -> String {
+        match self {
+            Self::Url(detail) | Self::PublicKey(detail) => detail.clone(),
+            Self::KeyIds => "store key ids must be nonempty and unique".into(),
+            Self::NoKeys => "store mode requires at least one pinned key".into(),
+        }
+    }
+}
+
+pub(crate) fn validate_source(
+    url: &str,
+    keys: &[PinnedKey],
+) -> Result<(Url, ReleaseKeys), SourceProblem> {
+    let mut url =
+        Url::parse(url).map_err(|err| SourceProblem::Url(format!("invalid store URL: {err}")))?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host().is_none()
         || !url.username().is_empty()
@@ -90,31 +115,35 @@ pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err(
+        return Err(SourceProblem::Url(
             "store URL must be an HTTP(S) base URL without credentials, query, or fragment".into(),
-        );
+        ));
     }
     if !url.path().ends_with('/') {
         url.path_segments_mut()
-            .map_err(|_| "store URL cannot be a base")?
+            .map_err(|_| SourceProblem::Url("store URL cannot be a base".into()))?
             .push("");
     }
     let mut pinned = BTreeMap::new();
     for key in keys {
         if key.kid.trim().is_empty() || pinned.contains_key(&key.kid) {
-            return Err("store key ids must be nonempty and unique".into());
+            return Err(SourceProblem::KeyIds);
         }
         let value = decode_release_public_key(&key.public_key)
-            .map_err(|err| format!("store public key: {err}"))?;
+            .map_err(|err| SourceProblem::PublicKey(format!("store public key: {err}")))?;
         pinned.insert(key.kid.clone(), value);
     }
     if pinned.is_empty() {
-        return Err("store mode requires at least one pinned key".into());
+        return Err(SourceProblem::NoKeys);
     }
     Ok((url, pinned))
 }
 
 impl Settings {
+    pub(crate) fn file_in(config_home: &Path) -> PathBuf {
+        config_home.join("cortexkit/fusiform.jsonc")
+    }
+
     pub fn load() -> Result<Self, String> {
         Self::load_from(&Self::user_file()?)
     }
@@ -134,7 +163,7 @@ impl Settings {
                 .or_else(|| absolute_env("HOME").map(|home| home.join(".config")))
         }
         .ok_or("cannot resolve the platform configuration folder")?;
-        Ok(folder.join("cortexkit/fusiform.jsonc"))
+        Ok(Self::file_in(&folder))
     }
 
     pub fn load_from(path: &Path) -> Result<Self, String> {

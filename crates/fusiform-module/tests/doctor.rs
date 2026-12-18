@@ -1,0 +1,377 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use cortexkit_doctor::{runner, CheckOutput, EvidenceValue, Finding, FixClass, Mode, Severity};
+use cortexkit_doctor_conformance::{Adapter, Outcome};
+use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use fusiform_store::{schema::MIGRATIONS, CatalogStore};
+use rusqlite::Connection;
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_ck-fusiform");
+const ARCHIVE: &str = "store.models-dev-20231114T221320Z.db";
+
+struct Homes {
+    _scratch: tempfile::TempDir,
+    data: PathBuf,
+    config: PathBuf,
+}
+
+impl Homes {
+    fn new() -> Self {
+        let scratch = tempfile::tempdir().unwrap();
+        let data = scratch.path().join("data # %");
+        let config = scratch.path().join("config");
+        for dir in [&data, &config] {
+            fs::create_dir(dir).unwrap();
+        }
+        Self {
+            _scratch: scratch,
+            data,
+            config,
+        }
+    }
+
+    fn check(&self, mode: Mode) -> CheckOutput {
+        let options = runner::Options::new()
+            .with_data_home(&self.data)
+            .with_config_home(&self.config);
+        let output = runner::check(PROGRAM, mode, &options).unwrap();
+        for finding in output.findings() {
+            assert_eq!(finding.fix().class(), FixClass::None);
+            assert!(finding.fix().plan().is_none());
+        }
+        output
+    }
+}
+
+fn store_dir(data: &Path) -> PathBuf {
+    data.join("cortexkit/fusiform")
+}
+
+fn create_store(data: &Path) -> CatalogStore {
+    fs::create_dir_all(store_dir(data)).unwrap();
+    CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: store_dir(data).join("store.db").to_str().unwrap().into(),
+        },
+    })
+    .unwrap()
+}
+
+fn write_descriptor(dir: &Path) {
+    use fusiform_module::enrollment::{CATALOG_BYTES, CATALOG_FILE_NAME};
+    fs::write(dir.join(CATALOG_FILE_NAME), CATALOG_BYTES).unwrap();
+}
+
+fn settings_path(config: &Path) -> PathBuf {
+    let dir = config.join("cortexkit");
+    fs::create_dir_all(&dir).unwrap();
+    dir.join("fusiform.jsonc")
+}
+
+fn finding<'a>(output: &'a CheckOutput, code: &str, severity: Severity) -> &'a Finding {
+    let result = output
+        .findings()
+        .iter()
+        .find(|f| f.id().as_str() == code)
+        .unwrap_or_else(|| panic!("missing {code} in {:?}", output.findings()));
+    assert_eq!(result.severity(), severity);
+    result
+}
+
+fn absent(output: &CheckOutput, code: &str) {
+    assert!(!output.findings().iter().any(|f| f.id().as_str() == code));
+}
+
+#[test]
+fn store_missing() {
+    let homes = Homes::new();
+    let output = homes.check(Mode::Quick);
+    assert_eq!(output.findings().len(), 1);
+    finding(&output, "store.missing", Severity::Info);
+
+    let raw = Command::new(PROGRAM)
+        .args(["doctor", "check", "--json"])
+        .env_clear()
+        .env("XDG_DATA_HOME", &homes.data)
+        .env("XDG_CONFIG_HOME", &homes.config)
+        .output()
+        .unwrap();
+    assert!(raw.status.success());
+    assert_eq!(
+        CheckOutput::decode(&raw.stdout).unwrap().findings(),
+        output.findings()
+    );
+    println!("{}", String::from_utf8_lossy(&raw.stdout));
+}
+
+#[test]
+fn store_in_use_under_writer() {
+    let homes = Homes::new();
+    let writer = create_store(&homes.data);
+    let dir = store_dir(&homes.data);
+    assert!(dir.join("store.db-wal").exists());
+    assert!(dir.join("store.db-shm").exists());
+    let shm = fs::read(dir.join("store.db-shm")).unwrap();
+    for mode in [Mode::Quick, Mode::Full] {
+        let output = homes.check(mode);
+        finding(&output, "store.in_use", Severity::Info);
+        absent(&output, "store.corrupt");
+        absent(&output, "catalog.first_release_pending");
+        assert_eq!(fs::read(dir.join("store.db-shm")).unwrap(), shm);
+    }
+    drop(writer);
+}
+
+#[test]
+fn store_ahead_by_header_or_migration_chain() {
+    for by_header in [true, false] {
+        let homes = Homes::new();
+        drop(create_store(&homes.data));
+        let connection = Connection::open(store_dir(&homes.data).join("store.db")).unwrap();
+        let newer = MIGRATIONS.last().unwrap().version + 1;
+        if by_header {
+            connection
+                .pragma_update(None, "user_version", newer)
+                .unwrap();
+        } else {
+            connection
+                .execute(
+                    "INSERT INTO cortexkit_schema_version VALUES ('catalog', ?1, 0)",
+                    [newer],
+                )
+                .unwrap();
+        }
+        drop(connection);
+        let output = homes.check(Mode::Quick);
+        assert!(finding(&output, "store.ahead", Severity::Error)
+            .summary()
+            .contains("newer Model Catalog"));
+        absent(&output, "catalog.first_release_pending");
+    }
+}
+
+#[test]
+fn settings_invalid_without_echoing_values() {
+    let homes = Homes::new();
+    let path = settings_path(&homes.config);
+    for (document, expected) in [
+        (
+            r#"{/* old */ "source":{"mode":"models_dev"}}"#,
+            "models_dev",
+        ),
+        (
+            r#"{"source":{"url":"ssh://private.example"}}"#,
+            "/source/url",
+        ),
+        (
+            r#"{"source":{"keys":[{"kid":"private","public_key":"private"}]}}"#,
+            "/source/keys",
+        ),
+        (r#"{"source":{"private":true}}"#, "declared"),
+    ] {
+        fs::write(&path, document).unwrap();
+        let output = homes.check(Mode::Quick);
+        let summary = finding(&output, "settings.invalid", Severity::Error).summary();
+        assert!(summary.contains(expected), "{summary}");
+        assert!(!summary.contains("private"), "{summary}");
+    }
+    fs::write(
+        path,
+        r#"{"source":{/* Omitted fields use the defaults. */}}"#,
+    )
+    .unwrap();
+    absent(&homes.check(Mode::Quick), "settings.invalid");
+}
+
+#[test]
+fn catalog_first_release_pending() {
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let output = homes.check(Mode::Quick);
+    assert!(
+        finding(&output, "catalog.first_release_pending", Severity::Info)
+            .summary()
+            .contains("starting up")
+    );
+    absent(&output, "catalog.stale");
+}
+
+#[test]
+fn catalog_stale_uses_last_applied_release() {
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    write_descriptor(&dir);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let old = now - 25 * 60 * 60 * 1000;
+    let insert = |release, applied_at| {
+        let connection = Connection::open(dir.join("store.db")).unwrap();
+        connection
+            .execute(
+                "INSERT INTO store_release (release, state_hash, curation_hash, applied_at_ms)
+             VALUES (?1, ?2, ?2, ?3)",
+                (release, "0".repeat(64), applied_at),
+            )
+            .unwrap();
+    };
+    insert(3_i64, old);
+    let output = homes.check(Mode::Quick);
+    let stale = finding(&output, "catalog.stale", Severity::Warning);
+    assert!(stale.evidence().iter().any(
+        |e| e.name() == "applied_at_ms" && e.value() == &EvidenceValue::TimestampMs(old as u64)
+    ));
+    absent(&output, "catalog.first_release_pending");
+    insert(4, now);
+    assert!(homes.check(Mode::Quick).findings().is_empty());
+}
+
+#[test]
+fn backup_descriptor_missing_or_unreadable() {
+    use fusiform_module::enrollment::CATALOG_FILE_NAME;
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    let output = homes.check(Mode::Quick);
+    finding(&output, "backup.descriptor_missing", Severity::Warning);
+    fs::create_dir(dir.join(CATALOG_FILE_NAME)).unwrap();
+    let output = homes.check(Mode::Quick);
+    finding(&output, "backup.descriptor_missing", Severity::Warning);
+    fs::remove_dir(dir.join(CATALOG_FILE_NAME)).unwrap();
+    write_descriptor(&dir);
+    absent(&homes.check(Mode::Quick), "backup.descriptor_missing");
+}
+
+#[test]
+fn store_legacy_moved_names_the_archive() {
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    fs::write(dir.join("store.models-dev-20240711T010203Z.db-wal"), []).unwrap();
+    absent(&homes.check(Mode::Quick), "store.legacy_moved");
+    let archive = dir.join(ARCHIVE);
+    fs::copy(dir.join("store.db"), &archive).unwrap();
+    let output = homes.check(Mode::Quick);
+    let moved = finding(&output, "store.legacy_moved", Severity::Info);
+    assert!(moved
+        .evidence()
+        .iter()
+        .any(|e| matches!(e.value(), EvidenceValue::Path { path, .. }
+        if Path::new(path) == archive)));
+    assert!(moved.summary().contains("delete"));
+}
+
+#[test]
+fn store_corrupt_requires_full_check() {
+    use std::io::{Seek, SeekFrom, Write};
+
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let path = store_dir(&homes.data).join("store.db");
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE damaged (value BLOB); INSERT INTO damaged VALUES (zeroblob(20));",
+    )
+    .unwrap();
+    let page: i64 = conn
+        .query_row(
+            "SELECT rootpage FROM sqlite_schema WHERE name = 'damaged'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let size: i64 = conn
+        .pragma_query_value(None, "page_size", |row| row.get(0))
+        .unwrap();
+    drop(conn);
+    let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.seek(SeekFrom::Start(u64::try_from((page - 1) * size).unwrap()))
+        .unwrap();
+    file.write_all(&[0]).unwrap();
+    drop(file);
+
+    absent(&homes.check(Mode::Quick), "store.corrupt");
+    let output = homes.check(Mode::Full);
+    finding(&output, "catalog.first_release_pending", Severity::Info);
+    let corrupt = finding(&output, "store.corrupt", Severity::Error);
+    assert!(corrupt.summary().contains("While stopped"));
+    assert!(corrupt.summary().contains("overrides"));
+}
+
+#[test]
+fn check_is_read_only_and_finishes_inside_quick_budget() {
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    let path = dir.join("store.db");
+    let bytes = fs::read(&path).unwrap();
+    let assert_unchanged = || {
+        assert!(!dir.join("store.db-wal").exists());
+        assert!(!dir.join("store.db-shm").exists());
+        assert!(fs::read(&path).unwrap() == bytes);
+    };
+    assert_unchanged();
+    let start = Instant::now();
+    homes.check(Mode::Quick);
+    assert!(start.elapsed() < Duration::from_secs(10));
+    assert_unchanged();
+    let full = homes.check(Mode::Full);
+    absent(&full, "store.corrupt");
+    assert_unchanged();
+}
+
+#[test]
+fn declares_doctor_capability() {
+    let manifest = fusiform_module::manifest_json();
+    assert!(manifest["capabilities"]["provides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|value| value == "doctor/v1"));
+}
+
+struct DoctorAdapter;
+
+impl Adapter for DoctorAdapter {
+    fn program(&self) -> &Path {
+        Path::new(PROGRAM)
+    }
+
+    fn seed(&mut self, data: &Path, config: &Path) -> std::io::Result<()> {
+        drop(create_store(data));
+        write_descriptor(&store_dir(data));
+        fs::write(settings_path(config), r#"{"source":{"mode":"store"}}"#)
+    }
+}
+
+#[test]
+fn doctor_conformance() {
+    let results = cortexkit_doctor_conformance::run(&mut DoctorAdapter);
+    for rule in [
+        "output.valid",
+        "check.read_only",
+        "check.full",
+        "manifest.valid",
+        "manifest.digest",
+        "cli.help",
+    ] {
+        let result = results.iter().find(|r| r.name == rule).unwrap();
+        assert_eq!(result.outcome, Outcome::Passed, "{rule}");
+    }
+    for result in results.iter().filter(|r| r.name.starts_with("fix.")) {
+        assert!(
+            matches!(result.outcome, Outcome::Skipped { .. }),
+            "{result:?}"
+        );
+    }
+}

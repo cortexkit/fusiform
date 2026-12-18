@@ -4,16 +4,16 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 use serde_json::{json, Value};
 use subc_config::{
-    ApplyKind, FieldChange, Layer, LayerValue, RecordedValue, RefusalCode, Schema,
-    ValidationContext,
+    ApplyKind, FieldChange, Layer, LayerValue, RecordedValue, Refusal, RefusalCode, ReviewedTuple,
+    Schema, ValidationContext,
 };
 use subc_protocol::config::{
     ConfigDeclareRequest, ConfigReviewRefusal, ConfigReviewReply, ConfigReviewRequest,
 };
 
 use super::{
-    validate_store, Settings, PRODUCTION_KEY_ID, PRODUCTION_PUBLIC_KEY, PRODUCTION_STORE_URL,
-    REMOVED_MODE,
+    validate_source, Settings, SourceProblem, PRODUCTION_KEY_ID, PRODUCTION_PUBLIC_KEY,
+    PRODUCTION_STORE_URL, REMOVED_MODE,
 };
 use crate::MODULE_ID;
 
@@ -63,10 +63,55 @@ pub fn validate_effective(effective: Value) -> Result<Settings, String> {
     if effective.pointer(MODE).and_then(Value::as_str) == Some("models_dev") {
         return Err(REMOVED_MODE.into());
     }
-    let settings: Settings = serde_json::from_value(effective)
+    let settings = decode_effective(effective)
         .map_err(|_| "catalog settings must contain only the declared source fields")?;
-    validate_store(&settings.source.url, &settings.source.keys)?;
+    validate_source(&settings.source.url, &settings.source.keys).map_err(|e| e.message())?;
     Ok(settings)
+}
+
+fn decode_effective(effective: Value) -> serde_json::Result<Settings> {
+    serde_json::from_value(effective)
+}
+
+fn parse_document(bytes: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let json = subc_jsonc::jsonc_to_json(text).ok()?;
+    serde_json::from_str(&json).ok()
+}
+
+fn uses_removed_mode(document: &Value) -> bool {
+    document.pointer(MODE).and_then(Value::as_str) == Some("models_dev")
+}
+
+fn review_layers(layers: &[LayerValue], project: Option<String>) -> Result<ReviewedTuple, Refusal> {
+    SCHEMA.review_tuple(layers, &ValidationContext::new(MODULE_ID, project))
+}
+
+/// Explain why a user file would be rejected without copying any of its values
+/// or unknown property names into a shareable diagnostic summary.
+pub(crate) fn doctor_problem(bytes: &[u8]) -> Result<(), &'static str> {
+    const SCHEMA_PROBLEM: &str = "fusiform.jsonc has invalid or unknown settings; keep only the declared /source fields, or remove the file to use the official catalog.";
+    let document = parse_document(bytes)
+        .ok_or("fusiform.jsonc is not valid UTF-8 JSONC; correct its syntax or remove the file to use the official catalog.")?;
+    if uses_removed_mode(&document) {
+        return Err("The /source/mode models_dev in fusiform.jsonc was removed; delete the file to use the official signed catalog.");
+    }
+    let reviewed = review_layers(&[LayerValue::new(Layer::User, document)], None)
+        .map_err(|e| match e.path.as_str() {
+            MODE => "Set /source/mode in fusiform.jsonc to store; the catalog must come from a signed store.",
+            URL => "Set /source/url in fusiform.jsonc to an HTTP(S) base URL without credentials, a query, or a fragment.",
+            path if path == KEYS || path.starts_with("/source/keys/") => "Set /source/keys in fusiform.jsonc to a list of signing keys, each with a kid and public_key.",
+            _ => SCHEMA_PROBLEM,
+        })?;
+    let settings = decode_effective(reviewed.effective).map_err(|_| SCHEMA_PROBLEM)?;
+    validate_source(&settings.source.url, &settings.source.keys)
+        .map(|_| ())
+        .map_err(|error| match error {
+            SourceProblem::Url(_) => "Set /source/url in fusiform.jsonc to an HTTP(S) base URL without credentials, a query, or a fragment.",
+            SourceProblem::KeyIds => "Set a nonempty, unique key ID for each entry in /source/keys in fusiform.jsonc.",
+            SourceProblem::PublicKey(_) => "Replace the invalid public key in /source/keys in fusiform.jsonc with an unpadded base64url Ed25519 public key.",
+            SourceProblem::NoKeys => "Add at least one pinned signing key to /source/keys in fusiform.jsonc, or omit /source/keys to use the default key.",
+        })
 }
 
 pub fn review(request: ConfigReviewRequest) -> ConfigReviewReply {
@@ -100,37 +145,31 @@ fn review_fields(
                 "the catalog source is user-only",
             ));
         }
-        let document = std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|text| subc_jsonc::jsonc_to_json(text).ok())
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .ok_or_else(|| {
-                refusal(
-                    "value_invalid",
-                    "/source",
-                    "catalog settings must be UTF-8 JSONC",
-                )
-            })?;
+        let document = parse_document(&bytes).ok_or_else(|| {
+            refusal(
+                "value_invalid",
+                "/source",
+                "catalog settings must be UTF-8 JSONC",
+            )
+        })?;
         // The schema rejects the old enum value. Keep the more useful migration message.
-        if document.pointer(MODE).and_then(Value::as_str) == Some("models_dev") {
+        if uses_removed_mode(&document) {
             return Err(refusal("value_invalid", MODE, REMOVED_MODE));
         }
         layers.push(LayerValue::new(Layer::User, document));
     }
 
-    let candidate = SCHEMA
-        .review_tuple(&layers, &ValidationContext::new(MODULE_ID, project.clone()))
-        .map_err(|error| {
-            refusal(
-                if error.code == RefusalCode::LayerForbidden {
-                    "layer_forbidden"
-                } else {
-                    "value_invalid"
-                },
-                &error.path,
-                "settings do not match the catalog schema",
-            )
-        })?;
+    let candidate = review_layers(&layers, project.clone()).map_err(|error| {
+        refusal(
+            if error.code == RefusalCode::LayerForbidden {
+                "layer_forbidden"
+            } else {
+                "value_invalid"
+            },
+            &error.path,
+            "settings do not match the catalog schema",
+        )
+    })?;
     validate_effective(candidate.effective.clone())
         .map_err(|error| refusal("value_invalid", "/source", error))?;
 
