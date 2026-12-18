@@ -153,7 +153,7 @@ fn store_ahead_by_header_or_migration_chain() {
         let output = homes.check(Mode::Quick);
         assert!(finding(&output, "store.ahead", Severity::Error)
             .summary()
-            .contains("newer Model Catalog"));
+            .contains("Run ck upgrade"));
         absent(&output, "catalog.first_release_pending");
     }
 }
@@ -328,6 +328,48 @@ fn check_is_read_only_and_finishes_inside_quick_budget() {
     let full = homes.check(Mode::Full);
     absent(&full, "store.corrupt");
     assert_unchanged();
+}
+
+// Unix mode bits deny writes to both the database and its directory. On Windows
+// the read-only attribute on a directory does not prevent creating sidecars.
+#[cfg(unix)]
+#[test]
+fn quick_and_full_checks_work_without_write_permissions() {
+    use std::{io::ErrorKind, os::unix::fs::PermissionsExt};
+
+    struct RestoreDirectoryPermissions(PathBuf, fs::Permissions);
+
+    impl Drop for RestoreDirectoryPermissions {
+        fn drop(&mut self) {
+            // Let the scratch directory clean itself up, even if a check fails.
+            let _ = fs::set_permissions(&self.0, self.1.clone());
+        }
+    }
+
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    write_descriptor(&dir);
+    let db = dir.join("store.db");
+    let permissions = fs::metadata(&dir).unwrap().permissions();
+    let _restore = RestoreDirectoryPermissions(dir.clone(), permissions);
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o444)).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    assert_eq!(
+        fs::OpenOptions::new()
+            .write(true)
+            .open(db)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::PermissionDenied,
+        "the fixture must deny database writes, even in the test environment",
+    );
+
+    for mode in [Mode::Quick, Mode::Full] {
+        let output = homes.check(mode);
+        assert_eq!(output.findings().len(), 1);
+        finding(&output, "catalog.first_release_pending", Severity::Info);
+    }
 }
 
 #[test]

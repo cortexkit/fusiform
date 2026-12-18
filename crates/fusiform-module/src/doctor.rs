@@ -194,7 +194,7 @@ fn store_missing(findings: &mut Vec<Finding>) {
 fn store_in_use(findings: &mut Vec<Finding>) {
     findings.push(finding(
         "store.in_use", Severity::Info,
-        "Model Catalog's database has SQLite sidecars; stop Model Catalog normally and rerun the check. Do not delete the sidecars.",
+        "Model Catalog is running, so its database wasn't checked. Run ck health fusiform for its live state.",
         vec![],
     ));
 }
@@ -343,7 +343,7 @@ fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
 fn store_ahead(findings: &mut Vec<Finding>, recorded: u32, known: u32) {
     findings.push(finding(
         "store.ahead", Severity::Error,
-        "The database schema is newer than this build can read; install a newer Model Catalog build.",
+        "Model Catalog's database was upgraded by a newer build, so this build won't start on it. Run ck upgrade to install the newest release.",
         vec![
             Evidence::new("store_version", EvidenceValue::Count(recorded.into())).expect("valid version"),
             Evidence::new("supported_version", EvidenceValue::Count(known.into())).expect("valid version"),
@@ -374,7 +374,7 @@ fn check_release(findings: &mut Vec<Finding>, conn: &Connection) -> rusqlite::Re
             });
             findings.push(finding(
                 "catalog.stale", Severity::Warning,
-                "No signed release was applied in over 24 hours; start Model Catalog if stopped and check access to the configured catalog. This does not measure successful head checks.",
+                "No signed release was applied in over 24 hours; start Model Catalog if stopped and check access to the configured catalog.",
                 evidence.into_iter().collect(),
             ));
         }
