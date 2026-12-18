@@ -11,10 +11,9 @@ pub(crate) fn expected_curated_wire(model: &str) -> std::collections::BTreeMap<S
         "openai/gpt-transcribe" | "openai/gpt-live-transcribe" | "openai/gpt-realtime-2.1" => {
             Some("https://api.openai.com/v1")
         }
-        "google/gemini-3.5-transcribe"
-        | "google/gemini-3.5-transcribe-live"
-        | "google/gemini-live-1"
-        | "google/gemini-live-duplex-1" => Some("https://generativelanguage.googleapis.com/v1beta"),
+        "google/gemini-3.5-transcribe" | "google/gemini-3.5-transcribe-live" => {
+            Some("https://generativelanguage.googleapis.com/v1beta")
+        }
         _ => None,
     };
     if let Some(api) = endpoint_only {
@@ -270,7 +269,7 @@ fn upstream_time_rates(provider: &str, model: &str) -> std::collections::BTreeMa
         &store,
         json!({"provider_id":provider,"model_id":model,"fact_prefixes":["rate."]}),
     );
-    // The hand-kept Duplex row yields once upstream lists the model.
+    // No hand-kept row stands in for these upstream rows.
     assert!(response.curated.is_empty());
     response.models[&format!("{provider}/{model}")].clone()
 }
@@ -307,83 +306,49 @@ fn realtime_upstream_rows_serve_the_per_minute_video_add_on() {
     }
 }
 
+/// Upstream now publishes both Gemini Live rows, so the hand-kept rows that
+/// priced them before were removed. The seed must serve every price those rows
+/// served: the same token rates, and the same per-second session time (an
+/// upstream minute price with `per: 60` equals the hand-kept price per second).
 #[test]
-fn duplex_curated_and_upstream_time_rates_charge_the_same_per_second() {
-    // The hand-kept row still serves dated reads before upstream listed the
-    // model, so its rates must mean what the upstream rates mean: an audio
-    // rate for every second and a video add-on on top of it.
-    let upstream = upstream_time_rates("google", "gemini-live-duplex-1");
-    let (store, _dir) = super::curated_wire::store();
-    let response = super::curated_wire::get(
-        &store,
-        json!({"provider_id":"google", "model_id":"gemini-live-duplex-1"}),
-    );
-    assert!(!response.curated.is_empty());
-    let curated = &response.models["google/gemini-live-duplex-1"];
-    // Compare the amount per one second: units / per at the same exponent.
-    let per_second = |rate: &Value| {
-        assert_eq!(rate["exponent"], 9, "{rate}");
-        assert_eq!(rate["currency"], "USD", "{rate}");
-        let (units, per) = (
-            rate["units"].as_i64().unwrap(),
-            rate["per"].as_i64().unwrap(),
-        );
-        assert_eq!(units % per, 0, "{rate}");
-        units / per
-    };
-    for (key, expected) in [
-        ("rate.input_audio.per_second", 1_500_000),
-        ("rate.input_video.per_second", 250_000),
-    ] {
-        assert_eq!(per_second(&curated[key]), expected, "curated {key}");
-        assert_eq!(per_second(&upstream[key]), expected, "upstream {key}");
-    }
-}
-
-#[test]
-fn gemini_live_curated_current_reads_serve_exact_paid_rates() {
-    let (store, _dir) = super::curated_wire::store();
-    let token_rate = |units: i64| {
-        json!({"state":"priced", "units":units, "exponent":9, "currency":"USD",
-            "unit_provenance":{"kind":"stated"}})
-    };
-    let second_rate = |units: i64| {
-        let mut rate = token_rate(units);
-        rate["per"] = json!(1);
-        rate["increment"] = json!({"kind":"none"});
-        rate["minimum_quantity"] = json!({"kind":"unknown"});
+fn gemini_live_upstream_rows_serve_every_price_the_removed_curated_rows_served() {
+    let (store, _dir) = v2_seed_store(&[
+        ("google", "gemini-live-1"),
+        ("google", "gemini-live-duplex-1"),
+    ]);
+    let per_minute = |units: i64, exponent: u32| {
+        let mut rate = price(units, exponent);
+        rate["per"] = json!(60);
         rate
     };
     let reasoning = json!({"state":"billed_as", "key":"rate.output"});
-    for (model, name, input, rates) in [
+    for (model, rates) in [
         (
             "gemini-live-1",
-            "Gemini Live 1",
-            json!(["audio", "image", "text", "video"]),
             json!({
-                "rate.input":token_rate(750_000_000),
-                "rate.input_audio":token_rate(3_000_000_000),
-                "rate.input_image":token_rate(1_000_000_000),
-                "rate.input_video":token_rate(1_000_000_000),
-                "rate.output":token_rate(4_500_000_000),
-                "rate.output_audio":token_rate(12_000_000_000),
-                "rate.cache_read":token_rate(37_500_000),
-                "rate.cached_input_audio":token_rate(150_000_000),
-                "rate.cached_input_image":token_rate(50_000_000),
-                "rate.cached_input_video":token_rate(50_000_000),
+                "rate.input":price(75, 2),
+                "rate.input_audio":price(3, 0),
+                "rate.input_image":price(1, 0),
+                "rate.input_video":price(1, 0),
+                "rate.output":price(45, 1),
+                "rate.output_audio":price(12, 0),
+                "rate.cache_read":price(375, 4),
+                "rate.cached_input_audio":price(15, 2),
+                "rate.cached_input_image":price(5, 2),
+                "rate.cached_input_video":price(5, 2),
                 "rate.reasoning":reasoning,
             }),
         ),
         (
             "gemini-live-duplex-1",
-            "Gemini Live Duplex 1",
-            json!(["audio", "video"]),
             json!({
-                "rate.input_audio.per_second":second_rate(1_500_000),
-                "rate.input_video.per_second":second_rate(250_000),
-                "rate.input":token_rate(1_500_000_000),
-                "rate.output":token_rate(7_500_000_000),
-                "rate.cache_read":token_rate(75_000_000),
+                // $0.09 and $0.015 per minute: 1,500,000 and 250,000 units
+                // per second, as the hand-kept row stated them.
+                "rate.input_audio.per_second":per_minute(9, 2),
+                "rate.input_video.per_second":per_minute(15, 3),
+                "rate.input":price(15, 1),
+                "rate.output":price(75, 1),
+                "rate.cache_read":price(75, 3),
                 "rate.reasoning":reasoning,
             }),
         ),
@@ -391,87 +356,14 @@ fn gemini_live_curated_current_reads_serve_exact_paid_rates() {
         let id = format!("google/{model}");
         let response =
             super::curated_wire::get(&store, json!({"provider_id":"google", "model_id":model}));
+        assert!(response.curated.is_empty(), "{id}");
         let row = &response.models[&id];
-        let curated = response.curated.iter().find(|row| row.model == id).unwrap();
-        assert_eq!(curated.auth_methods, ["apikey"]);
-        assert_eq!(curated.review_by_ms, 1_802_563_200_000);
-        assert_eq!(row["model.name"], name);
-        assert_eq!(row["model.type"], "realtime");
-        assert_eq!(row["capability.input_modalities"], input);
-        assert_eq!(
-            row["capability.output_modalities"],
-            json!(["audio", "text"])
-        );
-        assert_eq!(row["capability.reasoning"], true);
-        if model == "gemini-live-1" {
-            assert_eq!(row["limit.context"], 131_072);
-            assert_eq!(row["limit.output"], 65_536);
-        } else {
-            assert!(!row.contains_key("limit.context"));
-            assert!(!row.contains_key("limit.output"));
-        }
-        assert_eq!(
-            row["wire.api"],
-            json!({"value":"https://generativelanguage.googleapis.com/v1beta", "from":"curated"})
-        );
-        assert!(!row.contains_key("wire.family"));
-        assert!(!row.contains_key("wire.npm"));
         let actual: serde_json::Map<_, _> = row
             .iter()
             .filter(|(key, _)| key.starts_with("rate."))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
         assert_eq!(Value::Object(actual), rates, "{id}");
-        let filtered = super::curated_wire::get(
-            &store,
-            json!({"provider_id":"google", "model_id":model, "fact_prefixes":["rate.reasoning"]}),
-        );
-        assert_eq!(filtered.models[&id].len(), 1);
-        assert_eq!(filtered.models[&id]["rate.reasoning"], reasoning);
-        assert!(filtered.fact_overrides.iter().any(|claim| claim.model == id
-            && claim.fact_key == "rate.reasoning"
-            && claim.model_id == "*"));
-    }
-}
-
-#[test]
-fn gemini_live_curated_rows_do_not_borrow_unsourced_limits() {
-    let (store, _dir) = super::curated_wire::store();
-    for model in ["gemini-live-1", "gemini-live-duplex-1"] {
-        let response =
-            super::curated_wire::get(&store, json!({"provider_id":"google", "model_id":model}));
-        let row = &response.models[&format!("google/{model}")];
-        for key in [
-            "limit.temperature_min",
-            "limit.temperature_max",
-            "limit.audio_tokens_per_second",
-        ] {
-            assert!(!row.contains_key(key), "{model} inherited {key}");
-        }
-    }
-}
-
-#[test]
-fn gemini_live_curated_dated_reads_start_at_establishment() {
-    const ESTABLISHED: i64 = 1_797_379_200_000;
-    let (store, _dir) = super::curated_wire::store();
-    let before = super::curated_wire::get(
-        &store,
-        json!({"provider_id":"google", "at_ms":ESTABLISHED - 1}),
-    );
-    for model in ["gemini-live-1", "gemini-live-duplex-1"] {
-        let id = format!("google/{model}");
-        assert!(!before.models.contains_key(&id));
-        assert!(!before.curated.iter().any(|row| row.model == id));
-        let at = super::curated_wire::get(
-            &store,
-            json!({"provider_id":"google", "model_id":model, "at_ms":ESTABLISHED}),
-        );
-        assert_eq!(at.models[&id]["existence"], "present");
-        assert_eq!(
-            at.models[&id]["rate.reasoning"],
-            json!({"state":"billed_as", "key":"rate.output"})
-        );
     }
 }
 

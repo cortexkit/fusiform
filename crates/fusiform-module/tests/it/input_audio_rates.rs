@@ -548,20 +548,21 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
                     .included_models
                     .as_ref()
                     .is_none_or(|ids| ids.contains(model));
-                if published.pointer(pointer).is_some() && !excluded && included {
+                // A price per minute of audio is session time, not a token
+                // rate, so token evidence never turns it into this fact.
+                let direction = if fact == "rate.output_audio" {
+                    "/cost/audio/output/unit"
+                } else {
+                    "/cost/audio/input/unit"
+                };
+                let per_token = published
+                    .pointer(direction)
+                    .is_none_or(|unit| unit == "token");
+                if published.pointer(pointer).is_some() && !excluded && included && per_token {
                     expected.insert((provider.clone(), model.clone(), fact.to_owned()), ());
                 }
             }
         }
-    }
-    // The upstream audio input and cache-read overrides both apply above
-    // 272,000 context tokens for Astra.
-    const ASTRA_AUDIO_TIERS: [&str; 2] = [
-        "rate.input_audio.above_context.272000",
-        "rate.cached_input_audio.above_context.272000",
-    ];
-    for key in ASTRA_AUDIO_TIERS {
-        expected.insert(("openai".into(), "gpt-6.3-astra".into(), key.into()), ());
     }
     let written: BTreeMap<(String, String, String), ()> = plan
         .eras
@@ -611,11 +612,11 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
         modes,
         BTreeMap::from([
             ("rate.cached_input_audio.mode.fast", 1),
-            ("rate.cached_input_audio.mode.flex", 11),
-            ("rate.cached_input_audio.mode.priority", 13),
+            ("rate.cached_input_audio.mode.flex", 12),
+            ("rate.cached_input_audio.mode.priority", 14),
             ("rate.input_audio.mode.fast", 1),
-            ("rate.input_audio.mode.flex", 14),
-            ("rate.input_audio.mode.priority", 14),
+            ("rate.input_audio.mode.flex", 15),
+            ("rate.input_audio.mode.priority", 15),
             ("rate.output_audio.mode.flex", 2),
             ("rate.output_audio.mode.priority", 2),
         ])
@@ -626,32 +627,19 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
     ] {
         assert!(written.contains_key(&("openai".into(), "gpt-6.3-astra".into(), key.into())));
     }
-    assert_eq!(
-        combined,
-        BTreeSet::from([
-            (
-                "openai",
-                "gpt-6.3-astra",
-                "rate.input_audio.above_context.272000.mode.fast",
-            ),
-            (
-                "openai",
-                "gpt-6.3-astra",
-                "rate.cached_input_audio.above_context.272000.mode.fast",
-            ),
-        ])
-    );
+    // The seed publishes no audio context tier any more (Astra's above
+    // 272,000 tokens was withdrawn upstream), so no tier has a mode rate.
+    assert_eq!(combined, BTreeSet::new());
     assert_eq!(plan.new_models, 0);
     assert_eq!(plan.disappeared_models, 0);
-    // The seed has 57 evidenced base rates, 58 named-mode rates, 2 context
-    // tiers, and 2 rates for the Astra tiers in Fast mode.
-    assert_eq!(plan.eras.len(), 119, "{:?}", written.keys());
+    // The seed has 62 evidenced base rates and 62 named-mode rates.
+    assert_eq!(plan.eras.len(), 124, "{:?}", written.keys());
     assert_eq!(
         written
             .keys()
             .filter(|(_, _, key)| key == "rate.input_audio")
             .count(),
-        31
+        33
     );
     for model in [
         "gemini-4-hydrogen",
@@ -668,7 +656,7 @@ fn the_first_poll_with_evidence_writes_only_the_new_audio_eras() {
             .keys()
             .filter(|(_, _, key)| key == "rate.output_audio")
             .count(),
-        10
+        11
     );
     for key in ["rate.input_audio", "rate.output_audio"] {
         assert!(written.contains_key(&(

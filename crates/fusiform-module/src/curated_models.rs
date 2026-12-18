@@ -189,8 +189,6 @@ mod tests {
         ("fal", "fal-ai/minimax/speech-02-hd"),
         ("firecrawl", "search"),
         ("fish-audio", "s3-pro"),
-        ("google", "gemini-live-1"),
-        ("google", "gemini-live-duplex-1"),
         ("ideogram", "ideogram-4-6"),
         ("inworld", "inworld-tts-2"),
         ("jina", "search"),

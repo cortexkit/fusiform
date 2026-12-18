@@ -552,6 +552,10 @@ fn render_all() -> String {
         .as_object_mut()
         .unwrap()
         .extend(render_curated_media_engines());
+    ordinary
+        .as_object_mut()
+        .unwrap()
+        .extend(render_upstream_gemini_live());
     ordinary.as_object_mut().unwrap().insert(
         "catalog.status — signed store release".into(),
         render_status_case(
@@ -1385,8 +1389,6 @@ pub(super) fn render_curated_media_engines() -> serde_json::Map<String, Value> {
         ("Bria Fibo 2", "bria", "fibo-2"),
         ("Runway Gen-4.5", "runway", "gen4.5"),
         ("LTX-2.5 Pro", "ltx", "ltx-2-5-pro"),
-        ("Gemini Live 1", "google", "gemini-live-1"),
-        ("Gemini Live Duplex 1", "google", "gemini-live-duplex-1"),
     ]
     .into_iter()
     .map(|(name, provider, model)| {
@@ -1398,6 +1400,33 @@ pub(super) fn render_curated_media_engines() -> serde_json::Map<String, Value> {
         response["resolved_at_ms"] = json!(NOW_PLACEHOLDER);
         (
             format!("catalog.get — curated {name}"),
+            json!({"request":request, "response":response}),
+        )
+    })
+    .collect()
+}
+
+/// The Gemini Live rows as the seed publishes them: token rates on Live 1,
+/// and per-minute session time with a video add-on on Duplex 1.
+fn render_upstream_gemini_live() -> serde_json::Map<String, Value> {
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[
+        ("google", "gemini-live-1"),
+        ("google", "gemini-live-duplex-1"),
+    ]);
+    [
+        ("Gemini Live 1", "gemini-live-1"),
+        ("Gemini Live Duplex 1", "gemini-live-duplex-1"),
+    ]
+    .into_iter()
+    .map(|(name, model)| {
+        let request = json!({"name":"catalog.get", "arguments":{
+            "provider_id":"google", "model_id":model
+        }});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        response["resolved_at_ms"] = json!(NOW_PLACEHOLDER);
+        (
+            format!("catalog.get — upstream {name}"),
             json!({"request":request, "response":response}),
         )
     })
@@ -2255,7 +2284,10 @@ fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
             "source":{"ref":"https://example.invalid/included", "quote":"Synthetic: usage is included in the plan."},
             "established_at_ms":first,
         }]}),
-        boundary + 500,
+        // Published after the bundled charge-basis document, which the store
+        // records at the seed's capture instant; an earlier publication would
+        // be superseded by the bundle on every read.
+        (boundary + 500).max(fusiform_module::seed::meta().unwrap().fetched_at_ms + 1),
     );
     let synthetic = read(json!({"provider_id":"openai", "at_ms":boundary}));
     let synthetic_before = read(json!({"provider_id":"openai", "at_ms":boundary - 1}));
@@ -2701,7 +2733,8 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     assert_eq!(plain_plane_cases, 2);
     let curated_media = render_curated_media_engines();
-    assert_eq!(curated_media.len(), 20);
+    assert_eq!(curated_media.len(), 18);
+    let upstream_gemini_live = render_upstream_gemini_live();
     let curated_wire = render_curated_wire();
     let quality_tools = render_quality_tools();
     let media_quality = render_media_quality();
@@ -2730,6 +2763,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + plain_plane_cases
                 + individually_inserted_cases
                 + curated_media.len()
+                + upstream_gemini_live.len()
                 + curated_wire.len()
                 + quality_tools.len()
                 + media_quality.len()
@@ -2745,7 +2779,8 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + render_preserved_reasoning().len()
                 + plain_speed_twins,
         ),
-        (serde_json::to_string(&curated_media).unwrap(), 20),
+        (serde_json::to_string(&curated_media).unwrap(), 18),
+        (serde_json::to_string(&upstream_gemini_live).unwrap(), 2),
         (
             serde_json::to_string(&curated_wire).unwrap(),
             curated_wire.len(),

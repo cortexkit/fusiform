@@ -1055,34 +1055,6 @@
     },
     {
       "provider_id": "meta",
-      "model_id": "muse-spark-1.2-contributor",
-      "fact_key": "capability.reasoning_default",
-      "value": {"type": "effort", "value": "high"},
-      "replaces": null,
-      "reason": "models.dev publishes no default reasoning effort. Meta documents the reasoning_effort its API applies when a request omits it, so a runner can send it explicitly.",
-      "source_ref": "https://dev.meta.ai/docs/reasoning (accessed 2026-11-18)",
-      "quote": "Reasoning: \"When you omit the parameter, the model reasons at its default level: `\"max\"` on Muse Wonder and Muse Ember, and `\"high\"` on every Muse Spark version.\"",
-      "notes": "models.dev names this row Muse Spark 1.2 Contributor, a variant of the Muse Spark 1.2 version; the sentence covers every Muse Spark version. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
-      "established_by": "fusiform",
-      "established_at_ms": 1794960000000,
-      "review_by_ms": 1800144000000
-    },
-    {
-      "provider_id": "meta",
-      "model_id": "muse-spark-1.3-contributor",
-      "fact_key": "capability.reasoning_default",
-      "value": {"type": "effort", "value": "high"},
-      "replaces": null,
-      "reason": "models.dev publishes no default reasoning effort. Meta documents the reasoning_effort its API applies when a request omits it, so a runner can send it explicitly.",
-      "source_ref": "https://dev.meta.ai/docs/reasoning (accessed 2026-11-18)",
-      "quote": "Reasoning: \"When you omit the parameter, the model reasons at its default level: `\"max\"` on Muse Wonder and Muse Ember, and `\"high\"` on every Muse Spark version.\"",
-      "notes": "models.dev names this row Muse Spark 1.3 Contributor, a variant of the Muse Spark 1.3 version; the sentence covers every Muse Spark version. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
-      "established_by": "fusiform",
-      "established_at_ms": 1794960000000,
-      "review_by_ms": 1800144000000
-    },
-    {
-      "provider_id": "meta",
       "model_id": "muse-wonder-1.0",
       "fact_key": "capability.reasoning_default",
       "value": {"type": "effort", "value": "max"},
@@ -2489,19 +2461,6 @@
       "established_by": "fusiform",
       "established_at_ms": 1797033600000,
       "review_by_ms": 1802217600000
-    },
-    {
-      "provider_id": "opencode-go",
-      "model_id": "muse-spark-1.3-contributor",
-      "fact_key": "model.status",
-      "value": "deprecated",
-      "replaces": null,
-      "reason": "OpenCode Go retired this model on 16 Dec 2026: every call returns HTTP 410 ModelDeprecated, and OpenCode's live models list no longer includes it. models.dev still lists it as current.",
-      "source_ref": "OpenCode Go API chat reply, HTTP 410 ModelDeprecated (observed 2026-12-16); https://opencode.ai/inference/go/v1/models (accessed 2026-12-16)",
-      "quote": "Model muse-spark-1.3-contributor has been deprecated. Use muse-ember-1.1 instead",
-      "established_by": "fusiform",
-      "established_at_ms": 1797379200000,
-      "review_by_ms": 1802563200000
     }
   ]
 }

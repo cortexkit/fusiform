@@ -211,7 +211,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 182);
+        assert_eq!(rows.len(), 179);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -823,8 +823,6 @@ mod tests {
             ("meta", "muse-spark-1.1", "high"),
             ("meta", "muse-spark-1.2", "high"),
             ("meta", "muse-spark-1.3", "high"),
-            ("meta", "muse-spark-1.2-contributor", "high"),
-            ("meta", "muse-spark-1.3-contributor", "high"),
             ("meta", "muse-wonder-1.0", "max"),
             ("meta", "muse-ember-1.0", "max"),
         ]

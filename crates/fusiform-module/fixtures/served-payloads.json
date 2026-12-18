@@ -253,16 +253,14 @@
           "limit.request_bytes": 50331648,
           "limit.temperature_max": 2,
           "limit.temperature_min": 0,
-          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1017",
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
           "model.family": "deepseek-flash",
           "model.lineage": "deepseek",
-          "model.name": "DeepSeek V4.1 Flash 1017",
+          "model.name": "DeepSeek V4.1 Flash 1214",
           "model.open_weights": true,
           "model.status": null,
           "model.type": "chat",
           "provider.name": "DeepSeek",
-          "quality.elo": 1649,
-          "quality.eq": 1812,
           "rate.cache_read": {
             "currency": "USD",
             "exponent": 9,
@@ -324,10 +322,6 @@
         "provider_id": "deepseek",
         "review_by_ms": 1801699200000,
         "source_ref": "https://api-docs.deepseek.com/api/create-chat-completion/"
-      },
-      "quality_scores": {
-        "graded_at_ms": 1794404263242,
-        "graded_by": "operator"
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -1353,24 +1347,6 @@
         }
       ],
       "catalog_version": 0,
-      "curated": [
-        {
-          "auth_methods": [
-            "apikey"
-          ],
-          "model": "google/gemini-live-1",
-          "review_by_ms": 1802563200000,
-          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-1: \"Gemini Live 1\"; \"Model code\": \"gemini-live-1\"; \"Inputs\": \"Text, images, audio, video\"; \"Output\": \"Text (transcripts) and audio\"; \"Input token limit\": \"131,072\"; \"Output token limit\": \"65,536\"; \"Thinking\": \"Supported (configurable)\". https://ai.google.dev/gemini-api/docs/pricing#gemini-live-1: \"Production real-time conversational audio and video model\"; \"Paid Tier, per 1M tokens in USD\". Input: \"$0.75 (text)\", \"$3.00 or $0.005/min (audio)\", \"$1.00 or ~$0.015/min (image/video at 1 FPS)\". \"Output price (including thinking tokens)\": \"$4.50 (text)\", \"$12.00 or $0.018/min (audio)\". \"Context caching price\": \"$0.0375 (text)\", \"$0.15 (audio)\", \"$0.05 (image/video)\", \"Implicit caching only (95% discount; explicit caching is not supported).\" https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. Only the paid token rates are served, not the per-minute equivalents."
-        },
-        {
-          "auth_methods": [
-            "apikey"
-          ],
-          "model": "google/gemini-live-duplex-1",
-          "review_by_ms": 1802563200000,
-          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-duplex-1: \"Gemini Live Duplex 1\"; \"Model code\": \"gemini-live-duplex-1\"; \"Full-duplex audio\"; \"Streaming 16 kHz PCM audio (or WebRTC Opus RTP) and 1 FPS JPEG video (or WebRTC video track)\"; \"Mid-session discrete text turns, static files, and URIs are not supported.\" Output: \"Continuous 24 kHz PCM audio (or WebRTC Opus RTP) and streaming user and model transcripts (`output.transcript.*`).\" \"Thinking\": \"low, medium, high\". https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. https://ai.google.dev/gemini-api/docs/pricing#gemini-live-duplex-1, \"Paid Tier, in USD\": \"Session time: audio\" is \"$0.09 per minute, billed per second\"; \"Session time: audio + video (1 FPS)\" is \"$0.105 per minute, billed per second ($0.09 audio + $0.015 video)\". https://ai.google.dev/gemini-api/docs/pricing#duplex-billing: \"You pay per second (rounded down to whole seconds)\"; \"Each second with an active 1 FPS video frame bills at the audio + video rate instead of the audio rate.\" Google reports \"cumulative `total_audio_seconds`, `total_audio_video_seconds`, and thinking token counts\". The served video rate is the stated $0.015 video component, an add-on to the audio rate, so a second with video bills audio plus video ($0.105 per minute in total). Each stated minute price is divided by 60; the reported whole seconds require no further rounding. The conditional minimum is not asserted. \"Thinking input (text)\": \"$1.50 per 1M tokens\"; \"Thinking output (including thoughts and function calls)\": \"$7.50 per 1M tokens\"; \"Context caching (thinking input)\": \"$0.075 per 1M tokens (implicit caching only, 95% discount)\". Standby and search grounding are not served."
-        }
-      ],
       "login_methods": [
         {
           "auth_methods": [
@@ -1449,12 +1425,6 @@
           "existence": "present"
         },
         "google/gemini-4-neon": {
-          "existence": "present"
-        },
-        "google/gemini-live-1": {
-          "existence": "present"
-        },
-        "google/gemini-live-duplex-1": {
           "existence": "present"
         }
       },
@@ -5767,6 +5737,7 @@
           "capability.attachment": true,
           "capability.input_modalities": [
             "image",
+            "pdf",
             "text"
           ],
           "capability.output_modalities": [
@@ -5785,7 +5756,7 @@
           "model.kind": "extraction",
           "model.name": "Clairic",
           "model.open_weights": true,
-          "model.status": null,
+          "model.status": "beta",
           "model.type": "extraction",
           "provider.name": "Cloudflare Workers AI",
           "rate.input": {
@@ -5796,7 +5767,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 100000000
+            "units": 240000000
           },
           "rate.output": {
             "state": "stated_zero"
@@ -8301,297 +8272,6 @@
           "withheld": false
         }
       ]
-    }
-  },
-  "catalog.get — curated Gemini Live 1": {
-    "request": {
-      "arguments": {
-        "model_id": "gemini-live-1",
-        "provider_id": "google"
-      },
-      "name": "catalog.get"
-    },
-    "response": {
-      "catalog_version": 0,
-      "curated": [
-        {
-          "auth_methods": [
-            "apikey"
-          ],
-          "model": "google/gemini-live-1",
-          "review_by_ms": 1802563200000,
-          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-1: \"Gemini Live 1\"; \"Model code\": \"gemini-live-1\"; \"Inputs\": \"Text, images, audio, video\"; \"Output\": \"Text (transcripts) and audio\"; \"Input token limit\": \"131,072\"; \"Output token limit\": \"65,536\"; \"Thinking\": \"Supported (configurable)\". https://ai.google.dev/gemini-api/docs/pricing#gemini-live-1: \"Production real-time conversational audio and video model\"; \"Paid Tier, per 1M tokens in USD\". Input: \"$0.75 (text)\", \"$3.00 or $0.005/min (audio)\", \"$1.00 or ~$0.015/min (image/video at 1 FPS)\". \"Output price (including thinking tokens)\": \"$4.50 (text)\", \"$12.00 or $0.018/min (audio)\". \"Context caching price\": \"$0.0375 (text)\", \"$0.15 (audio)\", \"$0.05 (image/video)\", \"Implicit caching only (95% discount; explicit caching is not supported).\" https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. Only the paid token rates are served, not the per-minute equivalents."
-        }
-      ],
-      "fact_overrides": [
-        {
-          "established_at_ms": 1795564800000,
-          "established_by": "fusiform",
-          "fact_key": "rate.reasoning",
-          "model": "google/gemini-live-1",
-          "model_id": "*",
-          "provider_id": "google",
-          "quote": "Gemini Developer API pricing: \"Output price (including thinking tokens)\". Gemini thinking: \"When thinking is turned on, response pricing is the sum of output tokens and thinking tokens.\"",
-          "reason": "Google includes thinking tokens in its Gemini output price.",
-          "replaces": null,
-          "review_by_ms": 1800748800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing; https://ai.google.dev/gemini-api/docs/thinking#pricing (accessed 2026-11-25)",
-          "value": {
-            "key": "rate.output",
-            "state": "billed_as"
-          }
-        }
-      ],
-      "models": {
-        "google/gemini-live-1": {
-          "capability.input_modalities": [
-            "audio",
-            "image",
-            "text",
-            "video"
-          ],
-          "capability.output_modalities": [
-            "audio",
-            "text"
-          ],
-          "capability.reasoning": true,
-          "existence": "present",
-          "limit.context": 131072,
-          "limit.output": 65536,
-          "model.lineage": "gemini",
-          "model.name": "Gemini Live 1",
-          "model.type": "realtime",
-          "provider.name": "Google",
-          "rate.cache_read": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 37500000
-          },
-          "rate.cached_input_audio": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 150000000
-          },
-          "rate.cached_input_image": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 50000000
-          },
-          "rate.cached_input_video": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 50000000
-          },
-          "rate.input": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 750000000
-          },
-          "rate.input_audio": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 3000000000
-          },
-          "rate.input_image": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 1000000000
-          },
-          "rate.input_video": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 1000000000
-          },
-          "rate.output": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 4500000000
-          },
-          "rate.output_audio": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 12000000000
-          },
-          "rate.reasoning": {
-            "key": "rate.output",
-            "state": "billed_as"
-          },
-          "wire.api": {
-            "from": "curated",
-            "value": "https://generativelanguage.googleapis.com/v1beta"
-          }
-        }
-      },
-      "resolved_at_ms": -1,
-      "source": "models.dev"
-    }
-  },
-  "catalog.get — curated Gemini Live Duplex 1": {
-    "request": {
-      "arguments": {
-        "model_id": "gemini-live-duplex-1",
-        "provider_id": "google"
-      },
-      "name": "catalog.get"
-    },
-    "response": {
-      "catalog_version": 0,
-      "curated": [
-        {
-          "auth_methods": [
-            "apikey"
-          ],
-          "model": "google/gemini-live-duplex-1",
-          "review_by_ms": 1802563200000,
-          "source_ref": "Read 2026-12-16. https://ai.google.dev/gemini-api/docs/models/gemini-live-duplex-1: \"Gemini Live Duplex 1\"; \"Model code\": \"gemini-live-duplex-1\"; \"Full-duplex audio\"; \"Streaming 16 kHz PCM audio (or WebRTC Opus RTP) and 1 FPS JPEG video (or WebRTC video track)\"; \"Mid-session discrete text turns, static files, and URIs are not supported.\" Output: \"Continuous 24 kHz PCM audio (or WebRTC Opus RTP) and streaming user and model transcripts (`output.transcript.*`).\" \"Thinking\": \"low, medium, high\". https://ai.google.dev/gemini-api/docs/live-api/live-interactions#rest-endpoints: \"All Live Interactions HTTP and WebSocket endpoints run under `https://generativelanguage.googleapis.com/v1beta` (`wss://` for WebSockets).\" The POST /v1beta/interactions row lists \"API key\" and names both Live models. https://ai.google.dev/gemini-api/docs/pricing#gemini-live-duplex-1, \"Paid Tier, in USD\": \"Session time: audio\" is \"$0.09 per minute, billed per second\"; \"Session time: audio + video (1 FPS)\" is \"$0.105 per minute, billed per second ($0.09 audio + $0.015 video)\". https://ai.google.dev/gemini-api/docs/pricing#duplex-billing: \"You pay per second (rounded down to whole seconds)\"; \"Each second with an active 1 FPS video frame bills at the audio + video rate instead of the audio rate.\" Google reports \"cumulative `total_audio_seconds`, `total_audio_video_seconds`, and thinking token counts\". The served video rate is the stated $0.015 video component, an add-on to the audio rate, so a second with video bills audio plus video ($0.105 per minute in total). Each stated minute price is divided by 60; the reported whole seconds require no further rounding. The conditional minimum is not asserted. \"Thinking input (text)\": \"$1.50 per 1M tokens\"; \"Thinking output (including thoughts and function calls)\": \"$7.50 per 1M tokens\"; \"Context caching (thinking input)\": \"$0.075 per 1M tokens (implicit caching only, 95% discount)\". Standby and search grounding are not served."
-        }
-      ],
-      "fact_overrides": [
-        {
-          "established_at_ms": 1795564800000,
-          "established_by": "fusiform",
-          "fact_key": "rate.reasoning",
-          "model": "google/gemini-live-duplex-1",
-          "model_id": "*",
-          "provider_id": "google",
-          "quote": "Gemini Developer API pricing: \"Output price (including thinking tokens)\". Gemini thinking: \"When thinking is turned on, response pricing is the sum of output tokens and thinking tokens.\"",
-          "reason": "Google includes thinking tokens in its Gemini output price.",
-          "replaces": null,
-          "review_by_ms": 1800748800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing; https://ai.google.dev/gemini-api/docs/thinking#pricing (accessed 2026-11-25)",
-          "value": {
-            "key": "rate.output",
-            "state": "billed_as"
-          }
-        }
-      ],
-      "models": {
-        "google/gemini-live-duplex-1": {
-          "capability.input_modalities": [
-            "audio",
-            "video"
-          ],
-          "capability.output_modalities": [
-            "audio",
-            "text"
-          ],
-          "capability.reasoning": true,
-          "existence": "present",
-          "model.lineage": "gemini",
-          "model.name": "Gemini Live Duplex 1",
-          "model.type": "realtime",
-          "provider.name": "Google",
-          "rate.cache_read": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 75000000
-          },
-          "rate.input": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 1500000000
-          },
-          "rate.input_audio.per_second": {
-            "currency": "USD",
-            "exponent": 9,
-            "increment": {
-              "kind": "none"
-            },
-            "minimum_quantity": {
-              "kind": "unknown"
-            },
-            "per": 1,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 1500000
-          },
-          "rate.input_video.per_second": {
-            "currency": "USD",
-            "exponent": 9,
-            "increment": {
-              "kind": "none"
-            },
-            "minimum_quantity": {
-              "kind": "unknown"
-            },
-            "per": 1,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 250000
-          },
-          "rate.output": {
-            "currency": "USD",
-            "exponent": 9,
-            "state": "priced",
-            "unit_provenance": {
-              "kind": "stated"
-            },
-            "units": 7500000000
-          },
-          "rate.reasoning": {
-            "key": "rate.output",
-            "state": "billed_as"
-          },
-          "wire.api": {
-            "from": "curated",
-            "value": "https://generativelanguage.googleapis.com/v1beta"
-          }
-        }
-      },
-      "resolved_at_ms": -1,
-      "source": "models.dev"
     }
   },
   "catalog.get — curated Ideogram 4.6": {
@@ -15461,6 +15141,344 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — upstream Gemini Live 1": {
+    "request": {
+      "arguments": {
+        "model_id": "gemini-live-1",
+        "provider_id": "google"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "google/gemini-live-1",
+          "model_id": "*",
+          "provider_id": "google",
+          "quote": "Gemini Developer API pricing: \"Output price (including thinking tokens)\". Gemini thinking: \"When thinking is turned on, response pricing is the sum of output tokens and thinking tokens.\"",
+          "reason": "Google includes thinking tokens in its Gemini output price.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing; https://ai.google.dev/gemini-api/docs/thinking#pricing (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "google/gemini-live-1": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "audio",
+            "image",
+            "text",
+            "video"
+          ],
+          "capability.output_modalities": [
+            "audio",
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "minimal",
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          ],
+          "capability.structured_output": false,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.audio_tokens_per_second": 32,
+          "limit.context": 131072,
+          "limit.output": 65536,
+          "limit.temperature_max": 2.0,
+          "limit.temperature_min": 0.0,
+          "model.canonical_id": "google/gemini-live-1",
+          "model.family": "gemini-live",
+          "model.lineage": "gemini",
+          "model.name": "Gemini Live 1",
+          "model.open_weights": false,
+          "model.status": null,
+          "model.type": "realtime",
+          "provider.name": "Google",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 37500000
+          },
+          "rate.cached_input_audio": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 150000000
+          },
+          "rate.cached_input_image": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 50000000
+          },
+          "rate.cached_input_video": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 50000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 750000000
+          },
+          "rate.input_audio": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
+          "rate.input_image": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1000000000
+          },
+          "rate.input_video": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1000000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4500000000
+          },
+          "rate.output_audio": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 12000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://generativelanguage.googleapis.com/v1beta"
+          },
+          "wire.family": "google.generate_content",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/google"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — upstream Gemini Live Duplex 1": {
+    "request": {
+      "arguments": {
+        "model_id": "gemini-live-duplex-1",
+        "provider_id": "google"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "google/gemini-live-duplex-1",
+          "model_id": "*",
+          "provider_id": "google",
+          "quote": "Gemini Developer API pricing: \"Output price (including thinking tokens)\". Gemini thinking: \"When thinking is turned on, response pricing is the sum of output tokens and thinking tokens.\"",
+          "reason": "Google includes thinking tokens in its Gemini output price.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing; https://ai.google.dev/gemini-api/docs/thinking#pricing (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "google/gemini-live-duplex-1": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "audio",
+            "text",
+            "video"
+          ],
+          "capability.output_modalities": [
+            "audio",
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          ],
+          "capability.structured_output": false,
+          "capability.temperature": false,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 65536,
+          "model.canonical_id": "google/gemini-live-duplex-1",
+          "model.family": "gemini-live-duplex",
+          "model.lineage": "gemini",
+          "model.name": "Gemini Live Duplex 1",
+          "model.open_weights": false,
+          "model.status": "beta",
+          "model.type": "realtime",
+          "provider.name": "Google",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 75000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1500000000
+          },
+          "rate.input_audio.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "per": 60,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 90000000
+          },
+          "rate.input_video.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "per": 60,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 15000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 7500000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "curated",
+            "value": "https://generativelanguage.googleapis.com/v1beta"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev",
+      "wire_corrections": [
+        {
+          "established_at_ms": 1792713600000,
+          "established_by": "fusiform",
+          "field": "wire.api",
+          "model": "gemini-live-duplex-1",
+          "provider": "google",
+          "review_by_ms": 1797897600000,
+          "source_ref": {
+            "commit": "accessed 2026-10-23",
+            "file": "https://ai.google.dev/gemini-api/docs/generate-content/text-generation#rest",
+            "repo": "https://ai.google.dev"
+          },
+          "withheld": false
+        }
+      ]
+    }
+  },
   "catalog.get — upstream login availability not established": {
     "request": {
       "arguments": {
@@ -21241,11 +21259,6 @@
           },
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
-          "quota_value": {
-            "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated 29-54% of the time across the Ultra accounts, so no day is routing-eligible; readings of 65-101x are not published. The last eligible days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-13.",
-            "review_by_ms": 1797724800000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
           "source_ref": "https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan",
           "tier": "max_20x"
@@ -21263,11 +21276,6 @@
           },
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
-          "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
-            "review_by_ms": 1799107200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
           "source_ref": "https://support.claude.com/en/articles/11049741-what-is-the-max-plan",
           "tier": "max_5x"
@@ -21285,11 +21293,6 @@
           },
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
-          "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
-            "review_by_ms": 1799107200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
           "source_ref": "https://claude.com/pricing",
           "tier": "pro"
@@ -21307,11 +21310,6 @@
           },
           "provider_id": "google",
           "provider_name": "Google",
-          "quota_value": {
-            "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
-            "review_by_ms": 1798070400000,
-            "state": "not_established"
-          },
           "review_by_ms": 1798070400000,
           "source_ref": "https://one.google.com/about/google-ai-plans/",
           "tier": "ultra_5x"
@@ -21328,28 +21326,7 @@
             "period": "month"
           },
           "provider_id": "kimi-code-plan-global",
-          "quota_value": {
-            "refusal_reason": "No Kimi Code account is measured yet; astrocyte has no Kimi readings. The operator can state a figure.",
-            "review_by_ms": 1798329600000,
-            "state": "not_established"
-          },
           "review_by_ms": 1798329600000,
-          "service_tiers": {
-            "established_at_ms": 1794700800000,
-            "established_by": "fusiform",
-            "review_by_ms": 1799884800000,
-            "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'identical model capabilities' and 'approximately 2–3× speed, 2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
-            "state": "established",
-            "tiers": [
-              {
-                "included_usage_rate": {
-                  "exponent": 0,
-                  "units": 2
-                },
-                "tier": "fast"
-              }
-            ]
-          },
           "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
           "tier": "allegro"
         },
@@ -21365,11 +21342,6 @@
             "period": "month"
           },
           "provider_id": "meta",
-          "quota_value": {
-            "refusal_reason": "Too few clean hours, quota points and stable days to measure. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
-            "review_by_ms": 1799107200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
           "source_ref": "https://dev.meta.ai/products/muse-code",
           "tier": "power_usage"
@@ -21386,11 +21358,6 @@
             "period": "month"
           },
           "provider_id": "ollama-cloud",
-          "quota_value": {
-            "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
-            "review_by_ms": 1799798400000,
-            "state": "not_established"
-          },
           "review_by_ms": 1799798400000,
           "source_ref": "https://ollama.com/blog/transparent-pricing",
           "tier": "free"
@@ -21408,32 +21375,7 @@
           },
           "provider_id": "openai",
           "provider_name": "OpenAI",
-          "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
-            "review_by_ms": 1799107200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
-          "service_tiers": {
-            "established_at_ms": 1795996800000,
-            "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
-            "state": "established",
-            "tiers": [
-              {
-                "credit_rate": {
-                  "exponent": 0,
-                  "units": 2
-                },
-                "included_usage_rate": {
-                  "exponent": 1,
-                  "units": 25
-                },
-                "tier": "fast"
-              }
-            ]
-          },
           "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
           "tier": "plus"
         },
@@ -21619,11 +21561,6 @@
           },
           "provider_id": "opencode-go",
           "provider_name": "OpenCode Go",
-          "quota_value": {
-            "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
-            "review_by_ms": 1797811200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1797811200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
@@ -21640,11 +21577,6 @@
             "period": "month"
           },
           "provider_id": "xai",
-          "quota_value": {
-            "refusal_reason": "No xAI subscription account is measured yet; astrocyte has no Grok readings. The operator can state a figure.",
-            "review_by_ms": 1800662400000,
-            "state": "not_established"
-          },
           "review_by_ms": 1800662400000,
           "source_ref": "https://docs.x.ai/x-subscription/pricing",
           "tier": "premium"
@@ -21742,71 +21674,6 @@
       ],
       "resolved_at_ms": 1797206399999,
       "service_tier_models": [
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1796947200000,
-          "included_usage_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6.3-astra"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
-          "tier": "plus"
-        },
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1795996800000,
-          "included_usage_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6.2-astra",
-            "openai/gpt-6.2-sol"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
-          "tier": "plus"
-        },
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1795996800000,
-          "included_usage_rate": {
-            "exponent": 1,
-            "units": 25
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6-astra",
-            "openai/gpt-6-luna",
-            "openai/gpt-6-sol",
-            "openai/gpt-6.1-sol",
-            "openai/gpt-6.1-terra"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
-          "tier": "plus"
-        },
         {
           "credit_rate": {
             "exponent": 0,
@@ -26004,32 +25871,7 @@
           },
           "provider_id": "openai",
           "provider_name": "OpenAI",
-          "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
-            "review_by_ms": 1799107200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
-          "service_tiers": {
-            "established_at_ms": 1795996800000,
-            "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
-            "state": "established",
-            "tiers": [
-              {
-                "credit_rate": {
-                  "exponent": 0,
-                  "units": 2
-                },
-                "included_usage_rate": {
-                  "exponent": 1,
-                  "units": 25
-                },
-                "tier": "fast"
-              }
-            ]
-          },
           "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
           "tier": "plus"
         },
@@ -26205,71 +26047,6 @@
       ],
       "resolved_at_ms": 1797206400999,
       "service_tier_models": [
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1796947200000,
-          "included_usage_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6.3-astra"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
-          "tier": "plus"
-        },
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1795996800000,
-          "included_usage_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6.2-astra",
-            "openai/gpt-6.2-sol"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
-          "tier": "plus"
-        },
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1795996800000,
-          "included_usage_rate": {
-            "exponent": 1,
-            "units": 25
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6-astra",
-            "openai/gpt-6-luna",
-            "openai/gpt-6-sol",
-            "openai/gpt-6.1-sol",
-            "openai/gpt-6.1-terra"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
-          "tier": "plus"
-        },
         {
           "credit_rate": {
             "exponent": 0,
@@ -26614,32 +26391,7 @@
           },
           "provider_id": "openai",
           "provider_name": "OpenAI",
-          "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
-            "review_by_ms": 1799107200000,
-            "state": "not_established"
-          },
           "review_by_ms": 1804291200000,
-          "service_tiers": {
-            "established_at_ms": 1795996800000,
-            "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
-            "state": "established",
-            "tiers": [
-              {
-                "credit_rate": {
-                  "exponent": 0,
-                  "units": 2
-                },
-                "included_usage_rate": {
-                  "exponent": 1,
-                  "units": 25
-                },
-                "tier": "fast"
-              }
-            ]
-          },
           "source_ref": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
           "tier": "plus"
         },
@@ -26815,71 +26567,6 @@
       ],
       "resolved_at_ms": 1797206401000,
       "service_tier_models": [
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1796947200000,
-          "included_usage_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6.3-astra"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
-          "tier": "plus"
-        },
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1795996800000,
-          "included_usage_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6.2-astra",
-            "openai/gpt-6.2-sol"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
-          "tier": "plus"
-        },
-        {
-          "credit_rate": {
-            "exponent": 0,
-            "units": 2
-          },
-          "established_at_ms": 1795996800000,
-          "included_usage_rate": {
-            "exponent": 1,
-            "units": 25
-          },
-          "mode": "fast",
-          "models": [
-            "openai/gpt-6-astra",
-            "openai/gpt-6-luna",
-            "openai/gpt-6-sol",
-            "openai/gpt-6.1-sol",
-            "openai/gpt-6.1-terra"
-          ],
-          "provider_id": "openai",
-          "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
-          "tier": "plus"
-        },
         {
           "credit_rate": {
             "exponent": 0,

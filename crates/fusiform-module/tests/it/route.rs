@@ -2756,7 +2756,10 @@ fn charge_basis_on_plan_rows_uses_the_value_in_force_at_the_read_instant() {
                 row(second, "subscription_included"), row(first, "metered_api")
             ]}),
         )]),
-        second + 1_000,
+        // Published after the bundled charge-basis document, which the store
+        // records at the seed's capture instant; an earlier publication would
+        // be superseded by the bundle on every read.
+        (second + 1_000).max(fusiform_module::seed::meta().unwrap().fetched_at_ms + 1),
     )
     .unwrap();
 

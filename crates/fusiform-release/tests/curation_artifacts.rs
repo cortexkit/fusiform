@@ -5,21 +5,21 @@ use fusiform_release::{
 use serde_json::{Value, json};
 
 #[test]
-fn published_gemini_live_curated_rates_accept_only_registered_keys() {
+fn published_curated_rates_accept_only_registered_keys() {
     let shipped: Value = serde_json::from_str(include_str!(
         "../../fusiform-module/data/curated-models.json"
     ))
     .unwrap();
+    // One shipped token-rate row and one shipped time-billed row.
     let rows: Vec<_> = shipped["models"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|row| {
-            row["provider_id"] == "google"
-                && matches!(
-                    row["model_id"].as_str(),
-                    Some("gemini-live-1" | "gemini-live-duplex-1")
-                )
+            matches!(
+                (row["provider_id"].as_str(), row["model_id"].as_str()),
+                (Some("voyage"), Some("voyage-4")) | (Some("speechmatics"), Some("enhanced"))
+            )
         })
         .collect();
     assert_eq!(rows.len(), 2);
@@ -34,15 +34,11 @@ fn published_gemini_live_curated_rates_accept_only_registered_keys() {
     );
 
     for (model, valid_key, unknown_key) in [
+        ("voyage-4", "rate.input", "rate.input_picture"),
         (
-            "gemini-live-1",
-            "rate.cached_input_video",
-            "rate.cached_input_picture",
-        ),
-        (
-            "gemini-live-duplex-1",
-            "rate.input_video.per_second",
-            "rate.input_video.per_second.framerate.2",
+            "enhanced",
+            "rate.input_audio.per_second",
+            "rate.input_audio.per_second.framerate.2",
         ),
     ] {
         let mut invalid = doc.clone();

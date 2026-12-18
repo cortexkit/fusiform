@@ -420,7 +420,6 @@ const CURATED_MEDIA_ONLY: &[&str] = &[
     "limit.output_duration_min_ms",
     "limit.input_characters",
     "capability.output_formats",
-    "rate.input_video.per_second",
     "rate.output_image.per_image.resolution.<value>",
     "rate.output_video.per_second.audio.<value>",
     "rate.output_video.per_video.resolution.<value>",
