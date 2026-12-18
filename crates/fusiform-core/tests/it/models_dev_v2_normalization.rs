@@ -294,11 +294,15 @@ fn v2_per_minute_video_input_serves_the_video_time_add_on() {
     let actual = facts(&outcome);
     assert_eq!(
         actual.get("rate.input_video.per_second"),
-        Some(&json!({"state": "priced", "units": 15_000_000, "exponent": 9, "currency": "USD", "per": 60}))
+        Some(
+            &json!({"state": "priced", "units": 15_000_000, "exponent": 9, "currency": "USD", "per": 60})
+        )
     );
     assert_eq!(
         actual.get("rate.input_audio.per_second"),
-        Some(&json!({"state": "priced", "units": 90_000_000, "exponent": 9, "currency": "USD", "per": 60}))
+        Some(
+            &json!({"state": "priced", "units": 90_000_000, "exponent": 9, "currency": "USD", "per": 60})
+        )
     );
     // Time-billed video is not a token price.
     assert!(!actual.contains_key("rate.input_video"));
@@ -308,7 +312,9 @@ fn v2_per_minute_video_input_serves_the_video_time_add_on() {
     model(&mut input)["cost"]["video"]["input"]["unit"] = json!("second");
     let outcome = normalize(&input);
     let actual = facts(&outcome);
-    assert!(actual.keys().all(|key| !key.starts_with("rate.input_video")));
+    assert!(actual
+        .keys()
+        .all(|key| !key.starts_with("rate.input_video")));
     assert_eq!(outcome.finding_counts()["unserved_cost"], 1);
 }
 

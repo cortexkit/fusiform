@@ -243,7 +243,7 @@ fn gemini_live_upstream_serves_media_prices_when_curated_row_yields() {
 /// video add-on, both per minute.
 const V2_LIVE_TIME_PRICES: &[u8] = br#"{
     "google": {"name": "Google", "models": {"gemini-live-duplex-1": {
-        "type": "realtime", "name": "Gemini Live Duplex 1", "capabilities": {},
+        "type": "realtime", "name": "Gemini Live Duplex 1", "capabilities": {}, "api": {},
         "cost": {
             "text": {"input": {"price": 1.5, "cache": {"read": 0.075}}, "output": {"price": 7.5}},
             "audio": {"input": {"unit": "minute", "price": 0.09}},
@@ -251,7 +251,7 @@ const V2_LIVE_TIME_PRICES: &[u8] = br#"{
         }
     }}},
     "openai": {"name": "OpenAI", "models": {"gpt-live-1.2": {
-        "type": "realtime", "name": "GPT-Live-1.2", "capabilities": {},
+        "type": "realtime", "name": "GPT-Live-1.2", "capabilities": {}, "api": {},
         "cost": {
             "audio": {"input": {"unit": "minute", "price": 0.05}},
             "video": {"input": {"unit": "minute", "price": 0.02}}
@@ -324,7 +324,10 @@ fn duplex_curated_and_upstream_time_rates_charge_the_same_per_second() {
     let per_second = |rate: &Value| {
         assert_eq!(rate["exponent"], 9, "{rate}");
         assert_eq!(rate["currency"], "USD", "{rate}");
-        let (units, per) = (rate["units"].as_i64().unwrap(), rate["per"].as_i64().unwrap());
+        let (units, per) = (
+            rate["units"].as_i64().unwrap(),
+            rate["per"].as_i64().unwrap(),
+        );
         assert_eq!(units % per, 0, "{rate}");
         units / per
     };
