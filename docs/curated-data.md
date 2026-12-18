@@ -1072,6 +1072,7 @@ an addition is always written as one. Each fact key has its own rule:
 | `rate.input_image` | addition only | sourced per-million-image-token input rate, distinct from text input | `null` |
 | `rate.output_image` | addition only | sourced per-million-image-token rate | `null` |
 | `rate.cached_input_audio` | addition only | sourced per-million-cached-audio-token rate, distinct from cached text | `null` |
+| `rate.standby.per_second` | addition only | sourced price for live-session seconds while inference is paused: exactly `state`, `units`, `exponent`, `currency`, a positive `per` in seconds and a stated `unit_provenance` | `null` |
 
 No other fact may be overridden: other facts have their own curated mechanism
 or serve-time derivation (other rates: inheritance and billing planes; `wire.*`: §9;

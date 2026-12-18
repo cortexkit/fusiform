@@ -1891,6 +1891,11 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "time-billed video add-on: the extra charge per second while video is shared, billed on top of rate.input_audio.per_second. A second with video bills the audio rate plus this rate; a second without video bills the audio rate alone.",
     },
     ServedFact {
+        key: "rate.standby.per_second",
+        class: FactClass::Money,
+        note: "price per second of a live session while inference is paused (standby); billed instead of the active rate for paused seconds, never on top of it",
+    },
+    ServedFact {
         key: "rate.output_image",
         class: FactClass::Money,
         note: "per million image output tokens, distinct from text output; absent means not established, never free.",

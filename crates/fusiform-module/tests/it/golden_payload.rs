@@ -537,6 +537,10 @@ fn render_all() -> String {
         render_realtime_audio(),
     );
     ordinary.as_object_mut().unwrap().insert(
+        "catalog.get — GPT-Live-1.2 sourced standby rate".into(),
+        render_live_standby(),
+    );
+    ordinary.as_object_mut().unwrap().insert(
         "catalog.get — a curated row at an instant".into(),
         render_curated_history(),
     );
@@ -1438,6 +1442,19 @@ fn render_realtime_audio() -> serde_json::Value {
         "provider_id":"openai", "model_id":"gpt-realtime-2.1"
     }});
     let (store, _dir) = super::media_catalog::v2_seed_store(&[("openai", "gpt-realtime-2.1")]);
+    let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+    let mut response = serde_json::to_value(response).unwrap();
+    response["resolved_at_ms"] = serde_json::json!(NOW_PLACEHOLDER);
+    serde_json::json!({"request":request, "response":response})
+}
+
+/// The time-billed realtime row with its sourced standby addition beside the
+/// upstream audio and video minute prices.
+fn render_live_standby() -> serde_json::Value {
+    let request = serde_json::json!({"name":"catalog.get", "arguments":{
+        "provider_id":"openai", "model_id":"gpt-live-1.2", "fact_prefixes":["rate."]
+    }});
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[("openai", "gpt-live-1.2")]);
     let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
     let mut response = serde_json::to_value(response).unwrap();
     response["resolved_at_ms"] = serde_json::json!(NOW_PLACEHOLDER);
@@ -2755,7 +2772,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 17;
+    let individually_inserted_cases = 18;
     for (text, expected) in [
         (
             GOLDEN.to_string(),
@@ -2826,6 +2843,10 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         ),
         (
             json!({"persistent_reasoning":render_persistent_reasoning(None)}).to_string(),
+            1,
+        ),
+        (
+            json!({"live_standby":render_live_standby()}).to_string(),
             1,
         ),
         (

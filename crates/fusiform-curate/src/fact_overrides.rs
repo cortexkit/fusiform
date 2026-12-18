@@ -87,7 +87,11 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// `rate.reasoning` can only fill an absent rate on a reasoning-capable model
 /// with a vendor's statement that reasoning is billed at the output price.
 /// It may cover all eligible models under a provider (`model_id: "*"`).
-pub const OVERRIDABLE_FACTS: [&str; 27] = [
+/// `rate.standby.per_second` is a live voice session's price per second while
+/// inference is paused, billed instead of the active rate for those seconds.
+/// models.dev publishes no standby price, so it can only arrive as an
+/// addition, written as a stated price with an explicit `per` in seconds.
+pub const OVERRIDABLE_FACTS: [&str; 28] = [
     "limit.context",
     "limit.output",
     "limit.audio_tokens_per_second",
@@ -106,6 +110,7 @@ pub const OVERRIDABLE_FACTS: [&str; 27] = [
     "rate.input_image",
     "rate.output_image",
     "rate.cached_input_audio",
+    "rate.standby.per_second",
     "rate.reasoning",
     "capability.aspect_ratios",
     "capability.output_audio",
@@ -120,7 +125,7 @@ pub const OVERRIDABLE_FACTS: [&str; 27] = [
 /// The facts an override can only add, never replace. A read filtered to one
 /// of these must reach the rows an addition applies to even when the store
 /// holds no matching fact.
-pub const ADDED_FACTS: [&str; 22] = [
+pub const ADDED_FACTS: [&str; 23] = [
     "limit.audio_tokens_per_second",
     "capability.server_side_fallback",
     "capability.mid_conversation_system",
@@ -134,6 +139,7 @@ pub const ADDED_FACTS: [&str; 22] = [
     "rate.input_image",
     "rate.output_image",
     "rate.cached_input_audio",
+    "rate.standby.per_second",
     "rate.reasoning",
     "capability.aspect_ratios",
     "capability.output_audio",
@@ -173,6 +179,13 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 || !row.replaces.is_null()
             {
                 Some("rate addition must add a sourced token rate with replaces null")
+            } else {
+                None
+            }
+        }
+        "rate.standby.per_second" => {
+            if !per_second_rate(&row.value) || !row.replaces.is_null() {
+                Some("rate.standby.per_second must add a sourced price per second, with per in seconds and replaces null")
             } else {
                 None
             }
@@ -294,7 +307,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.persistent_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio and rate.reasoning may be overridden"),
+        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.persistent_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio, rate.standby.per_second and rate.reasoning may be overridden"),
     }
 }
 
@@ -352,6 +365,37 @@ fn consistent_with_row(row: &FactOverride, facts: &BTreeMap<String, serde_json::
         }
         _ => true,
     }
+}
+
+/// Whether a value is a stated price for a number of seconds, in the shape the
+/// time-billed audio rates are served in: state, units, exponent, currency,
+/// `per` and a stated `unit_provenance`, and nothing else. The unit is the
+/// second because the key says so; `per` is how many seconds the amount buys
+/// (60 for a price per minute). A value without `per` would read as a price
+/// per million tokens, so it is refused.
+fn per_second_rate(value: &serde_json::Value) -> bool {
+    let keys: std::collections::BTreeSet<&str> = value
+        .as_object()
+        .map(|object| object.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    keys == std::collections::BTreeSet::from([
+        "state",
+        "units",
+        "exponent",
+        "currency",
+        "per",
+        "unit_provenance",
+    ]) && matches!(
+        serde_json::from_value::<fusiform_protocol::RateValue>(value.clone()),
+        Ok(fusiform_protocol::RateValue::Priced {
+            amount,
+            per: Some(per),
+            inherited_from: None,
+            ..
+        }) if amount.units > 0
+            && per > 0
+            && amount.unit_provenance == fusiform_protocol::money::UnitProvenance::Stated
+    )
 }
 
 fn plain_token_rate(value: &serde_json::Value) -> bool {

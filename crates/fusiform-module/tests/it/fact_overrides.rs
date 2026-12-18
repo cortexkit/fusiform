@@ -191,6 +191,55 @@ fn cohere_embed_image_input_additions_yield_to_upstream() {
     }
 }
 
+/// GPT-Live-1.2's standby price is a sourced addition: models.dev publishes
+/// only the model's active audio and video minute prices. It serves on current
+/// reads and on dated reads from its established instant, and not before.
+#[test]
+fn gpt_live_standby_rate_serves_from_its_established_instant() {
+    const MODEL: &str = "openai/gpt-live-1.2";
+    const KEY: &str = "rate.standby.per_second";
+    let document = seed_subset(&[("openai", &["gpt-live-1.2"])]);
+    let (store, _dir) = fixture(&serde_json::to_vec(&document).unwrap(), false);
+    let overrides = fusiform_module::fact_overrides::overrides();
+    let row = overrides
+        .get(&("openai".into(), "gpt-live-1.2".into(), KEY.into(), None))
+        .expect("the shipped standby row must load");
+    let established = row.established_at_ms;
+    fusiform_module::fact_overrides::apply_to_store(&store, overrides, established).unwrap();
+    // $0.02 per 60 seconds, in the shape the row's audio time rate is served in.
+    let standby = json!({"state":"priced", "units":20_000_000, "exponent":9, "currency":"USD",
+        "per":60, "unit_provenance":{"kind":"stated"}});
+    let args =
+        json!({"provider_id":"openai", "model_id":"gpt-live-1.2", "fact_prefixes":["rate."]});
+    for at_ms in [None, Some(established), Some(established + 86_400_000)] {
+        let mut read = args.clone();
+        if let Some(at_ms) = at_ms {
+            read["at_ms"] = json!(at_ms);
+        }
+        let response = get(&store, read);
+        let facts = &response.models[MODEL];
+        assert_eq!(facts.get(KEY), Some(&standby), "at {at_ms:?}");
+        // The active audio time rate is still upstream's own, per minute.
+        assert_eq!(
+            facts["rate.input_audio.per_second"]["units"], 50_000_000,
+            "at {at_ms:?}"
+        );
+        let disclosed = disclosed_fact(&response, MODEL, KEY);
+        assert_eq!(disclosed.len(), 1, "at {at_ms:?}");
+        assert!(disclosed[0].replaces.is_null(), "at {at_ms:?}");
+        assert_eq!(disclosed[0].source_ref, row.source_ref, "at {at_ms:?}");
+    }
+    let mut before = args;
+    before["at_ms"] = json!(established - 1);
+    let response = get(&store, before);
+    assert!(
+        response.models[MODEL].contains_key("rate.input_audio.per_second"),
+        "control: the model is served before the claim"
+    );
+    assert!(!response.models[MODEL].contains_key(KEY));
+    assert!(disclosed_fact(&response, MODEL, KEY).is_empty());
+}
+
 fn assert_no_added_reasoning_rate(reasoning: Option<bool>) {
     let mut row = json!({"id":"speech", "type":"chat", "name":"Speech", "capabilities":{}, "api":{},
         "cost":{"text":{"output":{"price":10}}}});

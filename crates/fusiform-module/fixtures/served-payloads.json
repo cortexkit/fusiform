@@ -2060,6 +2060,85 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — GPT-Live-1.2 sourced standby rate": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "rate."
+        ],
+        "model_id": "gpt-live-1.2",
+        "provider_id": "openai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797552000000,
+          "established_by": "fusiform",
+          "fact_key": "rate.standby.per_second",
+          "model": "openai/gpt-live-1.2",
+          "model_id": "gpt-live-1.2",
+          "notes": "Served as $0.02 per 60 seconds, the same shape as the row's rate.input_audio.per_second. OpenAI names WebRTC sessions for the standby rate. No rounding rule or minimum is stated.",
+          "provider_id": "openai",
+          "quote": "\"| Standby | $0.02 | minute |\" \"The lower standby rate applies to WebRTC sessions while inference is paused.\"",
+          "reason": "OpenAI states a lower standby price per minute for a live session while inference is paused. models.dev publishes only the active audio and video minute prices, so the standby price is added here. Paused seconds are billed at this rate instead of the active rate, never on top of it.",
+          "replaces": null,
+          "review_by_ms": 1802736000000,
+          "source_ref": "https://developers.openai.com/api/docs/models/gpt-live-1.2 (accessed 2026-12-18)",
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "per": 60,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 20000000
+          }
+        }
+      ],
+      "models": {
+        "openai/gpt-live-1.2": {
+          "rate.input_audio.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "per": 60,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 50000000
+          },
+          "rate.input_video.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "per": 60,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 20000000
+          },
+          "rate.standby.per_second": {
+            "currency": "USD",
+            "exponent": 9,
+            "per": 60,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 20000000
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — GPT-Realtime-2.1 audio rates": {
     "request": {
       "arguments": {
@@ -16164,6 +16243,7 @@
         "rate.input_video",
         "rate.cached_input_video",
         "rate.input_video.per_second",
+        "rate.standby.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16296,6 +16376,7 @@
         "rate.input_video",
         "rate.cached_input_video",
         "rate.input_video.per_second",
+        "rate.standby.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16443,6 +16524,7 @@
         "rate.input_video",
         "rate.cached_input_video",
         "rate.input_video.per_second",
+        "rate.standby.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16583,6 +16665,7 @@
         "rate.input_video",
         "rate.cached_input_video",
         "rate.input_video.per_second",
+        "rate.standby.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",
@@ -16722,6 +16805,7 @@
         "rate.input_video",
         "rate.cached_input_video",
         "rate.input_video.per_second",
+        "rate.standby.per_second",
         "rate.output_image",
         "rate.output_video",
         "rate.output_image.per_image.resolution.<value>",

@@ -258,6 +258,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `rate.cached_input_image` | money | per million cached image input tokens |
 | `rate.cached_input_video` | money | per million cached video input tokens |
 | `rate.input_video.per_second` | money | time-billed video add-on: the extra charge per second while video is shared, billed on top of `rate.input_audio.per_second` |
+| `rate.standby.per_second` | money | price per second of a live session while inference is paused (standby); billed instead of the active rate for paused seconds, never on top of it. Served only from a sourced fact-override addition (§5.8) |
 
 Names are for consumer display only, never identifiers. Names on upstream rows are
 stored as ordinary eras, so renames are preserved and `at_ms` reads return the
@@ -369,7 +370,12 @@ audio + $0.015 video". Google reports separate whole-second totals for audio-onl
 and audio-plus-video seconds; no further rounding increment applies to these
 quantities. These rates do not encode the 15-second WebRTC minimum that applies
 when a session ends with no conversation. Thinking is billed separately as text
-tokens.
+tokens. A row may also carry `rate.standby.per_second`, the price per second
+while inference is paused. It is billed for paused seconds instead of the
+active rates above, never on top of them. models.dev publishes no standby
+price, so the fact comes only from a sourced addition: GPT-Live-1.2 serves
+OpenAI's $0.02 per minute (`per: 60`), which OpenAI states for WebRTC
+sessions while inference is paused.
 
 Gemini Omni's output conversion keys are
 `limit.output_video_tokens_per_second.resolution.<resolution>` for `360p`,
@@ -983,7 +989,8 @@ documentation. The added facts are `capability.server_side_fallback`,
 `capability.effort_change_cache`, `capability.preserved_reasoning`,
 `capability.persistent_reasoning`, `capability.reasoning_default`,
 `limit.audio_tokens_per_second`,
-`rate.input_image`, `rate.output_image` and `rate.cached_input_audio`.
+`rate.input_image`, `rate.output_image`, `rate.cached_input_audio` and
+`rate.standby.per_second`.
 
 For example, a current `google/gemini-4-argon` read serves
 `limit.output: 65536` where models.dev publishes 32,768, Google's cap for a

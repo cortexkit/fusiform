@@ -211,7 +211,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 179);
+        assert_eq!(rows.len(), 180);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -625,6 +625,9 @@ mod tests {
                 assert_eq!(rejects.len(), 1, "{key} {field}");
                 let reason = if key == "rate.reasoning" && matches!(field, "value" | "replaces") {
                     "rate.reasoning must add exactly"
+                } else if key == "rate.standby.per_second" && matches!(field, "value" | "replaces")
+                {
+                    "must add a sourced price per second"
                 } else if key.starts_with("rate.") && matches!(field, "value" | "replaces") {
                     "must add a sourced token rate"
                 } else if key == "capability.reasoning_default" && field == "value" {
@@ -656,6 +659,80 @@ mod tests {
             load_reporting_rejects(&json!({"overrides": [row.clone(), row]}).to_string());
         assert_eq!(rows.len(), 1);
         assert!(rejects[0].contains("duplicate"), "{rejects:?}");
+    }
+
+    #[test]
+    fn a_standby_rate_addition_accepts_only_a_stated_price_per_second() {
+        let shipped = document()["overrides"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["fact_key"] == "rate.standby.per_second")
+            .unwrap()
+            .clone();
+        let (rows, rejects) =
+            load_reporting_rejects(&json!({"overrides": [shipped.clone()]}).to_string());
+        assert_eq!(rows.len(), 1, "{rejects:?}");
+        // A value of $0.02 per minute, as the shipped row states it.
+        assert_eq!(
+            shipped["value"],
+            json!({"state":"priced", "units":20_000_000, "exponent":9, "currency":"USD",
+                "per":60, "unit_provenance":{"kind":"stated"}})
+        );
+        let token_rate = json!({"state":"priced", "units":20_000_000, "exponent":9,
+            "currency":"USD", "unit_provenance":{"kind":"stated"}});
+        let mut refused = Vec::new();
+        // Only an addition: anything upstream might store is never replaced.
+        for replaces in [
+            shipped["value"].clone(),
+            token_rate.clone(),
+            json!(0),
+            json!(false),
+        ] {
+            let mut row = shipped.clone();
+            row["replaces"] = replaces;
+            refused.push((row, "must add a sourced price per second"));
+        }
+        // Only a price per number of seconds. Without `per` the amount would
+        // read as a price per million tokens.
+        let mut values = vec![token_rate];
+        for (field, value) in [
+            ("per", json!(0)),
+            ("per", json!(-60)),
+            ("per", json!("minute")),
+            ("units", json!(0)),
+            ("increment", json!({"kind":"unknown"})),
+            (
+                "unit_provenance",
+                json!({"kind":"assumed_by_policy", "policy":"models-dev-usd-v1"}),
+            ),
+        ] {
+            let mut value_with = shipped["value"].clone();
+            value_with[field] = value;
+            values.push(value_with);
+        }
+        for value in values {
+            let mut row = shipped.clone();
+            row["value"] = value;
+            refused.push((row, "must add a sourced price per second"));
+        }
+        // The unit is part of the key: no other unit or a bare role is admitted.
+        for key in [
+            "rate.standby.per_minute",
+            "rate.standby",
+            "rate.standby.per_request",
+        ] {
+            let mut row = shipped.clone();
+            row["fact_key"] = json!(key);
+            refused.push((row, "may be overridden"));
+        }
+        for (row, reason) in refused {
+            let (rows, rejects) =
+                load_reporting_rejects(&json!({"overrides": [row.clone()]}).to_string());
+            assert!(rows.is_empty(), "{row}");
+            assert_eq!(rejects.len(), 1, "{row}");
+            assert!(rejects[0].contains(reason), "{row}: {rejects:?}");
+        }
     }
 
     #[test]

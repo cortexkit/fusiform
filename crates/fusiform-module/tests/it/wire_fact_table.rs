@@ -748,6 +748,7 @@ pub(crate) const ADDITION_ONLY: &[&str] = &[
     "capability.preserved_reasoning",
     "capability.persistent_reasoning",
     "capability.reasoning_default",
+    "rate.standby.per_second",
 ];
 
 /// Operator judgments are joined at read time, never inferred from upstream.
