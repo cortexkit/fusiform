@@ -52,6 +52,9 @@ const SERVED_FACT_KEYS: &[&str] = &[
     // elsewhere, which means the unit is not established, never free.
     "rate.input_audio",
     "rate.output_audio",
+    "rate.input_video",
+    "rate.cached_input_image",
+    "rate.cached_input_video",
     // What the model IS, as upstream states it, independent of who serves it.
     // Admitted deliberately: `family` is published identically by every
     // provider serving the same weights, and `open_weights` marks the
@@ -105,6 +108,13 @@ fn the_served_fact_set_is_exactly_this() {
         "type": "realtime", "api": {}, "capabilities": {},
         "cost": {"audio": {"input": {"price": 1, "unit": "token"},
             "output": {"price": 2, "unit": "token"}}}
+    });
+    fixture["google"]["models"]["media-witness"] = serde_json::json!({
+        "type": "realtime", "api": {}, "capabilities": {},
+        "cost": {
+            "image": {"input": {"cache": {"read": 0.05}}},
+            "video": {"input": {"price": 1, "cache": {"read": 0.05}}}
+        }
     });
     let outcome = normalize_models_dev_v2_with(
         &serde_json::to_vec(&fixture).unwrap(),

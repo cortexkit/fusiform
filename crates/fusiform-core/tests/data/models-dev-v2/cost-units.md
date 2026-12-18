@@ -15,3 +15,9 @@ defines the quantity basis. Amounts are in USD.
 The published amount is unchanged when the denominator is explicit. None of
 these units prices a request. A value outside the list, such as `hour`, has no
 basis in this schema and is unserved.
+
+For `token` prices (the default on media price blocks), `cost.video.input.price`
+maps to `rate.input_video`; `cost.image.input.cache.read` and
+`cost.video.input.cache.read` map to `rate.cached_input_image` and
+`rate.cached_input_video`, respectively. These amounts are per million tokens
+of the named modality, not seconds, images, or cached text tokens.

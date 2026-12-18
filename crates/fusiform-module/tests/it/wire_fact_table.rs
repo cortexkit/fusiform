@@ -59,9 +59,12 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
     use fusiform_protocol::{FactClass, SERVED_FACTS};
 
     let catalog = fusiform_module::seed::catalog().expect("the v2 seed must normalize");
+    // The pinned seed predates upstream's Gemini Live 1 listing.
+    let live = fusiform_core::normalize_models_dev(super::media_catalog::V2_LIVE_MEDIA_PRICES)
+        .expect("the Live price excerpt must normalize");
 
     let mut produced: Vec<String> = Vec::new();
-    for model in catalog.models() {
+    for model in catalog.models().chain(live.catalog.models()) {
         for key in fact_keys_of(model) {
             produced.push(key.as_str().to_string());
         }
@@ -417,9 +420,6 @@ const CURATED_MEDIA_ONLY: &[&str] = &[
     "limit.output_duration_min_ms",
     "limit.input_characters",
     "capability.output_formats",
-    "rate.input_video",
-    "rate.cached_input_image",
-    "rate.cached_input_video",
     "rate.input_video.per_second",
     "rate.output_image.per_image.resolution.<value>",
     "rate.output_video.per_second.audio.<value>",

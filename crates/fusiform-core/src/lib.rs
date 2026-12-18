@@ -373,6 +373,9 @@ pub enum MediaTokenClass {
     InputImage,
     OutputImage,
     OutputVideo,
+    InputVideo,
+    CachedInputImage,
+    CachedInputVideo,
 }
 
 /// A provider's named quality level for a generated artifact.

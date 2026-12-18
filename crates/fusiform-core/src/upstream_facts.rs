@@ -178,7 +178,10 @@ impl FactKey {
             ChargeBasis::PerMillionMediaTokens { class } => match class {
                 MediaTokenClass::CachedInputAudio => "rate.cached_input_audio",
                 MediaTokenClass::InputImage => "rate.input_image",
+                MediaTokenClass::CachedInputImage => "rate.cached_input_image",
                 MediaTokenClass::OutputImage => "rate.output_image",
+                MediaTokenClass::InputVideo => "rate.input_video",
+                MediaTokenClass::CachedInputVideo => "rate.cached_input_video",
                 MediaTokenClass::OutputVideo => "rate.output_video",
             }
             .to_owned(),

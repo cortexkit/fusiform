@@ -248,6 +248,41 @@ fn v2_token_audio_and_cached_audio_need_evidence() {
 }
 
 #[test]
+fn v2_video_input_and_cached_image_video_input_keep_token_prices() {
+    let mut input = document();
+    let cost = &mut model(&mut input)["cost"];
+    cost["image"]["input"] = json!({"price": 1, "cache": {"read": 0.05, "write": 0.25}});
+    cost["video"]["input"] = json!({"price": 1, "cache": {"read": 0.05}});
+    let actual = facts(&normalize(&input));
+    for (key, units) in [
+        ("rate.input_video", 1_000_000_000),
+        ("rate.cached_input_video", 50_000_000),
+        ("rate.cached_input_image", 50_000_000),
+        ("rate.input_image", 1_000_000_000),
+    ] {
+        assert_eq!(
+            actual.get(key),
+            Some(&json!({"state": "priced", "units": units, "exponent": 9, "currency": "USD"})),
+            "{key}"
+        );
+    }
+    assert!(!actual.contains_key("rate.cache_read"));
+    assert!(!actual.contains_key("rate.cache_write"));
+
+    let cost = &mut model(&mut input)["cost"];
+    cost["image"]["input"]["unit"] = json!("image");
+    cost["video"]["input"]["unit"] = json!("second");
+    let actual = facts(&normalize(&input));
+    for key in [
+        "rate.input_video",
+        "rate.cached_input_video",
+        "rate.cached_input_image",
+    ] {
+        assert!(!actual.contains_key(key), "non-token price for {key}");
+    }
+}
+
+#[test]
 fn v2_mode_audio_needs_directional_evidence_and_does_not_reprice_unit_audio() {
     let mut input = document();
     let row = model(&mut input);

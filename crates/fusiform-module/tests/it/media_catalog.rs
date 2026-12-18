@@ -202,6 +202,43 @@ fn realtime_audio_is_priced_on_a_fresh_v2_store() {
     assert!(!response.models["openai/gpt-realtime-2.1"].contains_key("limit.images_per_request"));
 }
 
+pub(super) const V2_LIVE_MEDIA_PRICES: &[u8] = br#"{
+    "google": {"name": "Google", "models": {"gemini-live-1": {
+        "type": "realtime", "name": "Gemini Live 1", "capabilities": {},
+        "api": {"bidi-generate-content": {
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "sdk": {"aisdk": "@ai-sdk/google"}
+        }},
+        "cost": {
+            "image": {"input": {"price": 1, "cache": {"read": 0.05}}},
+            "video": {"input": {"price": 1, "cache": {"read": 0.05}}}
+        }
+    }}}
+}"#;
+
+#[test]
+fn gemini_live_upstream_serves_media_prices_when_curated_row_yields() {
+    let (store, _dir) = empty_store();
+    let catalog = fusiform_core::normalize_models_dev(V2_LIVE_MEDIA_PRICES)
+        .unwrap()
+        .catalog;
+    let plan = plan_ingest(&store, &catalog, Timestamp(1000), BoundaryKind::Seed, None).unwrap();
+    store.append_eras(&plan.eras).unwrap();
+    let response = super::curated_wire::get(
+        &store,
+        json!({"provider_id":"google","model_id":"gemini-live-1","fact_prefixes":["rate."]}),
+    );
+    assert!(response.curated.is_empty());
+    let row = &response.models["google/gemini-live-1"];
+    for (key, units, exponent) in [
+        ("rate.input_video", 1, 0),
+        ("rate.cached_input_image", 5, 2),
+        ("rate.cached_input_video", 5, 2),
+    ] {
+        assert_eq!(row.get(key), Some(&price(units, exponent)), "{key}");
+    }
+}
+
 #[test]
 fn gemini_live_curated_current_reads_serve_exact_paid_rates() {
     let (store, _dir) = super::curated_wire::store();

@@ -2031,6 +2031,16 @@
             },
             "units": 1250000000
           },
+          "rate.cached_input_image": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
           "rate.input": {
             "currency": "USD",
             "exponent": 9,
@@ -2167,6 +2177,16 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 400000000
+          },
+          "rate.cached_input_image": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 500000000
           },
           "rate.input": {
             "currency": "USD",

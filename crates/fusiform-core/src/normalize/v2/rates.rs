@@ -236,7 +236,13 @@ impl<'raw> Prices<'_, 'raw> {
                 }),
                 true,
             ),
-            ("video.input", None, true),
+            (
+                "video.input",
+                Some(PerMillionMediaTokens {
+                    class: MediaTokenClass::InputVideo,
+                }),
+                true,
+            ),
             (
                 "video.output",
                 Some(PerMillionMediaTokens {
@@ -518,6 +524,20 @@ impl<'raw> Prices<'_, 'raw> {
                 }),
                 None,
                 self.input_audio,
+            ),
+            "image.input" => (
+                Some(ChargeBasis::PerMillionMediaTokens {
+                    class: MediaTokenClass::CachedInputImage,
+                }),
+                None,
+                true,
+            ),
+            "video.input" => (
+                Some(ChargeBasis::PerMillionMediaTokens {
+                    class: MediaTokenClass::CachedInputVideo,
+                }),
+                None,
+                true,
             ),
             _ => (None, None, true),
         };
