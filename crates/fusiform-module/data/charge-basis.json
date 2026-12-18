@@ -70,6 +70,17 @@
       }
     },
     {
+      "provider_id": "cline-pass",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797552000000,
+      "review_by_ms": 1802736000000,
+      "source": {
+        "ref": "https://docs.cline.bot/getting-started/clinepass",
+        "quote": "ClinePass is a flat monthly subscription, so you are not charged the individual API prices below."
+      }
+    },
+    {
       "provider_id": "cloudflare-workers-ai",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -150,6 +161,17 @@
       }
     },
     {
+      "provider_id": "inception",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797552000000,
+      "review_by_ms": 1802736000000,
+      "source": {
+        "ref": "https://docs.inceptionlabs.ai/get-started/models",
+        "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)"
+      }
+    },
+    {
       "provider_id": "jina",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -185,6 +207,17 @@
     },
     {
       "provider_id": "meta",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797552000000,
+      "review_by_ms": 1802736000000,
+      "source": {
+        "ref": "https://dev.meta.ai/docs/pricing-rate-limits",
+        "quote": "Use our models with pay-as-you-go billing on Meta Model API"
+      }
+    },
+    {
+      "provider_id": "meta",
       "auth_method": "oauth",
       "basis": "subscription_included",
       "established_at_ms": 1797206400000,
@@ -204,6 +237,17 @@
       "source": {
         "ref": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard",
         "quote": "Prices per 1M tokens."
+      }
+    },
+    {
+      "provider_id": "opencode",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797552000000,
+      "review_by_ms": 1802736000000,
+      "source": {
+        "ref": "https://opencode.ai/docs/zen",
+        "quote": "We support a pay-as-you-go model. Below are the prices per 1M tokens."
       }
     },
     {

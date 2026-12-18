@@ -22375,6 +22375,17 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "subscription_included",
+          "established_at_ms": 1797552000000,
+          "provider_id": "cline-pass",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "ClinePass is a flat monthly subscription, so you are not charged the individual API prices below.",
+            "ref": "https://docs.cline.bot/getting-started/clinepass"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cloudflare-workers-ai",
@@ -22456,6 +22467,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "inception",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
+            "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "jina",
           "review_by_ms": 1802649600000,
@@ -22488,6 +22510,17 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "meta",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Use our models with pay-as-you-go billing on Meta Model API",
+            "ref": "https://dev.meta.ai/docs/pricing-rate-limits"
+          }
+        },
+        {
           "auth_method": "oauth",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -22508,6 +22541,17 @@
           "source": {
             "quote": "Prices per 1M tokens.",
             "ref": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "opencode",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "We support a pay-as-you-go model. Below are the prices per 1M tokens.",
+            "ref": "https://opencode.ai/docs/zen"
           }
         },
         {
@@ -23639,6 +23683,17 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "subscription_included",
+          "established_at_ms": 1797552000000,
+          "provider_id": "cline-pass",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "ClinePass is a flat monthly subscription, so you are not charged the individual API prices below.",
+            "ref": "https://docs.cline.bot/getting-started/clinepass"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cloudflare-workers-ai",
@@ -23720,6 +23775,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "inception",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
+            "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "jina",
           "review_by_ms": 1802649600000,
@@ -23752,6 +23818,17 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "meta",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Use our models with pay-as-you-go billing on Meta Model API",
+            "ref": "https://dev.meta.ai/docs/pricing-rate-limits"
+          }
+        },
+        {
           "auth_method": "oauth",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -23772,6 +23849,17 @@
           "source": {
             "quote": "Prices per 1M tokens.",
             "ref": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "opencode",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "We support a pay-as-you-go model. Below are the prices per 1M tokens.",
+            "ref": "https://opencode.ai/docs/zen"
           }
         },
         {
@@ -24595,6 +24683,17 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "subscription_included",
+          "established_at_ms": 1797552000000,
+          "provider_id": "cline-pass",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "ClinePass is a flat monthly subscription, so you are not charged the individual API prices below.",
+            "ref": "https://docs.cline.bot/getting-started/clinepass"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cloudflare-workers-ai",
@@ -24676,6 +24775,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "inception",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
+            "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "jina",
           "review_by_ms": 1802649600000,
@@ -24708,6 +24818,17 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "meta",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Use our models with pay-as-you-go billing on Meta Model API",
+            "ref": "https://dev.meta.ai/docs/pricing-rate-limits"
+          }
+        },
+        {
           "auth_method": "oauth",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -24728,6 +24849,17 @@
           "source": {
             "quote": "Prices per 1M tokens.",
             "ref": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "opencode",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "We support a pay-as-you-go model. Below are the prices per 1M tokens.",
+            "ref": "https://opencode.ai/docs/zen"
           }
         },
         {
@@ -27089,6 +27221,17 @@
         },
         {
           "auth_method": "apikey",
+          "basis": "subscription_included",
+          "established_at_ms": 1797552000000,
+          "provider_id": "cline-pass",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "ClinePass is a flat monthly subscription, so you are not charged the individual API prices below.",
+            "ref": "https://docs.cline.bot/getting-started/clinepass"
+          }
+        },
+        {
+          "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "cloudflare-workers-ai",
@@ -27170,6 +27313,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "inception",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
+            "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "jina",
           "review_by_ms": 1802649600000,
@@ -27202,6 +27356,17 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "meta",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "Use our models with pay-as-you-go billing on Meta Model API",
+            "ref": "https://dev.meta.ai/docs/pricing-rate-limits"
+          }
+        },
+        {
           "auth_method": "oauth",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -27222,6 +27387,17 @@
           "source": {
             "quote": "Prices per 1M tokens.",
             "ref": "https://developers.openai.com/api/docs/pricing?latest-pricing=standard"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797552000000,
+          "provider_id": "opencode",
+          "review_by_ms": 1802736000000,
+          "source": {
+            "quote": "We support a pay-as-you-go model. Below are the prices per 1M tokens.",
+            "ref": "https://opencode.ai/docs/zen"
           }
         },
         {
