@@ -2443,6 +2443,61 @@ fn the_manifest_declares_what_is_true_and_omits_what_is_not() {
     );
 }
 
+/// The phone reaches `plan.prices` only because the manifest names it for
+/// Connected Devices (module `callosum`), and only reaches it safely if the
+/// named operation is a read on the surface the declaration claims.
+///
+/// So the declaration is pinned value for value, and checked against the tool
+/// it names: a declaration pointing at a tool that moved, was renamed or began
+/// writing would send the phone to a missing route or a write.
+#[test]
+fn the_manifest_declares_plan_prices_to_the_phone() {
+    use subc_protocol::manifest::{ExecutionMode, ProviderRole};
+
+    let manifest = fusiform_module::manifest();
+    let wire = serde_json::to_value(&manifest).expect("the manifest must serialize");
+
+    assert_eq!(manifest.hosts_third_party_code, Some(false));
+    assert_eq!(wire["hosts_third_party_code"], serde_json::json!(false));
+
+    assert_eq!(
+        wire["provider_declarations"],
+        serde_json::json!({
+            "callosum": {
+                "version": 1,
+                "phone_operations": [{
+                    "surface": "tool",
+                    "name": "plan.prices",
+                    "audience": ["phone"],
+                    "title": "Subscription plans",
+                    "description": "Read-only list of subscription plans and their prices \
+                                    per provider, for choosing which plan a sign-in uses.",
+                }],
+            },
+        }),
+    );
+
+    // The declared operation is served where the declaration says, as a read.
+    let plan_prices = manifest
+        .provides
+        .iter()
+        .filter_map(|role| match role {
+            ProviderRole::ToolProvider { tools, .. } => Some(tools),
+            _ => None,
+        })
+        .flatten()
+        .find(|tool| tool.name == "plan.prices")
+        .expect("plan.prices must be a tool on the tool provider");
+    assert_eq!(plan_prices.execution_mode, ExecutionMode::Pure);
+
+    // HELLO refuses a malformed declaration rather than dropping it, so the
+    // module would fail to register: run the same check the daemon runs.
+    subc_protocol::manifest::validate_hello_provider_declarations(
+        &serde_json::json!({"manifest": wire}),
+    )
+    .expect("the daemon must accept the declaration at HELLO");
+}
+
 /// `catalog.status` names every key this producer can serve, INCLUDING keys no
 /// model in the store carries.
 ///

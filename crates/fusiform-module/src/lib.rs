@@ -631,6 +631,32 @@ pub fn manifest() -> ModuleManifest {
         sub_supervises: true,
     }];
 
+    // Connected Devices (module `callosum`) relays to the phone only the
+    // operations a module names here. The phone's plan picker for sign-ins
+    // reads `plan.prices`, so it is the one operation offered. The surface is
+    // `tool` because that is where the operation is served (it is a tool on
+    // the tool provider above, not a management operation), and it is safe to
+    // offer because it is Pure: it reads curated prices and writes nothing.
+    // Callosum owns this entry's schema; the daemon checks only its size and
+    // shape at registration.
+    let mut callosum = serde_json::Map::new();
+    callosum.insert("version".to_string(), serde_json::json!(1));
+    callosum.insert(
+        "phone_operations".to_string(),
+        serde_json::json!([{
+            "surface": "tool",
+            "name": route::TOOL_PLAN_PRICES,
+            "audience": ["phone"],
+            "title": "Subscription plans",
+            "description": "Read-only list of subscription plans and their prices per \
+                            provider, for choosing which plan a sign-in uses.",
+        }]),
+    );
+    let provider_declarations = Some(std::collections::BTreeMap::from([(
+        "callosum".to_string(),
+        callosum,
+    )]));
+
     // `consumes` is the builder's default. Fusiform requests no consumer roles,
     // and an explicit empty vec would assert nothing the default does not.
     ModuleManifest::builder(MODULE_ID.to_string(), env!("CARGO_PKG_VERSION").to_string())
@@ -643,6 +669,10 @@ pub fn manifest() -> ModuleManifest {
         // Lucide icon for the module's row on the desktop Settings page.
         .icon("library")
         .expect("valid module icon")
+        // Only an explicit `false` tells readers such as Connected Devices that
+        // no third-party code runs inside this process: fusiform loads no
+        // plugins or user scripts. Absence would leave the question open.
+        .hosts_third_party_code(false)
         .protocol_ver(PROTOCOL_VERSION)
         // Declared because it is TRUE, not because a signature demanded it.
         //
@@ -686,6 +716,7 @@ pub fn manifest() -> ModuleManifest {
         .self_signals(self_signals)
         .provenance(provenance)
         .provides(provides)
+        .provider_declarations(provider_declarations)
         .build()
 }
 

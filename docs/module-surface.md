@@ -143,11 +143,17 @@ advertise no tools. See [tool discovery and flow calls](wire-contract.md#tool-di
 | self signal | `catalog_poll`: a poller with effect `observe`, anchored to a fixed interval, literal cadence of one minute, domain `published-store` | the poller reads signed releases without changing the store |
 | provenance | the build's git commit when stamped, otherwise "never derived" | see §5 |
 | capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY`, `flow-scopes/v1` and `tool-provider/v1` | no project field is read from `route.bind`; flow-stamped binds can read the catalog, and the tool provider serves discovery |
+| `hosts_third_party_code` | `false` | no third-party code runs inside the module |
+| provider declarations | `callosum`: version 1, one phone operation, the `plan.prices` tool on the tool surface, audience `phone` | the phone's plan picker for sign-ins reads it; it is pure, so the phone gets a read and nothing else |
 | storage bindings | none declared | the module makes no storage claim; the supervisor assigns the store and sends its descriptor in the handshake |
 
 `route::the_manifest_declares_what_is_true_and_omits_what_is_not` pins the
 trust tier, the absent storage bindings, the project-free bind capability and
 the empty `identity_scope`.
+Connected Devices offers `plan.prices` to the phone because the manifest
+declares it for `callosum`, and
+`route::the_manifest_declares_plan_prices_to_the_phone` pins that declaration,
+`hosts_third_party_code: false`, and that the named tool is pure.
 Each tool's input schema in the manifest names exactly the fields its
 request type decodes, so a caller that validates its arguments against the
 schema can use every argument the route accepts
