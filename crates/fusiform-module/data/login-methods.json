@@ -191,6 +191,15 @@
       "quote": "The plugin lists 'antigravity-gemini-4-neon' as a model reachable through Antigravity sign-in.",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000
+    },
+    {
+      "provider_id": "google",
+      "model_id": "antigravity-gemini-helium",
+      "auth_methods": ["antigravity"],
+      "source_ref": "https://antigravity.google/docs/models#gemini-helium; agy 1.6.1 local model configuration, recorded 2026-12-19",
+      "quote": "Availability: All plans, including Free, Google AI Plus, Google AI Pro (trials and paid plans), Google AI Ultra, Gemini Team plans, Google Workspace pay-as-you-go, and Gemini Enterprise.",
+      "established_at_ms": 1797638400000,
+      "review_by_ms": 1802822400000
     }
   ]
 }

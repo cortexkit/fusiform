@@ -20,10 +20,11 @@
       "models": [
         "google/antigravity-gemini-4-carbon",
         "google/antigravity-gemini-4-hydrogen",
-        "google/antigravity-gemini-4-neon"
+        "google/antigravity-gemini-4-neon",
+        "google/antigravity-gemini-helium"
       ],
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/model-registry.ts#L612-L642 (getQuotaGroupForModel), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
-      "quote": "Google's quota summary groups the gemini-5h and gemini-weekly buckets as \"Gemini Models\". The plugin counts every Antigravity Gemini model against them; Hydrogen and Carbon are there by its default until a separate bucket is observed, and none has been on Ultra accounts. Operator ruling, 26 Nov 2026.",
+      "source_ref": "https://antigravity.google/docs/plans#baseline-quota (shared Gemini membership); https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
+      "quote": "Google's quota summary groups the gemini-5h and gemini-weekly buckets as \"Gemini Models\". Google's Antigravity plans docs say: \"Access to frontier Gemini models—including Gemini Neon, Gemini Carbon, Gemini Helium, and Gemini Hydrogen—within your shared Gemini quota\".",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000
     },
@@ -33,10 +34,11 @@
       "models": [
         "google/antigravity-gemini-4-carbon",
         "google/antigravity-gemini-4-hydrogen",
-        "google/antigravity-gemini-4-neon"
+        "google/antigravity-gemini-4-neon",
+        "google/antigravity-gemini-helium"
       ],
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/model-registry.ts#L612-L642 (getQuotaGroupForModel), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
-      "quote": "Google's quota summary groups the gemini-5h and gemini-weekly buckets as \"Gemini Models\". The plugin counts every Antigravity Gemini model against them; Hydrogen and Carbon are there by its default until a separate bucket is observed, and none has been on Ultra accounts. Operator ruling, 26 Nov 2026.",
+      "source_ref": "https://antigravity.google/docs/plans#baseline-quota (shared Gemini membership); https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
+      "quote": "Google's quota summary groups the gemini-5h and gemini-weekly buckets as \"Gemini Models\". Google's Antigravity plans docs say: \"Access to frontier Gemini models—including Gemini Neon, Gemini Carbon, Gemini Helium, and Gemini Hydrogen—within your shared Gemini quota\".",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000
     },
@@ -46,10 +48,11 @@
       "models": [
         "google/antigravity-gemini-4-carbon",
         "google/antigravity-gemini-4-hydrogen",
-        "google/antigravity-gemini-4-neon"
+        "google/antigravity-gemini-4-neon",
+        "google/antigravity-gemini-helium"
       ],
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/model-registry.ts#L612-L642 (getQuotaGroupForModel), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
-      "quote": "Google's quota summary groups the gemini-5h and gemini-weekly buckets as \"Gemini Models\". The plugin counts every Antigravity Gemini model against them; Hydrogen and Carbon are there by its default until a separate bucket is observed, and none has been on Ultra accounts. Operator ruling, 26 Nov 2026.",
+      "source_ref": "https://antigravity.google/docs/plans#baseline-quota (shared Gemini membership); https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/quota-manager.ts#L655-L668 (bucket ids to pools), https://github.com/cortexkit/antigravity-auth/blob/6616c84d/packages/core/src/__fixtures__/quota/pro-ruqs.json (Google's quota summary groups)",
+      "quote": "Google's quota summary groups the gemini-5h and gemini-weekly buckets as \"Gemini Models\". Google's Antigravity plans docs say: \"Access to frontier Gemini models—including Gemini Neon, Gemini Carbon, Gemini Helium, and Gemini Hydrogen—within your shared Gemini quota\".",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000
     },

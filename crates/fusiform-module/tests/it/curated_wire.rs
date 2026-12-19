@@ -1,7 +1,7 @@
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::{BoundaryKind, ObservationOutcome, SourceId, Timestamp};
 use fusiform_module::route::{serve_tool_call, ToolResponse};
-use fusiform_protocol::CatalogGetResponse;
+use fusiform_protocol::{CatalogGetResponse, PlanPricesResponse};
 use fusiform_store::{ingest::plan_ingest, CatalogStore, FactKey, NewEra, NewObservation};
 use serde::{Deserialize, Serialize};
 use serde_json::{
@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 const CARBON: &str = "google/antigravity-gemini-4-carbon";
 const NEON: &str = "google/antigravity-gemini-4-neon";
+const HELIUM: &str = "google/antigravity-gemini-helium";
 const SONNET: &str = "google/antigravity-claude-sonnet-5-5";
 const OPUS: &str = "google/antigravity-claude-opus-5-5";
 const RETIRED: &str = "google/antigravity-gemini-3.7-flash";
@@ -497,6 +498,65 @@ fn alias_tier_wire_ids_are_route_local_and_obey_filters() {
         .any(|key| key.starts_with("route.")));
     let historical = get(&store, json!({"provider_id":"google","at_ms":1_000}));
     assert!(!historical.models.contains_key(CARBON));
+}
+
+#[test]
+fn helium_alias_serves_antigravity_facts_and_login_only() {
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[("google", "gemini-helium")]);
+    let response = get(
+        &store,
+        json!({"provider_id":"google", "model_id":"antigravity-gemini-helium"}),
+    );
+    let row = &response.models[HELIUM];
+    assert_eq!(row["model.name"], "Gemini Helium (Antigravity)");
+    assert_eq!(row["wire.family"], "google.code_assist");
+    assert_eq!(row["limit.context"], 524_288);
+    assert_eq!(row["route.reasoning_default"], "high");
+    assert_eq!(
+        row["route.reasoning_wire_ids"],
+        json!({
+            "low":"gemini-helium-low", "medium":"gemini-helium-medium",
+            "high":"gemini-helium-high", "xhigh":"gemini-helium-xhigh"
+        })
+    );
+    assert_eq!(
+        row["capability.reasoning_options"],
+        json!([{"type":"effort","values":["low","medium","high","xhigh"]}])
+    );
+    let [aliased] = response.aliased.as_slice() else {
+        panic!("expected one alias disclosure");
+    };
+    assert_eq!(aliased.model, HELIUM);
+    assert_eq!(aliased.target_provider_id, "google");
+    assert_eq!(aliased.target_model_id, "gemini-helium");
+    let [login] = response.login_methods.as_slice() else {
+        panic!("expected one login disclosure");
+    };
+    assert_eq!(login.model, HELIUM);
+    assert_eq!(login.auth_methods, ["antigravity"]);
+    assert!(!login.source_ref.contains("antigravity-auth"));
+    let apikey = get(
+        &store,
+        json!({"provider_id":"google", "model_id":"antigravity-gemini-helium", "auth_method":"apikey"}),
+    );
+    assert!(apikey.models.is_empty());
+}
+
+#[test]
+fn helium_is_listed_only_in_the_shared_gemini_quota_pools() {
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[("google", "gemini-helium")]);
+    let request = br#"{"name":"plan.prices","arguments":{"provider_id":"google"}}"#;
+    let ToolResponse::PlanPrices(PlanPricesResponse { quota_pools, .. }) =
+        serve_tool_call(&store, request).unwrap()
+    else {
+        panic!("expected plan.prices response");
+    };
+    let pool_ids: Vec<_> = quota_pools
+        .iter()
+        .filter(|pool| pool.models.iter().any(|id| id == HELIUM))
+        .map(|pool| pool.pool_id.as_str())
+        .collect();
+    assert_eq!(pool_ids, ["gemini-5h", "gemini-weekly", "Gemini Models"]);
 }
 
 #[test]

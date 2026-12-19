@@ -111,6 +111,32 @@
         "xhigh": "gemini-4-neon-xhigh"
       },
       "reasoning_default": "high"
+    },
+    {
+      "provider_id": "google",
+      "model_id": "antigravity-gemini-helium",
+      "model_name": "Gemini Helium (Antigravity)",
+      "wire_family": "google.code_assist",
+      "target": {
+        "provider_id": "google",
+        "model_id": "gemini-helium"
+      },
+      "basis": "Google describes Gemini Helium as \"Google's fast, high-efficiency model built for focused execution, high-frequency coding workflows, and parallel subagent tasks.\" The Antigravity docs say: \"Thinking levels: `Low`, `Medium`, `High` (default), and `Extra`. In the Antigravity CLI, these are `low`, `medium`, `high`, and `xhigh` (for example, `--model gemini-helium-xhigh`).\" agy 1.6.1 lists Low `gemini-helium-low`, Medium `gemini-helium-medium`, High `gemini-helium-high`, and XHigh `gemini-helium-xhigh` for a signed-in Google AI Ultra account.",
+      "source_ref": "https://antigravity.google/docs/models#gemini-helium; agy 1.6.1 local model configuration, recorded 2026-12-19",
+      "established_at_ms": 1797638400000,
+      "review_by_ms": 1802822400000,
+      "limit_context": {
+        "value": 524288,
+        "source_ref": "https://antigravity.google/docs/models#gemini-helium",
+        "quote": "Context window: Up to 512K tokens."
+      },
+      "reasoning_wire_ids": {
+        "low": "gemini-helium-low",
+        "medium": "gemini-helium-medium",
+        "high": "gemini-helium-high",
+        "xhigh": "gemini-helium-xhigh"
+      },
+      "reasoning_default": "high"
     }
   ],
   "retired": [
