@@ -226,11 +226,15 @@ pub fn project_plane(
 }
 
 /// Narrow only after the plane and speed modes have used the supporting facts.
+/// Window rates are derived here, from the final base rates and the window
+/// definitions in force at the read instant, before the filter drops bases.
 pub fn finish_view(
     response: &mut ServedState,
     speed_twins: Option<&SpeedTwins>,
+    time_windows: &[fusiform_protocol::TimeWindowWire],
     requested_prefixes: Option<&Vec<String>>,
 ) {
+    crate::time_windows::apply(time_windows, response);
     for facts in response.models.values_mut() {
         narrow_to_requested(facts, requested_prefixes);
     }
@@ -252,6 +256,8 @@ pub fn finish_view(
     retain_served_overrides(response);
     retain_quality_disclosure(response);
     retain_requested_wire_corrections(response, requested_prefixes);
+    // The filter can drop every window rate a definition explains.
+    crate::time_windows::retain_time_windows(response);
 }
 
 pub fn annotate_speed_twin(row: &SpeedTwin, response: &mut ServedState) {

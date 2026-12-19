@@ -3,6 +3,19 @@
 use fusiform_protocol::TimeWindowWire;
 use fusiform_store::{CatalogError, CatalogStore};
 
+/// The compiled document, for the embedded curation set that tests and the
+/// publisher's seed comparison use. Served reads use the signed store copy.
+pub(crate) fn rows() -> &'static [TimeWindowWire] {
+    static ROWS: std::sync::OnceLock<Vec<TimeWindowWire>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let (rows, rejects) = fusiform_curate::time_windows::load_stored_reporting_rejects(
+            include_str!("../data/time-windows.json"),
+        );
+        assert!(rejects.is_empty(), "time-windows.json: {rejects:?}");
+        rows
+    })
+}
+
 /// Every valid definition in the newest signed document. Publication can lag
 /// a vendor's start date, so the entries' own dates, not the publication
 /// date, decide what a dated read sees; see `fusiform_curate::time_windows::eras_at`.

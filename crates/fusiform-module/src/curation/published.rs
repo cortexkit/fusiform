@@ -36,6 +36,7 @@ pub(crate) struct PublishedCuration {
     model_lineage: curate::model_lineage::ModelLineage,
     speed_twins: curate::speed_twins::SpeedTwins,
     temperature_ranges: curate::temperature_ranges::Ranges,
+    time_windows: Vec<fusiform_protocol::TimeWindowWire>,
     wire_corrections: curate::wire_corrections::WireCorrections,
     wire_families: curate::wire_families::Families,
 }
@@ -236,6 +237,10 @@ impl PublishedCuration {
                 "temperature-ranges",
                 curate::temperature_ranges::load_reporting_rejects,
             )?,
+            // The newest document on every read, current or dated: its entries'
+            // own start dates, not the publication date, decide what a read
+            // at an instant sees.
+            time_windows: crate::time_windows::load(store).map_err(|err| err.to_string())?,
             wire_corrections,
             wire_families: load(
                 &docs,
@@ -261,6 +266,7 @@ impl PublishedCuration {
             model_lineage: &self.model_lineage,
             speed_twins: &self.speed_twins,
             temperature_ranges: &self.temperature_ranges,
+            time_windows: &self.time_windows,
             wire_corrections: &self.wire_corrections,
             wire_families: &self.wire_families,
         }
@@ -1589,9 +1595,9 @@ mod tests {
                 }
                 SpeedTwins => !served.speed_twins.is_empty(),
                 TemperatureRanges => !served.temperature_ranges.is_empty(),
-                // Read by catalog.get from the signed document, not the tables.
+                // Cut at each read's instant by catalog.get and catalog.history.
                 TimeWindows => {
-                    crate::time_windows::load(&store).unwrap().len()
+                    served.time_windows.len()
                         == documents[name]["entries"].as_array().unwrap().len()
                 }
                 WireCorrections => !served.wire_corrections.is_empty(),

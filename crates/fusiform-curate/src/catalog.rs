@@ -122,7 +122,8 @@ pub fn curate(
             }
         }
     }
-    finish_view(&mut response, Some(curation.speed_twins), None);
+    let windows = crate::time_windows::eras_at(curation.time_windows, response.resolved_at_ms);
+    finish_view(&mut response, Some(curation.speed_twins), &windows, None);
     response
 }
 

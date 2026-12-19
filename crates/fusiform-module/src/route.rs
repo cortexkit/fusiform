@@ -2355,23 +2355,19 @@ fn finish_plane_view(
             tables.speed_twins,
         )?;
     }
-    // Window prices follow the final base rates, after plane projection and
-    // speed modes, and before the caller's filter drops the bases.
-    let windows = match prepared {
-        Some(prepared) => prepared.time_windows.clone(),
-        None => crate::time_windows::load(store).map_err(|e| store_error(&e))?,
-    };
-    curate::time_windows::apply(
-        &curate::time_windows::eras_at(&windows, at.map_or(response.resolved_at_ms, |at| at.0)),
-        &mut response,
+    // Every read cuts the full definition timeline at its own instant, so a
+    // past read finds the schedule that applied then. A served-history sample
+    // brings the provider's definitions in its prepared inputs.
+    let windows = curate::time_windows::eras_at(
+        prepared.map_or(tables.time_windows, |prepared| &prepared.time_windows),
+        at.map_or(response.resolved_at_ms, |at| at.0),
     );
     curate::finish_view(
         &mut response,
         current.map(|tables| tables.speed_twins),
+        &windows,
         requested_prefixes,
     );
-    // The caller's filter can drop every window rate a definition explains.
-    curate::time_windows::retain_time_windows(&mut response);
     Ok(response)
 }
 

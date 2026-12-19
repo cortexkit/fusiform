@@ -174,6 +174,7 @@ pub fn embedded() -> CurationSet<'static> {
         model_lineage: crate::model_lineage::classifications(),
         speed_twins: crate::speed_twins::rows(),
         temperature_ranges: crate::temperature_ranges::ranges(),
+        time_windows: crate::time_windows::rows(),
         wire_corrections: crate::wire_corrections::corrections(),
         wire_families: crate::wire_families::families(),
     }
