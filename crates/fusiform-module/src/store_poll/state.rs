@@ -10,8 +10,45 @@ use super::{step, ReleaseKeys};
 pub(super) type SignedRelease = Release<Value>;
 pub(super) type SignedSnapshot = Snapshot<Value>;
 
-// Bump when a loader changes which signed curation rows it understands.
-const CURATION_READER_REVISION: u32 = 1;
+// Bump when a loader changes which signed curation rows it understands. A store
+// whose skipped entries were recorded under an older revision replays curation
+// from the first skip, so the rows an older build skipped get applied.
+const CURATION_READER_REVISION: u32 = 2;
+
+/// The fact-override keys this reader revision understands. When the curate
+/// crate learns a key, the test below fails until the revision is bumped and
+/// this list updated, so an upgraded build replays what an older one skipped.
+#[cfg(test)]
+const OVERRIDE_KEYS_AT_REVISION: &[&str] = &[
+    "limit.context",
+    "limit.output",
+    "limit.audio_tokens_per_second",
+    "capability.server_side_fallback",
+    "capability.mid_conversation_system",
+    "capability.allowed_fallback_models",
+    "route.refusal_fallback.bio",
+    "route.refusal_fallback.cyber",
+    "capability.effort_change_cache",
+    "capability.preserved_reasoning",
+    "capability.persistent_reasoning",
+    "capability.reasoning_default",
+    "capability.temperature",
+    "model.status",
+    "rate.output",
+    "rate.input_image",
+    "rate.output_image",
+    "rate.cached_input_audio",
+    "rate.standby.per_second",
+    "rate.reasoning",
+    "capability.aspect_ratios",
+    "capability.output_audio",
+    "limit.output_duration_ms",
+    "limit.output_audio_tokens_per_second",
+    "limit.output_video_tokens_per_second.resolution.360p",
+    "limit.output_video_tokens_per_second.resolution.720p",
+    "limit.output_video_tokens_per_second.resolution.1080p",
+    "limit.output_video_tokens_per_second.resolution.4k",
+];
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct ReaderRules {
@@ -395,6 +432,24 @@ pub(super) fn apply_provider_ops(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_override_key_bumps_the_reader_revision() {
+        let mut known: Vec<&str> = fusiform_curate::fact_overrides::OVERRIDABLE_FACTS.to_vec();
+        let mut pinned = OVERRIDE_KEYS_AT_REVISION.to_vec();
+        known.sort_unstable();
+        pinned.sort_unstable();
+        assert_eq!(
+            known, pinned,
+            "the override keys changed: bump CURATION_READER_REVISION and update \
+             OVERRIDE_KEYS_AT_REVISION, or an upgraded build never applies entries \
+             an older build skipped"
+        );
+        assert_eq!(
+            CURATION_READER_REVISION, 2,
+            "update the pinned list with the revision"
+        );
+    }
 
     fn apply(upstream: &mut Upstream, json: &str) -> Result<(), String> {
         apply_ops(
