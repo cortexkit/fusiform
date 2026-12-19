@@ -252,6 +252,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `rate.cache_read` | money | per million cached text input tokens |
 | `rate.cache_write` | money | per million cache-write tokens |
 | `rate.reasoning` | money | per million reasoning tokens |
+| `rate.<role>.window.<name>` | money | per million tokens for the role inside the named price window that `time_windows` defines (§4.3, §5.2); listed by `catalog.status` as this family |
 | `rate.input_audio` | money | per million audio input tokens, only for providers whose docs establish per-token audio billing |
 | `rate.cached_input_audio` | money | per million cached audio input tokens, distinct from cached text (`rate.cache_read`); absent means not established, never free |
 | `rate.input_video` | money | per million video input tokens, not seconds |
@@ -604,6 +605,20 @@ A rate is a JSON object tagged by `state` (`RateValue` in
   the vendor's default lifetime. They are absent on the `(openai, chatgpt)`
   billing plane, the ChatGPT subscription login, which takes no cache
   lifetime ([`billing-planes.md`](billing-planes.md)).
+- A price inside a provider's named time window (weekday peak hours) is
+  served as `rate.<role>.window.<name>` beside each priced token rate of a
+  row the window covers, for `input`, `output`, `cache_read`, `cache_write`
+  and `reasoning`. The suffix comes last: `rate.input.above_context.<n>.mode.<m>.window.peak`
+  is derived from the combined key when that key is served. `peak` is the only
+  name today (protocol 0.107.0). The value is the base value with `units`
+  multiplied exactly by the definition's `multiplier`; a product that is not a
+  whole number of units is not served. A base that is `stated_zero`,
+  `billed_as`, `unpriced` or borrowed (`inherited_from`) gets no window key.
+  Outside the window the base rate applies. The top-level `time_windows` list
+  (§5.2) gives the spans, exceptions and dates; a row without a window key is
+  priced at its base rate at every hour. `quota_proxy` plane reads strip window
+  keys as they strip mode keys; other planes follow the base keys. Dated reads
+  carry window keys from the definition's `established_at_ms` on, never before.
 - A unit-billed price states `per`, the positive quantity of the key's unit
   bought by the amount. `openai/gpt-transcribe` serves 4,500,000 × 10^-9 USD
   per 60 seconds, with no token rates. No `per_` key segment means the
@@ -760,6 +775,24 @@ from the records in force at the requested instant.
 | `fact_overrides` | when non-empty | sourced additions or replacements applied on this read (§5.8) |
 | `plane` | on a billing-plane read | [`billing-planes.md`](billing-planes.md) |
 | `billing_rules` | on a billing-plane read, when non-empty | [`billing-planes.md`](billing-planes.md) |
+| `time_windows` | when a served row carries a `rate.<role>.window.<name>` key | the dated price-window definitions behind those keys (below) |
+
+Each `time_windows` entry is one dated definition of a provider's named price
+window: `provider`, `window` (`peak`), optional `models` (model ids under
+`provider` it covers; absent means every row of the provider), `multiplier`
+`{numerator, denominator}`, `timezone` (`UTC`), `spans`, `exceptions`,
+`established_at_ms`, optional `until_ms`, `review_by_ms`, `source_ref` and
+`quote`. A span is `{weekdays, start_minute, end_minute}`: ISO weekdays
+(Monday 1, Sunday 7) and minutes of the day, start inclusive and end exclusive,
+never crossing midnight. An exception `{from_ms, until_ms, note}` is a
+half-open interval of exact instants in which the window does not apply; a
+Chinese public holiday is the China-time day, 16:00 UTC the day before to 16:00
+UTC that day. A request is inside the window when its instant falls in a span
+and in no exception. The list holds every definition of that provider and
+window established at or before the read instant, oldest first: a superseded
+one carries `until_ms`, the next definition's start, so a dated read finds the
+one that applied then and never sees a later one. A row with window keys and
+no entry in force cannot occur. Since protocol 0.107.0.
 
 Every response field reaches the golden fixture
 (`golden_payload::every_read_response_field_reaches_the_fixture`), and the
@@ -781,7 +814,7 @@ frame limit. A single provider exceeding 3 MiB is returned alone, never dropped;
 a provider exceeding 4 MiB would require model-level paging.
 
 All model-scoped disclosures (`withheld`, `uncertain`, `curated`, `login_methods`, `aliased`,
-`retired`, `billing_rules`, `wire_corrections`, `fact_overrides`) are scoped to that page's providers. Providers with
+`retired`, `billing_rules`, `wire_corrections`, `fact_overrides`, `time_windows`) are scoped to that page's providers. Providers with
 only withheld facts still have a page. Bulk reads do not populate `retired`,
 and paging cannot select a billing plane, so `plane`/`billing_rules` are absent.
 `source`, `catalog_version`, and **page one's `resolved_at_ms`** repeat on every
@@ -1290,9 +1323,14 @@ With `served: true`, `served` is an ordered, contiguous, gap-free timeline from
 the same `history_begins_at_ms` reported by `catalog.status`. Each segment has
 `from_ms`, `until_ms` (`null` means still in force), and `state`: `value`,
 `absent`, or `refused`. A value segment also has `value` and `source`:
-`upstream`, `override`, `curated`, `cache_lifetime`, or `speed_twin`. A
+`upstream`, `override`, `curated`, `cache_lifetime`, `speed_twin`, or
+`time_window`. A
 `speed_twin` segment derives from the paired twin's stored rate in force at
-that instant. Override segments carry
+that instant. A `time_window` segment is a `rate.<role>.window.<name>` key: the
+base rate in force times the price-window definition in force, starting no
+earlier than that definition's `established_at_ms`. A reply that serves such a
+key also carries a top-level `time_windows` list of the definitions behind it,
+as read at the latest sampled instant (see §5). Override segments carry
 `override: {source_ref, replaces}`. Refused segments with `reason: "correction"`
 list every applicable correction in `corrections`, in the same recording order
 as a dated read. The singular `correction` still carries the first entry for

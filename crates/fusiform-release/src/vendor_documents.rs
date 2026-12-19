@@ -20,6 +20,7 @@ pub enum VendorDocument {
     QuotaPools,
     SpeedTwins,
     TemperatureRanges,
+    TimeWindows,
     WireCorrections,
     WireFamilies,
 }
@@ -45,6 +46,7 @@ impl VendorDocument {
         (Self::QuotaPools, "quota-pools"),
         (Self::SpeedTwins, "speed-twins"),
         (Self::TemperatureRanges, "temperature-ranges"),
+        (Self::TimeWindows, "time-windows"),
         (Self::WireCorrections, "wire-corrections"),
         (Self::WireFamilies, "wire-families"),
     ];

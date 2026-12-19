@@ -1452,7 +1452,24 @@ mod tests {
                     })
                     .map(move |id| (provider.to_owned(), id.as_str().unwrap().to_owned()))
             });
-        for id in login_ids.chain(pool_ids).chain(attachment_ids) {
+        let window_ids = documents["time-windows"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|entry| {
+                let provider = entry["provider"].as_str().unwrap();
+                entry
+                    .get("models")
+                    .map(|ids| ids.as_array().unwrap())
+                    .into_iter()
+                    .flatten()
+                    .map(move |id| (provider.to_owned(), id.as_str().unwrap().to_owned()))
+            });
+        for id in login_ids
+            .chain(pool_ids)
+            .chain(attachment_ids)
+            .chain(window_ids)
+        {
             if aliases.contains_key(&id) {
                 continue;
             }
@@ -1572,6 +1589,11 @@ mod tests {
                 }
                 SpeedTwins => !served.speed_twins.is_empty(),
                 TemperatureRanges => !served.temperature_ranges.is_empty(),
+                // Read by catalog.get from the signed document, not the tables.
+                TimeWindows => {
+                    crate::time_windows::load(&store).unwrap().len()
+                        == documents[name]["entries"].as_array().unwrap().len()
+                }
                 WireCorrections => !served.wire_corrections.is_empty(),
                 WireFamilies => !served.wire_families.is_empty(),
                 // Test-vector and upstream-ingest inputs, respectively. The

@@ -36,6 +36,7 @@ mod served_history;
 mod store_fixture;
 mod structured_output;
 mod temperature;
+mod time_windows;
 mod wire_claims;
 mod wire_fact_table;
 mod wire_families;

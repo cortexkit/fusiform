@@ -388,6 +388,7 @@ fn validate_received_with(
             QuotaPools => curate::quota_pools::load_stored_reporting_rejects(text).1,
             SpeedTwins => curate::speed_twins::load_reporting_rejects(text).1,
             TemperatureRanges => curate::temperature_ranges::load_reporting_rejects(text).1,
+            TimeWindows => curate::time_windows::load_stored_reporting_rejects(text).1,
             WireCorrections => curate::wire_corrections::load_stored_reporting_rejects(text).1,
             WireFamilies => curate::wire_families::load_reporting_rejects(text).1,
         })?;
@@ -453,6 +454,7 @@ fn row_sets(kind: VendorDocument) -> &'static [RowSet] {
         QuotaPools => &[(&["entries"], false)],
         SpeedTwins => &[(&["speed_twins"], false)],
         TemperatureRanges => &[(&["ranges"], false)],
+        TimeWindows => &[(&["entries"], false)],
         WireCorrections => &[(&["corrections"], false)],
     }
 }

@@ -38,6 +38,7 @@ pub fn load_snapshot_curation(
         "quota-pools",
         "speed-twins",
         "temperature-ranges",
+        "time-windows",
         "wire-corrections",
         "wire-families",
     );

@@ -350,6 +350,75 @@ pub struct QuotaPoolWire {
     pub review_by_ms: i64,
 }
 
+/// The named price windows `rate.<role>.window.<name>` can carry, as a closed
+/// set. A new name joins only with a version bump of this crate.
+pub const TIME_WINDOW_NAMES: &[&str] = &["peak"];
+
+/// An exact ratio. A window rate is the base rate times `numerator` divided by
+/// `denominator`, with no rounding: a product that is not a whole number of
+/// the base rate's minor units is not served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RatioWire {
+    pub numerator: u64,
+    pub denominator: u64,
+}
+
+/// One weekly interval of a time window.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TimeWindowSpanWire {
+    /// ISO weekdays in the window's timezone: Monday is 1, Sunday is 7.
+    pub weekdays: Vec<u8>,
+    /// Minute of the day the span starts, inclusive.
+    pub start_minute: u16,
+    /// Minute of the day the span ends, exclusive. Always after the start: a
+    /// span never crosses midnight.
+    pub end_minute: u16,
+}
+
+/// Whole days on which the window does not apply, such as public holidays.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TimeWindowExceptionWire {
+    /// First instant without the window, inclusive.
+    pub from_ms: i64,
+    /// First instant the window applies again, exclusive.
+    pub until_ms: i64,
+    pub note: String,
+}
+
+/// One dated definition of a provider's named price window. A row of the
+/// provider serves `rate.<role>.window.<window>` beside each priced base rate:
+/// the price of a request made inside the window. Outside it the base rate
+/// applies.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TimeWindowWire {
+    /// The models.dev provider id whose rows the window prices.
+    pub provider: String,
+    /// The window name used in the rate key, from [`TIME_WINDOW_NAMES`].
+    pub window: String,
+    /// Model ids under `provider` the window covers. Absent means every row of
+    /// the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<String>>,
+    pub multiplier: RatioWire,
+    /// The timezone of `spans`; `UTC` today.
+    pub timezone: String,
+    pub spans: Vec<TimeWindowSpanWire>,
+    /// Sorted, non-overlapping instants without the window. Empty when the
+    /// provider states no exceptions.
+    #[serde(default)]
+    pub exceptions: Vec<TimeWindowExceptionWire>,
+    /// When this definition took effect.
+    pub established_at_ms: i64,
+    /// The next definition's start, exclusive. Absent if no later definition
+    /// of the same provider and window has started at the read instant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    pub review_by_ms: i64,
+    pub source_ref: String,
+    /// Verbatim first-party evidence for the spans, ratio, exceptions and start.
+    pub quote: String,
+}
+
 /// A billing-plane sign-in method. Unknown strings survive round-tripping so
 /// adding a method cannot make older readers reject the whole response.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -926,6 +995,15 @@ pub struct CatalogGetResponse {
     /// Empty on ordinary reads and when no surviving fact was set by a rule.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub billing_rules: Vec<BillingRuleWire>,
+
+    /// Definitions of the price windows behind `rate.<role>.window.<name>`:
+    /// every dated definition in force at or before the read instant that
+    /// prices a window rate served in this response, oldest first per provider
+    /// and window. Each page carries the definitions of its own rows. Omitted
+    /// when no window rate is served, including on `quota_proxy` plane reads,
+    /// which serve none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub time_windows: Vec<TimeWindowWire>,
 }
 
 /// The provider and access method whose billing view this response serves.
@@ -1844,6 +1922,11 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "per million tokens for the role strictly above n context tokens in the named mode; derived only when both the context-band rate and the multiplier-derived mode rate exist.",
     },
     ServedFact {
+        key: "rate.<role>.window.<name>",
+        class: FactClass::Money,
+        note: "per million tokens for the role inside the named price window that `time_windows` defines; the suffix follows any .above_context.<n> and .mode.<value> of its base key. The base rate times the window's exact multiplier, served only beside a priced base rate.",
+    },
+    ServedFact {
         key: "rate.reasoning",
         class: FactClass::Money,
         note: "per million reasoning tokens",
@@ -2108,7 +2191,9 @@ pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
         s.parse::<u64>().is_ok_and(|n| n > 0 && s == n.to_string())
     }
 
-    if registered == "rate.<role>.above_context.<n>.mode.<value>" {
+    if registered == "rate.<role>.window.<name>" {
+        time_window_key(key).is_some()
+    } else if registered == "rate.<role>.above_context.<n>.mode.<value>" {
         key.split_once(".above_context.")
             .is_some_and(|(base, rest)| {
                 let token_rate = base
@@ -2137,6 +2222,55 @@ pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
     } else {
         registered == key
     }
+}
+
+/// The token roles a price window applies to.
+pub const TIME_WINDOW_ROLES: &[&str] =
+    &["input", "output", "cache_read", "cache_write", "reasoning"];
+
+/// Whether `key` is a token rate a price window can apply to: `rate.<role>`,
+/// then optionally `.above_context.<n>`, then optionally `.mode.<name>`, in
+/// that order and nothing else.
+pub fn is_time_window_base(key: &str) -> bool {
+    let Some(rest) = key.strip_prefix("rate.") else {
+        return false;
+    };
+    let mut parts = rest.split('.');
+    if !parts
+        .next()
+        .is_some_and(|role| TIME_WINDOW_ROLES.contains(&role))
+    {
+        return false;
+    }
+    let mut next = parts.next();
+    if next == Some("above_context") {
+        if !parts
+            .next()
+            .is_some_and(|n| n.parse::<u64>().is_ok_and(|v| v > 0 && n == v.to_string()))
+        {
+            return false;
+        }
+        next = parts.next();
+    }
+    if next == Some("mode") {
+        if !parts.next().is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        }) {
+            return false;
+        }
+        next = parts.next();
+    }
+    next.is_none()
+}
+
+/// Split a window rate key into its base key and window name, or `None` when
+/// `key` is not one.
+pub fn time_window_key(key: &str) -> Option<(&str, &str)> {
+    let (base, name) = key.rsplit_once(".window.")?;
+    (TIME_WINDOW_NAMES.contains(&name) && is_time_window_base(base)).then_some((base, name))
 }
 
 /// What a wrong value in this fact would do to a consumer.
@@ -2645,6 +2779,11 @@ pub struct HistoryResponse {
     /// is the one to ask for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inherited_from: Option<crate::money::InheritedFrom>,
+    /// Definitions of the price windows whose `rate.<role>.window.<name>` keys
+    /// this reply serves, one per dated definition, as of the latest sampled
+    /// instant. Omitted when the reply serves no window key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub time_windows: Vec<TimeWindowWire>,
 }
 
 /// One interval of a dated `catalog.get` result for one fact, including
@@ -2691,6 +2830,8 @@ pub enum HistorySource {
     Curated,
     CacheLifetime,
     SpeedTwin,
+    /// Derived from the base rate and the price window definition in force.
+    TimeWindow,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

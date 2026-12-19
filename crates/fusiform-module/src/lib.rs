@@ -37,6 +37,7 @@ pub mod signals;
 pub mod speed_twins;
 pub mod store_poll;
 pub mod temperature_ranges;
+mod time_windows;
 pub mod wire_corrections;
 pub mod wire_families;
 

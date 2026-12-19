@@ -27,6 +27,7 @@ that keep them honest.
 | `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored with the dated plan eras; model groups served at the top level of `plan.prices` |
 | `quota-pools.json` | sourced model membership of subscription quota windows | compiled document on current native reads; signed curation history on store reads |
 | `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed document history; `plan.prices` cuts the latest document's timeline at the read instant |
+| `time-windows.json` | dated weekday price windows (peak hours), their exact multiplier and holiday exceptions, per provider or listed models | signed document history; `catalog.get` and `catalog.history` cut the latest document's timeline at the read instant and derive `rate.<role>.window.<name>` (§15) |
 | `models-dev-seed.json` | a copy of the upstream catalog for tests and benchmarks | never served by the daemon |
 | `curated-providers.json` | sourced provider identities models.dev does not list | test-side provider vector generation only; published and retained for completeness of the signed curation set, but never joined into served model rows |
 | `engram-catalog.json` | the backup enrollment descriptor | written beside `store.db` at start; not otherwise read |
@@ -1557,3 +1558,44 @@ history. Only the mode rates project: the routing facts and `speed_twins`
 disclosure are current-only. For each dimension, no key is served before the
 twin has a rate or while the rate or twin is withdrawn. The pairing and
 projected values do not create upstream rate eras on the base row.
+
+## 15. Time windows (`time-windows.json`)
+
+`time-windows.json` has schema `time-windows/v1` and an `entries` array. Each
+entry is one dated definition of a provider's named price window: `provider`,
+`window` (`peak` is the only name), optional `models` (model ids under the
+provider; absent covers every row), an exact `multiplier`
+`{numerator, denominator}` relative to the served base rate, `timezone` (`UTC`),
+`spans`, optional `exceptions`, `established_at_ms` (when the vendor's schedule
+took effect, not when it was verified), `review_by_ms`, `source_ref` and a
+`quote` holding the first-party wording, followed by any assumption under
+"Note:". A span lists ISO weekdays (Monday 1) and a start and end minute of the
+UTC day, start inclusive and end exclusive; a span cannot cross midnight. An
+exception is a half-open `from_ms`/`until_ms` interval with a `note` quoting
+the notice it comes from.
+
+The loader refuses an entry with overlapping spans, an end at or before its
+start or past 1,440, an unknown or repeated weekday, a zero or negative
+multiplier term, unsorted or overlapping exceptions, an empty source, quote or
+note, a review date not after the start, an unknown window name or timezone,
+an authored `until_ms`, an empty or repeated model list, and a repeated
+provider, window and start. The publisher also refuses a model id the draft
+catalog does not carry. `until_ms` is computed when serving: a later entry for
+the same provider and window ends the earlier one at its own start.
+
+Keep superseded schedules and append a new entry when a vendor changes its
+spans, ratio or exceptions. DeepSeek's first schedule (2026-08-16T16:00Z) ran
+every day; the second (2026-09-10T04:00Z) runs Monday to Friday except Chinese
+public holidays, listed from the State Council notices for 2026 and 2027.
+Adjusted working days are not exceptions. Add the next year's notice before the
+review date. Ollama Cloud's window covers only its DeepSeek rows and starts at
+the first archived pricing page that shows it.
+
+At read time each priced token rate of a covered row gets
+`<base>.window.<name>` at the base value times the multiplier, exactly, and
+the reply lists the definitions in `time_windows`. Dated reads cut the newest
+signed document at the read instant, so a vendor date earlier than publication
+still prices the past. Tests in `fusiform-curate`'s `time_windows` module cover
+the refusals; `fusiform-module`'s `time_windows` tests check the shipped file
+against the seed's own time-of-day multipliers and the review date, and
+`tests/it/time_windows.rs` covers serving.

@@ -42,6 +42,7 @@ pub fn response_envelope(
         fact_overrides: Vec::new(),
         plane: None,
         billing_rules: Vec::new(),
+        time_windows: Vec::new(),
     }
 }
 

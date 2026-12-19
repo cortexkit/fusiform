@@ -198,6 +198,19 @@ fn validate_vendor_documents(
                 }
                 None => curate::quota_pools::load_stored_reporting_rejects(&doc).1,
             },
+            // A window's model scope must name rows the draft catalog serves, so
+            // a typo cannot leave a priced model without its peak rate.
+            TimeWindows => match upstream {
+                Some(upstream) => {
+                    curate::time_windows::load_where(&doc, |provider, model| {
+                        upstream
+                            .get(provider)
+                            .is_some_and(|row| row.models.contains_key(model))
+                    })
+                    .1
+                }
+                None => curate::time_windows::load_stored_reporting_rejects(&doc).1,
+            },
         };
         accepted(name, ((), rejects))?;
     }

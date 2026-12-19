@@ -77,6 +77,41 @@ fn combined_context_mode_family_matches_only_canonical_token_rate_keys() {
 }
 
 #[test]
+fn window_family_matches_only_window_names_after_a_canonical_token_rate() {
+    let family = "rate.<role>.window.<name>";
+    let fact = SERVED_FACTS.iter().find(|fact| fact.key == family).unwrap();
+    assert_eq!(fact.class, FactClass::Money);
+    for key in [
+        "rate.input.window.peak",
+        "rate.output.window.peak",
+        "rate.cache_read.window.peak",
+        "rate.cache_write.window.peak",
+        "rate.reasoning.window.peak",
+        "rate.input.above_context.200000.window.peak",
+        "rate.input.mode.fast.window.peak",
+        "rate.input.above_context.200000.mode.fast.window.peak",
+    ] {
+        assert!(served_fact_key_matches(family, key), "{key}");
+        assert!(fusiform_protocol::time_window_key(key).is_some(), "{key}");
+    }
+    for key in [
+        "rate.input",
+        "rate.input.window.offpeak",
+        "rate.input.window.peak.window.peak",
+        "rate.input.window.peak.mode.fast",
+        "rate.input.mode.fast.above_context.200000.window.peak",
+        "rate.input.above_context.0.window.peak",
+        "rate.input_audio.window.peak",
+        "rate.input.per_character.window.peak",
+        "rate.cache_write.ttl.1h.window.peak",
+        "rate.unknown.window.peak",
+        family,
+    ] {
+        assert!(!served_fact_key_matches(family, key), "{key}");
+    }
+}
+
+#[test]
 fn unit_billed_rate_selectors_match_only_the_registered_dimension_and_value_shape() {
     let rows = [
         (

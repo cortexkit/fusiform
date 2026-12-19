@@ -465,6 +465,10 @@ fn render_all() -> String {
         .as_object_mut()
         .unwrap()
         .extend(render_speed_twins());
+    ordinary
+        .as_object_mut()
+        .unwrap()
+        .extend(render_time_windows());
     ordinary.as_object_mut().unwrap().insert(
         "catalog.get — Hydrogen alias with its target output limit".into(),
         render_hydrogen_alias(),
@@ -665,6 +669,66 @@ pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value>
             );
         }
     }
+    cases
+}
+
+/// Price windows from the hand-kept document: DeepSeek's two schedules on
+/// current and dated reads, the served history of one window rate, and an
+/// Ollama Cloud window scoped to its DeepSeek rows beside an unscoped row.
+pub(super) fn render_time_windows() -> serde_json::Map<String, serde_json::Value> {
+    use super::time_windows::{DEEPSEEK_FIRST, SATURDAY_AFTER, SATURDAY_BEFORE};
+    let (store, _dir) = super::time_windows::store();
+    let deepseek = |at: Option<i64>| {
+        let mut arguments = json!({"provider_id":"deepseek", "model_id":"deepseek-flash", "fact_prefixes":["rate."]});
+        if let Some(at) = at {
+            arguments["at_ms"] = json!(at);
+        }
+        arguments
+    };
+    let mut cases = serde_json::Map::new();
+    for (label, arguments) in [
+        (
+            "catalog.get — time windows: DeepSeek peak rates and both schedules",
+            deepseek(None),
+        ),
+        (
+            "catalog.get — time windows: DeepSeek before its first schedule",
+            deepseek(Some(DEEPSEEK_FIRST - 1)),
+        ),
+        (
+            "catalog.get — time windows: DeepSeek on Saturday 2026-09-05 02:00Z, every-day schedule",
+            deepseek(Some(SATURDAY_BEFORE)),
+        ),
+        (
+            "catalog.get — time windows: DeepSeek on Saturday 2026-09-12 02:00Z, weekday schedule",
+            deepseek(Some(SATURDAY_AFTER)),
+        ),
+        (
+            "catalog.get — time windows: Ollama Cloud scoped to its DeepSeek rows",
+            json!({"provider_id":"ollama-cloud", "fact_prefixes":["rate."]}),
+        ),
+    ] {
+        let dated = arguments.get("at_ms").is_some();
+        let mut response = super::time_windows::get(&store, arguments.clone());
+        if !dated {
+            response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+        }
+        cases.insert(
+            label.into(),
+            json!({"request":{"name":"catalog.get", "arguments":arguments}, "response":response}),
+        );
+    }
+    let arguments = json!({
+        "provider_id":"deepseek", "model_id":"deepseek-flash",
+        "fact_key":"rate.input.window.peak", "served":true
+    });
+    let history =
+        fusiform_module::route::serve_history(&store, &serde_json::to_vec(&arguments).unwrap())
+            .unwrap();
+    cases.insert(
+        "catalog.history — time windows: DeepSeek peak input rate from its first schedule".into(),
+        json!({"request":{"name":"catalog.history", "arguments":arguments}, "response":history}),
+    );
     cases
 }
 
@@ -2760,6 +2824,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
     let plan_model_speed_tiers = render_plan_model_speed_tiers();
     let charge_basis = render_charge_basis_cases(true);
     let served_history = super::served_history::golden_cases();
+    let time_windows = render_time_windows();
     let speed_twins = render_speed_twins();
     let plain_speed_twins = speed_twins
         .values()
@@ -2794,7 +2859,12 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + render_temperature().len()
                 + render_refusal_fallbacks().len()
                 + render_preserved_reasoning().len()
+                + time_windows.len()
                 + plain_speed_twins,
+        ),
+        (
+            serde_json::to_string(&time_windows).unwrap(),
+            time_windows.len(),
         ),
         (serde_json::to_string(&curated_media).unwrap(), 18),
         (serde_json::to_string(&upstream_gemini_live).unwrap(), 2),

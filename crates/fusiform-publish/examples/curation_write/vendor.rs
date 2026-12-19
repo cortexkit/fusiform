@@ -190,6 +190,7 @@ fn rows(kind: VendorDocument, doc: &Value) -> BTreeMap<String, &Value> {
         QuotaPools => &[("entries", &["provider_id", "pool_id"])],
         SpeedTwins => &[("speed_twins", &["provider_id", "base_model_id", "mode"])],
         TemperatureRanges => &[("ranges", PROVIDER)],
+        TimeWindows => &[("entries", &["provider", "window", "established_at_ms"])],
         WireCorrections => &[("corrections", &["provider", "model"])],
         WireFamilies => &[("rules", &["npm", "shapes"])],
         ModelLineage => {

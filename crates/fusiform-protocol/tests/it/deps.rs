@@ -354,6 +354,31 @@ fn every_response_type_round_trips() {
         }],
         plane: None,
         billing_rules: vec![],
+        time_windows: vec![TimeWindowWire {
+            provider: "ollama-cloud".into(),
+            window: "peak".into(),
+            models: Some(vec!["deepseek-v4-pro".into()]),
+            multiplier: RatioWire {
+                numerator: 2,
+                denominator: 1,
+            },
+            timezone: "UTC".into(),
+            spans: vec![TimeWindowSpanWire {
+                weekdays: vec![1, 2, 3, 4, 5],
+                start_minute: 720,
+                end_minute: 1080,
+            }],
+            exceptions: vec![TimeWindowExceptionWire {
+                from_ms: 1_790_265_600_000,
+                until_ms: 1_790_524_800_000,
+                note: "a synthetic holiday".into(),
+            }],
+            established_at_ms: 1_790_157_206_000,
+            until_ms: Some(1_800_000_000_000),
+            review_by_ms: 1_802_822_400_000,
+            source_ref: "https://ollama.com/pricing".into(),
+            quote: "Off-peak pricing apply outside 12:00 and 18:00 UTC on weekdays".into(),
+        }],
     };
     let text = serde_json::to_string(&catalog).unwrap();
     let back: CatalogGetResponse = serde_json::from_str(&text).unwrap();

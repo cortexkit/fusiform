@@ -111,6 +111,13 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
         );
     }
     prepared.speed_twins.extend_boundaries(&mut boundaries);
+    // A window rate starts with its definition, not with a change to the base.
+    boundaries.extend(
+        prepared
+            .time_windows
+            .iter()
+            .map(|era| era.established_at_ms),
+    );
     boundaries.retain(|at| *at >= begin.0);
     boundaries.insert(begin.0);
     let mut reads = Vec::new();
@@ -124,6 +131,9 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
             }
     };
     let with_timeline = request.fact_key.is_some() || request.served == Some(true);
+    // Definitions behind the window rates this reply serves; a later read
+    // replaces an earlier read's copy, which may lack its until_ms.
+    let mut windows = BTreeMap::new();
     for at in boundaries {
         // Keep the full row for override guards and TTL rate derivation, and
         // use the dated-get resolver with inputs owned only by this request.
@@ -152,6 +162,20 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
             if let Some(facts) = read.models.get(&identity) {
                 matching.extend(facts.keys().filter(|key| selected(key)).map(String::as_str));
                 keys.extend(matching.iter().map(|key| (*key).to_owned()));
+            }
+            for key in &matching {
+                if let Some((_, name)) = fusiform_protocol::time_window_key(key) {
+                    for era in read.time_windows.iter().filter(|era| era.window == name) {
+                        windows.insert(
+                            (
+                                era.provider.clone(),
+                                era.window.clone(),
+                                era.established_at_ms,
+                            ),
+                            era.clone(),
+                        );
+                    }
+                }
             }
             if with_timeline {
                 matching.extend(
@@ -195,6 +219,7 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
         }
         response.fact_keys = Some(keys.into_iter().collect());
     }
+    response.time_windows = windows.into_values().collect();
     Ok(response)
 }
 
@@ -251,7 +276,9 @@ fn segment_at(
     } else if let Some(value) = read.models.get(identity).and_then(|facts| facts.get(key)) {
         segment.state = HistoryState::Value;
         segment.value = Some(value.clone());
-        if prepared
+        if fusiform_protocol::time_window_key(key).is_some() {
+            segment.source = Some(HistorySource::TimeWindow);
+        } else if prepared
             .speed_twins
             .has_rate_at(identity, key, Timestamp(at))
         {

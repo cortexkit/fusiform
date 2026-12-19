@@ -1034,6 +1034,7 @@ where
                     fact_overrides,
                     plane: _,
                     billing_rules,
+                    time_windows,
                 } = page;
                 merged.models.extend(models);
                 merged.curated.extend(curated);
@@ -1056,6 +1057,8 @@ where
                 merged.wire_corrections.extend(wire_corrections);
                 merged.fact_overrides.extend(fact_overrides);
                 merged.billing_rules.extend(billing_rules);
+                // Each page carries the definitions of its own providers only.
+                merged.time_windows.extend(time_windows);
             } else {
                 merged = Some(page);
             }

@@ -12,6 +12,10 @@ pub(super) struct DatedModel {
     overrides: BTreeMap<(String, String), Vec<fusiform_store::FactOverrideEra>>,
     lifetimes: Vec<(i64, crate::cache_lifetimes::Rules)>,
     pub(super) speed_twins: DatedSpeedTwins,
+    /// Every price-window definition of this row's provider, whatever its
+    /// start or model scope: a later definition that leaves this model out
+    /// still ends the earlier one that covered it.
+    pub(super) time_windows: Vec<fusiform_protocol::TimeWindowWire>,
     provider_known: bool,
     model_known: bool,
 }
@@ -69,6 +73,11 @@ impl DatedModel {
             speed_twins: DatedSpeedTwins::load(store, source, |row| {
                 row.provider_id == provider && row.base_model_id == model
             })?,
+            time_windows: crate::time_windows::load(store)
+                .map_err(|e| store_error(&e))?
+                .into_iter()
+                .filter(|era| era.provider == provider)
+                .collect(),
         })
     }
 

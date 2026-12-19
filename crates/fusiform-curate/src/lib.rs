@@ -25,6 +25,7 @@ pub mod plan_prices;
 pub mod quota_pools;
 pub mod speed_twins;
 pub mod temperature_ranges;
+pub mod time_windows;
 pub mod wire_corrections;
 pub mod wire_families;
 

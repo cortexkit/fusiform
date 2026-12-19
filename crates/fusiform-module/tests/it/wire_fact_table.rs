@@ -317,6 +317,23 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
         assert!(accepted.get(key).is_some());
         curated.push(key.to_string());
     }
+    // Collect window rates from the served price-window vectors.
+    for case in super::golden_payload::render_time_windows().values() {
+        for facts in case["response"]["models"]
+            .as_object()
+            .into_iter()
+            .flat_map(|models| models.values())
+        {
+            curated.extend(
+                facts
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .filter(|key| fusiform_protocol::time_window_key(key).is_some())
+                    .cloned(),
+            );
+        }
+    }
     let unproduced = unproduced_tabled_facts(&produced, &curated, &tabled);
     assert!(unproduced.is_empty(), "{}", unproduced.join("\n"));
 
@@ -798,6 +815,10 @@ const ATTACHMENT_ONLY: &[&str] = fusiform_module::attachment_limits::KEYS;
 /// Provider sampling bounds are sourced on current reads, never normalized.
 const TEMPERATURE_ONLY: &[&str] = &["limit.temperature_min", "limit.temperature_max"];
 
+/// Price-window rates are derived at serve time from hand-kept definitions;
+/// the normalizer refuses the upstream's time-of-day multipliers.
+const WINDOW_ONLY: &[&str] = &["rate.<role>.window.<name>"];
+
 #[test]
 fn workload_exclusion_family_only_matches_supported_workloads() {
     use fusiform_protocol::served_fact_key_matches;
@@ -870,6 +891,7 @@ fn unproduced_tabled_facts(
             .chain(AUDIO_ONLY)
             .chain(ATTACHMENT_ONLY)
             .chain(TEMPERATURE_ONLY)
+            .chain(WINDOW_ONLY)
             .chain(std::iter::once(
                 &fusiform_module::attachment_limits::IMAGE_COUNT_FAMILY,
             ))

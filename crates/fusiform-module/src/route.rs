@@ -1136,6 +1136,11 @@ fn serve_catalog_get_snapshot(
             // of its own. Keep it through the bulk renderer for the twin join.
             prefixes.push("existence".to_string());
         }
+        // A window rate is derived from its base key, which a filter naming
+        // only the window rate (`rate.input.window.peak`, `rate.input.`)
+        // would otherwise leave out of the dated read.
+        let bases = window_bases(prefixes);
+        prefixes.extend(bases);
     }
     let curated_prefixes = request.fact_prefixes.clone();
     if plane.is_some() {
@@ -1550,6 +1555,7 @@ fn serve_catalog_get_snapshot(
         response
             .login_methods
             .retain(|row| response.models.contains_key(&row.model));
+        curate::time_windows::retain_time_windows(&mut response);
     }
     for (provider, model, retired_at_ms, successor) in retired_ids {
         curate::apply_retired_id(
@@ -1685,6 +1691,9 @@ fn scope_page(response: &mut CatalogGetResponse, providers: &BTreeSet<String>) {
     response
         .fact_overrides
         .retain(|row| providers.contains(model_provider(&row.model)));
+    response
+        .time_windows
+        .retain(|row| providers.contains(&row.provider));
     retain_quality_disclosure(response);
 }
 
@@ -1809,11 +1818,13 @@ struct ProviderRows {
     fact_overrides: Vec<fusiform_protocol::FactOverrideWire>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     login_methods: Vec<fusiform_protocol::LoginMethodsWire>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    time_windows: Vec<fusiform_protocol::TimeWindowWire>,
 }
 
 // The empty models object is already in the envelope. Optional array headers
 // appear only once per page; provider payloads supply their interior JSON bytes.
-const DISCLOSURE_HEADERS: [&str; 12] = [
+const DISCLOSURE_HEADERS: [&str; 13] = [
     r#","curated":[]"#,
     r#","withheld":[]"#,
     r#","retired":[]"#,
@@ -1825,6 +1836,7 @@ const DISCLOSURE_HEADERS: [&str; 12] = [
     r#","wire_corrections":[]"#,
     r#","fact_overrides":[]"#,
     r#","login_methods":[]"#,
+    r#","time_windows":[]"#,
     r#","overrides":[]"#,
 ];
 const PAGE_COLLECTIONS: usize = DISCLOSURE_HEADERS.len() + 1;
@@ -1932,6 +1944,7 @@ impl ProviderRows {
             !self.wire_corrections.is_empty(),
             !self.fact_overrides.is_empty(),
             !self.login_methods.is_empty(),
+            !self.time_windows.is_empty(),
             false, // Overrides are accounted for by distinct key and fact.
         ];
         let headers = DISCLOSURE_HEADERS
@@ -1967,6 +1980,7 @@ impl ProviderRows {
         page.wire_corrections.extend(self.wire_corrections);
         page.fact_overrides.extend(self.fact_overrides);
         page.login_methods.extend(self.login_methods);
+        page.time_windows.extend(self.time_windows);
     }
 }
 
@@ -2078,6 +2092,13 @@ fn partition_providers(response: &mut CatalogGetResponse) -> BTreeMap<String, Pr
             .or_default()
             .fact_overrides
             .push(row);
+    }
+    // A definition describes only its own provider's rows, so it travels with
+    // them. A provider with no row left keeps none.
+    for row in std::mem::take(&mut response.time_windows) {
+        if let Some(rows) = providers.get_mut(&row.provider) {
+            rows.time_windows.push(row);
+        }
     }
     providers
 }
@@ -2334,11 +2355,23 @@ fn finish_plane_view(
             tables.speed_twins,
         )?;
     }
+    // Window prices follow the final base rates, after plane projection and
+    // speed modes, and before the caller's filter drops the bases.
+    let windows = match prepared {
+        Some(prepared) => prepared.time_windows.clone(),
+        None => crate::time_windows::load(store).map_err(|e| store_error(&e))?,
+    };
+    curate::time_windows::apply(
+        &curate::time_windows::eras_at(&windows, at.map_or(response.resolved_at_ms, |at| at.0)),
+        &mut response,
+    );
     curate::finish_view(
         &mut response,
         current.map(|tables| tables.speed_twins),
         requested_prefixes,
     );
+    // The caller's filter can drop every window rate a definition explains.
+    curate::time_windows::retain_time_windows(&mut response);
     Ok(response)
 }
 
@@ -3314,6 +3347,25 @@ mod wire_value_tests {
              assertion above is vacuous: {ok:?}"
         );
     }
+}
+
+/// Base-key prefixes for filters that can select a window rate but not the
+/// base it is derived from: everything before `.window`, or before a last
+/// segment that could still grow into `window`.
+fn window_bases(prefixes: &[String]) -> Vec<String> {
+    prefixes
+        .iter()
+        .filter(|prefix| prefix.starts_with(fusiform_store::prefix::RATE))
+        .filter_map(|prefix| match prefix.find(".window") {
+            Some(index) => Some(prefix[..index].to_string()),
+            None => prefix
+                .rsplit_once('.')
+                .filter(|(base, last)| {
+                    base.len() > fusiform_store::prefix::RATE.len() && "window".starts_with(last)
+                })
+                .map(|(base, _)| base.to_string()),
+        })
+        .collect()
 }
 
 /// Does this prefix filter admit rate facts?

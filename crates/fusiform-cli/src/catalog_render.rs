@@ -538,6 +538,8 @@ mod tests {
             fact_overrides: _,
             plane: _,
             billing_rules: _,
+            // Window definitions are read with the rates; the text view does not render them.
+            time_windows: _,
         } = serde_json::from_value(reply.clone()).unwrap();
         assert_eq!(overrides.len(), 1);
         assert_eq!(wire_corrections.len(), 2);
