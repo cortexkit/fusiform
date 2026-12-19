@@ -13,7 +13,8 @@ pub(super) type SignedSnapshot = Snapshot<Value>;
 // Bump when a loader changes which signed curation rows it understands. A store
 // whose skipped entries were recorded under an older revision replays curation
 // from the first skip, so the rows an older build skipped get applied.
-const CURATION_READER_REVISION: u32 = 2;
+// Revision 3 reads the time-windows document, which older builds skip whole.
+const CURATION_READER_REVISION: u32 = 3;
 
 /// The fact-override keys this reader revision understands. When the curate
 /// crate learns a key, the test below fails until the revision is bumped and
@@ -446,7 +447,7 @@ mod tests {
              an older build skipped"
         );
         assert_eq!(
-            CURATION_READER_REVISION, 2,
+            CURATION_READER_REVISION, 3,
             "update the pinned list with the revision"
         );
     }
