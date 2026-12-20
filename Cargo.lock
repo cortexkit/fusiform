@@ -520,9 +520,9 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-lease"
-version = "0.1.10"
+version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "084964b697d999a77237bca132153a68e7e48a02a0612a23335f302c98863338"
+checksum = "ed857f9c88cf9089aff3e1da5b7a264c6aaf8df10df7f66eac357d0b6d3b8b99"
 dependencies = [
  "fs2",
  "libc",
@@ -589,6 +589,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94feb32be066be355bd3191fdf3de1f733a54a9cb84932413145b7b7f4b2135e"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "cortexkit-trust"
+version = "0.1.0"
+dependencies = [
+ "cortexkit-lease",
+ "ed25519-dalek",
+ "fs2",
+ "hex",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -721,6 +736,7 @@ version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53"
 dependencies = [
+ "pkcs8",
  "signature",
 ]
 
@@ -732,6 +748,7 @@ checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
+ "serde",
  "sha2",
  "signature",
  "subtle",
@@ -923,6 +940,8 @@ dependencies = [
  "cortexkit-doctor-conformance",
  "cortexkit-role-tool-provider",
  "cortexkit-store-types",
+ "cortexkit-trust",
+ "ed25519-dalek",
  "fusiform-core",
  "fusiform-curate",
  "fusiform-protocol",
@@ -930,6 +949,7 @@ dependencies = [
  "fusiform-release",
  "fusiform-store",
  "fusiform-testkit",
+ "hex",
  "libc",
  "reqwest",
  "rusqlite",

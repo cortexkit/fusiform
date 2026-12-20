@@ -4,13 +4,14 @@ members = ["crates/fusiform-core",
     "crates/fusiform-protocol", "crates/fusiform-store", "crates/fusiform-module", "crates/fusiform-cli",
     "crates/fusiform-testkit", "crates/fusiform-curate", "crates/fusiform-release",
     "crates/fusiform-publish", "crates/fusiform-publish-wasm"]
+exclude = ["third_party/cortexkit-trust"]
 
 # The daemon contract is a library rather than a template: HELLO, HELLO_ACK,
 # route binding, health control and the frame lifecycle all live in
 # subc-client-rs, and re-deriving any of them by hand is how a module ends up
 # subtly wrong at handshake.
 #
-# Every CortexKit dependency comes from crates.io rather than a sibling
+# Published CortexKit dependencies come from crates.io rather than a sibling
 # checkout, so the build depends on what subconscious and commons released
 # instead of whatever their working trees hold today, and the repository
 # builds from a clone of itself alone.
