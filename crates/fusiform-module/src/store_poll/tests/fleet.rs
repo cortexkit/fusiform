@@ -11,6 +11,7 @@ use super::{
 };
 
 const NEW: &str = "new-models-key";
+const LATER_CUTOFF_KEY: &str = "later-cutoff-key";
 const ROOT: &str = "model-fixture-root";
 const LIST: &str = "/.well-known/cortexkit-keys.json";
 const DAY_TWO: &str = "/v1/history/days/2026-11-19.json";
@@ -162,13 +163,18 @@ impl Fixture {
     }
 
     fn list(&self, seq: u64, closed: bool, cutoff: Option<Value>) -> Vec<u8> {
-        let mut old = json!({"purpose": "models-release", "key_id": KID, "public_key": hex::encode(key(42).verifying_key().as_bytes()), "state": if closed { "retired" } else { "active" }});
-        if let Some(cutoff) = cutoff {
-            old["cutoff"] = cutoff;
-        }
+        self.serve_keys(
+            seq,
+            &[model_key(KID, closed, cutoff), model_key(NEW, false, None)],
+        )
+    }
+
+    fn serve_keys(&self, seq: u64, keys: &[Value]) -> Vec<u8> {
         let root = key(25);
-        let document = json!({"format": "cortexkit-keys/v1", "seq": seq, "issued_at": "2026-12-01T00:00:00Z",
-            "keys": [old, {"purpose": "models-release", "key_id": NEW, "public_key": hex::encode(key(43).verifying_key().as_bytes()), "state": "active"}]}).to_string();
+        let document =
+            json!({"format": "cortexkit-keys/v1", "seq": seq, "issued_at": "2026-12-01T00:00:00Z",
+            "keys": keys})
+            .to_string();
         let signature = root.sign(&issuer::signing_input(document.as_bytes()));
         let bytes = serde_json::to_vec(&json!({"document": document, "key_id": ROOT, "signature": hex::encode(signature.to_bytes())})).unwrap();
         serve_list(&self.replies, &bytes);
@@ -196,8 +202,22 @@ fn signer(kid: &str) -> SigningKey {
     match kid {
         KID => key(42),
         NEW => key(43),
+        LATER_CUTOFF_KEY => key(44),
         _ => panic!("unknown fixture signer"),
     }
+}
+
+fn model_key(kid: &str, closed: bool, cutoff: Option<Value>) -> Value {
+    let mut entry = json!({
+        "purpose": "models-release",
+        "key_id": kid,
+        "public_key": hex::encode(signer(kid).verifying_key().as_bytes()),
+        "state": if closed { "retired" } else { "active" },
+    });
+    if let Some(cutoff) = cutoff {
+        entry["cutoff"] = cutoff;
+    }
+    entry
 }
 
 #[tokio::test]
@@ -318,6 +338,63 @@ async fn fleet_model_checkpoint_signed_by_another_key_requires_all_four_fields()
         model_name_at(&store, fixture.snapshot.envelope.upstream_observed_at_ms),
         "Mini 2"
     );
+}
+
+#[tokio::test]
+async fn fleet_model_warm_catch_up_refuses_a_closed_signer_beyond_its_cutoff() {
+    refuse_middle_release_beyond_signer_cutoff(false).await;
+}
+
+#[tokio::test]
+async fn fleet_model_archive_rebuild_refuses_a_closed_signer_beyond_its_cutoff() {
+    refuse_middle_release_beyond_signer_cutoff(true).await;
+}
+
+async fn refuse_middle_release_beyond_signer_cutoff(restart: bool) {
+    let mut fixture = Fixture::new(NEW, NEW);
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    let mut poller = fixture.poller(&store);
+    let active = model_key(NEW, false, None);
+    fixture.serve_keys(
+        1,
+        &[
+            model_key(KID, false, None),
+            active.clone(),
+            model_key(LATER_CUTOFF_KEY, false, None),
+        ],
+    );
+    assert_eq!(poller.poll(&store).await.unwrap(), 2);
+    let before = store.catalog_version().unwrap();
+
+    fixture.next(KID, Some("2026-11-21"));
+    let later_cutoff = fixture.next(NEW, Some("2026-11-23")).unwrap();
+    fixture.head(4, NEW);
+    // The later cutoff brings release 3 into the prefix that both replay paths
+    // must verify. It cannot extend the authority of the signer closed at 2.
+    fixture.serve_keys(
+        2,
+        &[
+            model_key(KID, true, Some(fixture.cutoff_two())),
+            active,
+            model_key(LATER_CUTOFF_KEY, true, Some(later_cutoff)),
+        ],
+    );
+    if restart {
+        poller = fixture.poller(&store);
+    }
+    let error = poller
+        .poll(&store)
+        .await
+        .expect_err("replay accepted a signer past its own cutoff");
+    assert!(
+        error.contains(&format!(
+            "key {KID:?} closed at release 2 and cannot sign release 3"
+        )),
+        "{error}"
+    );
+    assert_eq!(store.latest_store_release().unwrap().unwrap().release, 2);
+    assert_eq!(store.catalog_version().unwrap(), before);
 }
 
 #[tokio::test]

@@ -570,4 +570,14 @@ test('snapshot builders check every cutoff even when another key signed its rele
   const beforeBase = { ...closedA, until: { release: 1, state_hash: r2.body.state_hash } };
   assert.deepEqual(replay(s2, r3.wire, h3, keys(beforeBase)), s3);
   assert.deepEqual(replay(s1, lines, h3, keys(wrong(closedA, 4))), s3);
+
+  // An active signer on the final release cannot authorize a middle release
+  // signed by a different key after its cutoff.
+  const lateR2 = await signedRelease(a.sign, second, curation, r1.env, 2n, start, start - 1n);
+  const lateLines = Buffer.concat([lateR2.wire, Buffer.from('\n'), r3.wire]);
+  assert.deepEqual(replay(s1, lateLines, h3, keys(closedA)), s3);
+  const closedAtGenesis = { ...closedA, until: { release: 1, state_hash: r1.body.state_hash } };
+  const { refusal } = JSON.parse(replay(s1, lateLines, h3, keys(closedAtGenesis)));
+  assert.equal(refusal?.class, 'signer_closed');
+  assert.match(refusal.detail, /closed at release 1 and cannot sign release 2/);
 });
