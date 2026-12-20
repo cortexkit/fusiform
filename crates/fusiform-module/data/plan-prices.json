@@ -12,8 +12,8 @@
       "name": "Ultra",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated 29-54% of the time across the Ultra accounts, so no day is routing-eligible; readings of 65-101x are not published. The last eligible days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-13.",
-        "review_by_ms": 1797724800000
+        "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated (saturated share 0.5-0.6 on 13-19 Dec), so no day is routing-eligible; raw readings of 69-101x are not published. Only the Fable subset pool is eligible (13.3-17.6x, 11-18 Dec), a subset figure, not a plan figure. The last eligible all-models days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-20.",
+        "review_by_ms": 1798329600000
       },
       "price": {
         "minor_units": 20000,
@@ -139,14 +139,14 @@
       },
       "quota_value": {
         "state": "measured",
-        "low": {"units": 218, "exponent": 1},
-        "high": {"units": 256, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 200 account, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-08 through 12-13 read 25.5, 25.6, 24.3, 21.8, 22.4 and 22.7 (clean-hours share 0.49-0.60). Excluded: 12-02 through 12-07 were saturated 36-45% of the time. The earlier 30.1-33.5x came from 11-29 to 12-01; the multiplier has drifted down.",
-        "token_mix": "Agentic coding through Codex; the mix was not restated in this read.",
+        "low": {"units": 227, "exponent": 1},
+        "high": {"units": 512, "exponent": 1},
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
+        "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14.",
         "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-13",
-        "as_of_ms": 1797120000000,
-        "review_by_ms": 1797724800000
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-20",
+        "as_of_ms": 1797552000000,
+        "review_by_ms": 1798329600000
       },
       "price": {
         "minor_units": 20000,
@@ -291,14 +291,14 @@
       "price": {"minor_units": 50000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "measured",
-        "low": {"units": 239, "exponent": 1},
-        "high": {"units": 262, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Pro 500 account, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-11-30 through 2026-12-12 ranged from 23.9 to 26.2 (clean share 0.14-0.24, saturated share 0-0.07). The partial day 12-13 is excluded.",
-        "token_mix": "Codex usage in the all-models pool; the mix was not restated in this read.",
+        "low": {"units": 521, "exponent": 1},
+        "high": {"units": 601, "exponent": 1},
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
+        "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14.",
         "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-13",
-        "as_of_ms": 1797120000000,
-        "review_by_ms": 1797724800000
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-20",
+        "as_of_ms": 1797638400000,
+        "review_by_ms": 1798329600000
       },
       "note": "OpenAI lists 'Pro 500 | $500' under 'Monthly price (USD)' (rechecked 2026-12-06). The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
       "boundary_at_ms": 1791504000000,
