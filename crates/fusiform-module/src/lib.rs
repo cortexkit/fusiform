@@ -75,9 +75,13 @@ pub(crate) const FIRST_CATALOG_PENDING: &str =
     "Model Catalog is downloading its first catalog; try again shortly";
 
 fn first_catalog_pending() -> HandlerOutcome {
+    catalog_unavailable(FIRST_CATALOG_PENDING)
+}
+
+fn catalog_unavailable(message: impl Into<String>) -> HandlerOutcome {
     HandlerOutcome::Error {
         code: "unavailable".into(),
-        message: FIRST_CATALOG_PENDING.into(),
+        message: message.into(),
     }
 }
 
@@ -89,11 +93,29 @@ pub async fn serve_request(
 ) -> HandlerOutcome {
     // Neither an empty catalog nor an unsigned catalog is safe for a reader to
     // cache. Only the status tool is useful without a committed release.
-    if signals.store_applied_release().is_none() && !route::is_status_call(&body) {
-        return first_catalog_pending();
+    let status = route::is_status_call(&body);
+    let refusal = move |signals: &signals::Signals| {
+        if status {
+            return None;
+        }
+        signals
+            .catalog_read_refusal()
+            .map(|reason| catalog_unavailable(reason.as_str()))
+            .or_else(|| {
+                signals
+                    .store_applied_release()
+                    .is_none()
+                    .then(first_catalog_pending)
+            })
+    };
+    if let Some(refusal) = refusal(&signals) {
+        return refusal;
     }
     let scope = route::catalog_work(&body);
     let work = move || {
+        if let Some(refusal) = refusal(&signals) {
+            return refusal;
+        }
         let response = route::serve_tool_call(&store, &body).and_then(|mut response| {
             if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
                 status.legacy_store_moved_to = signals.legacy_store_moved_to();
@@ -127,7 +149,8 @@ pub async fn serve_request(
             }
             Ok(response)
         });
-        response_outcome(response)
+        let outcome = response_outcome(response);
+        refusal(&signals).unwrap_or(outcome)
     };
     run_request_work(scope, work).await
 }

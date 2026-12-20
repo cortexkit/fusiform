@@ -47,6 +47,90 @@ const LOCAL_TABLES: &[&str] = &[
     "override_workload_effort_era",
 ];
 
+fn signed_tables() -> impl Iterator<Item = &'static str> {
+    STORE_HISTORY_TABLES.iter().copied().chain([DOCUMENT_TABLE])
+}
+
+/// Row-ID bounds from a scratch replay, used to identify the origin of a mismatch.
+#[derive(Default)]
+pub struct HistoryRows(BTreeMap<&'static str, Vec<(i64, u64)>>);
+
+impl HistoryRows {
+    fn record(&mut self, tx: &Connection, release: u64) -> rusqlite::Result<()> {
+        for table in signed_tables() {
+            let id: i64 = tx
+                .prepare_cached(&format!("SELECT COALESCE(MAX(id), 0) FROM {table}"))?
+                .query_row([], |row| row.get(0))?;
+            let bounds = self.0.entry(table).or_default();
+            if bounds.last().is_none_or(|(last, _)| id > *last) {
+                bounds.push((id, release));
+            }
+        }
+        Ok(())
+    }
+
+    fn release(&self, table: &str, id: i64, cursor: u64) -> u64 {
+        let bounds = &self.0[table];
+        bounds
+            .get(bounds.partition_point(|(last, _)| *last < id))
+            .map_or(cursor, |(_, release)| *release)
+    }
+
+    fn base_end(&self, table: &str) -> i64 {
+        self.0[table][0].0
+    }
+}
+
+fn first_history_difference(
+    actual: &Connection,
+    expected: &Connection,
+    table: &str,
+    provenance: &HistoryRows,
+) -> rusqlite::Result<Option<i64>> {
+    let columns = if table == "observation" {
+        "id, source, observed_at_ms, outcome, normalized_hash"
+    } else {
+        "*"
+    };
+    let base_end = provenance.base_end(table);
+    let local_rows = match table {
+        // The base can include signed corrections. Later corrections are local
+        // and can shift the generated era IDs without changing their order.
+        "era" => format!("WHERE id <= {base_end} OR boundary_kind <> 'corrected'"),
+        // Local artifact events append after the signed base, and observation
+        // telemetry beyond the signed prefix is not part of the proof.
+        "observation" | "observation_artifact_event" => {
+            let end = provenance.0[table].last().expect("base recorded").0;
+            format!("WHERE id <= {end}")
+        }
+        _ => String::new(),
+    };
+    let mut have = actual.prepare(&format!(
+        "SELECT {columns} FROM {table} {local_rows} ORDER BY id"
+    ))?;
+    let mut want = expected.prepare(&format!("SELECT {columns} FROM {table} ORDER BY id"))?;
+    let width = want.column_count();
+    let mut actual_rows = have.query([])?;
+    let mut expected_rows = want.query([])?;
+    loop {
+        let actual = actual_rows.next()?;
+        let expected = expected_rows.next()?;
+        match (actual, expected) {
+            (None, None) => return Ok(None),
+            (Some(row), None) | (None, Some(row)) => return row.get(0).map(Some),
+            (Some(actual), Some(expected)) => {
+                let id = expected.get(0)?;
+                let first = usize::from(table == "era" && id > base_end);
+                for column in first..width {
+                    if actual.get_ref(column)? != expected.get_ref(column)? {
+                        return Ok(Some(id));
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub type ImportedTables = BTreeMap<String, Vec<Map<String, Value>>>;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -93,6 +177,14 @@ struct SkipMarker {
 struct SpooledArrival<A> {
     arrival: A,
     skip: Option<CurationSkip>,
+}
+
+fn spooled_arrivals(
+    spool: impl Read,
+) -> impl Iterator<Item = rusqlite::Result<SpooledArrival<ReleaseArrival>>> {
+    serde_json::Deserializer::from_reader(spool)
+        .into_iter::<SpooledArrival<ReleaseArrival>>()
+        .map(|entry| entry.map_err(|err| invalid(format!("read replay spool: {err}"))))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -207,18 +299,20 @@ pub(super) fn cursor(conn: &Connection) -> rusqlite::Result<Option<StoreRelease>
     conn.query_row(
         "SELECT release, state_hash, curation_hash, applied_at_ms FROM store_release ORDER BY release DESC LIMIT 1",
         [],
-        |row| {
-            let stored: i64 = row.get(0)?;
-            let release = u64::try_from(stored)
-                .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, stored))?;
-            Ok(StoreRelease {
-                release,
-                state_hash: row.get(1)?,
-                curation_hash: row.get(2)?,
-                applied_at_ms: row.get(3)?,
-            })
-        },
+        release_row,
     ).optional()
+}
+
+fn release_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreRelease> {
+    let stored: i64 = row.get(0)?;
+    let release =
+        u64::try_from(stored).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, stored))?;
+    Ok(StoreRelease {
+        release,
+        state_hash: row.get(1)?,
+        curation_hash: row.get(2)?,
+        applied_at_ms: row.get(3)?,
+    })
 }
 
 fn read_skip_marker(
@@ -485,6 +579,14 @@ impl CatalogStore {
         self.raw_conn(cursor)
     }
 
+    pub fn store_releases(&self) -> Result<Vec<StoreRelease>, CatalogError> {
+        self.raw_conn(|conn| {
+            let mut rows = conn.prepare("SELECT release, state_hash, curation_hash, applied_at_ms FROM store_release ORDER BY release")?;
+            let releases = rows.query_map([], release_row)?;
+            releases.collect()
+        })
+    }
+
     pub fn curation_skip_state(&self) -> Result<Option<CurationSkipState>, CatalogError> {
         self.raw_conn(|conn| {
             let Some((first_release, first_hash, first)) = read_skip_marker(conn, false)? else {
@@ -555,6 +657,7 @@ impl CatalogStore {
             }),
             None,
             None,
+            None,
         )
     }
 
@@ -586,6 +689,7 @@ impl CatalogStore {
             }),
             None,
             None,
+            None,
         )
     }
 
@@ -598,15 +702,52 @@ impl CatalogStore {
         head_release: u64,
         rebuild: Option<CurationRebuild>,
     ) -> Result<(), CatalogError> {
-        let arrivals = serde_json::Deserializer::from_reader(spool)
-            .into_iter::<SpooledArrival<ReleaseArrival>>()
-            .map(|entry| entry.map_err(|err| invalid(format!("read replay spool: {err}"))));
         self.apply_releases(
             base.map(|input| move |writer: &mut RowWriter<'_>| write_streamed_base(input, writer)),
-            arrivals,
+            spooled_arrivals(spool),
             Some(head_release),
             rebuild,
+            None,
         )
+    }
+
+    /// Materialize a verified prefix in an empty scratch store for comparison.
+    pub fn replay_history_for_comparison(
+        &self,
+        base: impl Read + Seek,
+        spool: impl Read,
+        head_release: u64,
+    ) -> Result<HistoryRows, CatalogError> {
+        let mut rows = HistoryRows::default();
+        self.apply_releases(
+            Some(move |writer: &mut RowWriter<'_>| write_streamed_base(base, writer)),
+            spooled_arrivals(spool),
+            Some(head_release),
+            None,
+            Some(&mut rows),
+        )?;
+        Ok(rows)
+    }
+
+    /// Compare the signed history against an independently replayed store, without
+    /// loading the history tables into memory.
+    pub fn compare_signed_history(
+        &self,
+        replayed: &CatalogStore,
+        provenance: &HistoryRows,
+        cursor: u64,
+    ) -> Result<Option<String>, CatalogError> {
+        self.with_read_snapshot(|| self.raw_conn(|actual| {
+            replayed.readers.with_conn(|expected| {
+                for table in signed_tables() {
+                    if let Some(id) = first_history_difference(actual, expected, table, provenance)? {
+                        let release = provenance.release(table, id, cursor);
+                        return Ok(Some(format!("release {release}: stored {table} (row {id}) differs from signed replay")));
+                    }
+                }
+                Ok(None)
+            }).map_err(|error| invalid(error.to_string()))
+        }))?
     }
 
     /// Load curation fixtures into a store without a release cursor.
@@ -652,6 +793,7 @@ impl CatalogStore {
         >,
         head_release: Option<u64>,
         rebuild: Option<CurationRebuild>,
+        mut provenance: Option<&mut HistoryRows>,
     ) -> Result<(), CatalogError> {
         let rates_version = self.inner.with_conn_fenced(|tx| {
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
@@ -742,6 +884,9 @@ impl CatalogStore {
                     {
                         rates_version = Some(issued);
                     }
+                }
+                if let Some(provenance) = &mut provenance {
+                    provenance.record(tx, release.release)?;
                 }
                 previous = release.release;
                 previous_curation = Some(release.curation_hash.clone());

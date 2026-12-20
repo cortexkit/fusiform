@@ -376,6 +376,9 @@ impl StoreStartup {
         let poller = source.into_poller(store.path());
         let bootstrap = match store.latest_store_release() {
             Ok(Some(cursor)) => {
+                if let Ok(poller) = &poller {
+                    poller.block_unproven_start(&self.signals, cursor.release);
+                }
                 self.signals.record_store_applied_release(cursor.release);
                 false
             }

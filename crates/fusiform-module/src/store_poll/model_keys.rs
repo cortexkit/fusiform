@@ -35,13 +35,13 @@ impl Checkpoint {
     }
 }
 
-struct ModelKeys {
+pub(super) struct ModelKeys {
     list: VerifiedKeyList,
     cutoffs: BTreeMap<String, Checkpoint>,
 }
 
 impl ModelKeys {
-    fn new(list: VerifiedKeyList) -> Result<Self, String> {
+    pub(super) fn new(list: VerifiedKeyList) -> Result<Self, String> {
         // The verifier owns the list grammar. Read only the checkpoint locators
         // from authenticated bytes; the library still decides key eligibility.
         #[derive(Deserialize)]
@@ -84,7 +84,11 @@ impl ModelKeys {
             .map_err(|why| format!("model signer {kid:?} is not active: {why}"))
     }
 
-    fn bounded(&self, kid: &str, release: u64) -> Result<ReleaseKeys, String> {
+    pub(super) fn sequence(&self) -> u64 {
+        self.list.seq()
+    }
+
+    pub(super) fn bounded(&self, kid: &str, release: u64) -> Result<ReleaseKeys, String> {
         if let Ok(active) = self.active(kid) {
             return Ok(active);
         }
@@ -170,10 +174,6 @@ impl ModelPolicy {
         &self.keys.list
     }
 
-    pub(super) fn covers(&self, release: u64) -> bool {
-        release <= self.prefix.len() as u64
-    }
-
     fn proven(&self, release: u64) -> Option<&(Signatures, Hash)> {
         self.prefix
             .get(usize::try_from(release.checked_sub(1)?).ok()?)
@@ -184,12 +184,19 @@ impl ModelPolicy {
             .is_some_and(|(_, digest)| *digest == applied)
     }
 
-    pub(super) fn signer_authorized(&self, release: u64, kid: &str) -> bool {
-        if self.covers(release) {
-            self.keys.bounded(kid, release).is_ok()
-        } else {
-            self.keys.active(kid).is_ok()
-        }
+    pub(super) fn applied_mismatch(
+        &self,
+        identities: &[super::Identity],
+        applied: u64,
+    ) -> Option<String> {
+        let (identity, _) = identities
+            .iter()
+            .take_while(|identity| identity.envelope.release <= applied)
+            .zip(&self.prefix)
+            .find(|(identity, (signature, _))| &identity.signature != signature)?;
+        let release = identity.envelope.release;
+        let seq = self.list().seq();
+        Some(format!("key-list sequence {seq} does not preserve the applied signed prefix at release {release}; separately approved recovery is needed"))
     }
 
     pub(super) fn release(

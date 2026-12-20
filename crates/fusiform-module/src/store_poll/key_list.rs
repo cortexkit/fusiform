@@ -68,13 +68,22 @@ impl Reader {
             .await
     }
 
+    pub(super) async fn cached(
+        &self,
+        worker: &ApplyWorker,
+    ) -> Result<Option<VerifiedKeyList>, String> {
+        self.with_state(worker, |state| {
+            step(LABEL, state.reload())?;
+            Ok(step(LABEL, state.current())?.cloned())
+        })
+        .await
+    }
+
     pub(super) async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
         let prior = self
-            .with_state(worker, |state| {
-                step(LABEL, state.reload())?;
-                Ok(step(LABEL, state.current())?.map(|list| etag(list.envelope_bytes())))
-            })
-            .await?;
+            .cached(worker)
+            .await?
+            .map(|list| etag(list.envelope_bytes()));
         let mut request = self.client.get(self.url.clone());
         if let Some(tag) = &prior {
             request = request.header(header::IF_NONE_MATCH, tag);

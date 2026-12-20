@@ -150,9 +150,7 @@ pub fn write_catalog(dir: &Path) -> Result<CatalogWrite, CatalogWriteError> {
     // Flush the directory entry too, so the rename itself survives a crash.
     // Best effort: some platforms cannot open a directory for syncing, and the
     // file's own bytes are already on disk.
-    if let Ok(d) = fs::File::open(dir) {
-        let _ = d.sync_all();
-    }
+    sync_directory(dir);
 
     // Read back and compare against the EMBEDDED bytes, not against what was
     // just written: comparing the file with itself would pass on a truncated
@@ -223,15 +221,21 @@ fn write_temp(temp: &Path) -> Result<(), CatalogWriteError> {
     Ok(())
 }
 
+pub(crate) fn sync_directory(dir: &Path) {
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+}
+
 // Windows relies on the per-user data folder's inherited ACL, not a mode to tighten.
 #[cfg(unix)]
-fn set_private(path: &Path) -> io::Result<()> {
+pub(crate) fn set_private(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))
 }
 
 #[cfg(not(unix))]
-fn set_private(_path: &Path) -> io::Result<()> {
+pub(crate) fn set_private(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 

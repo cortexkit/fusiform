@@ -78,6 +78,7 @@ const fn decode_class(value: u64) -> Option<FailureClass> {
 pub struct Signals {
     store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
+    catalog_read_refusal: arc_swap::ArcSwapOption<String>,
     /// When the poller last verified the published head, even if it wrote nothing.
     last_store_head_check_ms: AtomicI64,
     last_store_replay_progress_ms: AtomicI64,
@@ -216,6 +217,7 @@ impl Signals {
         Self {
             store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
+            catalog_read_refusal: arc_swap::ArcSwapOption::empty(),
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
@@ -307,6 +309,15 @@ impl Signals {
 
     pub fn store_poll_error(&self) -> Option<std::sync::Arc<String>> {
         self.store_poll_issue().map(|(error, _)| error)
+    }
+
+    pub(crate) fn set_catalog_read_refusal(&self, reason: Option<String>) {
+        self.catalog_read_refusal
+            .store(reason.map(std::sync::Arc::new));
+    }
+
+    pub(crate) fn catalog_read_refusal(&self) -> Option<std::sync::Arc<String>> {
+        self.catalog_read_refusal.load_full()
     }
 
     pub(crate) fn store_poll_issue(&self) -> Option<(std::sync::Arc<String>, bool)> {

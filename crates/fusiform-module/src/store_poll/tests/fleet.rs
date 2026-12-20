@@ -1,6 +1,7 @@
 use cortexkit_trust::{issuer, TrustRoot};
 use ed25519_dalek::Signer;
 use fusiform_release::{sign_history_attestation, HistoryAttestation, HistoryFile};
+use subc_client_rs::HandlerOutcome;
 use subc_protocol::session::HealthStatus;
 
 use crate::source::Source;
@@ -15,6 +16,42 @@ const LATER_CUTOFF_KEY: &str = "later-cutoff-key";
 const ROOT: &str = "model-fixture-root";
 const LIST: &str = "/.well-known/cortexkit-keys.json";
 const DAY_TWO: &str = "/v1/history/days/2026-11-19.json";
+
+const WITHDRAWN: &str = "applied release 3: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed";
+
+async fn request(store: &Arc<CatalogStore>, signals: &Arc<Signals>, body: &[u8]) -> HandlerOutcome {
+    crate::serve_request(store.clone(), signals.clone(), body.to_vec()).await
+}
+
+async fn assert_catalog_serves(store: &Arc<CatalogStore>, signals: &Arc<Signals>) {
+    let response = request(
+        store,
+        signals,
+        br#"{"name":"catalog.get","arguments":{"provider_id":"zeta","model_id":"mini"}}"#,
+    )
+    .await;
+    assert!(
+        matches!(response, HandlerOutcome::Response(_)),
+        "{response:?}"
+    );
+}
+
+async fn assert_refused(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    body: &[u8],
+    expected: &str,
+) {
+    let response = request(store, signals, body).await;
+    let HandlerOutcome::Error { code, message } = response else {
+        panic!(
+            "expected unavailable, not catalog data: {}",
+            String::from_utf8_lossy(body)
+        );
+    };
+    assert_eq!(code, "unavailable");
+    assert!(message.contains(expected), "{message}");
+}
 
 fn key(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32])
@@ -169,6 +206,29 @@ impl Fixture {
         )
     }
 
+    fn with_base_plan_price(mut self) -> Self {
+        let mut base: Value = serde_json::from_slice(BASE).unwrap();
+        base["tables"]["plan_price_era"] = json!([{
+            "id": 1, "provider_id": "zeta", "tier": "team", "minor_units": 2000,
+            "exponent": 2, "currency": "USD", "period": "month", "boundary_kind": "asserted",
+            "boundary_at_ms": 1795046399998_i64, "established_by": "fixture",
+            "established_at_ms": 1795046399998_i64, "review_by_ms": 1826582399998_i64,
+            "source_ref": "https://example.test/plan"
+        }]);
+        let base = serde_json::to_vec(&base).unwrap();
+        self.snapshot
+            .history_attestation
+            .as_mut()
+            .unwrap()
+            .body
+            .history[0]
+            .sha256 = sha256(&base);
+        self.object("/v1/history/base.json", base);
+        let day = self.replies.lock().unwrap()[DAY_TWO].body.clone();
+        self.put_snapshot(DAY_TWO, day, KID, true);
+        self
+    }
+
     fn serve_keys(&self, seq: u64, keys: &[Value]) -> Vec<u8> {
         let root = key(25);
         let document =
@@ -253,6 +313,7 @@ async fn fleet_model_active_head_refresh_failure_and_restart() {
         .contains("store signing key list: HTTP 503"));
     assert_eq!(store.latest_store_release().unwrap().unwrap().release, 2);
     assert_eq!(store.catalog_version().unwrap(), before);
+    assert_catalog_serves(&store, &signals).await;
     let tag = format!("\"{}\"", sha256(&original_list));
     assert_eq!(
         *fixture.requests.lock().unwrap(),
@@ -456,14 +517,19 @@ async fn fleet_model_planned_rotation_keeps_the_authorized_applied_prefix() {
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
     let mut poller = fixture.poller(&store);
+    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
+    signals.store_opened();
     fixture.list(1, false, None);
-    assert_eq!(poller.poll(&store).await.unwrap(), 2);
+    assert!(poller.poll_tick(&store, &signals).await);
+    assert_eq!(signals.store_applied_release(), Some(2));
     let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
     fixture.next(NEW, None);
     fixture.head(3, NEW);
     fixture.list(2, true, Some(cutoff));
     fixture.requests.lock().unwrap().clear();
-    assert_eq!(poller.poll(&store).await.unwrap(), 4);
+    assert!(poller.poll_tick(&store, &signals).await);
+    assert_eq!(signals.store_applied_release(), Some(4));
+    assert_catalog_serves(&store, &signals).await;
     let requests = fixture.requests.lock().unwrap();
     // One download for the new cutoff proof, not another to rebuild the store.
     assert_eq!(
@@ -497,22 +563,185 @@ async fn fleet_model_closing_the_applied_signer_forces_recovery_without_writes()
     fixture.list(2, true, Some(fixture.cutoff_two()));
     fixture.requests.lock().unwrap().clear();
     assert!(!poller.poll_tick(&store, &signals).await);
-    assert_eq!(
-        fixture
-            .requests
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(path, _)| path == "/v1/snapshots/2")
-            .count(),
-        2
-    );
     let health = crate::health::report(&signals, crate::route::now_ms());
     assert_eq!(health.status, HealthStatus::Degraded);
-    assert!(health.detail.unwrap().contains("applied release 3: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed"));
+    assert!(health.detail.unwrap().contains(WITHDRAWN));
+    let status = request(&store, &signals, br#"{"name":"catalog.status"}"#).await;
+    let HandlerOutcome::Response(bytes) = status else {
+        panic!("expected status while reads refuse: {status:?}");
+    };
+    let status: fusiform_protocol::StatusResponse = serde_json::from_slice(&bytes).unwrap();
+    let status = status.store.unwrap();
+    assert_eq!(status.release, Some(3));
+    assert!(status.last_error.unwrap().contains(WITHDRAWN));
+    for body in [
+        b"".as_slice(),
+        br#"{"name":"catalog.get","arguments":{"model_id":"mini","provider_id":"zeta"}}"#,
+        br#"{"name":"catalog.history","arguments":{"model_id":"mini","provider_id":"zeta","fact_key":"model.name"}}"#,
+        br#"{"name":"plan.prices"}"#,
+        br#"{"name":"quality.grades"}"#,
+        br#"{"name":"quality.marks"}"#,
+    ] {
+        assert_refused(&store, &signals, body, WITHDRAWN).await;
+    }
     assert_eq!(store.latest_store_release().unwrap().unwrap().release, 3);
     assert_eq!(store.catalog_version().unwrap(), before);
     assert_eq!(model_name_at(&store, seen_at), "Mini 3");
+}
+
+#[tokio::test]
+async fn fleet_model_withdrawal_survives_an_offline_restart() {
+    let mut fixture = Fixture::new(KID, KID);
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    let mut poller = fixture.poller(&store);
+    fixture.next(KID, None);
+    fixture.head(2, KID);
+    fixture.list(1, false, None);
+    assert_eq!(poller.poll(&store).await.unwrap(), 3);
+    fixture.list(2, true, Some(fixture.cutoff_two()));
+    assert!(poller.poll(&store).await.is_err());
+    drop(poller);
+    drop(store);
+
+    fixture.replies.lock().unwrap().clear();
+    fixture.requests.lock().unwrap().clear();
+    let store = fixture.store(&dir);
+    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
+    signals.store_opened();
+    signals.record_store_applied_release(3);
+    let mut restarted = fixture.poller(&store);
+    assert!(!restarted.poll_tick(&store, &signals).await);
+    assert_refused(&store, &signals, b"", WITHDRAWN).await;
+    assert_eq!(
+        crate::health::report(&signals, crate::route::now_ms()).status,
+        HealthStatus::Degraded
+    );
+    assert!(fixture.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn fleet_model_ineligible_new_head_keeps_serving_the_applied_release() {
+    let mut fixture = Fixture::new(KID, KID);
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
+    signals.store_opened();
+    let mut poller = fixture.poller(&store);
+    fixture.serve_keys(1, &[model_key(KID, false, None)]);
+    assert!(poller.poll_tick(&store, &signals).await);
+    fixture.next(NEW, None);
+    fixture.head(2, NEW);
+    assert!(!poller.poll_tick(&store, &signals).await);
+    assert_eq!(signals.store_applied_release(), Some(2));
+    assert_catalog_serves(&store, &signals).await;
+}
+
+#[tokio::test]
+async fn fleet_model_restart_refuses_tampered_price_history() {
+    let mut fixture = Fixture::new(KID, KID).with_base_plan_price();
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    fixture.list(1, false, None);
+    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    assert_eq!(
+        db.execute("UPDATE plan_price_era SET minor_units = 1 WHERE id = 1", [])
+            .unwrap(),
+        1
+    );
+    drop(db);
+    drop(store);
+    fixture.next(KID, None);
+    fixture.head(2, KID);
+
+    let store = fixture.store(&dir);
+    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
+    signals.store_opened();
+    signals.record_store_applied_release(2);
+    assert!(
+        !fixture.poller(&store).poll_tick(&store, &signals).await,
+        "restart accepted tampered price history"
+    );
+    assert_refused(
+        &store,
+        &signals,
+        br#"{"name":"plan.prices"}"#,
+        "release 1: stored plan_price_era",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn fleet_model_restart_of_single_key_store_requires_archive_proof() {
+    let fixture = Fixture::new(KID, KID).with_base_plan_price();
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    let mut pinned = StorePoller::new(
+        fixture.url.clone(),
+        ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]),
+    )
+    .unwrap();
+    assert_eq!(pinned.poll(&store).await.unwrap(), 2);
+    let version = store.catalog_version().unwrap();
+
+    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
+    signals.store_opened();
+    signals.record_store_applied_release(2);
+    let mut restarted = fixture.poller(&store);
+    restarted.block_unproven_start(&signals, 2);
+    assert_refused(
+        &store,
+        &signals,
+        b"",
+        "waiting for proof of stored catalog history",
+    )
+    .await;
+    assert!(!restarted.poll_tick(&store, &signals).await);
+    assert_refused(
+        &store,
+        &signals,
+        b"",
+        "waiting for proof of stored catalog history",
+    )
+    .await;
+
+    fixture.list(1, false, None);
+    assert!(restarted.poll_tick(&store, &signals).await);
+    assert_catalog_serves(&store, &signals).await;
+    assert_eq!(store.catalog_version().unwrap(), version);
+    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
+}
+
+#[tokio::test]
+async fn fleet_model_restart_compares_store_release_rows_before_the_cursor() {
+    let fixture = Fixture::new(KID, KID);
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    fixture.list(1, false, None);
+    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE store_release SET state_hash = ?1 WHERE release = 1",
+            ["0".repeat(64)]
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+
+    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
+    signals.store_opened();
+    signals.record_store_applied_release(2);
+    assert!(!fixture.poller(&store).poll_tick(&store, &signals).await);
+    assert_refused(
+        &store,
+        &signals,
+        b"",
+        "release 1: stored release identity differs from signed replay",
+    )
+    .await;
 }
 
 #[tokio::test]
