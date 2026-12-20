@@ -159,36 +159,18 @@ fn store_ahead_by_header_or_migration_chain() {
 }
 
 #[test]
-fn settings_invalid_without_echoing_values() {
+fn legacy_settings_do_not_change_doctor_findings() {
     let homes = Homes::new();
+    let before = homes.check(Mode::Quick);
     let path = settings_path(&homes.config);
-    for (document, expected) in [
-        (
-            r#"{/* old */ "source":{"mode":"models_dev"}}"#,
-            "models_dev",
-        ),
-        (
-            r#"{"source":{"url":"ssh://private.example"}}"#,
-            "/source/url",
-        ),
-        (
-            r#"{"source":{"keys":[{"kid":"private","public_key":"private"}]}}"#,
-            "/source/keys",
-        ),
-        (r#"{"source":{"private":true}}"#, "declared"),
+    for document in [
+        r#"{"source":{"mode":"store","url":"https://example.test/"}}"#,
+        r#"{/* old */ "source":{"mode":"models_dev"}}"#,
+        "{ /* unfinished",
     ] {
         fs::write(&path, document).unwrap();
-        let output = homes.check(Mode::Quick);
-        let summary = finding(&output, "settings.invalid", Severity::Error).summary();
-        assert!(summary.contains(expected), "{summary}");
-        assert!(!summary.contains("private"), "{summary}");
+        assert_eq!(homes.check(Mode::Quick).findings(), before.findings());
     }
-    fs::write(
-        path,
-        r#"{"source":{/* Omitted fields use the defaults. */}}"#,
-    )
-    .unwrap();
-    absent(&homes.check(Mode::Quick), "settings.invalid");
 }
 
 #[test]
@@ -389,10 +371,10 @@ impl Adapter for DoctorAdapter {
         Path::new(PROGRAM)
     }
 
-    fn seed(&mut self, data: &Path, config: &Path) -> std::io::Result<()> {
+    fn seed(&mut self, data: &Path, _config: &Path) -> std::io::Result<()> {
         drop(create_store(data));
         write_descriptor(&store_dir(data));
-        fs::write(settings_path(config), r#"{"source":{"mode":"store"}}"#)
+        Ok(())
     }
 }
 
@@ -428,7 +410,7 @@ fn check_reads_a_store_under_canonical_homes() {
     let data = root.join("data");
     let config = root.join("config");
     fs::create_dir_all(&data).unwrap();
-    fs::create_dir_all(config.join("cortexkit")).unwrap();
+    fs::create_dir_all(&config).unwrap();
     DoctorAdapter.seed(&data, &config).unwrap();
     for args in [
         &["doctor", "check", "--json"][..],

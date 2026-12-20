@@ -16,11 +16,11 @@ use cortexkit_doctor::{
     module::{self, CheckError, FixOutcome, FixRefusal},
     Evidence, EvidenceValue, Finding, FindingId, Fix, Mode, PathCategory, Severity,
 };
-use cortexkit_store_types::{resolve_config_home, resolve_data_home};
+use cortexkit_store_types::resolve_data_home;
 use fusiform_store::{is_legacy_archive_name, schema};
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 
-use crate::{enrollment::CATALOG_FILE_NAME, route::now_ms, settings, MODULE_ID};
+use crate::{enrollment::CATALOG_FILE_NAME, route::now_ms, MODULE_ID};
 
 // Model Catalog logs only to stderr. The daemon captures that separately at
 // run/logs/fusiform.stderr.log, outside the module data directory. There are
@@ -57,13 +57,11 @@ fn check(mode: Mode) -> Result<Vec<Finding>, CheckError> {
 
 fn check_files(mode: Mode) -> Result<Vec<Finding>, CheckError> {
     let data_home = PathBuf::from(resolve_data_home());
-    let config_home = PathBuf::from(resolve_config_home());
-    if !data_home.is_absolute() || !config_home.is_absolute() {
+    if !data_home.is_absolute() {
         return Err(CheckError);
     }
 
     let mut findings = Vec::new();
-    check_settings(&mut findings, &config_home);
 
     // Join with platform separators rather than using `module_store_path`, which
     // joins with `/`: the doctor runner passes canonical homes, and on Windows a
@@ -94,33 +92,11 @@ fn confined_parent(root: &Path, path: &Path) -> io::Result<()> {
 }
 
 fn open_regular(path: &Path) -> io::Result<File> {
-    // Do not open a FIFO, device, directory or symlink as a settings or data file.
+    // Do not open a FIFO, device, directory or symlink as a data file.
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     File::open(path)
-}
-
-fn check_settings(findings: &mut Vec<Finding>, home: &Path) {
-    let path = settings::Settings::file_in(home);
-    let contents = confined_parent(home, &path).and_then(|()| {
-        let mut contents = Vec::new();
-        open_regular(&path)?.read_to_end(&mut contents)?;
-        Ok(contents)
-    });
-    let problem = match contents {
-        Ok(bytes) => settings::managed::doctor_problem(&bytes).err(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(_) => Some("Model Catalog can't read its settings file fusiform.jsonc. Correct it, or delete it to use the official catalog."),
-    };
-    if let Some(summary) = problem {
-        findings.push(finding(
-            "settings.invalid",
-            Severity::Error,
-            summary,
-            path_evidence("settings_path", PathCategory::Config, &path),
-        ));
-    }
 }
 
 fn check_backup(findings: &mut Vec<Finding>, dir: &Path) {
