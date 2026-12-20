@@ -37,6 +37,7 @@ fn store() -> (CatalogStore, tempfile::TempDir) {
         ("google", "gemini-4-carbon", ""),
         ("google", "gemini-4-hydrogen", ""),
         ("google", "gemini-4-neon", ""),
+        ("google", "gemini-helium", ""),
         ("openrouter", "google/gemini-4-neon", ""),
         ("google", "gemini-3.1-flash-image", ""),
         ("anthropic", "claude-opus-5-5", ""),
@@ -264,7 +265,7 @@ fn neon_alias_serves_its_own_context_limit_only() {
         let context_rows: Vec<_> = response
             .fact_overrides
             .iter()
-            .filter(|row| row.fact_key == "limit.context")
+            .filter(|row| row.fact_key == "limit.context" && row.model == alias)
             .collect();
         let [row] = context_rows.as_slice() else {
             panic!("expected one context disclosure: {context_rows:?}; {args}");
