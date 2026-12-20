@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 
 use super::*;
 
+mod fleet;
+
 const FIRST: &[u8] =
     include_bytes!("../../../fusiform-release/fixtures/release-format-v1/chain/release-1.json");
 const BASE: &[u8] =

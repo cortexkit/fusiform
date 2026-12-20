@@ -44,8 +44,7 @@ use fusiform_store::CatalogStore;
 use fusiform_module::enrollment;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
-use fusiform_module::source::{validate_store, Source};
-use fusiform_module::store_poll::StorePoller;
+use fusiform_module::source::Source;
 use fusiform_module::{route, serve_request};
 
 const USAGE: &str = "\
@@ -374,8 +373,7 @@ impl StoreStartup {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
-        let poller = validate_store(&source.url, &source.keys)
-            .and_then(|(url, keys)| StorePoller::new(url, keys).map_err(|error| error.to_string()));
+        let poller = source.into_poller(store.path());
         let bootstrap = match store.latest_store_release() {
             Ok(Some(cursor)) => {
                 self.signals.record_store_applied_release(cursor.release);

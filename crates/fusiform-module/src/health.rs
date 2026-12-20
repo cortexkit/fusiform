@@ -55,8 +55,13 @@ pub const CATALOG_WRITE_FAILED_DETAIL: &str =
 /// monotonic clock so wall time corrections cannot advance or postpone it.
 pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
     let mut report = serving_report(signals, now_ms);
-    if let Some(error) = signals.store_poll_error() {
+    if let Some((error, trust_blocked)) = signals.store_poll_issue() {
         report.detail = Some(format!("published store: {error}"));
+        // A key-list refusal defers new releases, even when the last head
+        // check is recent enough to tolerate an ordinary transient failure.
+        if trust_blocked && report.status == HealthStatus::Ok {
+            report.status = HealthStatus::Degraded;
+        }
     }
 
     // A failed enrollment write is checked AFTER everything about serving, and

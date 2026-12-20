@@ -5,7 +5,8 @@ use std::{
 
 use fusiform_release::{
     ArtifactRefusal, Hash, HistoryAttestation, ReleaseEnvelope, Signatures, VerifyingKey,
-    decode_release_public_key, verify_envelope, verify_history_attestation,
+    check_release_signer_bound, decode_release_public_key, verify_checkpoint_state,
+    verify_envelope, verify_history_attestation,
 };
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::value::RawValue;
@@ -70,15 +71,7 @@ impl SnapshotCheckpoint {
     /// Compare the hash of the reconstructed state, not just the signed envelope.
     pub fn verify_state(&self, actual: Hash) -> Result<(), ArtifactRefusal> {
         for (kid, expected) in &self.hashes {
-            if actual != *expected {
-                return Err(ArtifactRefusal::new(
-                    "checkpoint_mismatch",
-                    format_args!(
-                        "release {} state hashes to {actual}, expected {expected} for key {kid:?}",
-                        self.release
-                    ),
-                ));
-            }
+            verify_checkpoint_state(self.release, kid, *expected, actual)?;
         }
         Ok(())
     }
@@ -184,16 +177,7 @@ impl SnapshotKeys {
         let Some(bound) = self.bounds.get(kid) else {
             return Ok(());
         };
-        let end = bound.get();
-        if release > end {
-            return Err(ArtifactRefusal::new(
-                "signer_closed",
-                format_args!(
-                    "key {kid:?} closed at release {end} and cannot sign release {release}"
-                ),
-            ));
-        }
-        Ok(())
+        check_release_signer_bound(kid, release, bound.get())
     }
 }
 

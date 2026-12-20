@@ -208,6 +208,7 @@ impl Default for Signals {
 struct StorePollFailure {
     error: std::sync::Arc<String>,
     streak: u64,
+    trust_blocked: bool,
 }
 
 impl Signals {
@@ -274,32 +275,45 @@ impl Signals {
     }
 
     pub fn store_poll_result(&self, error: Option<String>) {
+        self.record_store_poll_result(error, false);
+    }
+
+    pub(crate) fn store_trust_poll_failure(&self, error: String) {
+        self.record_store_poll_result(Some(error), true);
+    }
+
+    fn record_store_poll_result(&self, error: Option<String>, trust_blocked: bool) {
         if error.is_some() {
             // Signed-store poll errors carry detail, not a models.dev failure class.
             self.record_poll_failure(None);
         }
         let streak = self.store_poll_failures().saturating_add(1);
-        self.set_store_poll_failure(error, streak);
+        self.set_store_poll_failure(error, streak, trust_blocked);
     }
 
     pub fn store_startup_status(&self, detail: String) {
-        self.set_store_poll_failure(Some(detail), 0);
+        self.set_store_poll_failure(Some(detail), 0, false);
     }
 
-    fn set_store_poll_failure(&self, error: Option<String>, streak: u64) {
+    fn set_store_poll_failure(&self, error: Option<String>, streak: u64, trust_blocked: bool) {
         self.store_poll_failure.store(error.map(|error| {
             std::sync::Arc::new(StorePollFailure {
                 error: std::sync::Arc::new(error),
                 streak,
+                trust_blocked,
             })
         }));
     }
 
     pub fn store_poll_error(&self) -> Option<std::sync::Arc<String>> {
+        self.store_poll_issue().map(|(error, _)| error)
+    }
+
+    pub(crate) fn store_poll_issue(&self) -> Option<(std::sync::Arc<String>, bool)> {
         self.store_poll_failure
             .load()
             .as_ref()
-            .map(|f| f.error.clone())
+            .map(|f| (f.error.clone(), f.trust_blocked))
     }
 
     pub(crate) fn store_poll_failures(&self) -> u64 {

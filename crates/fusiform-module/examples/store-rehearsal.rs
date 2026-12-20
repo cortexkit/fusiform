@@ -149,7 +149,7 @@ async fn main() -> Result<ExitCode> {
 /// Start with an empty disposable data directory, then run again on it to check the persisted cursor.
 async fn rehearse_start(data_dir: &Path) -> Result<()> {
     let started = Instant::now();
-    let Source { url, keys } = Source::default();
+    let Source { url, keys, .. } = Source::default();
     let (url, keys) = validate_store(&url, &keys)?;
     let mut poller = StorePoller::new(url, keys)?;
     let namespace = data_dir

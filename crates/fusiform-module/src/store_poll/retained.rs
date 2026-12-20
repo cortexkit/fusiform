@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use fusiform_release::{
     sha256, ChangeOp, Hash, ProviderFacts, ProviderHashInput, ReceivedCuration, ReleaseEnvelope,
-    Snapshot, Upstream, UpstreamHasher,
+    Signatures, Snapshot, Upstream, UpstreamHasher,
 };
 use fusiform_store::StoreRelease;
 use serde::{de, Deserialize, Deserializer, Serialize};
@@ -51,6 +51,7 @@ impl Blob {
 
 pub(super) struct Retained {
     pub(super) envelope: ReleaseEnvelope,
+    pub(super) signatures: Signatures,
     providers: BTreeMap<String, Blob>,
     curation: Blob,
 }
@@ -73,6 +74,7 @@ impl Retained {
                 curation: self.curation.decode()?,
             },
             curation_blob: Some(self.curation.clone()),
+            signatures: self.signatures.clone(),
         })
     }
 }
@@ -253,6 +255,7 @@ impl ReplayUpstream for Partitioned {
 pub(super) struct Current {
     verified: Verified<Partitioned>,
     curation_blob: Option<Blob>,
+    signatures: Signatures,
 }
 
 impl Current {
@@ -269,6 +272,7 @@ impl Current {
                 curation: rules.project(&snapshot.state.curation_set)?,
             },
             curation_blob: None,
+            signatures: snapshot.signatures,
         })
     }
 
@@ -278,6 +282,7 @@ impl Current {
         rules: ReaderRules,
         cache_hash_inputs: bool,
     ) -> Result<Self, String> {
+        let signatures = release.signatures.clone();
         Ok(Self {
             verified: Verified::first_with(
                 release,
@@ -290,6 +295,7 @@ impl Current {
                 Partitioned::insert_genesis,
             )?,
             curation_blob: None,
+            signatures,
         })
     }
 
@@ -308,6 +314,10 @@ impl Current {
         &self.verified.envelope
     }
 
+    pub(super) fn signatures(&self) -> &Signatures {
+        &self.signatures
+    }
+
     pub(super) fn advance(
         &mut self,
         release: &SignedRelease,
@@ -315,6 +325,7 @@ impl Current {
         rules: ReaderRules,
     ) -> Result<Option<ReceivedCuration>, String> {
         let before = self.verified.advance(release, keys, rules)?;
+        self.signatures.clone_from(&release.signatures);
         if before.is_some() {
             self.curation_blob = None;
         }
@@ -328,6 +339,7 @@ impl Current {
     pub(super) fn into_retained(self) -> Result<Retained, String> {
         Ok(Retained {
             envelope: self.verified.envelope,
+            signatures: self.signatures,
             providers: self.verified.upstream.providers,
             curation: match self.curation_blob {
                 Some(blob) => blob,

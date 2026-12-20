@@ -1,0 +1,412 @@
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
+
+use cortexkit_trust::{HistoryEvidence, Purpose, VerifiedKeyList};
+use fusiform_release::{
+    check_release_signer_bound, history_day_name, sha256, validate_history_files,
+    verify_checkpoint_state, verify_history_attestation, Hash, Signatures,
+};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use sha2::{Digest as _, Sha256};
+
+use super::{
+    history_day, state, step, Current, PackedSnapshot, Progress, ReleaseKeys, SignedRelease,
+    StorePoller, HISTORY_BASE_PATH,
+};
+
+const PURPOSE: Purpose = Purpose::ModelsRelease;
+
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
+struct Checkpoint {
+    release: u64,
+    state_hash: Hash,
+    snapshot_sha256: Hash,
+    history_sha256: Hash,
+}
+
+impl Checkpoint {
+    fn evidence(self) -> HistoryEvidence {
+        HistoryEvidence::ModelCheckpoint {
+            release: self.release,
+            state_hash: *self.state_hash.as_bytes(),
+            snapshot_sha256: *self.snapshot_sha256.as_bytes(),
+            history_sha256: *self.history_sha256.as_bytes(),
+        }
+    }
+}
+
+struct ModelKeys {
+    list: VerifiedKeyList,
+    cutoffs: BTreeMap<String, Checkpoint>,
+}
+
+impl ModelKeys {
+    fn new(list: VerifiedKeyList) -> Result<Self, String> {
+        // The verifier owns the list grammar. Read only the checkpoint locators
+        // from authenticated bytes; the library still decides key eligibility.
+        #[derive(Deserialize)]
+        struct Entries<'a> {
+            #[serde(borrow)]
+            keys: Vec<Entry<'a>>,
+        }
+        #[derive(Deserialize)]
+        struct Entry<'a> {
+            purpose: String,
+            key_id: String,
+            #[serde(borrow)]
+            cutoff: Option<&'a RawValue>,
+        }
+        let entries: Entries<'_> = step(
+            "read verified model cutoffs",
+            serde_json::from_slice(list.document_bytes()),
+        )?;
+        let mut cutoffs = BTreeMap::new();
+        for entry in entries.keys {
+            if entry.purpose == PURPOSE.as_str() {
+                if let Some(raw) = entry.cutoff {
+                    cutoffs.insert(
+                        entry.key_id,
+                        step(
+                            "read verified model cutoff",
+                            serde_json::from_str(raw.get()),
+                        )?,
+                    );
+                }
+            }
+        }
+        Ok(Self { list, cutoffs })
+    }
+
+    fn active(&self, kid: &str) -> Result<ReleaseKeys, String> {
+        self.list
+            .for_new(&PURPOSE, kid)
+            .map(|key| ReleaseKeys::from([(kid.to_owned(), key)]))
+            .map_err(|why| format!("model signer {kid:?} is not active: {why}"))
+    }
+
+    fn bounded(&self, kid: &str, release: u64) -> Result<ReleaseKeys, String> {
+        if let Ok(active) = self.active(kid) {
+            return Ok(active);
+        }
+        let cutoff = self.cutoffs.get(kid).ok_or_else(|| {
+            format!("model signer {kid:?} has no history exception at release {release}")
+        })?;
+        check_release_signer_bound(kid, release, cutoff.release).map_err(|why| why.to_string())?;
+        self.list
+            .for_history(&PURPOSE, kid, &cutoff.evidence())
+            .map(|key| ReleaseKeys::from([(kid.to_owned(), key)]))
+            .map_err(|why| format!("model signer {kid:?} lacks history authority: {why}"))
+    }
+
+    fn attestation(&self, file: &SnapshotFile, kid: &str) -> Result<ReleaseKeys, String> {
+        if let Ok(active) = self.active(kid) {
+            return Ok(active);
+        }
+        let actual = file.checkpoint()?;
+        self.list
+            .for_history(&PURPOSE, kid, &actual.evidence())
+            .map(|key| ReleaseKeys::from([(kid.to_owned(), key)]))
+            .map_err(|why| {
+                format!(
+                    "model snapshot attestation signer {kid:?} has no matching checkpoint: {why}"
+                )
+            })
+    }
+}
+
+pub(super) struct SnapshotFile {
+    pub(super) snapshot: PackedSnapshot,
+    digests: Option<(Hash, Hash)>,
+}
+
+impl SnapshotFile {
+    pub(super) fn decode(bytes: &[u8], needs_proof: bool) -> Result<Self, serde_json::Error> {
+        let snapshot = serde_json::from_slice(bytes)?;
+        let digests = if needs_proof {
+            #[derive(Deserialize)]
+            struct RawHistory<'a> {
+                #[serde(borrow)]
+                history_attestation: Option<&'a RawValue>,
+            }
+            let raw: RawHistory<'_> = serde_json::from_slice(bytes)?;
+            raw.history_attestation
+                .map(|history| (sha256(bytes), sha256(history.get().as_bytes())))
+        } else {
+            None
+        };
+        Ok(Self { snapshot, digests })
+    }
+
+    fn checkpoint(&self) -> Result<Checkpoint, String> {
+        let (snapshot_sha256, history_sha256) =
+            self.digests.ok_or("missing history_attestation bytes")?;
+        Ok(Checkpoint {
+            release: self.snapshot.envelope.release,
+            state_hash: self.snapshot.envelope.state_hash,
+            snapshot_sha256,
+            history_sha256,
+        })
+    }
+}
+
+pub(super) struct ModelPolicy {
+    keys: Arc<ModelKeys>,
+    prefix: Vec<(Signatures, Hash)>,
+}
+
+pub(super) fn extend_signed_prefix(previous: Option<Hash>, signature: &Signatures) -> Hash {
+    // This local identity binds both the order and exact signers of verified
+    // releases. The key-list grammar forbids NUL in a Models signing key ID.
+    let mut digest = Sha256::new();
+    digest.update(previous.map_or([0; 32], |hash| *hash.as_bytes()));
+    digest.update(signature.kid.as_bytes());
+    digest.update([0]);
+    digest.update(signature.sig.as_bytes());
+    Hash::from_bytes(digest.finalize().into())
+}
+
+impl ModelPolicy {
+    pub(super) fn list(&self) -> &VerifiedKeyList {
+        &self.keys.list
+    }
+
+    pub(super) fn covers(&self, release: u64) -> bool {
+        release <= self.prefix.len() as u64
+    }
+
+    fn proven(&self, release: u64) -> Option<&(Signatures, Hash)> {
+        self.prefix
+            .get(usize::try_from(release.checked_sub(1)?).ok()?)
+    }
+
+    pub(super) fn matches_prefix(&self, release: u64, applied: Hash) -> bool {
+        self.proven(release)
+            .is_some_and(|(_, digest)| *digest == applied)
+    }
+
+    pub(super) fn signer_authorized(&self, release: u64, kid: &str) -> bool {
+        if self.covers(release) {
+            self.keys.bounded(kid, release).is_ok()
+        } else {
+            self.keys.active(kid).is_ok()
+        }
+    }
+
+    pub(super) fn release(
+        &self,
+        release: u64,
+        sig: &Signatures,
+        current: bool,
+    ) -> Result<ReleaseKeys, String> {
+        // Rechecking a release signature also binds the matched signature to
+        // this envelope. A same-number alternative is not part of the prefix.
+        if let Some((known, _)) = self.proven(release) {
+            if sig != known {
+                return Err(format!(
+                    "release {release} does not match the proven model history"
+                ));
+            }
+        } else {
+            return self.keys.active(&sig.kid);
+        }
+        if current {
+            self.keys.active(&sig.kid)
+        } else {
+            self.keys.bounded(&sig.kid, release)
+        }
+    }
+}
+
+pub(super) enum ReleasePolicy {
+    Pinned(Arc<ReleaseKeys>),
+    Fleet(Arc<ModelPolicy>),
+}
+
+impl ReleasePolicy {
+    pub(super) fn head(&self, kid: &str) -> Result<Cow<'_, ReleaseKeys>, String> {
+        match self {
+            Self::Pinned(keys) => Ok(Cow::Borrowed(keys)),
+            Self::Fleet(policy) => Ok(Cow::Owned(policy.keys.active(kid)?)),
+        }
+    }
+
+    pub(super) fn release(
+        &self,
+        number: u64,
+        sig: &Signatures,
+        head: u64,
+    ) -> Result<Cow<'_, ReleaseKeys>, String> {
+        match self {
+            Self::Pinned(keys) => Ok(Cow::Borrowed(keys)),
+            Self::Fleet(policy) => Ok(Cow::Owned(policy.release(number, sig, number == head)?)),
+        }
+    }
+
+    pub(super) fn attestation(
+        &self,
+        file: &SnapshotFile,
+        kid: &str,
+    ) -> Result<Cow<'_, ReleaseKeys>, String> {
+        match self {
+            Self::Pinned(keys) => Ok(Cow::Borrowed(keys)),
+            Self::Fleet(policy) => Ok(Cow::Owned(policy.keys.attestation(file, kid)?)),
+        }
+    }
+}
+
+impl StorePoller {
+    pub(super) async fn prepare_model_policy(
+        &mut self,
+        list: VerifiedKeyList,
+        progress: &Progress,
+    ) -> Result<(), String> {
+        if self
+            .model_policy
+            .as_ref()
+            .is_some_and(|policy| policy.list().document_digest() == list.document_digest())
+        {
+            return Ok(());
+        }
+        let keys = Arc::new(ModelKeys::new(list)?);
+        let mut checkpoints: BTreeMap<u64, Vec<(&str, Checkpoint)>> = BTreeMap::new();
+        for (kid, cutoff) in &keys.cutoffs {
+            checkpoints
+                .entry(cutoff.release)
+                .or_default()
+                .push((kid, *cutoff));
+        }
+        let mut prefix = Vec::new();
+        for (release, bounds) in checkpoints {
+            let file = self.snapshot(release).await?;
+            let actual = file.checkpoint()?;
+            for (kid, expected) in &bounds {
+                if actual.snapshot_sha256 != expected.snapshot_sha256 {
+                    return Err(format!(
+                        "model checkpoint {release} snapshot_sha256 mismatch for {kid:?}"
+                    ));
+                }
+                if actual.history_sha256 != expected.history_sha256 {
+                    return Err(format!(
+                        "model checkpoint {release} history_sha256 mismatch for {kid:?}"
+                    ));
+                }
+            }
+            let (current, signatures) = self
+                .prove_checkpoint(file, Arc::clone(&keys), progress)
+                .await?;
+            for (kid, expected) in bounds {
+                step(
+                    "model checkpoint",
+                    verify_checkpoint_state(
+                        release,
+                        kid,
+                        expected.state_hash,
+                        current.envelope().state_hash,
+                    ),
+                )?;
+            }
+            if !signatures.starts_with(&prefix) {
+                return Err(format!(
+                    "model checkpoint {release} does not extend the earlier proven prefix"
+                ));
+            }
+            prefix = signatures;
+        }
+        // Provisional keys are confined to checkpoint replay. Only a fully
+        // verified prefix can authorize release ingestion or retained state.
+        let prefix = prefix
+            .into_iter()
+            .scan(None, |previous, sig| {
+                let digest = extend_signed_prefix(*previous, &sig);
+                *previous = Some(digest);
+                Some((sig, digest))
+            })
+            .collect();
+        self.model_policy = Some(Arc::new(ModelPolicy { keys, prefix }));
+        Ok(())
+    }
+
+    async fn prove_checkpoint(
+        &self,
+        mut file: SnapshotFile,
+        keys: Arc<ModelKeys>,
+        progress: &Progress,
+    ) -> Result<(Current, Vec<Signatures>), String> {
+        let check_keys = Arc::clone(&keys);
+        let (envelope, snapshot_signature, history) = self
+            .worker
+            .run("verify checkpoint snapshot", move || {
+                let attestation = file
+                    .snapshot
+                    .history_attestation
+                    .as_ref()
+                    .ok_or("missing history_attestation")?;
+                let attestation_keys =
+                    check_keys.attestation(&file, &attestation.signatures.kid)?;
+                let signature = &file.snapshot.signatures;
+                let envelope = &file.snapshot.envelope;
+                let release_keys = check_keys.bounded(&signature.kid, envelope.release)?;
+                step(
+                    "checkpoint history attestation",
+                    verify_history_attestation(attestation, envelope, &attestation_keys),
+                )?;
+                state::verify_snapshot(&mut file.snapshot, &release_keys)?;
+                let history = file
+                    .snapshot
+                    .history_attestation
+                    .take()
+                    .expect("checked above")
+                    .body
+                    .history;
+                Ok::<_, String>((file.snapshot.envelope, file.snapshot.signatures, history))
+            })
+            .await?;
+        let (base, days) = validate_history_files(&history)?;
+        self.attested_file(HISTORY_BASE_PATH, base).await?;
+        let first: SignedRelease = self.json("v1/releases/1").await?;
+        if first.envelope.release != 1 {
+            return Err("v1/releases/1: wrong release number".into());
+        }
+        let mut signatures = vec![first.signatures.clone()];
+        let rules = self.rules;
+        let first_keys = keys.bounded(&first.signatures.kid, 1)?;
+        let mut current = self
+            .worker
+            .run("verify checkpoint genesis", move || {
+                Current::first(first, &first_keys, rules, true)
+            })
+            .await?;
+        progress();
+        for day in days {
+            let path = format!("v1/history/{}", day.file);
+            let date = history_day_name(&day.file)
+                .ok_or("history day path is invalid")?
+                .to_owned();
+            let input = self.attested_file(&path, day).await?;
+            let keys = Arc::clone(&keys);
+            let progress = Arc::clone(progress);
+            (current, signatures) = self
+                .worker
+                .run(&path, move || {
+                    history_day::read(input, &date, |release| {
+                        let release_keys =
+                            keys.bounded(&release.signatures.kid, release.envelope.release)?;
+                        current.advance(&release, &release_keys, rules)?;
+                        current.finish_release()?;
+                        signatures.push(release.signatures);
+                        progress();
+                        Ok(())
+                    })?;
+                    Ok::<_, String>((current, signatures))
+                })
+                .await?;
+        }
+        if current.envelope() != &envelope || current.signatures() != &snapshot_signature {
+            return Err(
+                "verified checkpoint history does not reproduce the signed snapshot envelope"
+                    .into(),
+            );
+        }
+        Ok((current, signatures))
+    }
+}

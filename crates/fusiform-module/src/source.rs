@@ -3,6 +3,8 @@ use std::{collections::BTreeMap, path::Path};
 use fusiform_release::{decode_release_public_key, VerifyingKey};
 use reqwest::Url;
 
+use crate::store_poll::StorePoller;
+
 // Production signed catalog store and its pinned release-verification key.
 const PRODUCTION_STORE_URL: &str = "https://models.cortexkit.io/";
 const PRODUCTION_KEY_ID: &str = "models-1";
@@ -11,6 +13,7 @@ const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U
 pub struct Source {
     pub url: String,
     pub keys: Vec<PinnedKey>,
+    trust_root: Option<cortexkit_trust::TrustRoot>,
 }
 
 impl Default for Source {
@@ -27,7 +30,28 @@ impl Default for Source {
 
 impl Source {
     pub fn new(url: String, keys: Vec<PinnedKey>) -> Self {
-        Self { url, keys }
+        Self {
+            url,
+            keys,
+            trust_root: None,
+        }
+    }
+
+    pub fn with_trust_root(url: String, root: cortexkit_trust::TrustRoot) -> Self {
+        Self {
+            url,
+            keys: Vec::new(),
+            trust_root: Some(root),
+        }
+    }
+
+    pub fn into_poller(self, store_path: &Path) -> Result<StorePoller, String> {
+        if let Some(root) = self.trust_root {
+            StorePoller::with_trust_root(validate_store_url(&self.url)?, root, store_path)
+        } else {
+            let (url, keys) = validate_store(&self.url, &self.keys)?;
+            StorePoller::new(url, keys).map_err(|error| error.to_string())
+        }
     }
 
     pub fn for_module(config_home: &Path) -> Self {
@@ -58,7 +82,7 @@ impl PinnedKey {
 
 pub type ReleaseKeys = BTreeMap<String, VerifyingKey>;
 
-pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys), String> {
+fn validate_store_url(url: &str) -> Result<Url, String> {
     let mut url = Url::parse(url).map_err(|err| format!("invalid store URL: {err}"))?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host().is_none()
@@ -76,6 +100,11 @@ pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys
             .map_err(|_| "store URL cannot be a base")?
             .push("");
     }
+    Ok(url)
+}
+
+pub fn validate_store(url: &str, keys: &[PinnedKey]) -> Result<(Url, ReleaseKeys), String> {
+    let url = validate_store_url(url)?;
     let mut pinned = BTreeMap::new();
     for key in keys {
         if key.kid.trim().is_empty() || pinned.contains_key(&key.kid) {
@@ -110,7 +139,12 @@ mod tests {
             "{ /* unfinished",
         ] {
             fs::write(&path, document).unwrap();
-            let Source { url, keys } = Source::for_module(dir.path());
+            let Source {
+                url,
+                keys,
+                trust_root,
+            } = Source::for_module(dir.path());
+            assert!(trust_root.is_none());
             let (url, keys) = validate_store(&url, &keys).unwrap();
             assert_eq!(url.as_str(), "https://models.cortexkit.io/");
             assert_eq!(keys, expected_keys);
