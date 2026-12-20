@@ -35,6 +35,7 @@ Release numbers and millisecond timestamps passed as arguments are `bigint`.
 | `history_day_bytes` | UTC day as UTF-8 `YYYY-MM-DD`, then signed release objects as JSON Lines | Canonical `{day, releases}` with signatures retained, or an in-band refusal |
 | `canonical_json` | Any JSON value | Canonical bytes with curation number spellings preserved |
 | `index_from_snapshot` | Complete `snapshot.json` | Opaque index. Reads `state.upstream` one value at a time and checks the envelope's upstream hash; does not verify signatures or curation. |
+| `index_from_genesis_change` | Release 1's bare `change` object | Opaque index built from genesis upstream facts. Does not verify signatures or curation. |
 | `index_apply_change` | Index and the release's bare `change` object | New index after strict, atomic upstream replay. Curation does not affect index contents. |
 | `upstream_hash` | Index | Validated upstream hash as a lowercase hex string |
 | `envelope_signing_bytes` | Bare release `envelope` object | Exact Ed25519 message bytes checked by Rust `verify_envelope` |
@@ -87,6 +88,11 @@ The artifact builders return `{"refusal": {"class": ..., "detail": ...}}`
 on failure, never a partial artifact. Other API errors (including malformed
 indexes or evidence passed to `publish_step`) throw `Error` with a JSON
 message `{ "class": ..., "detail": ... }`. Branch on `class`, not `detail`.
+
+`index_from_genesis_change` expects the release 1 curation set and strictly
+ordered upstream additions. It throws `invalid_genesis_change` on invalid input,
+including removals or repeated fact keys. The host verifies the release and
+compares `upstream_hash` of the returned index against the envelope before use.
 
 Pass the curation set as stored, without parsing and reserializing it in
 JavaScript. Sign `envelope_signing_bytes` and attach `signatures` to the unsigned
@@ -172,11 +178,15 @@ key IDs or public keys, and malformed key documents return
 `invalid_release_public_key`.
 
 Each signature selects its own key by `kid`. A signed release or history
-attestation after that key's bound returns `signer_closed`. When the key signs
-its closing release, the reconstructed state must match its checkpoint hash
-or the builder returns `checkpoint_mismatch`. The host checks the checkpoint
-snapshot's `snapshot_sha256` and `history_sha256` and the previous snapshot's
-history attestation; WASM does not check them.
+attestation after that key's bound returns `signer_closed`. At a release `N`
+that a snapshot build or replay reaches, the reconstructed state must match
+the checkpoint hash of every key with `until.release == N`, regardless of
+which key signed `N`. A mismatch returns `checkpoint_mismatch` and names the
+key. Replay checks the starting snapshot's release too, but cannot check an
+earlier cutoff because it has no state for that release. A cutoff after the
+target release is not checked. The host checks the checkpoint snapshot's
+`snapshot_sha256` and `history_sha256` and the previous snapshot's history
+attestation; WASM does not check them.
 
 For a subsequent checkpoint, pass consecutive signed release bodies from
 `previous.envelope.release + 1` through `head.release`, inclusive, as JSON

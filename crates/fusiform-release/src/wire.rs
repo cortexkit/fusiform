@@ -283,6 +283,46 @@ pub struct ProviderFacts {
     pub models: BTreeMap<String, Facts>,
 }
 
+/// Apply genesis operations to empty upstream state, emitting one provider at a time.
+/// The caller must first check that the operations are strictly ordered by fact key.
+pub fn apply_genesis(
+    ops: Vec<ChangeOp>,
+    mut emit: impl FnMut(String, ProviderFacts) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut remaining = ops.into_iter().peekable();
+    while let Some(first) = remaining.next() {
+        let provider = first.key().0.to_owned();
+        let mut row = ProviderFacts {
+            provider: Default::default(),
+            models: Default::default(),
+        };
+        let group = std::iter::once(first).chain(std::iter::from_fn(|| {
+            remaining.next_if(|op| op.key().0 == provider)
+        }));
+        for op in group {
+            validate_upstream_key(op.key())?;
+            match op {
+                ChangeOp::Set {
+                    model, fact, value, ..
+                } => {
+                    row.models.entry(model).or_default().insert(fact, value);
+                }
+                ChangeOp::SetProvider { fact, value, .. } => {
+                    row.provider.insert(fact, value);
+                }
+                _ => return Err(format!("cannot remove missing upstream key {:?}", op.key())),
+            }
+        }
+        if row.models.is_empty() {
+            return Err(format!(
+                "set_provider names provider {provider:?} with no existing or incoming models"
+            ));
+        }
+        emit(provider, row)?;
+    }
+    Ok(())
+}
+
 /// Iterate a snapshot's facts in upstream hash order, borrowing the values.
 pub fn upstream_facts(upstream: &Upstream) -> impl Iterator<Item = (FactKeyRef<'_>, &Value)> {
     upstream

@@ -198,6 +198,30 @@ function snapshotState(wire) {
   return wire.subarray(wire.indexOf(Buffer.from(',"state":')) + 9, -1);
 }
 
+test('recover the release-1 index from its bare genesis change', () => {
+  const exactNumbers = (_key, value, context) =>
+    typeof value === 'number' ? JSON.rawJSON(context.source) : value;
+  const { envelope, signatures, change } = JSON.parse(releaseFixture('chain/release-1.json'), exactNumbers);
+  const { tables: { era } } = JSON.parse(releaseFixture('chain/base.json'));
+  // Use the frozen history base, not the change, for the release-1 snapshot's facts.
+  const upstream = {};
+  for (const { provider_id, model_id, fact_key, value_json } of era) {
+    const row = upstream[provider_id] ??= { provider: {}, models: {} };
+    const facts = model_id === null ? row.provider : (row.models[model_id] ??= {});
+    facts[fact_key] = JSON.parse(value_json, exactNumbers);
+  }
+  const snapshot = bytes({ envelope, signatures, state: { upstream, curation_set: change.curation_set } });
+  const index = wasm.index_from_genesis_change(bytes(change));
+  assert.equal(upstream_hash(index), envelope.upstream_hash);
+  assert.deepEqual(index, index_from_snapshot(snapshot));
+
+  const [{ value: _, ...first }, ...rest] = change.upstream;
+  const recover = (upstream) => wasm.index_from_genesis_change(bytes({ ...change, upstream }));
+  assertError(() => recover([{ ...first, op: 'remove' }, ...rest]), 'invalid_genesis_change');
+  assertError(() => recover([{ ...first, value: null }, { ...first, value: 'replacement' }, ...rest]),
+    'invalid_genesis_change');
+});
+
 test('rebuild the frozen release-format chain bytes from historical facts', async () => {
   const { sign, publicKey } = await testKey();
   let prior = emptyIndex();
@@ -483,4 +507,67 @@ test('release key list replays through a closed key checkpoint', async () => {
   }
   assert.deepEqual(replay(bytes({ keys: [closed, { ...open, until: null }] })), expected);
   assert.deepEqual(replay(keys({ ...closed, until: { release: 2, state_hash: r2.body.state_hash.toUpperCase() } })), expected);
+});
+
+test('snapshot builders check every cutoff even when another key signed its release', async () => {
+  const a = await testKey(43, 'test-a');
+  const b = await testKey(44, 'test-b');
+  const c = await testKey(45, 'test-c');
+  const model = JSON.parse(models);
+  const [genesis, after1] = publish_step(models, emptyIndex(), evidence, start - 2n);
+  model.zeta.models.mini.name = 'At cutoff';
+  const raw2 = bytes(model);
+  const [second, after2] = publish_step(raw2, after1, evidence, start - 1n);
+  model.zeta.models.mini.name = 'After cutoff';
+  const raw3 = bytes(model);
+  const [third] = publish_step(raw3, after2, evidence, start);
+
+  const r1 = await signedRelease(a.sign, genesis, curation, Buffer.alloc(0), 1n, start - 1n, start - 2n);
+  const r2 = await signedRelease(b.sign, second, curation, r1.env, 2n, start, start - 1n);
+  const r3 = await signedRelease(b.sign, third, curation, r2.env, 3n, start + 1n, start);
+  const history = bytes([{ file: 'base.json', sha256: sha256(releaseFixture('chain/base.json')) }]);
+  const attest = async (signer, { release, state_hash }) => bytes(await signer.sign(
+    history_attestation_signing_bytes(bytes({ release, state_hash, history: JSON.parse(history) }))));
+  const h1 = await attest(a, r1.body);
+  const h2 = await attest(b, r2.body);
+  const h3 = await attest(b, r3.body);
+  const snapshot = (raw, release, historySignature, keys) => Buffer.from(snapshot_bytes(raw, evidence,
+    release.env, curation, bytes(release.signatures), history, historySignature, keys));
+  const s1 = snapshot(models, r1, h1, a.publicKey);
+  const s2 = snapshot(raw2, r2, h2, b.publicKey);
+  const s3 = snapshot(raw3, r3, h3, b.publicKey);
+  assert.equal(JSON.parse(s2).state.upstream.zeta.models.mini['model.name'], 'At cutoff');
+  assert.equal(JSON.parse(s3).state.upstream.zeta.models.mini['model.name'], 'After cutoff');
+
+  const until = { release: 2, state_hash: r2.body.state_hash };
+  const closedA = { ...JSON.parse(a.publicKey), until };
+  const closedC = { ...JSON.parse(c.publicKey), until };
+  const keys = (...closed) => bytes({ keys: [JSON.parse(b.publicKey), ...closed] });
+  const replay = (base, lines, historySignature, keyList) => Buffer.from(wasm.snapshot_bytes_from_previous(
+    base, lines, history, historySignature, keyList));
+  const lines = Buffer.concat([r2.wire, Buffer.from('\n'), r3.wire]);
+  const checks = [
+    [(keyList) => replay(s1, lines, h3, keyList), s3],
+    [(keyList) => replay(s1, r2.wire, h2, keyList), s2],
+    [(keyList) => replay(s2, r3.wire, h3, keyList), s3],
+    [(keyList) => snapshot(raw2, r2, h2, keyList), s2],
+    [(keyList) => Buffer.from(wasm.snapshot_bytes_from_state(snapshotState(s2), r2.env,
+      bytes(r2.signatures), history, h2, keyList)), s2],
+  ];
+  const wrong = (key, release = 2) => ({ ...key, until: { release, state_hash: r1.body.state_hash } });
+  for (const [build, expected] of checks) {
+    assert.deepEqual(build(keys(closedA)), expected);
+    assert.deepEqual(build(keys(closedA, closedC)), expected);
+    for (const [keyList, kid] of [[keys(wrong(closedA), closedC), closedA.kid],
+      [keys(closedA, wrong(closedC)), closedC.kid]]) {
+      const { refusal } = JSON.parse(build(keyList));
+      assert.equal(refusal?.class, 'checkpoint_mismatch', `wrong cutoff hash for ${kid}`);
+      assert.ok(refusal.detail.includes(kid), refusal.detail);
+    }
+  }
+
+  // Replay can only compare states in its input range, including the base snapshot.
+  const beforeBase = { ...closedA, until: { release: 1, state_hash: r2.body.state_hash } };
+  assert.deepEqual(replay(s2, r3.wire, h3, keys(beforeBase)), s3);
+  assert.deepEqual(replay(s1, lines, h3, keys(wrong(closedA, 4))), s3);
 });

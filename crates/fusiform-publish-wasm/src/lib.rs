@@ -175,6 +175,35 @@ fn index_from_snapshot(bytes: &[u8]) -> Result<Vec<u8>, Failure> {
     Ok(index.to_bytes())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn index_from_genesis_change(bytes: &[u8]) -> Result<Vec<u8>, Failure> {
+    const CLASS: &str = "invalid_genesis_change";
+    let change: Change<&RawValue> = decode_json(bytes, CLASS)?;
+    if change.curation_set.is_none() {
+        return Err(Failure::new(CLASS, "release 1 must carry its curation set"));
+    }
+    if !change
+        .upstream
+        .windows(2)
+        .all(|pair| pair[0].key() < pair[1].key())
+    {
+        return Err(Failure::new(
+            CLASS,
+            "upstream operations are not strictly sorted",
+        ));
+    }
+
+    let mut upstream = fusiform_release::Upstream::new();
+    fusiform_release::apply_genesis(change.upstream, |provider, row| {
+        upstream.insert(provider, row);
+        Ok(())
+    })
+    .map_err(|err| Failure::new(CLASS, err))?;
+    let index =
+        FactIndex::from_snapshot_upstream(&upstream).map_err(|err| Failure::new(CLASS, err))?;
+    Ok(index.to_bytes())
+}
+
 fn index_apply_change(bytes: &[u8], change: &[u8]) -> Result<Vec<u8>, Failure> {
     let mut index = decode_index(bytes)?;
     let change: Change = decode_json(change, "invalid_change")?;

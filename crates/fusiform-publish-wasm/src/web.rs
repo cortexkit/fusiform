@@ -34,6 +34,11 @@ pub fn index_from_snapshot(snapshot: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 #[wasm_bindgen]
+pub fn index_from_genesis_change(change: &[u8]) -> Result<Vec<u8>, JsError> {
+    super::index_from_genesis_change(change).map_err(js_error)
+}
+
+#[wasm_bindgen]
 pub fn index_apply_change(index: &[u8], change: &[u8]) -> Result<Vec<u8>, JsError> {
     super::index_apply_change(index, change).map_err(js_error)
 }
@@ -121,6 +126,8 @@ pub fn snapshot_bytes_from_state(
     ))
 }
 
+/// Replay from a signed previous snapshot, checking cutoffs from that release on.
+/// An earlier cutoff cannot be checked because its state is no longer available.
 #[wasm_bindgen]
 pub fn snapshot_bytes_from_previous(
     previous_snapshot: &[u8],

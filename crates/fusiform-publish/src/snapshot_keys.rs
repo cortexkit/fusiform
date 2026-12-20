@@ -44,43 +44,41 @@ struct CheckpointInput<'a> {
     state_hash: &'a RawValue,
 }
 
-/// A state that must be reproduced when a bounded key signs its closing release.
+/// All expected state hashes at a release that closes one or more keys.
 pub struct SnapshotCheckpoint {
-    release: NonZeroU64,
-    state_hash: Hash,
+    release: u64,
+    hashes: Vec<(String, Hash)>,
+}
+
+fn decode_checkpoint(raw: &RawValue) -> Result<(NonZeroU64, Hash), ArtifactRefusal> {
+    let input: CheckpointInput<'_> = decode_object(raw.get().as_bytes(), "until")?;
+    let release = serde_json::from_str(input.release.get())
+        .map_err(|err| ArtifactRefusal::new(INVALID_KEY, format_args!("until.release: {err}")))?;
+    let hash: String = serde_json::from_str(input.state_hash.get()).map_err(|err| {
+        ArtifactRefusal::new(INVALID_KEY, format_args!("until.state_hash: {err}"))
+    })?;
+    let state_hash = hash.to_ascii_lowercase().parse().map_err(|_| {
+        ArtifactRefusal::new(
+            INVALID_KEY,
+            "until.state_hash: expected 64 hexadecimal digits",
+        )
+    })?;
+    Ok((release, state_hash))
 }
 
 impl SnapshotCheckpoint {
-    fn decode(raw: &RawValue) -> Result<Self, ArtifactRefusal> {
-        let input: CheckpointInput<'_> = decode_object(raw.get().as_bytes(), "until")?;
-        let release = serde_json::from_str(input.release.get()).map_err(|err| {
-            ArtifactRefusal::new(INVALID_KEY, format_args!("until.release: {err}"))
-        })?;
-        let hash: String = serde_json::from_str(input.state_hash.get()).map_err(|err| {
-            ArtifactRefusal::new(INVALID_KEY, format_args!("until.state_hash: {err}"))
-        })?;
-        let state_hash = hash.to_ascii_lowercase().parse().map_err(|_| {
-            ArtifactRefusal::new(
-                INVALID_KEY,
-                "until.state_hash: expected 64 hexadecimal digits",
-            )
-        })?;
-        Ok(Self {
-            release,
-            state_hash,
-        })
-    }
-
     /// Compare the hash of the reconstructed state, not just the signed envelope.
     pub fn verify_state(&self, actual: Hash) -> Result<(), ArtifactRefusal> {
-        if actual != self.state_hash {
-            return Err(ArtifactRefusal::new(
-                "checkpoint_mismatch",
-                format_args!(
-                    "release {} state hashes to {actual}, expected {}",
-                    self.release, self.state_hash
-                ),
-            ));
+        for (kid, expected) in &self.hashes {
+            if actual != *expected {
+                return Err(ArtifactRefusal::new(
+                    "checkpoint_mismatch",
+                    format_args!(
+                        "release {} state hashes to {actual}, expected {expected} for key {kid:?}",
+                        self.release
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -91,7 +89,8 @@ impl SnapshotCheckpoint {
 /// `history_sha256` against the checkpoint snapshot.
 pub struct SnapshotKeys {
     pinned: BTreeMap<String, VerifyingKey>,
-    checkpoints: BTreeMap<String, SnapshotCheckpoint>,
+    bounds: BTreeMap<String, NonZeroU64>,
+    checkpoints: BTreeMap<u64, SnapshotCheckpoint>,
 }
 
 impl SnapshotKeys {
@@ -106,6 +105,7 @@ impl SnapshotKeys {
 
         let mut keys = Self {
             pinned: BTreeMap::new(),
+            bounds: BTreeMap::new(),
             checkpoints: BTreeMap::new(),
         };
         if serde_json::from_slice::<ListShape>(bytes).is_err() {
@@ -139,16 +139,25 @@ impl SnapshotKeys {
                 ));
             }
             if let Some(raw) = key.until {
+                let (bound, state_hash) = decode_checkpoint(raw)?;
+                keys.bounds.insert(key.kid.clone(), bound);
+                let release = bound.get();
                 keys.checkpoints
-                    .insert(key.kid.clone(), SnapshotCheckpoint::decode(raw)?);
+                    .entry(release)
+                    .or_insert_with(|| SnapshotCheckpoint {
+                        release,
+                        hashes: Vec::new(),
+                    })
+                    .hashes
+                    .push((key.kid.clone(), state_hash));
             }
             keys.pinned.insert(key.kid, public_key);
         }
         Ok(keys)
     }
 
-    /// Verify the signed envelope and return the checkpoint, if any, that the
-    /// caller must check against the reconstructed state for this release.
+    /// Verify the signed envelope and the signer's bound. Return the checkpoint
+    /// for this release, if any, regardless of which key signed it.
     pub fn verify_release(
         &self,
         envelope: &ReleaseEnvelope,
@@ -156,7 +165,8 @@ impl SnapshotKeys {
     ) -> Result<Option<&SnapshotCheckpoint>, ArtifactRefusal> {
         verify_envelope(envelope, signatures, &self.pinned)
             .map_err(|err| ArtifactRefusal::new("invalid_release_signature", err))?;
-        self.checkpoint(&signatures.kid, envelope.release)
+        self.check_bound(&signatures.kid, envelope.release)?;
+        Ok(self.checkpoints.get(&envelope.release))
     }
 
     /// Verify the history signature using its own key and bound at this release.
@@ -167,19 +177,14 @@ impl SnapshotKeys {
     ) -> Result<(), ArtifactRefusal> {
         verify_history_attestation(attestation, envelope, &self.pinned)
             .map_err(|err| ArtifactRefusal::new("invalid_history_signature", err))?;
-        self.checkpoint(&attestation.signatures.kid, attestation.body.release.get())
-            .map(|_| ())
+        self.check_bound(&attestation.signatures.kid, attestation.body.release.get())
     }
 
-    fn checkpoint(
-        &self,
-        kid: &str,
-        release: u64,
-    ) -> Result<Option<&SnapshotCheckpoint>, ArtifactRefusal> {
-        let Some(checkpoint) = self.checkpoints.get(kid) else {
-            return Ok(None);
+    fn check_bound(&self, kid: &str, release: u64) -> Result<(), ArtifactRefusal> {
+        let Some(bound) = self.bounds.get(kid) else {
+            return Ok(());
         };
-        let end = checkpoint.release.get();
+        let end = bound.get();
         if release > end {
             return Err(ArtifactRefusal::new(
                 "signer_closed",
@@ -188,7 +193,7 @@ impl SnapshotKeys {
                 ),
             ));
         }
-        Ok((release == end).then_some(checkpoint))
+        Ok(())
     }
 }
 

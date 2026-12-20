@@ -1,7 +1,7 @@
 use fusiform_release::{
-    fact_hash, project_received_curation, state_hash, upstream_state_hash, validate_upstream_key,
-    verify_envelope, ChangeOp, Hash, ProviderFacts, ReceivedCuration, Release, ReleaseEnvelope,
-    Snapshot, Upstream, UpstreamHasher,
+    apply_genesis, fact_hash, project_received_curation, state_hash, upstream_state_hash,
+    validate_upstream_key, verify_envelope, ChangeOp, Hash, ProviderFacts, ReceivedCuration,
+    Release, ReleaseEnvelope, Snapshot, Upstream, UpstreamHasher,
 };
 use serde_json::Value;
 
@@ -319,43 +319,6 @@ fn empty_provider() -> ProviderFacts {
         provider: Default::default(),
         models: Default::default(),
     }
-}
-
-// Genesis starts empty and has unique, sorted keys. No removal can match a
-// prior fact, and each provider can be emitted before building the next one.
-fn apply_genesis(
-    ops: Vec<ChangeOp>,
-    mut emit: impl FnMut(String, ProviderFacts) -> Result<(), String>,
-) -> Result<(), String> {
-    let mut remaining = ops.into_iter().peekable();
-    while let Some(first) = remaining.next() {
-        let provider = first.key().0.to_owned();
-        let mut row = empty_provider();
-        let group = std::iter::once(first).chain(std::iter::from_fn(|| {
-            remaining.next_if(|op| op.key().0 == provider)
-        }));
-        for op in group {
-            validate_upstream_key(op.key())?;
-            match op {
-                ChangeOp::Set {
-                    model, fact, value, ..
-                } => {
-                    row.models.entry(model).or_default().insert(fact, value);
-                }
-                ChangeOp::SetProvider { fact, value, .. } => {
-                    row.provider.insert(fact, value);
-                }
-                _ => return Err(format!("cannot remove missing upstream key {:?}", op.key())),
-            }
-        }
-        if row.models.is_empty() {
-            return Err(format!(
-                "set_provider names provider {provider:?} with no existing or incoming models"
-            ));
-        }
-        emit(provider, row)?;
-    }
-    Ok(())
 }
 
 fn apply_ops(upstream: &mut Upstream, ops: &[ChangeOp]) -> Result<(), String> {
