@@ -5,6 +5,7 @@
 mod index;
 mod recovery;
 mod snapshot;
+mod snapshot_keys;
 mod snapshot_reader;
 
 use std::fmt;
@@ -19,6 +20,7 @@ use index::IndexBuilder;
 pub use index::{FactIndex, IndexDecodeError};
 pub use recovery::{ReplayError, ReplayRefusal, SnapshotIndexError};
 pub use snapshot::{SnapshotInputs, snapshot_bytes, snapshot_bytes_from_state};
+pub use snapshot_keys::{SnapshotCheckpoint, SnapshotKeys};
 pub use snapshot_reader::SnapshotReadError;
 
 #[derive(Debug)]

@@ -1,16 +1,15 @@
-use std::collections::BTreeMap;
-
 use fusiform_core::{ChargeUnitEvidence, NormalizedCatalog};
 use fusiform_release::{
     ArtifactRefusal, Hash, HistoryAttestation, HistoryAttestationBody, HistoryFile,
-    ReleaseEnvelope, Signatures, UpstreamHasher, VerifyingKey, decode_curation,
-    decode_release_public_key, fact_hash, state_hash, validate_history_files, verify_envelope,
-    verify_history_attestation, write_canonical_json,
+    ReleaseEnvelope, Signatures, UpstreamHasher, decode_curation, fact_hash, state_hash,
+    validate_history_files, write_canonical_json,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, value::RawValue};
 
-use crate::{parse_catalog, project_model, recovery::check_models, snapshot_reader::UniqueMap};
+use crate::{
+    SnapshotKeys, parse_catalog, project_model, recovery::check_models, snapshot_reader::UniqueMap,
+};
 
 pub struct SnapshotInputs<'a> {
     pub models_dev: &'a [u8],
@@ -20,6 +19,7 @@ pub struct SnapshotInputs<'a> {
     pub signatures: &'a [u8],
     pub history_files: &'a [u8],
     pub history_signatures: &'a [u8],
+    /// A legacy key or key list decoded by [`SnapshotKeys`].
     pub release_public_key: &'a [u8],
 }
 
@@ -84,9 +84,8 @@ fn build_snapshot(
     let envelope: ReleaseEnvelope = decode(envelope, "invalid_envelope")?;
     let signatures: Signatures = decode(release_signatures, "invalid_release_signature")?;
     let history_files: Vec<HistoryFile> = decode(history_files, "invalid_history_files")?;
-    let pinned_keys = pinned_keys(release_public_key)?;
-    verify_envelope(&envelope, &signatures, &pinned_keys)
-        .map_err(|err| ArtifactRefusal::new("invalid_release_signature", err))?;
+    let keys = SnapshotKeys::decode(release_public_key)?;
+    let checkpoint = keys.verify_release(&envelope, &signatures)?;
     let attestation = HistoryAttestation {
         body: HistoryAttestationBody {
             release: envelope
@@ -98,8 +97,7 @@ fn build_snapshot(
         },
         signatures: decode(history_signatures, "invalid_history_signature")?,
     };
-    verify_history_attestation(&attestation, &envelope, &pinned_keys)
-        .map_err(|err| ArtifactRefusal::new("invalid_history_signature", err))?;
+    keys.verify_history(&attestation, &envelope)?;
     validate_history_files(&attestation.body.history)
         .map_err(|err| ArtifactRefusal::new("invalid_history_files", err))?;
 
@@ -131,6 +129,9 @@ fn build_snapshot(
     write_value(&mut out, curation);
     out.extend_from_slice(b",\"upstream\":");
     let upstream_hash = write_upstream(&mut out, envelope.upstream_observed_at_ms)?;
+    if let Some(checkpoint) = checkpoint {
+        checkpoint.verify_state(state_hash(curation_hash, upstream_hash))?;
+    }
     if upstream_hash != envelope.upstream_hash {
         return Err(ArtifactRefusal::new(
             "snapshot_hash_mismatch",
@@ -142,19 +143,6 @@ fn build_snapshot(
     }
     out.extend_from_slice(b"}}");
     Ok(out)
-}
-
-fn pinned_keys(bytes: &[u8]) -> Result<BTreeMap<String, VerifyingKey>, ArtifactRefusal> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Key {
-        kid: String,
-        public_key: String,
-    }
-    let key: Key = decode(bytes, "invalid_release_public_key")?;
-    let public_key = decode_release_public_key(&key.public_key)
-        .map_err(|err| ArtifactRefusal::new("invalid_release_public_key", err))?;
-    Ok(BTreeMap::from([(key.kid, public_key)]))
 }
 
 fn decode<'a, T: Deserialize<'a>>(

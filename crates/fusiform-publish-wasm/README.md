@@ -29,9 +29,9 @@ Release numbers and millisecond timestamps passed as arguments are `bigint`.
 | --- | --- | --- |
 | `publish_step` | Complete models.dev v2 response, persisted index, audio evidence, `upstream_observed_at_ms` (`bigint`) | `[summaryBytes, newIndexBytes]` on success; `[summaryBytes, null]` on a refusal |
 | `build_release` | `summary`, raw curation set, parent envelope (zero bytes for release 1), release number, publication time in ms, upstream observation time in ms | Canonical unsigned `{envelope, change}` or an in-band refusal |
-| `snapshot_bytes` | models.dev, audio evidence, envelope, raw curation set, release signatures, history file list, history signatures, pinned release public key | Canonical signed snapshot or an in-band refusal |
-| `snapshot_bytes_from_state` | Full `state.json`, envelope, release signatures, history file list, history signatures, pinned release public key | Canonical signed snapshot from an imported state or an in-band refusal |
-| `snapshot_bytes_from_previous` | Previous signed snapshot, signed releases as JSON Lines, history file list, history signatures, pinned release public key | Canonical signed snapshot at the last supplied release, or an in-band refusal |
+| `snapshot_bytes` | models.dev, audio evidence, envelope, raw curation set, release signatures, history file list, history signatures, `release_public_key` | Canonical signed snapshot or an in-band refusal |
+| `snapshot_bytes_from_state` | Full `state.json`, envelope, release signatures, history file list, history signatures, `release_public_key` | Canonical signed snapshot from an imported state or an in-band refusal |
+| `snapshot_bytes_from_previous` | Previous signed snapshot, signed releases as JSON Lines, history file list, history signatures, `release_public_key` | Canonical signed snapshot at the last supplied release, or an in-band refusal |
 | `history_day_bytes` | UTC day as UTF-8 `YYYY-MM-DD`, then signed release objects as JSON Lines | Canonical `{day, releases}` with signatures retained, or an in-band refusal |
 | `canonical_json` | Any JSON value | Canonical bytes with curation number spellings preserved |
 | `index_from_snapshot` | Complete `snapshot.json` | Opaque index. Reads `state.upstream` one value at a time and checks the envelope's upstream hash; does not verify signatures or curation. |
@@ -152,11 +152,31 @@ attests a final day file must end at the last release of that day.
 
 Sign `history_attestation_signing_bytes` for
 `{"release": n, "state_hash": "…", "history": [...]}` with the release key
-and pass the resulting `{kid, sig}` as `history_signatures`. The pinned key
-document is `{kid, public_key}`, where `public_key` is the raw 32-byte Ed25519
-key encoded in unpadded base64url. The snapshot builder verifies both
-signatures, verifies upstream and curation against the envelope, and places
-the ordered list only in `history_attestation.body.history`.
+and pass the resulting `{kid, sig}` as `history_signatures`. The snapshot
+builder verifies both signatures, verifies upstream and curation against the
+envelope, and places the ordered list only in `history_attestation.body.history`.
+
+All three snapshot exports accept the existing `release_public_key` JSON
+object `{"kid":"…","public_key":"…"}`. This key is valid at every release.
+In both input forms, `public_key` is the raw 32-byte Ed25519 key encoded in
+unpadded base64url, not hex.
+
+**The key-list form is test-only until multiple signing keys are approved for
+production use.**
+Pass `{"keys":[{"kid":"…","public_key":"…","until":null}, …]}` with at
+least one entry. Omit `until` or use `null` for a key valid at every release.
+Use `{"release":N,"state_hash":"…"}` for `until` to allow that key through
+release `N` inclusive. `N` must be a positive JSON integer representable as a
+`u64`; `state_hash` is exactly 64 hexadecimal digits. Unknown members, duplicate
+key IDs or public keys, and malformed key documents return
+`invalid_release_public_key`.
+
+Each signature selects its own key by `kid`. A signed release or history
+attestation after that key's bound returns `signer_closed`. When the key signs
+its closing release, the reconstructed state must match its checkpoint hash
+or the builder returns `checkpoint_mismatch`. The host checks the checkpoint
+snapshot's `snapshot_sha256` and `history_sha256` and the previous snapshot's
+history attestation; WASM does not check them.
 
 For a subsequent checkpoint, pass consecutive signed release bodies from
 `previous.envelope.release + 1` through `head.release`, inclusive, as JSON

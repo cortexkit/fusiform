@@ -142,12 +142,11 @@ test('native Rust matches WASM hashes and verifies Node WebCrypto signatures', a
   });
 });
 
-async function testKey() {
-  // RFC 8410 PKCS#8 prefix and the same public test seed as the release fixtures.
-  const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.alloc(32, 42)]);
+async function testKey(seed = 42, kid = 'release-format-v1-test-key') {
+  // RFC 8410 PKCS#8 prefix; the default seed matches the release fixtures.
+  const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.alloc(32, seed)]);
   const key = await webcrypto.subtle.importKey('pkcs8', pkcs8, 'Ed25519', true, ['sign']);
   const { x } = await webcrypto.subtle.exportKey('jwk', key);
-  const kid = 'release-format-v1-test-key';
   return {
     publicKey: bytes({ kid, public_key: x }),
     sign: async (message) => ({ kid, sig: Buffer.from(await webcrypto.subtle.sign('Ed25519', key, message)).toString('base64url') }),
@@ -384,4 +383,104 @@ test('snapshot from state streams the signed upstream and rejects tampering', as
     bytes(providerHistorySignature), publicKey);
   assert.deepEqual(providerSnapshot, canonical_json(bytes({ ...providerFixture,
     history_attestation: { body, signatures: providerHistorySignature } })));
+});
+
+test('release key list replays through a closed key checkpoint', async () => {
+  const a = await testKey(43, 'test-a');
+  const b = await testKey(44, 'test-b');
+  const model = JSON.parse(models);
+  const [genesis, after1] = publish_step(models, emptyIndex(), evidence, start - 2n);
+  model.zeta.models.mini.name = 'Checkpoint name';
+  const raw2 = bytes(model);
+  const [second, after2] = publish_step(raw2, after1, evidence, start - 1n);
+  model.zeta.models.mini.limit = { context: 2048 };
+  const raw3 = bytes(model);
+  const [third] = publish_step(raw3, after2, evidence, start);
+
+  const r1 = await signedRelease(a.sign, genesis, curation, Buffer.alloc(0), 1n, start - 1n, start - 2n);
+  const r2 = await signedRelease(a.sign, second, curation, r1.env, 2n, start, start - 1n);
+  const r3 = await signedRelease(b.sign, third, curation, r2.env, 3n, start + 1n, start);
+  const history = [{ file: 'base.json', sha256: sha256(releaseFixture('chain/base.json')) }];
+  const attest = async (signer, body) => bytes(await signer.sign(history_attestation_signing_bytes(bytes({
+    release: body.release, state_hash: body.state_hash, history,
+  }))));
+  const history1 = await attest(a, r1.body);
+  const history2 = await attest(a, r2.body);
+  const history3 = await attest(b, r3.body);
+  const build = (raw, release, signature, key) => Buffer.from(snapshot_bytes(raw, evidence,
+    release.env, curation, bytes(release.signatures), bytes(history), signature, key));
+  const previous = build(models, r1, history1, a.publicKey);
+  const checkpoint = build(raw2, r2, history2, a.publicKey);
+  const expected = build(raw3, r3, history3, b.publicKey);
+  const closed = { ...JSON.parse(a.publicKey), until: { release: 2, state_hash: r2.body.state_hash } };
+  const open = JSON.parse(b.publicKey);
+  const keys = (first = closed) => bytes({ keys: [first, open] });
+  const lines = Buffer.concat([r2.wire, Buffer.from('\n'), r3.wire]);
+  const replay = (key = keys(), base = previous, releases = lines, signature = history3) =>
+    Buffer.from(wasm.snapshot_bytes_from_previous(base, releases, bytes(history), signature, key));
+
+  const mini = JSON.parse(expected).state.upstream.zeta.models.mini;
+  assert.equal(mini['model.name'], 'Checkpoint name');
+  assert.equal(mini['limit.context'], 2048);
+  const replayed = replay();
+  assert.ok(JSON.parse(replayed).state, replayed.toString());
+  assert.deepEqual(replayed, expected);
+  assert.deepEqual(replay(keys(), checkpoint, r3.wire), expected);
+  assert.deepEqual(build(raw3, r3, history3, keys()), expected);
+  const fromState = (key, signature = history2) => Buffer.from(wasm.snapshot_bytes_from_state(
+    snapshotState(checkpoint), r2.env, bytes(r2.signatures), bytes(history), signature, key));
+  assert.deepEqual(fromState(keys()), checkpoint);
+  // The unbounded key may attest a release at or before the other key's checkpoint.
+  const earlyHistory = await attest(b, r2.body);
+  assert.deepEqual(fromState(keys(), earlyHistory), replay(keys(), previous, r2.wire, earlyHistory));
+  assert.equal(JSON.parse(fromState(keys(), earlyHistory)).history_attestation.signatures.kid, open.kid);
+  const openR1 = await signedRelease(b.sign, genesis, curation, Buffer.alloc(0), 1n, start - 1n, start - 2n);
+  const openPrevious = build(models, openR1, await attest(b, openR1.body), b.publicKey);
+  assert.deepEqual(replay(keys(), openPrevious), expected);
+
+  const refusal = (wire) => JSON.parse(wire).refusal?.class;
+  const wrongHash = keys({ ...closed, until: { ...closed.until, state_hash: '0'.repeat(64) } });
+  assert.equal(refusal(replay(wrongHash)), 'checkpoint_mismatch');
+  assert.equal(refusal(replay(wrongHash, checkpoint, r3.wire)), 'checkpoint_mismatch');
+  assert.equal(refusal(fromState(wrongHash)), 'checkpoint_mismatch');
+  // A checkpoint matching the signed hash is not enough if replay produced different facts.
+  const signedButWrong = { ...r2.body, upstream_hash: r1.body.upstream_hash, state_hash: r1.body.state_hash };
+  const wrongWire = Buffer.from(r2.wire.toString().replace(r2.body.upstream_hash, signedButWrong.upstream_hash)
+    .replace(r2.body.state_hash, signedButWrong.state_hash)
+    .replace(r2.signatures.sig, (await a.sign(envelope_signing_bytes(bytes(signedButWrong)))).sig));
+  assert.equal(refusal(replay(keys({ ...closed, until: { release: 2, state_hash: r1.body.state_hash } }),
+    previous, Buffer.concat([wrongWire, Buffer.from('\n'), r3.wire]))), 'checkpoint_mismatch');
+  const closedR3 = await signedRelease(a.sign, third, curation, r2.env, 3n, start + 1n, start);
+  assert.equal(refusal(replay(keys(), checkpoint, closedR3.wire)), 'signer_closed');
+  assert.equal(refusal(build(raw3, closedR3, history3, keys())), 'signer_closed');
+  const lateHistory = await attest(a, r3.body);
+  assert.equal(refusal(replay(keys(), previous, lines, lateHistory)), 'signer_closed');
+  assert.equal(refusal(build(raw3, r3, lateHistory, keys())), 'signer_closed');
+  const unknown = await testKey(45, 'test-unknown');
+  const unknownR3 = await signedRelease(unknown.sign, third, curation, r2.env, 3n, start + 1n, start);
+  assert.equal(refusal(replay(keys(), checkpoint, unknownR3.wire)), 'invalid_release_signature');
+  assert.equal(refusal(replay(keys(), previous, lines, await attest(unknown, r3.body))), 'invalid_history_signature');
+
+  const invalidKeys = [
+    [{ keys: [] }, /empty/],
+    [[open.kid, open.public_key], /object/],
+    [{ keys: [[open.kid, open.public_key]] }, /keys entry/],
+    [{ keys: [closed, { ...open, kid: closed.kid }] }, /duplicate kid/],
+    [{ keys: [closed, { ...closed, kid: open.kid }] }, /duplicate public key/],
+    [{ keys: [closed], extra: true }, /extra/],
+    [{ keys: [{ ...closed, extra: true }] }, /extra/],
+    [{ keys: [{ ...closed, until: { ...closed.until, extra: true } }] }, /extra/],
+    [{ keys: [{ ...closed, until: [2, r2.body.state_hash] }] }, /until/],
+    [{ keys: [{ ...closed, until: { ...closed.until, release: 0 } }] }, /until\.release/],
+    [{ keys: [{ ...closed, until: { ...closed.until, release: -1 } }] }, /until\.release/],
+    [{ keys: [{ ...closed, until: { ...closed.until, state_hash: 'g'.repeat(64) } }] }, /until\.state_hash/],
+    [{ keys: [{ ...closed, public_key: '0'.repeat(64) }] }, /public key/],
+  ];
+  for (const [invalid, detail] of invalidKeys) {
+    const refusal = JSON.parse(replay(bytes(invalid))).refusal;
+    assert.equal(refusal.class, 'invalid_release_public_key');
+    assert.match(refusal.detail, detail);
+  }
+  assert.deepEqual(replay(bytes({ keys: [closed, { ...open, until: null }] })), expected);
+  assert.deepEqual(replay(keys({ ...closed, until: { release: 2, state_hash: r2.body.state_hash.toUpperCase() } })), expected);
 });

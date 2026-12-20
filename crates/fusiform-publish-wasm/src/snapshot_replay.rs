@@ -1,10 +1,10 @@
 use std::{borrow::Cow, collections::BTreeMap, fmt, num::NonZeroU64};
 
+use fusiform_publish::{SnapshotCheckpoint, SnapshotKeys};
 use fusiform_release::{
     ArtifactRefusal, Change, Hash, HistoryAttestation, HistoryAttestationBody, ReleaseEnvelope,
-    Signatures, UpstreamHasher, decode_curation, decode_release_public_key, fact_hash, state_hash,
-    validate_history_files, validate_upstream_key, verify_envelope, verify_history_attestation,
-    write_canonical_json,
+    Signatures, UpstreamHasher, decode_curation, fact_hash, state_hash, validate_history_files,
+    validate_upstream_key, write_canonical_json,
 };
 use serde::{Deserialize, Serialize, de};
 use serde_json::{Value, value::RawValue};
@@ -72,13 +72,6 @@ enum Op {
     RemoveProvider,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReleaseKey {
-    kid: String,
-    public_key: String,
-}
-
 pub(super) fn snapshot_bytes_from_previous(
     previous_snapshot: &[u8],
     releases_jsonl: &[u8],
@@ -86,15 +79,11 @@ pub(super) fn snapshot_bytes_from_previous(
     history_signatures: &[u8],
     release_public_key: &[u8],
 ) -> Result<Vec<u8>, ArtifactRefusal> {
-    let key: ReleaseKey = decode(release_public_key, "invalid_release_public_key")?;
-    let verifying_key = decode_release_public_key(&key.public_key)
-        .map_err(|err| ArtifactRefusal::new("invalid_release_public_key", err))?;
-    let pinned = BTreeMap::from([(key.kid, verifying_key)]);
+    let keys = SnapshotKeys::decode(release_public_key)?;
     let verify = |envelope: &ReleaseEnvelope, signatures: &RawValue| {
         let signature: Signatures =
             decode(signatures.get().as_bytes(), "invalid_release_signature")?;
-        verify_envelope(envelope, &signature, &pinned)
-            .map_err(|err| ArtifactRefusal::new("invalid_release_signature", err))
+        keys.verify_release(envelope, &signature)
     };
 
     let Previous {
@@ -102,21 +91,19 @@ pub(super) fn snapshot_bytes_from_previous(
         signatures,
         state,
     } = decode(previous_snapshot, "invalid_snapshot")?;
-    verify(&head, signatures)?;
+    let checkpoint = verify(&head, signatures)?;
     let mut curation = state.curation_set;
     check_curation(curation, &head)?;
     check_state_hash(&head)?;
     let mut upstream = state.upstream;
-    let mut digest = UpstreamHasher::default();
-    visit_facts(&upstream, &mut digest, None)?;
-    check_upstream_hash(digest.finish(), &head)?;
+    check_replayed_state(&upstream, &head, checkpoint)?;
 
     let mut signatures = None;
     let lines = std::str::from_utf8(releases_jsonl)
         .map_err(|err| ArtifactRefusal::new("invalid_release", err))?;
     for line in lines.lines() {
         let next: ReleaseLine<'_> = decode(line.as_bytes(), "invalid_release")?;
-        verify(&next.envelope, next.signatures)?;
+        let checkpoint = verify(&next.envelope, next.signatures)?;
         if next.envelope.parent != Some(head.release) {
             return Err(ArtifactRefusal::new(
                 "invalid_parent",
@@ -180,6 +167,10 @@ pub(super) fn snapshot_bytes_from_previous(
         }
         check_state_hash(&next.envelope)?;
         apply_ops(&mut upstream, change.upstream)?;
+        // Later operations may overwrite facts, so check the checkpoint before moving on.
+        if checkpoint.is_some() {
+            check_replayed_state(&upstream, &next.envelope, checkpoint)?;
+        }
         head = next.envelope;
         signatures = Some(next.signatures);
     }
@@ -197,8 +188,7 @@ pub(super) fn snapshot_bytes_from_previous(
         },
         signatures: decode(history_signatures, "invalid_history_signature")?,
     };
-    verify_history_attestation(&attestation, &head, &pinned)
-        .map_err(|err| ArtifactRefusal::new("invalid_history_signature", err))?;
+    keys.verify_history(&attestation, &head)?;
     validate_history_files(&attestation.body.history)
         .map_err(|err| ArtifactRefusal::new("invalid_history_files", err))?;
 
@@ -251,6 +241,20 @@ fn check_state_hash(envelope: &ReleaseEnvelope) -> Result<(), ArtifactRefusal> {
         ));
     }
     Ok(())
+}
+
+fn check_replayed_state(
+    upstream: &Upstream<'_>,
+    envelope: &ReleaseEnvelope,
+    checkpoint: Option<&SnapshotCheckpoint>,
+) -> Result<(), ArtifactRefusal> {
+    let mut digest = UpstreamHasher::default();
+    visit_facts(upstream, &mut digest, None)?;
+    let hash = digest.finish();
+    if let Some(checkpoint) = checkpoint {
+        checkpoint.verify_state(state_hash(envelope.curation_hash, hash))?;
+    }
+    check_upstream_hash(hash, envelope)
 }
 
 fn check_upstream_hash(hash: Hash, envelope: &ReleaseEnvelope) -> Result<(), ArtifactRefusal> {
