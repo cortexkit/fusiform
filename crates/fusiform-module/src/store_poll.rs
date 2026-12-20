@@ -26,7 +26,7 @@ use reqwest::{StatusCode, Url};
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
-use crate::{settings::ReleaseKeys, signals::Signals};
+use crate::{signals::Signals, source::ReleaseKeys};
 use apply_worker::ApplyWorker;
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;

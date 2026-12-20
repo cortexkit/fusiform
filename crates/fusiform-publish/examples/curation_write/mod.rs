@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs, io::Write as _, path::PathBuf};
 
 use fusiform_module::{
-    settings::{PinnedKey, validate_store},
+    source::{PinnedKey, validate_store},
     store_poll::StorePoller,
 };
 use reqwest::Url;

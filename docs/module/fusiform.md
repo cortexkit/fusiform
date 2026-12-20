@@ -64,37 +64,8 @@ Your own grades and marks apply only on this computer. Replies label them as you
 
 ## Settings
 
-Model Catalog needs no settings. You can change its catalog source in CortexKit
-Settings. The daemon manages the per-user settings file:
-
-- **macOS:** `~/.config/cortexkit/fusiform.jsonc`
-- **Linux:** `$XDG_CONFIG_HOME/cortexkit/fusiform.jsonc`, or `~/.config/cortexkit/fusiform.jsonc` when `XDG_CONFIG_HOME` is not set
-- **Windows:** `%APPDATA%\cortexkit\fusiform.jsonc`
-
-Unknown settings and invalid values are refused. Restart Model Catalog to use a
-changed source; the running poller keeps its original source until then. An
-older daemon without managed settings lets Model Catalog read the same file at
-start, and an invalid file prevents its catalog store from opening.
-
-### `/source`
-
-The signed catalog to read. Without the file or this setting, it reads the official catalog, `https://models.cortexkit.io`, and trusts only that catalog's signing key, `models-1`. Change it only to read a catalog you run yourself. Your agents then use the prices, limits and endpoint facts from that catalog.
-
-### `/source/mode`
-
-Must be `store`. The old `models_dev` mode was removed. If your file still names it, delete the file to use the official catalog.
-
-### `/source/url`
-
-The catalog's HTTP or HTTPS base address, without a user name, password, query or fragment.
-
-### `/source/keys/kid`
-
-The key ID of one signing key to trust. `/source/keys` is a list, and each entry has a key ID and a public key. IDs must not repeat, and the list must not be empty.
-
-### `/source/keys/public_key`
-
-The public key that goes with that key ID. A release signed with a key that is not in the list is refused.
+Model Catalog has no user settings. It always reads the official signed catalog
+and ignores any `fusiform.jsonc` file left by older versions.
 
 ## Commands
 
@@ -124,7 +95,7 @@ pass `--provider` with a model key, it must match the key's provider.
 
 `ck doctor` can check Model Catalog's on-disk files without the daemon. It
 reports a missing database, a schema that needs a newer Model Catalog build,
-invalid catalog source settings, a missing or unreadable backup descriptor,
+a missing or unreadable backup descriptor,
 and a models.dev database that was moved aside. It also reports when no
 signed release has been applied yet or the last applied release is more than
 24 hours old. That age is not the time of the last successful online check;

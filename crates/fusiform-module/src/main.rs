@@ -15,32 +15,27 @@
 //! the module's idea of its own path can differ from the supervisor's, and the
 //! symptom is two databases where one is silently ignored.
 //!
-//! The SDK delivers settings after HELLO_ACK. Boot the store on the first valid
-//! view, or from the file reader the SDK calls on a daemon without managed settings.
-//! The poll loop starts only once both the source and the store are ready.
+//! The HELLO_ACK callback starts store startup off the connection reader so
+//! health can answer while the database opens. Model Catalog has no settings
+//! session; the catalog source is built in.
 
 use std::{
     collections::HashMap,
     ffi::OsString,
     path::Path,
     process::ExitCode,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
 };
 
 #[cfg(test)]
 mod flow_tests;
-#[cfg(test)]
-mod managed_settings_tests;
 mod tool_provider;
 
 use subc_client_rs::{
     async_trait, BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest,
     RouteHandle,
 };
-use subc_protocol::config::{
-    ConfigDeclareRequest, ConfigReviewReply, ConfigReviewRequest, ConfigView,
-};
-use subc_protocol::session::{HealthReport, HealthStatus};
+use subc_protocol::session::HealthReport;
 use subc_protocol::{ModuleHelloAckBody, RouteTarget};
 use tokio::time::Instant;
 
@@ -48,8 +43,8 @@ use fusiform_store::CatalogStore;
 
 use fusiform_module::enrollment;
 use fusiform_module::health;
-use fusiform_module::settings::{managed, Settings};
 use fusiform_module::signals::Signals;
+use fusiform_module::source::{validate_store, Source};
 use fusiform_module::store_poll::StorePoller;
 use fusiform_module::{route, serve_request};
 
@@ -136,11 +131,8 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
         std::process::exit(2);
     }
 
-    let user_file = Settings::user_file()?
-        .into_os_string()
-        .into_string()
-        .map_err(|_| "the settings path must be valid Unicode")?;
-    let handler = Fusiform::new(user_file, process_start);
+    let source = Source::for_module(Path::new(&cortexkit_store_types::resolve_config_home()));
+    let handler = Fusiform::new(source, process_start);
     subc_client_rs::serve(fusiform_module::manifest(), handler).await?;
     Ok(())
 }
@@ -161,17 +153,11 @@ fn flow_refusal() -> HandlerOutcome {
 struct Fusiform {
     signals: Arc<Signals>,
     routes: Mutex<HashMap<RouteHandle, BoundRoute>>,
-    /// Captured before the SDK starts the settings session.
-    storage: OnceLock<Option<serde_json::Value>>,
-    /// Set once, when the catalog store opens.
-    ///
-    /// A mutex rather than a channel because the health path reads whether the
-    /// store exists and must never block: it checks an atomic in `Signals`, not
-    /// this. Nothing on the health path touches this lock.
-    store: Mutex<Option<Arc<CatalogStore>>>,
-    user_file: String,
-    running_settings: OnceLock<Settings>,
-    applied_settings: arc_swap::ArcSwapOption<Settings>,
+    /// Installed once by the startup task. Health checks `Signals` instead of
+    /// taking this lock.
+    store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
+    /// Taken on the first HELLO_ACK; reconnecting must not start another poller.
+    startup_source: Mutex<Option<Source>>,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
     #[cfg(test)]
@@ -179,15 +165,12 @@ struct Fusiform {
 }
 
 impl Fusiform {
-    fn new(user_file: String, process_start: Instant) -> Self {
+    fn new(source: Source, process_start: Instant) -> Self {
         Self {
             signals: Arc::new(Signals::new().with_process_start(process_start)),
             routes: Mutex::new(HashMap::new()),
-            storage: OnceLock::new(),
-            store: Mutex::new(None),
-            user_file,
-            running_settings: OnceLock::new(),
-            applied_settings: arc_swap::ArcSwapOption::empty(),
+            store: Arc::new(Mutex::new(None)),
+            startup_source: Mutex::new(Some(source)),
             #[cfg(test)]
             after_store_check: None,
             #[cfg(test)]
@@ -285,82 +268,48 @@ impl ModuleHandler for Fusiform {
     }
 
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {
-        let _ = self.storage.set(ack.storage.clone());
-    }
-
-    fn config_declaration(&self) -> Option<ConfigDeclareRequest> {
-        Some(managed::declaration(&self.user_file))
-    }
-
-    async fn config_review(&self, request: ConfigReviewRequest) -> ConfigReviewReply {
-        managed::review(request)
-    }
-
-    async fn config_apply(&self, view: ConfigView) -> Result<(), Vec<String>> {
-        if view.project_id.is_some() {
-            return Err(vec!["the catalog source is user-only".into()]);
-        }
-        let settings =
-            managed::validate_effective(view.effective).map_err(|reason| vec![reason])?;
-        self.start_once(&settings).await;
-        self.applied_settings.store(Some(Arc::new(settings)));
-        Ok(())
-    }
-
-    async fn config_files(&self) {
-        match Settings::load_from(Path::new(&self.user_file)) {
-            Ok(settings) => self.start_once(&settings).await,
-            Err(error) => {
-                eprintln!("fusiform: {error}");
-                self.signals.store_startup_status(error);
-            }
-        }
+        // Detach startup so quick_check cannot delay the daemon's first health request.
+        drop(self.boot_after_hello(ack));
     }
 
     async fn health(&self) -> HealthReport {
         // Health stays independent of store I/O, including while startup runs.
-        self.settings_health(health::report(&self.signals, now_ms()))
+        health::report(&self.signals, now_ms())
     }
 }
 
 impl Fusiform {
-    fn settings_health(&self, mut report: HealthReport) -> HealthReport {
-        if self
-            .applied_settings
-            .load()
-            .as_deref()
-            .is_some_and(|applied| {
-                self.running_settings
-                    .get()
-                    .is_some_and(|running| running != applied)
-            })
-        {
-            let detail = "settings changed; restart Model Catalog to use the new catalog source";
-            report.detail = Some(if report.status == HealthStatus::Ok {
-                detail.into()
-            } else {
-                report.detail.map_or_else(
-                    || detail.into(),
-                    |existing| format!("{existing}; also, {detail}"),
-                )
-            });
-            if report.status == HealthStatus::Ok {
-                report.status = HealthStatus::Degraded;
-            }
-        }
-        report
+    fn boot_after_hello(&self, ack: &ModuleHelloAckBody) -> Option<tokio::task::JoinHandle<()>> {
+        let source = self
+            .startup_source
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()?;
+        self.signals.set_store_url(source.url.clone());
+        let startup = StoreStartup {
+            signals: Arc::clone(&self.signals),
+            store: Arc::clone(&self.store),
+            #[cfg(test)]
+            after_store_check: self.after_store_check,
+            #[cfg(test)]
+            move_aside_at_ms: self.move_aside_at_ms,
+        };
+        Some(tokio::spawn(startup.run(ack.storage.clone(), source)))
     }
-    async fn start_once(&self, settings: &Settings) {
-        // Hold the first source for the process lifetime: later views may change
-        // the next launch, but must never retarget the running poller.
-        if self.running_settings.set(settings.clone()).is_ok() {
-            self.signals.set_store_url(settings.source.url.clone());
-            self.start_store(settings).await;
-        }
-    }
+}
 
-    async fn start_store(&self, settings: &Settings) {
-        let Some(descriptor_json) = self.storage.get().and_then(Option::as_ref) else {
+struct StoreStartup {
+    signals: Arc<Signals>,
+    store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
+    #[cfg(test)]
+    after_store_check: Option<fn(&CatalogStore)>,
+    #[cfg(test)]
+    move_aside_at_ms: Option<i64>,
+}
+
+impl StoreStartup {
+    async fn run(self, descriptor_json: Option<serde_json::Value>, source: Source) {
+        let Some(descriptor_json) = descriptor_json else {
             // No managed storage configured. The module stays up and reports
             // Failing, because a fusiform that cannot persist history is
             // running but useless, and that is exactly what the health status
@@ -370,7 +319,7 @@ impl Fusiform {
         };
 
         let descriptor: cortexkit_store_types::StorageDescriptor =
-            match serde_json::from_value(descriptor_json.clone()) {
+            match serde_json::from_value(descriptor_json) {
                 Ok(d) => d,
                 Err(e) => {
                     eprintln!("fusiform: storage descriptor did not deserialize: {e}");
@@ -425,8 +374,7 @@ impl Fusiform {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
-        let fusiform_module::settings::Source { url, keys, .. } = &settings.source;
-        let poller = fusiform_module::settings::validate_store(url, keys)
+        let poller = validate_store(&source.url, &source.keys)
             .and_then(|(url, keys)| StorePoller::new(url, keys).map_err(|error| error.to_string()));
         let bootstrap = match store.latest_store_release() {
             Ok(Some(cursor)) => {
@@ -518,13 +466,16 @@ mod store_boot_tests {
     use super::*;
     use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
     use fusiform_core::{ObservationOutcome, SourceId, Timestamp};
-    use fusiform_module::settings::Source;
     use fusiform_store::NewObservation;
+    use subc_protocol::session::HealthStatus;
 
     #[tokio::test]
     async fn store_cursor_read_failure_before_install_is_failing() {
         let dir = tempfile::tempdir().unwrap();
-        let mut module = Fusiform::new("fusiform.jsonc".into(), Instant::now());
+        let mut module = Fusiform::new(
+            Source::new("https://example.test/".into(), Vec::new()),
+            Instant::now(),
+        );
         module.after_store_check = Some(|store| {
             // Opening also reads the cursor. Fail only the later startup read.
             rusqlite::Connection::open(store.path())
@@ -532,29 +483,11 @@ mod store_boot_tests {
                 .execute("DROP TABLE store_release", [])
                 .unwrap();
         });
-        let descriptor = StorageDescriptor {
-            module_id: "fusiform".into(),
-            storage_namespace: "default".into(),
-            isolation: Isolation::Module,
-            backend: StorageBackend::Sqlite {
-                path: dir.path().join("store.db").to_string_lossy().into_owned(),
-            },
-        };
         module
-            .on_hello_ack(&ModuleHelloAckBody {
-                negotiated_ver: 1,
-                subc_ops: Vec::new(),
-                subc_capabilities: Vec::new(),
-                storage: Some(serde_json::to_value(descriptor).unwrap()),
-                machine_id: None,
-                resume_token: None,
-            })
-            .await;
-        module
-            .start_once(&Settings {
-                source: Source::new("https://example.test/".into(), Vec::new()),
-            })
-            .await;
+            .boot_after_hello(&hello_ack(store_descriptor(dir.path())))
+            .unwrap()
+            .await
+            .unwrap();
 
         assert!(module.store.lock().unwrap().is_none());
         let report = fusiform_module::health::report(&module.signals, now_ms());
@@ -614,28 +547,34 @@ mod store_boot_tests {
         (descriptor, epoch)
     }
 
+    fn hello_ack(descriptor: StorageDescriptor) -> ModuleHelloAckBody {
+        ModuleHelloAckBody {
+            negotiated_ver: 1,
+            subc_ops: Vec::new(),
+            subc_capabilities: vec!["config.gate".into()],
+            storage: Some(serde_json::to_value(descriptor).unwrap()),
+            machine_id: None,
+            resume_token: None,
+        }
+    }
+
     async fn start(descriptor: StorageDescriptor) -> Fusiform {
-        let mut module = Fusiform::new("fusiform.jsonc".into(), Instant::now());
+        let source = Source::new("http://127.0.0.1:1/".into(), Source::default().keys);
+        let mut module = Fusiform::new(source, Instant::now());
         module.move_aside_at_ms = Some(1_700_000_000_000);
+        let ack = hello_ack(descriptor);
+        module.boot_after_hello(&ack).unwrap().await.unwrap();
         module
-            .on_hello_ack(&ModuleHelloAckBody {
-                negotiated_ver: 1,
-                subc_ops: Vec::new(),
-                subc_capabilities: Vec::new(),
-                storage: Some(serde_json::to_value(descriptor).unwrap()),
-                machine_id: None,
-                resume_token: None,
-            })
-            .await;
-        module
-            .start_once(&Settings {
-                source: Source::new(
-                    "http://127.0.0.1:1/".into(),
-                    Settings::default().source.keys,
-                ),
-            })
-            .await;
-        module
+    }
+
+    #[tokio::test]
+    async fn hello_ack_starts_the_store_without_declaring_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = store_descriptor(dir.path());
+        let module = start(descriptor.clone()).await;
+        assert!(module.config_declaration().is_none());
+        assert!(module.signals.store_is_open());
+        assert!(module.boot_after_hello(&hello_ack(descriptor)).is_none());
     }
 
     #[tokio::test]

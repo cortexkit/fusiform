@@ -1,5 +1,6 @@
 use super::{now_ms, store_boot_tests, CatalogStore, Fusiform};
 use cortexkit_role_tool_provider as tool_provider;
+use fusiform_module::source::Source;
 use fusiform_protocol::CatalogGetResponse;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -13,9 +14,9 @@ async fn harness() -> (ModuleHarness, tempfile::TempDir) {
     let store = CatalogStore::open_for_store(&store_boot_tests::store_descriptor(dir.path()))
         .expect("open fixture store");
     store_boot_tests::apply_first_release(&store);
-    let mut module = Fusiform::new("fusiform.jsonc".into(), Instant::now());
+    let module = Fusiform::new(Source::default(), Instant::now());
     module.signals.record_store_applied_release(1);
-    *module.store.get_mut().unwrap() = Some(Arc::new(store));
+    *module.store.lock().unwrap() = Some(Arc::new(store));
     (ModuleHarness::start(|_| module, []).await, dir)
 }
 
@@ -283,7 +284,7 @@ async fn flow_get_validates_catalog_arguments_like_classic() {
 
 #[tokio::test]
 async fn missing_rejected_and_torn_down_bindings_fail_closed() {
-    let module = Fusiform::new("fusiform.jsonc".into(), Instant::now());
+    let module = Fusiform::new(Source::default(), Instant::now());
     let bind = tool_bind(1, true, true);
     let handle = bind.handle;
     let body = br#"{"name":"catalog.get","arguments":{}}"#.to_vec();
@@ -325,11 +326,8 @@ fn error(reply: Frame) -> ErrorBody {
 
 #[tokio::test]
 async fn role_describe_conforms_before_the_store_opens() {
-    let mut harness = ModuleHarness::start(
-        |_| Fusiform::new("fusiform.jsonc".into(), Instant::now()),
-        [],
-    )
-    .await;
+    let mut harness =
+        ModuleHarness::start(|_| Fusiform::new(Source::default(), Instant::now()), []).await;
     let route = bind(&mut harness, 1, false, false).await;
     let request_body = json!({"name": "role.describe", "arguments": {}});
     let first = request(&mut harness, route, request_body.clone()).await;
@@ -354,11 +352,8 @@ async fn catalog(harness: &mut ModuleHarness, route: RouteHandle, arguments: Val
 
 #[tokio::test]
 async fn tool_catalog_without_preset_advertises_only_the_flow_read() {
-    let mut harness = ModuleHarness::start(
-        |_| Fusiform::new("fusiform.jsonc".into(), Instant::now()),
-        [],
-    )
-    .await;
+    let mut harness =
+        ModuleHarness::start(|_| Fusiform::new(Source::default(), Instant::now()), []).await;
     let route = bind(&mut harness, 1, false, false).await;
     let full = response(catalog(&mut harness, route, json!({"params": {}})).await);
     let answer: tool_provider::catalog::CatalogAnswer =

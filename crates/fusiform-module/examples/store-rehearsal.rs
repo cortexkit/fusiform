@@ -7,7 +7,7 @@ use std::{
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_module::{
     route::{serve_status, serve_tool_call},
-    settings,
+    source::{validate_store, PinnedKey, Source},
     store_poll::StorePoller,
 };
 use fusiform_protocol::{
@@ -57,9 +57,7 @@ async fn main() -> Result<ExitCode> {
     let base = base.to_str().ok_or("base URL must be UTF-8")?;
     let kid = kid.to_str().ok_or("key ID must be UTF-8")?;
     let key = key.to_str().ok_or("public key must be UTF-8")?;
-    let keys: Vec<settings::PinnedKey> =
-        serde_json::from_value(json!([{"kid": kid, "public_key": key}]))?;
-    let (url, keys) = settings::validate_store(base, &keys)?;
+    let (url, keys) = validate_store(base, &[PinnedKey::new(kid.into(), key.into())])?;
     let mut poller = StorePoller::new(url, keys)?;
     fs::create_dir_all(&work_dir)?;
     let run_dir = tempfile::Builder::new()
@@ -151,8 +149,8 @@ async fn main() -> Result<ExitCode> {
 /// Start with an empty disposable data directory, then run again on it to check the persisted cursor.
 async fn rehearse_start(data_dir: &Path) -> Result<()> {
     let started = Instant::now();
-    let settings::Source { url, keys, .. } = settings::Settings::load()?.source;
-    let (url, keys) = settings::validate_store(&url, &keys)?;
+    let Source { url, keys } = Source::default();
+    let (url, keys) = validate_store(&url, &keys)?;
     let mut poller = StorePoller::new(url, keys)?;
     let namespace = data_dir
         .file_name()
