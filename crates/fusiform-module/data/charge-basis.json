@@ -127,6 +127,17 @@
       }
     },
     {
+      "provider_id": "fal",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797292800000,
+      "review_by_ms": 1802476800000,
+      "source": {
+        "ref": "https://fal.ai/docs/documentation/model-apis/pricing",
+        "quote": "fal uses a prepaid credit model. You purchase credits in advance and they are drawn down as you use the platform."
+      }
+    },
+    {
       "provider_id": "fireworks-ai",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -282,6 +293,17 @@
       "source": {
         "ref": "https://docs.perplexity.ai/docs/getting-started/projects",
         "quote": "API credits are purchased separately from Perplexity Pro and Max subscriptions. A subscription does not include API credits and is not required to use the API."
+      }
+    },
+    {
+      "provider_id": "replicate",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797292800000,
+      "review_by_ms": 1802476800000,
+      "source": {
+        "ref": "https://replicate.com/docs/topics/billing",
+        "quote": "For accounts that are billed via prepaid credit, you’ll first purchase credit and any usage deducts from your credit balance. For accounts that are billed in arrears, at the beginning of the month we’ll charge you for your usage from the previous month."
       }
     },
     {
