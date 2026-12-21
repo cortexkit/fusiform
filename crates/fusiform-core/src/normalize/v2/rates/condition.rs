@@ -1,20 +1,43 @@
-use serde_json::{value::RawValue, Number};
+use serde_json::{value::RawValue, Number, Value};
 
-use super::super::raw::Object;
+use super::super::{raw::Object, DateBoundaries};
 use crate::normalize::{exact_decimal_key, is_servable_mode_name};
 use crate::RateCondition;
 
 pub(super) enum Parsed {
     Rate(RateCondition),
-    Date(i64),
+    Date(DateGate),
 }
 
 pub(super) enum DateGate {
     From(i64),
     Before(i64),
+    At(Vec<i64>),
+}
+
+impl DateGate {
+    pub(super) fn is_active(&self, dates: &mut DateBoundaries) -> bool {
+        match *self {
+            Self::From(at) => dates.is_active(at),
+            Self::Before(at) => !dates.is_active(at),
+            // Each ISO date denotes its UTC midnight. An exact match ends
+            // at the next millisecond; visit every entry to track future edges.
+            Self::At(ref instants) => instants.iter().fold(false, |matched, &at| {
+                let active = dates.is_active(at) && !dates.is_active(at + 1);
+                matched | active
+            }),
+        }
+    }
 }
 
 pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<DateGate>), String> {
+    if let [(key, date)] = when.0.as_slice() {
+        match key.as_str() {
+            "date" => return date_gate(date).map(|gate| (Parsed::Date(gate), None)),
+            "all" | "any" => return Err(format!("unsupported condition {key}")),
+            _ => {}
+        }
+    }
     if let [(first, left), (second, right)] = when.0.as_slice() {
         // The date only selects the active factor; the service tier still
         // supplies the entire served rate condition.
@@ -25,15 +48,32 @@ pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<Date
         };
         let (op, value) = operator("service_tier", tier)?;
         let name = service_tier(&op, value)?;
-        let (op, value) = operator("date", date)?;
-        let gate = match op.as_str() {
-            "gt" | "gte" => DateGate::From(date_boundary_ms(&op, value)?),
-            "lt" => DateGate::Before(date_boundary_ms(&op, value)?),
-            _ => return Err(format!("unsupported condition date ({op})")),
-        };
+        let gate = date_gate(date)?;
         return Ok((Parsed::Rate(RateCondition::Mode { name }), Some(gate)));
     }
     parse(when).map(|parsed| (parsed, None))
+}
+
+pub(super) fn is_date_only(raw: &RawValue) -> bool {
+    fn time_only(when: &Value, saw_date: &mut bool) -> bool {
+        when.as_object().is_some_and(|fields| {
+            fields.iter().all(|(key, value)| match key.as_str() {
+                "date" => {
+                    *saw_date = true;
+                    true
+                }
+                "utc_hours" | "utc_days" => true,
+                "all" | "any" => value
+                    .as_array()
+                    .is_some_and(|terms| terms.iter().all(|term| time_only(term, saw_date))),
+                "not" => time_only(value, saw_date),
+                _ => false,
+            })
+        })
+    }
+
+    let mut saw_date = false;
+    serde_json::from_str(raw.get()).is_ok_and(|when| time_only(&when, &mut saw_date)) && saw_date
 }
 
 pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
@@ -64,7 +104,7 @@ pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
         ("service_tier", _) => Ok(Parsed::Rate(RateCondition::Mode {
             name: service_tier(&op, value)?,
         })),
-        ("date", "gt" | "gte") => Ok(Parsed::Date(date_boundary_ms(&op, value)?)),
+        ("date", "gt" | "gte") => Ok(Parsed::Date(DateGate::From(date_boundary_ms(&op, value)?))),
         ("context", _) => Err(format!("unsupported {key} operator {op}")),
         _ => Err(format!("unsupported condition {key} ({op})")),
     }
@@ -86,12 +126,31 @@ fn service_tier(op: &str, value: &RawValue) -> Result<String, String> {
     read_name(value).ok_or_else(|| format!("invalid service_tier: {}", value.get()))
 }
 
-fn date_boundary_ms(op: &str, value: &RawValue) -> Result<i64, String> {
-    let at = date_ms(value).ok_or_else(|| format!("invalid date: {}", value.get()))?;
-    Ok(at + i64::from(op == "gt"))
+fn date_gate(predicate: &RawValue) -> Result<DateGate, String> {
+    let (op, value) = operator("date", predicate)?;
+    match op.as_str() {
+        "gt" | "gte" => Ok(DateGate::From(date_boundary_ms(&op, value)?)),
+        "lt" | "lte" => Ok(DateGate::Before(date_boundary_ms(&op, value)?)),
+        "equals" => Ok(DateGate::At(vec![date_ms(value)?])),
+        "in" => {
+            let values: Vec<&RawValue> = serde_json::from_str(value.get())
+                .map_err(|_| format!("date in requires an array: {}", value.get()))?;
+            let instants = values.into_iter().map(date_ms).collect::<Result<_, _>>()?;
+            Ok(DateGate::At(instants))
+        }
+        _ => Err(format!("unsupported condition date ({op})")),
+    }
 }
 
-fn date_ms(raw: &RawValue) -> Option<i64> {
+fn date_boundary_ms(op: &str, value: &RawValue) -> Result<i64, String> {
+    Ok(date_ms(value)? + i64::from(matches!(op, "gt" | "lte")))
+}
+
+fn date_ms(raw: &RawValue) -> Result<i64, String> {
+    parse_date_ms(raw).ok_or_else(|| format!("invalid date: {}", raw.get()))
+}
+
+fn parse_date_ms(raw: &RawValue) -> Option<i64> {
     let value = serde_json::from_str::<String>(raw.get()).ok()?;
     let [a, b, c, d, b'-', e, f, b'-', g, h] = value.as_bytes() else {
         return None;

@@ -669,6 +669,40 @@ pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value>
             );
         }
     }
+    let (store, _dir) = super::service_levels::fireworks_store();
+    for (label, model) in [
+        (
+            "speed twin Fireworks DeepSeek Flash 1214 base",
+            super::service_levels::BASE.to_owned(),
+        ),
+        (
+            "speed twin Fireworks DeepSeek Flash 1214 Spot twin",
+            format!("{}-spot", super::service_levels::ROUTER),
+        ),
+        (
+            "Fireworks variant DeepSeek Flash 1214 Flex Spot",
+            format!("{}-flex-spot", super::service_levels::ROUTER),
+        ),
+        (
+            "Fireworks variant DeepSeek Flash 1214 Spot (US)",
+            format!("{}-us-spot", super::service_levels::ROUTER),
+        ),
+        (
+            "Fireworks variant Spot without a base",
+            super::service_levels::MISSING_SPOT.to_owned(),
+        ),
+    ] {
+        let request = json!({"name":"catalog.get","arguments":{
+            "provider_id":"fireworks-ai", "model_id":model
+        }});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+        cases.insert(
+            format!("catalog.get — {label}"),
+            json!({"request":request, "response":response}),
+        );
+    }
     cases
 }
 
@@ -761,8 +795,14 @@ fn render_combined_context_mode_rate() -> Value {
 pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = super::cache_lifetimes::store(None);
     let mut cases = serde_json::Map::new();
-    for (provider, model) in [("anthropic", "claude-opus-5-5"), ("openai", "gpt-6.1-sol")] {
-        for at in [None, Some(1_794_490_800_000_i64)] {
+    for (provider, model, include_dated) in [
+        ("anthropic", "claude-opus-5-5", true),
+        ("anthropic", "claude-opus-5-6", false),
+        ("anthropic", "claude-sonnet-5-6", false),
+        ("openai", "gpt-6.1-sol", true),
+    ] {
+        for at in std::iter::once(None).chain(include_dated.then_some(Some(1_794_490_800_000_i64)))
+        {
             let mut request = serde_json::json!({"name":"catalog.get", "arguments":{"provider_id":provider, "model_id":model}});
             if let Some(at) = at {
                 request["arguments"]["at_ms"] = serde_json::json!(at);
@@ -2830,7 +2870,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .values()
         .filter(|case| case["request"]["arguments"].get("auth_method").is_none())
         .count();
-    assert_eq!(plain_speed_twins, 4);
+    assert_eq!(plain_speed_twins, 9);
     let plain_login_cases = login_methods
         .values()
         .filter(|case| case["request"]["arguments"].get("auth_method").is_none())
@@ -2892,7 +2932,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             serde_json::json!({"search_engines":render_search_engines()}).to_string(),
             1,
         ),
-        (serde_json::to_string(&render_cache_lifetimes()).unwrap(), 4),
+        (serde_json::to_string(&render_cache_lifetimes()).unwrap(), 6),
         (serde_json::to_string(&served_history).unwrap(), 5),
         (
             serde_json::to_string(&render_attachment_limits()).unwrap(),
@@ -3412,7 +3452,7 @@ fn opencode_go_apikey_serves_its_own_rates_as_quota_weights() {
         serde_json::json!({
             "provider_id":"opencode-go", "auth_method":"apikey", "kind":"quota_proxy",
             "source_ref":"https://opencode.ai/v2/docs/console/go/",
-            "review_by_ms":1797811200000_i64
+            "review_by_ms":1802995200000_i64
         })
     );
     assert!(response.get("billing_rules").is_none());
@@ -4625,6 +4665,8 @@ fn every_served_fact_key_reaches_the_fixture() {
     missing.retain(|key| {
         !crate::wire_fact_table::CURATED_ONLY.contains(&key.as_str())
             || served_curated.contains(key)
+            // The Fireworks rule derives this fact without a curated-model row.
+            || key == fusiform_curate::speed_twins::VARIANT_OF
     });
     assert!(
         count >= 15,

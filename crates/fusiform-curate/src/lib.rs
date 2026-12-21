@@ -62,6 +62,7 @@ pub struct CurationSet<'a> {
     pub login_methods: &'a login_methods::Rows,
     pub model_lineage: &'a model_lineage::ModelLineage,
     pub speed_twins: &'a speed_twins::SpeedTwins,
+    pub fireworks_rule: Option<&'a speed_twins::FireworksRule>,
     pub temperature_ranges: &'a temperature_ranges::Ranges,
     /// Every dated price-window definition; a read cuts it at its instant.
     pub time_windows: &'a [fusiform_protocol::TimeWindowWire],

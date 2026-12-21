@@ -33,6 +33,7 @@ mod route;
 mod scope_and_preset;
 mod served_corrections;
 mod served_history;
+mod service_levels;
 mod store_fixture;
 mod structured_output;
 mod temperature;

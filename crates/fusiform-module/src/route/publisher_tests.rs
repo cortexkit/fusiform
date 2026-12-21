@@ -24,8 +24,21 @@ fn publisher_seed_matches_catalog_get_for_every_row() {
     // Pass them separately: they are not facts in the upstream models.dev seed.
     let quality = read_quality_at(&store, None).unwrap();
     let mut published = curate(upstream, &crate::curation::embedded(), &quality);
+    let regional = &published.models
+        ["fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot"];
+    assert_eq!(
+        regional["model.variant_of"],
+        serde_json::json!({
+            "model_id":"accounts/fireworks/models/deepseek-v4p1-flash-1214",
+            "levels":["spot"],"region":"us"
+        })
+    );
     assert_eq!(published.models.len(), served.models.len());
     for (id, facts) in std::mem::take(&mut published.models) {
+        assert!(
+            !facts.contains_key("model.variant_of") || !facts.contains_key("model.mode_of"),
+            "{id} has both Fireworks variant and twin markers"
+        );
         let actual = served
             .models
             .remove(&id)

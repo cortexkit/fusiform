@@ -3,9 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fusiform_protocol::{ModelVariantOfWire, ServiceTier};
+
 const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 
 pub const KEYS: &[&str] = &["model.mode_of", "route.mode_wire_ids", "route.mode_labels"];
+pub const VARIANT_OF: &str = "model.variant_of";
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +28,278 @@ pub struct SpeedTwin {
 /// `(provider, base model, mode)` identifies one separately served speed tier.
 pub type SpeedTwins = BTreeMap<(String, String, String), SpeedTwin>;
 
+pub type FireworksVariants = BTreeMap<String, ModelVariantOfWire>;
+
+#[derive(Default)]
+pub struct FireworksResolution {
+    pub pairs: SpeedTwins,
+    pub variants: FireworksVariants,
+    pub notices: Vec<String>,
+}
+
+pub const FIREWORKS_PROVIDER: &str = "fireworks-ai";
+const FIREWORKS_MODEL: &str = "accounts/fireworks/models/";
+const FIREWORKS_ROUTER: &str = "accounts/fireworks/routers/";
+const FIREWORKS_LEVELS: [ServiceTier; 4] = [
+    ServiceTier::Fast,
+    ServiceTier::Flex,
+    ServiceTier::Spot,
+    ServiceTier::Ultrafast,
+];
+
+/// A signed rule rather than a list of cards: newly observed variants pair
+/// automatically once their base is present and their canonical IDs agree.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FireworksRule {
+    provider_id: String,
+    levels: BTreeMap<String, String>,
+    source_ref: String,
+    quote: String,
+    established_at_ms: i64,
+    pub review_by_ms: i64,
+}
+
+impl FireworksRule {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.provider_id != FIREWORKS_PROVIDER {
+            return Err("provider_id must be fireworks-ai");
+        }
+        if self.levels.is_empty()
+            || self
+                .levels
+                .iter()
+                .any(|(name, label)| fireworks_level(name).is_none() || label.trim().is_empty())
+        {
+            return Err("levels must name Fireworks router suffixes with nonempty labels (fast, flex, spot, ultrafast)");
+        }
+        if self.source_ref.trim().is_empty() || self.quote.trim().is_empty() {
+            return Err("source_ref and quote must not be empty");
+        }
+        if !valid_review(self.established_at_ms, self.review_by_ms) {
+            return Err("review_by_ms must be 60 days after established_at_ms");
+        }
+        Ok(())
+    }
+
+    pub fn base_name(model: &str) -> Option<&str> {
+        model
+            .strip_prefix(FIREWORKS_MODEL)
+            .or_else(|| model.strip_prefix(FIREWORKS_ROUTER))
+    }
+
+    pub fn twin_ids(base: &str) -> impl Iterator<Item = (ServiceTier, String)> + '_ {
+        Self::base_name(base).into_iter().flat_map(|name| {
+            FIREWORKS_LEVELS.into_iter().filter_map(move |mode| {
+                let twin = format!("{name}-{}", mode.as_str());
+                let (_, levels, region) = variant_suffix(&twin);
+                (levels.len() == 1 && region.is_none())
+                    .then(|| (mode, format!("{FIREWORKS_ROUTER}{twin}")))
+            })
+        })
+    }
+
+    pub fn includes(&self, mode: ServiceTier) -> bool {
+        self.levels.contains_key(mode.as_str())
+    }
+
+    pub fn established_by(&self, at_ms: i64) -> bool {
+        self.established_at_ms <= at_ms
+    }
+
+    /// Resolve against present upstream rows, before any served identity or
+    /// price corrections. A withheld upstream rate still occupies its level.
+    pub fn resolve_upstream<'a, I>(
+        &self,
+        models: impl IntoIterator<Item = (&'a str, I)>,
+        withheld: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> FireworksResolution
+    where
+        I: IntoIterator<Item = (&'a str, &'a str)>,
+    {
+        let mut canonical = BTreeMap::new();
+        let mut upstream_levels = BTreeSet::new();
+        for (model, facts) in models {
+            canonical.entry(model).or_insert(None);
+            for (key, raw) in facts {
+                if key == "model.canonical_id" {
+                    canonical.insert(model, canonical_id(raw));
+                } else if let Some(level) = native_mode(key) {
+                    if !is_missing_rate(&crate::fact_for_the_wire(raw)) {
+                        upstream_levels.insert((model, level));
+                    }
+                }
+            }
+        }
+        upstream_levels.extend(
+            withheld
+                .into_iter()
+                .filter_map(|(model, key)| native_mode(key).map(|level| (model, level))),
+        );
+        self.resolve(&canonical, &upstream_levels)
+    }
+
+    fn resolve(
+        &self,
+        models: &BTreeMap<&str, Option<&str>>,
+        upstream_levels: &BTreeSet<(&str, &str)>,
+    ) -> FireworksResolution {
+        let mut result = FireworksResolution::default();
+        for (&twin, &canonical) in models {
+            let Some(name) = twin.strip_prefix(FIREWORKS_ROUTER) else {
+                continue;
+            };
+            let (name, levels, region) = variant_suffix(name);
+            if name.is_empty() || (levels.is_empty() && region.is_none()) {
+                continue;
+            }
+            let model_base = format!("{FIREWORKS_MODEL}{name}");
+            if levels.len() != 1 || region.is_some() {
+                result.notices.push(format!(
+                    "{FIREWORKS_PROVIDER}/{twin}: combined or regional variant stays separate"
+                ));
+                result.variants.insert(
+                    twin.into(),
+                    ModelVariantOfWire {
+                        model_id: models
+                            .contains_key(model_base.as_str())
+                            .then_some(model_base),
+                        levels,
+                        region: region.map(str::to_owned),
+                    },
+                );
+                continue;
+            }
+            let mode = levels[0].as_str();
+            let Some(label) = self.levels.get(mode) else {
+                continue;
+            };
+            let mut found = false;
+            let mut matched_model = false;
+            let mut paired = false;
+            for prefix in [FIREWORKS_MODEL, FIREWORKS_ROUTER] {
+                let base = format!("{prefix}{name}");
+                let Some(&base_canonical) = models.get(base.as_str()) else {
+                    continue;
+                };
+                found = true;
+                if canonical.is_none() || canonical != base_canonical {
+                    result.notices.push(format!(
+                        "{FIREWORKS_PROVIDER}/{twin}: {base} has no matching model.canonical_id"
+                    ));
+                    continue;
+                }
+                matched_model |= prefix == FIREWORKS_MODEL;
+                if upstream_levels.contains(&(base.as_str(), mode)) {
+                    result.notices.push(format!(
+                        "{FIREWORKS_PROVIDER}/{base}: upstream .mode.{mode} conflicts with {twin}; keeping the upstream level"
+                    ));
+                    continue;
+                }
+                let row = SpeedTwin {
+                    provider_id: FIREWORKS_PROVIDER.into(),
+                    base_model_id: base.clone(),
+                    twin_model_id: twin.into(),
+                    mode: mode.into(),
+                    label: label.clone(),
+                    api_card: String::new(),
+                    source_ref: self.source_ref.clone(),
+                    quote: self.quote.clone(),
+                    established_at_ms: self.established_at_ms,
+                    review_by_ms: self.review_by_ms,
+                };
+                paired = true;
+                result
+                    .pairs
+                    .insert((FIREWORKS_PROVIDER.into(), base, mode.into()), row);
+            }
+            if !found {
+                result.notices.push(format!(
+                    "{FIREWORKS_PROVIDER}/{twin}: no base row for {name}"
+                ));
+            }
+            if !paired {
+                result.variants.insert(
+                    twin.into(),
+                    ModelVariantOfWire {
+                        model_id: matched_model.then_some(model_base),
+                        levels,
+                        region: None,
+                    },
+                );
+            }
+        }
+        result
+    }
+}
+
+fn fireworks_level(name: &str) -> Option<ServiceTier> {
+    FIREWORKS_LEVELS
+        .into_iter()
+        .find(|level| level.as_str() == name)
+}
+
+fn variant_suffix(mut name: &str) -> (&str, Vec<ServiceTier>, Option<&str>) {
+    let mut levels = Vec::new();
+    while let Some((base, suffix)) = name.rsplit_once('-') {
+        if let Some(level) = fireworks_level(suffix) {
+            levels.push(level);
+            name = base;
+        } else {
+            if suffix.len() == 2 && suffix.bytes().all(|byte| byte.is_ascii_lowercase()) {
+                levels.reverse();
+                return (base, levels, Some(suffix));
+            }
+            break;
+        }
+    }
+    levels.reverse();
+    (name, levels, None)
+}
+
+fn valid_review(established: i64, review: i64) -> bool {
+    established > 0 && review.checked_sub(established) == Some(REVIEW_INTERVAL_MS)
+}
+
+pub fn fireworks_rule(doc: &str) -> Result<Option<FireworksRule>, String> {
+    #[derive(serde::Deserialize)]
+    struct Doc {
+        fireworks_rule: Option<FireworksRule>,
+    }
+    let rule = serde_json::from_str::<Doc>(doc)
+        .map_err(|error| error.to_string())?
+        .fireworks_rule;
+    if let Some(rule) = &rule {
+        rule.validate()?;
+    }
+    Ok(rule)
+}
+
+pub fn report(notice: &str) {
+    eprintln!("fusiform: speed-twins: {notice}");
+}
+
+pub fn canonical_id(raw: &str) -> Option<&str> {
+    raw.strip_prefix('"')
+        .and_then(|raw| raw.strip_suffix('"'))
+        .filter(|id| !id.is_empty())
+}
+
+fn native_mode(key: &str) -> Option<&str> {
+    if !key.starts_with("rate.") {
+        return None;
+    }
+    key.split_once(".mode.")?.1.split('.').next()
+}
+
+pub fn is_native_mode_rate(key: &str, mode: &str) -> bool {
+    native_mode(key) == Some(mode)
+}
+
+pub fn is_missing_rate(value: &serde_json::Value) -> bool {
+    value["state"] == "unpriced" && value["reason"] == "missing_rate"
+}
+
 pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     let dimension = key.strip_prefix("rate.")?;
     if crate::is_mode_rate(key) {
@@ -38,12 +313,12 @@ pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     Some(format!("rate.{dimension}.mode.{mode}{suffix}"))
 }
 
-pub fn load_reporting_rejects(doc: &str) -> (SpeedTwins, Vec<String>) {
+pub fn load_reporting_rejects(text: &str) -> (SpeedTwins, Vec<String>) {
     #[derive(serde::Deserialize)]
     struct Doc {
         speed_twins: Vec<serde_json::Value>,
     }
-    let doc: Doc = match serde_json::from_str(doc) {
+    let doc: Doc = match serde_json::from_str(text) {
         Ok(doc) => doc,
         Err(error) => {
             return (
@@ -53,7 +328,11 @@ pub fn load_reporting_rejects(doc: &str) -> (SpeedTwins, Vec<String>) {
         }
     };
     let mut rows = SpeedTwins::new();
-    let mut rejects = Vec::new();
+    let mut rejects: Vec<_> = fireworks_rule(text)
+        .err()
+        .map(|error| format!("fireworks_rule: {error}"))
+        .into_iter()
+        .collect();
     let mut twins = BTreeSet::new();
     for raw in doc.speed_twins {
         let row: SpeedTwin = match serde_json::from_value(raw) {
@@ -81,8 +360,8 @@ pub fn load_reporting_rejects(doc: &str) -> (SpeedTwins, Vec<String>) {
         .any(|field| field.trim().is_empty())
         {
             Some("empty identity, label, API card, source or quote")
-        } else if !matches!(row.mode.as_str(), "fast" | "ultrafast") {
-            Some("mode must be fast or ultrafast")
+        } else if ServiceTier::from_name(&row.mode).is_none() {
+            Some("mode must name a supported service level")
         } else if !row
             .api_card
             .split_once('/')
@@ -94,9 +373,7 @@ pub fn load_reporting_rejects(doc: &str) -> (SpeedTwins, Vec<String>) {
             })
         {
             Some("api_card must be provider/model")
-        } else if row.established_at_ms <= 0
-            || row.review_by_ms.checked_sub(row.established_at_ms) != Some(REVIEW_INTERVAL_MS)
-        {
+        } else if !valid_review(row.established_at_ms, row.review_by_ms) {
             Some("review_by_ms must be 60 days after established_at_ms")
         } else if rows.contains_key(&key)
             || twins.contains(&(row.provider_id.clone(), row.twin_model_id.clone()))

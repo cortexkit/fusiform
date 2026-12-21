@@ -2125,6 +2125,300 @@
       ]
     }
   },
+  "catalog.get — Fireworks variant DeepSeek Flash 1214 Flex Spot": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214 Flex Spot",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "model.variant_of": {
+            "levels": [
+              "flex",
+              "spot"
+            ],
+            "model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+            "region": null
+          },
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "state": "stated_zero"
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 37500000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — Fireworks variant DeepSeek Flash 1214 Spot (US)": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214 Spot (US)",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "model.variant_of": {
+            "levels": [
+              "spot"
+            ],
+            "model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+            "region": "us"
+          },
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1875000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 93750000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 375000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://us.api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — Fireworks variant Spot without a base": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/missing-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/missing-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214 Spot",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "model.variant_of": {
+            "levels": [
+              "spot"
+            ],
+            "model_id": null,
+            "region": null
+          },
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1500000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 75000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — GPT Image Flare": {
     "request": {
       "arguments": {
@@ -6377,6 +6671,478 @@
       "quality_scores": {
         "graded_at_ms": 1794404263242,
         "graded_by": "operator"
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — cache lifetimes anthropic/claude-opus-5-6": {
+    "request": {
+      "arguments": {
+        "model_id": "claude-opus-5-6",
+        "provider_id": "anthropic"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.effort_change_cache",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "notes": "Change effort using per-message output_config with mid-conversation-output-config-2026-07-01 and leave the top-level effort unchanged to preserve the prefix. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"A per-message change leaves everything before it unchanged, so the cached prefix still matches.\" Claude API availability: \"| Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5 |\"",
+          "reason": "Anthropic lists Claude Opus 5.6 as supporting per-message effort on the Claude API, which changes effort without invalidating the cached prefix.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort-per-message (accessed 2026-12-21)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.mid_conversation_system",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "notes": "Covers persistent system messages inside messages, not the beta turn-scoped clear_at variant or inline tools. Applies only to this first-party row.",
+          "provider_id": "anthropic",
+          "quote": "Claude API availability: \"| Messages API | Available | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5 |\"",
+          "reason": "The catalog does not derive this Messages API fact from upstream protocol flags. Anthropic lists Claude Opus 5.6 as supporting system messages inside messages on the Claude API.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#feature-availability (accessed 2026-12-21)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "notes": "When prefix_mismatch_behavior is unset on the synchronous Claude Messages API, a failed prefix check returns 400. Message Batches may drop the failing blocks instead.",
+          "provider_id": "anthropic",
+          "quote": "\"Both Opus 5.6 and Sonnet 5.6 use preserved thinking\". Prefix check results: \"| Claude Opus 5.6 | 400 error |\"",
+          "reason": "Anthropic documents preserved thinking for Claude Opus 5.6, including a prefix check on the earlier conversation.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6#availability-and-features; https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks#outcomes (accessed 2026-12-21)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.reasoning_default",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "notes": "The Claude API default is not a workload recommendation or a reseller default.",
+          "provider_id": "anthropic",
+          "quote": "\"The following models default to `medium`: […] Claude Opus 5.6 […] Claude Sonnet 5.6\"",
+          "reason": "Upstream reasoning options are normalized separately. Anthropic documents the effort level used when the Claude API request omits output_config.effort.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort#default-effort-level (accessed 2026-12-21)",
+          "value": {
+            "type": "effort",
+            "value": "medium"
+          }
+        },
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "*",
+          "provider_id": "anthropic",
+          "quote": "Thinking tokens are billed as output tokens once, when they are generated.",
+          "reason": "Claude bills generated thinking tokens at the output price.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/context-windows (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "anthropic/claude-opus-5-6": {
+          "capability.attachment": true,
+          "capability.cache_lifetimes": [
+            "5m",
+            "1h"
+          ],
+          "capability.document_formats": [
+            "application/pdf",
+            "text/plain"
+          ],
+          "capability.effort_change_cache": true,
+          "capability.image_formats": [
+            "image/gif",
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+          ],
+          "capability.input_modalities": [
+            "image",
+            "pdf",
+            "text"
+          ],
+          "capability.mid_conversation_system": true,
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.preserved_reasoning": true,
+          "capability.reasoning": true,
+          "capability.reasoning_default": {
+            "type": "effort",
+            "value": "medium"
+          },
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": false,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1000000,
+          "limit.document_pages": 600,
+          "limit.image_bytes": 7500000,
+          "limit.image_long_edge_px": 8000,
+          "limit.image_long_edge_px.above_images.20": 3000,
+          "limit.images_per_request": 600,
+          "limit.output": 128000,
+          "limit.request_bytes": 128000000,
+          "model.canonical_id": "anthropic/claude-opus-5-6",
+          "model.family": "claude-opus",
+          "model.lineage": "claude",
+          "model.name": "Claude Opus 5.6",
+          "model.open_weights": false,
+          "model.status": null,
+          "model.type": "chat",
+          "provider.name": "Anthropic",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 200000000
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 5000000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 5000000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 20000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.anthropic.com/v1"
+          },
+          "wire.family": "anthropic.messages",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/anthropic"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — cache lifetimes anthropic/claude-sonnet-5-6": {
+    "request": {
+      "arguments": {
+        "model_id": "claude-sonnet-5-6",
+        "provider_id": "anthropic"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.effort_change_cache",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "notes": "Change effort using per-message output_config with mid-conversation-output-config-2026-07-01 and leave the top-level effort unchanged to preserve the prefix. Only this first-party row is covered.",
+          "provider_id": "anthropic",
+          "quote": "\"A per-message change leaves everything before it unchanged, so the cached prefix still matches.\" Claude API availability: \"| Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5 |\"",
+          "reason": "Anthropic lists Claude Sonnet 5.6 as supporting per-message effort on the Claude API, which changes effort without invalidating the cached prefix.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort-per-message (accessed 2026-12-21)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.mid_conversation_system",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "notes": "Covers persistent system messages inside messages, not the beta turn-scoped clear_at variant or inline tools. Applies only to this first-party row.",
+          "provider_id": "anthropic",
+          "quote": "Claude API availability: \"| Messages API | Available | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5 |\"",
+          "reason": "The catalog does not derive this Messages API fact from upstream protocol flags. Anthropic lists Claude Sonnet 5.6 as supporting system messages inside messages on the Claude API.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#feature-availability (accessed 2026-12-21)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.preserved_reasoning",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "notes": "When prefix_mismatch_behavior is unset on the synchronous Claude Messages API, a failed prefix check returns 400. Message Batches may drop the failing blocks instead.",
+          "provider_id": "anthropic",
+          "quote": "\"Both Opus 5.6 and Sonnet 5.6 use preserved thinking\". Prefix check results: \"| Claude Sonnet 5.6 | 400 error |\"",
+          "reason": "Anthropic documents preserved thinking for Claude Sonnet 5.6, including a prefix check on the earlier conversation.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6#availability-and-features; https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks#outcomes (accessed 2026-12-21)",
+          "value": true
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
+          "fact_key": "capability.reasoning_default",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "notes": "The Claude API default is not a workload recommendation or a reseller default.",
+          "provider_id": "anthropic",
+          "quote": "\"The following models default to `medium`: […] Claude Opus 5.6 […] Claude Sonnet 5.6\"",
+          "reason": "Upstream reasoning options are normalized separately. Anthropic documents medium on Claude Sonnet 5.6, unlike the high default on Claude Sonnet 5.5.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort#default-effort-level (accessed 2026-12-21)",
+          "value": {
+            "type": "effort",
+            "value": "medium"
+          }
+        },
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "*",
+          "provider_id": "anthropic",
+          "quote": "Thinking tokens are billed as output tokens once, when they are generated.",
+          "reason": "Claude bills generated thinking tokens at the output price.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/context-windows (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "anthropic/claude-sonnet-5-6": {
+          "capability.attachment": true,
+          "capability.cache_lifetimes": [
+            "5m",
+            "1h"
+          ],
+          "capability.document_formats": [
+            "application/pdf",
+            "text/plain"
+          ],
+          "capability.effort_change_cache": true,
+          "capability.image_formats": [
+            "image/gif",
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+          ],
+          "capability.input_modalities": [
+            "image",
+            "pdf",
+            "text"
+          ],
+          "capability.mid_conversation_system": true,
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.preserved_reasoning": true,
+          "capability.reasoning": true,
+          "capability.reasoning_default": {
+            "type": "effort",
+            "value": "medium"
+          },
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": false,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1000000,
+          "limit.document_pages": 600,
+          "limit.image_bytes": 7500000,
+          "limit.image_long_edge_px": 8000,
+          "limit.image_long_edge_px.above_images.20": 3000,
+          "limit.images_per_request": 600,
+          "limit.output": 128000,
+          "limit.request_bytes": 128000000,
+          "model.canonical_id": "anthropic/claude-sonnet-5-6",
+          "model.family": "claude-sonnet",
+          "model.lineage": "claude",
+          "model.name": "Claude Sonnet 5.6",
+          "model.open_weights": false,
+          "model.status": null,
+          "model.type": "chat",
+          "provider.name": "Anthropic",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 100000000
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2500000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 10000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.anthropic.com/v1"
+          },
+          "wire.family": "anthropic.messages",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/anthropic"
+          }
+        }
       },
       "resolved_at_ms": -1,
       "source": "models.dev"
@@ -13244,6 +14010,355 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — speed twin Fireworks DeepSeek Flash 1214 Spot twin": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.mode_of": {
+            "mode": "spot",
+            "model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1214"
+          },
+          "model.name": "DeepSeek V4.1 Flash 1214 Spot",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1500000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 75000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev",
+      "speed_twins": [
+        {
+          "label": "Spot",
+          "mode": "spot",
+          "model": "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "review_by_ms": 1802908800000,
+          "source_ref": "https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214 ; https://app.fireworks.ai/models/fireworks/kimi-k3 ; https://app.fireworks.ai/models/fireworks/glm-5p3 ; https://docs.fireworks.ai/serverless/serverless-modes",
+          "twin": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot"
+        }
+      ]
+    }
+  },
+  "catalog.get — speed twin Fireworks DeepSeek Flash 1214 base": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000
+          },
+          "rate.cache_read.mode.flex": {
+            "state": "stated_zero"
+          },
+          "rate.cache_read.mode.priority": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3750000
+          },
+          "rate.cache_read.mode.spot": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1500000
+          },
+          "rate.cache_read.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 7500000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 150000000
+          },
+          "rate.input.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 75000000
+          },
+          "rate.input.mode.priority": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 187500000
+          },
+          "rate.input.mode.spot": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 75000000
+          },
+          "rate.input.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 375000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 600000000
+          },
+          "rate.output.mode.flex": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 600000000
+          },
+          "rate.output.mode.priority": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 750000000
+          },
+          "rate.output.mode.spot": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "rate.output.mode.ultrafast": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1500000000
+          },
+          "route.mode_labels": {
+            "flex": "Flex",
+            "spot": "Spot",
+            "ultrafast": "Ultra-fast"
+          },
+          "route.mode_wire_ids": {
+            "flex": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex",
+            "spot": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot",
+            "ultrafast": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast"
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev",
+      "speed_twins": [
+        {
+          "label": "Flex",
+          "mode": "flex",
+          "model": "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "review_by_ms": 1802908800000,
+          "source_ref": "https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214 ; https://app.fireworks.ai/models/fireworks/kimi-k3 ; https://app.fireworks.ai/models/fireworks/glm-5p3 ; https://docs.fireworks.ai/serverless/serverless-modes",
+          "twin": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex"
+        },
+        {
+          "label": "Spot",
+          "mode": "spot",
+          "model": "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "review_by_ms": 1802908800000,
+          "source_ref": "https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214 ; https://app.fireworks.ai/models/fireworks/kimi-k3 ; https://app.fireworks.ai/models/fireworks/glm-5p3 ; https://docs.fireworks.ai/serverless/serverless-modes",
+          "twin": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot"
+        },
+        {
+          "label": "Ultra-fast",
+          "mode": "ultrafast",
+          "model": "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "review_by_ms": 1802908800000,
+          "source_ref": "https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214 ; https://app.fireworks.ai/models/fireworks/kimi-k3 ; https://app.fireworks.ai/models/fireworks/glm-5p3 ; https://docs.fireworks.ai/serverless/serverless-modes",
+          "twin": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast"
+        }
+      ]
+    }
+  },
   "catalog.get — speed twin k3.1-pro apikey": {
     "request": {
       "arguments": {
@@ -17299,6 +18414,7 @@
       ],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -17433,6 +18549,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -17582,6 +18699,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -17724,6 +18842,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -17865,6 +18984,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -22000,7 +23120,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "opencode-go",
-        "review_by_ms": 1797811200000,
+        "review_by_ms": 1802995200000,
         "source_ref": "https://opencode.ai/v2/docs/console/go/"
       },
       "resolved_at_ms": -1,
@@ -22544,7 +23664,7 @@
         },
         {
           "boundary_at_ms": 1792886400000,
-          "established_at_ms": 1792886400000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
           "price": {
@@ -22555,8 +23675,8 @@
           },
           "provider_id": "google",
           "provider_name": "Google",
-          "review_by_ms": 1798070400000,
-          "source_ref": "https://one.google.com/about/google-ai-plans/",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/",
           "tier": "ultra_5x"
         },
         {
@@ -22795,7 +23915,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "established_at_ms": 1792627200000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "Go",
           "price": {
@@ -22806,7 +23926,7 @@
           },
           "provider_id": "opencode-go",
           "provider_name": "OpenCode Go",
-          "review_by_ms": 1797811200000,
+          "review_by_ms": 1802995200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
         },
@@ -23940,7 +25060,7 @@
         {
           "boundary_at_ms": 1792886400000,
           "charge_basis": "subscription_included",
-          "established_at_ms": 1792886400000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
           "price": {
@@ -23953,11 +25073,11 @@
           "provider_name": "Google",
           "quota_value": {
             "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
-            "review_by_ms": 1798070400000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1798070400000,
-          "source_ref": "https://one.google.com/about/google-ai-plans/",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/",
           "tier": "ultra_5x"
         },
         {
@@ -24257,7 +25377,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "established_at_ms": 1792627200000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "Go",
           "price": {
@@ -24270,10 +25390,10 @@
           "provider_name": "OpenCode Go",
           "quota_value": {
             "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
-            "review_by_ms": 1797811200000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797811200000,
+          "review_by_ms": 1802995200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
         },
@@ -26251,7 +27371,7 @@
         {
           "boundary_at_ms": 1792886400000,
           "charge_basis": "subscription_included",
-          "established_at_ms": 1792886400000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
           "price": {
@@ -26264,11 +27384,11 @@
           "provider_name": "Google",
           "quota_value": {
             "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
-            "review_by_ms": 1798070400000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1798070400000,
-          "source_ref": "https://one.google.com/about/google-ai-plans/",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/",
           "tier": "ultra_5x"
         },
         {
@@ -26568,7 +27688,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "established_at_ms": 1792627200000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "Go",
           "price": {
@@ -26581,10 +27701,10 @@
           "provider_name": "OpenCode Go",
           "quota_value": {
             "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
-            "review_by_ms": 1797811200000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797811200000,
+          "review_by_ms": 1802995200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
         },

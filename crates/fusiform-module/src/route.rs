@@ -122,7 +122,7 @@ impl RouteError {
         }
     }
 
-    fn unavailable(message: impl Into<String>) -> Self {
+    pub(crate) fn unavailable(message: impl Into<String>) -> Self {
         Self {
             code: "unavailable",
             message: message.into(),
@@ -1076,6 +1076,13 @@ fn serve_catalog_get_snapshot(
         if prefixes.iter().any(|p| "wire.family".starts_with(p)) {
             // The recorded protocol also identifies the family on dated reads.
             wide.push("wire.".to_string());
+            wide.push("existence".to_string());
+        }
+        if prefixes
+            .iter()
+            .any(|p| crate::speed_twins::VARIANT_OF.starts_with(p))
+        {
+            // Retain present rows so a marker-only read can annotate them.
             wide.push("existence".to_string());
         }
         wide
@@ -2329,31 +2336,75 @@ fn finish_plane_view(
             &cards,
         );
     }
+    let has_fireworks = response.models.keys().any(|id| {
+        id.split_once('/')
+            .is_some_and(|(provider, _)| provider == crate::speed_twins::FIREWORKS_PROVIDER)
+    });
+    let wants_variants = !history_sample
+        && requested_prefixes.is_none_or(|prefixes| {
+            prefixes
+                .iter()
+                .any(|prefix| crate::speed_twins::VARIANT_OF.starts_with(prefix))
+        });
+    let mut current_twins = None;
     if let Some(at) = at {
-        if requested_prefixes.is_none_or(|prefixes| admits_rates(prefixes)) {
+        let wants_rates = requested_prefixes.is_none_or(|prefixes| admits_rates(prefixes));
+        let fireworks = if has_fireworks && (wants_variants || (wants_rates && prepared.is_none()))
+        {
+            Some(crate::speed_twins::fireworks_at(store, source, at)?)
+        } else {
+            None
+        };
+        if wants_rates {
             if let Some(prepared) = prepared {
                 prepared.speed_twins.apply(at, &mut response);
             } else {
-                let twins = dated_model::DatedSpeedTwins::load(store, source, |row| {
+                let selects_base = |row: &curate::speed_twins::SpeedTwin| {
                     response
                         .models
                         .contains_key(&format!("{}/{}", row.provider_id, row.base_model_id))
-                })?;
+                };
+                let mut twins = dated_model::DatedSpeedTwins::load(store, source, selects_base)?;
+                if let Some(fireworks) = &fireworks {
+                    twins.extend(store, source, &fireworks.pairs, selects_base)?;
+                }
                 twins.apply(at, &mut response);
             }
+        }
+        if let Some(fireworks) = fireworks.filter(|_| wants_variants) {
+            curate::annotate_fireworks_variants(&fireworks.variants, &mut response);
         }
     } else {
         let method = response
             .plane
             .as_ref()
             .map(|plane| plane.auth_method.clone());
-        read_speed_twin_cards(
-            store,
-            source,
-            &mut response,
-            method.as_deref(),
-            tables.speed_twins,
-        )?;
+        let mut pairs = tables.speed_twins.clone();
+        let variants = if has_fireworks
+            && (wants_variants
+                || requested_prefixes.is_none_or(|prefixes| {
+                    admits_rates(prefixes)
+                        || crate::speed_twins::KEYS
+                            .iter()
+                            .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
+                })) {
+            let fireworks = crate::speed_twins::fireworks_at(
+                store,
+                source,
+                Timestamp(response.resolved_at_ms),
+            )?;
+            for (key, pair) in fireworks.pairs {
+                pairs.entry(key).or_insert(pair);
+            }
+            fireworks.variants
+        } else {
+            Default::default()
+        };
+        read_speed_twin_cards(store, source, &mut response, method.as_deref(), &pairs)?;
+        if wants_variants {
+            curate::annotate_fireworks_variants(&variants, &mut response);
+        }
+        current_twins = Some(pairs);
     }
     // Every read cuts the full definition timeline at its own instant, so a
     // past read finds the schedule that applied then. A served-history sample
@@ -2364,7 +2415,7 @@ fn finish_plane_view(
     );
     curate::finish_view(
         &mut response,
-        current.map(|tables| tables.speed_twins),
+        current_twins.as_ref(),
         &windows,
         requested_prefixes,
     );

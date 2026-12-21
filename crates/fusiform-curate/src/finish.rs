@@ -5,7 +5,7 @@ use crate::{
     billing_planes::{self, Plane, PlaneKind, RuleState},
     cache_lifetimes, fact_for_the_wire, is_effort_fact, is_mode_rate,
     name_the_provenance_of_a_pre_0_11_row, narrow_to_requested,
-    speed_twins::{SpeedTwin, SpeedTwins},
+    speed_twins::{FireworksVariants, SpeedTwin, SpeedTwins, FIREWORKS_PROVIDER, VARIANT_OF},
     CurationSet, Facts, RawFacts, RecordedEffortGrade, RecordedWorkloadEffort, ServedState, RATE,
 };
 use fusiform_protocol::{BillingRuleWire, CatalogGetResponse, PlaneWire};
@@ -263,12 +263,27 @@ pub fn finish_view(
 pub fn annotate_speed_twin(row: &SpeedTwin, response: &mut ServedState) {
     let twin = format!("{}/{}", row.provider_id, row.twin_model_id);
     if let Some(facts) = response.models.get_mut(&twin) {
-        facts.insert(
-            "model.mode_of".into(),
+        facts.entry("model.mode_of".into()).or_insert_with(|| {
             serde_json::json!({
                 "model_id": row.base_model_id, "mode": row.mode,
-            }),
-        );
+            })
+        });
+    }
+}
+
+pub fn annotate_fireworks_variants(variants: &FireworksVariants, response: &mut ServedState) {
+    for (model, variant) in variants {
+        if let Some(facts) = response
+            .models
+            .get_mut(&format!("{FIREWORKS_PROVIDER}/{model}"))
+        {
+            if !facts.contains_key("model.mode_of") {
+                facts.insert(
+                    VARIANT_OF.into(),
+                    serde_json::to_value(variant).expect("Fireworks variant serializes"),
+                );
+            }
+        }
     }
 }
 
@@ -323,22 +338,20 @@ fn retain_speed_twins(rows: &SpeedTwins, response: &mut CatalogGetResponse) {
             let base_served = response.models.get(&model).is_some_and(|facts| {
                 facts.contains_key("route.mode_wire_ids")
                     || facts.contains_key("route.mode_labels")
-                    || facts.keys().any(|key| {
-                        key.starts_with("rate.") && key.contains(&format!(".mode.{}", row.mode))
-                    })
+                    || facts
+                        .keys()
+                        .any(|key| crate::speed_twins::is_native_mode_rate(key, &row.mode))
             });
-            let twin_served = response
-                .models
-                .get(&twin)
-                .is_some_and(|facts| facts.contains_key("model.mode_of"));
+            let twin_served = response.models.get(&twin).is_some_and(|facts| {
+                facts
+                    .get("model.mode_of")
+                    .is_some_and(|of| of["model_id"] == row.base_model_id && of["mode"] == row.mode)
+            });
             (base_served || twin_served).then(|| fusiform_protocol::SpeedTwinWire {
                 model,
                 twin,
-                mode: if row.mode == "fast" {
-                    fusiform_protocol::ServiceTier::Fast
-                } else {
-                    fusiform_protocol::ServiceTier::Ultrafast
-                },
+                mode: fusiform_protocol::ServiceTier::from_name(&row.mode)
+                    .expect("speed twin levels are validated when loaded"),
                 label: row.label.clone(),
                 source_ref: row.source_ref.clone(),
                 review_by_ms: row.review_by_ms,

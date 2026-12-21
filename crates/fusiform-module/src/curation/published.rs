@@ -265,6 +265,8 @@ impl PublishedCuration {
             login_methods: &self.login_methods,
             model_lineage: &self.model_lineage,
             speed_twins: &self.speed_twins,
+            // Store reads select the rule from its publication history.
+            fireworks_rule: None,
             temperature_ranges: &self.temperature_ranges,
             time_windows: &self.time_windows,
             wire_corrections: &self.wire_corrections,

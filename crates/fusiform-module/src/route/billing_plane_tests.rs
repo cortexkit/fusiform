@@ -890,7 +890,7 @@ fn an_own_provider_price_source_marks_its_own_rates_and_borrows_nothing() {
                 json!({
                     "provider_id":provider, "auth_method":"apikey", "kind":"quota_proxy",
                     "source_ref":"https://opencode.ai/v2/docs/console/go/",
-                    "review_by_ms":1797811200000_i64
+                    "review_by_ms":1802995200000_i64
                 })
             );
             assert!(response.billing_rules.is_empty());

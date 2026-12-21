@@ -294,13 +294,56 @@ pub enum ConcurrencyScope {
     AccountModel,
 }
 
-/// A speed mode matching the model row's `rate.<dim>.mode.<name>` suffix.
-/// Standard is always implicit and cannot appear in the curated tier list.
+/// A service level matching the model row's `rate.<dim>.mode.<name>` suffix.
+/// Standard is implicit: the usual speed and price, and always the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceTier {
+    /// Faster replies at a higher price.
     Fast,
+    /// The fastest replies at a higher price.
     Ultrafast,
+    /// Pay more to go ahead of standard requests when the service is busy.
+    Priority,
+    /// Pay less; replies may take longer to start or finish.
+    Flex,
+    /// Pay less; the service may refuse the request or stop it mid-reply.
+    Spot,
+}
+
+impl ServiceTier {
+    pub const ALL: [Self; 5] = [
+        Self::Fast,
+        Self::Ultrafast,
+        Self::Priority,
+        Self::Flex,
+        Self::Spot,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Ultrafast => "ultrafast",
+            Self::Priority => "priority",
+            Self::Flex => "flex",
+            Self::Spot => "spot",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|level| level.as_str() == name)
+    }
+}
+
+/// A separate model id that can be pinned but is never selected automatically.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ModelVariantOfWire {
+    /// The provider's base model id, if established.
+    pub model_id: Option<String>,
+    /// Levels in suffix order. Spot requests may be refused or interrupted.
+    pub levels: Vec<ServiceTier>,
+    /// The region where data is processed, if specified.
+    pub region: Option<String>,
 }
 
 /// Exact rates relative to Standard, for included usage and purchased credits.
@@ -1334,17 +1377,22 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "model.mode_of",
         class: FactClass::Advisory,
-        note: "curated {model_id, mode} on a separately named speed twin; routing pickers omit this row and select the mode on its base. Twin-id calls keep the twin's own prices. Current reads only.",
+        note: "curated {model_id, mode} on a separately served model, with the level required. Routing pickers omit this row and select the service level on its base. Twin-id calls keep the twin's own prices. Current reads only.",
+    },
+    ServedFact {
+        key: "model.variant_of",
+        class: FactClass::Advisory,
+        note: "curated {model_id, levels, region} for a Fireworks router not paired as a single level. The row is pin-only; never select it automatically. Spot in levels means the request may be refused or interrupted. A non-null region means data is processed there. Served on current and dated catalog reads, not in history.",
     },
     ServedFact {
         key: "route.mode_wire_ids",
         class: FactClass::ByteAffecting,
-        note: "curated fast/ultrafast-to-model-id object on a speed twin's base row. Consumers send the chosen model id on the wire. Current reads only.",
+        note: "curated service-level-to-model-id object on a base row. Consumers send the chosen model id on the wire. Standard is the usual speed and price and the default; fast and ultrafast buy faster or fastest replies, priority buys a better place in the queue, flex costs less but may take longer to start or finish, and spot costs less but may refuse a request or stop it mid-reply. Current reads only.",
     },
     ServedFact {
         key: "route.mode_labels",
         class: FactClass::Advisory,
-        note: "vendor display labels for the base row's curated speed modes; fast and ultrafast remain the routing vocabulary. Current reads only.",
+        note: "vendor display labels for curated service levels; the closed keys are fast, ultrafast, priority, flex, and spot. Current reads only.",
     },
     ServedFact {
         key: "quality.decommissioned",
@@ -2096,14 +2144,11 @@ pub struct ServedFact {
     /// modes (models.dev `experimental.modes.<name>.cost`) appends
     /// `.mode.<name>`, e.g. `rate.input.mode.fast`, `rate.cache_read.mode.fast`,
     /// `rate.input.mode.priority`. Like tiered keys they are matched by prefix
-    /// against the base keys listed here, and not enumerated: the mode names
-    /// are the upstream's.
+    /// against the base keys listed here.
     ///
     /// - VALUE: the same shape as the base rate of that class, including the
     ///   serve-time currency provenance. A published 0 is `stated_zero`.
-    /// - NAME: the upstream's label, verbatim, restricted to `[a-z0-9_-]+`.
-    ///   fusiform does not map names to service tiers or speed settings; which
-    ///   request selects a mode is the consumer's to know. A mode whose name or
+    /// - NAME: one of the closed [`ServiceTier`] names. A mode whose name or
     ///   price fusiform cannot read serves no rate at all.
     /// - ABSENT: a dimension the mode does not price has no key, and means
     ///   UNPRICED in that mode. It is never the base rate or a multiple of it,
@@ -2111,8 +2156,9 @@ pub struct ServedFact {
     /// - A mode that publishes no price (OpenAI `pro` today) has no keys.
     /// - A model may carry mode rates and no base rate; it is served as
     ///   published.
-    /// - The request bytes that select a mode (body parameters such as
-    ///   `service_tier` or `speed`, and headers) are never served.
+    /// - Request options (body parameters such as `service_tier` or `speed`,
+    ///   and headers) are never served. A separately named model id is served
+    ///   in `route.mode_wire_ids`.
     /// - Open-weight rate inheritance never supplies a mode rate. A curated
     ///   alias carries its target's mode rates, marked `inherited_from` with
     ///   basis `alias`, like its other rates.
@@ -2204,8 +2250,7 @@ pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
                         .any(|fact| fact.key == base && fact.class == FactClass::Money);
                 token_rate
                     && rest.split_once(".mode.").is_some_and(|(threshold, mode)| {
-                        positive_decimal(threshold)
-                            && matches!(mode, "fast" | "flex" | "priority" | "ultrafast")
+                        positive_decimal(threshold) && ServiceTier::from_name(mode).is_some()
                     })
             })
     } else if let Some(prefix) = registered.strip_suffix("<n>") {

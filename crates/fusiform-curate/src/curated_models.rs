@@ -137,6 +137,9 @@ pub struct Table {
 /// so only an `apikey`-only row may carry `rate.*` facts.
 fn invalid_facts(row: &CuratedModel) -> Option<String> {
     for (key, value) in &row.facts {
+        if key == crate::speed_twins::VARIANT_OF {
+            return Some(format!("{key} is derived from the Fireworks rule"));
+        }
         if key.starts_with("rate.") && row.auth_methods != ["apikey"] {
             return Some(format!(
                 "a row admitting a subscription login must not carry a list price: {key}"
@@ -166,6 +169,19 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
                 "model.kind must be one of {:?}: {value}",
                 fusiform_protocol::MODEL_KINDS
             ));
+        }
+        if key == "model.mode_of"
+            && !(value["model_id"]
+                .as_str()
+                .is_some_and(|id| !id.trim().is_empty())
+                && value["mode"]
+                    .as_str()
+                    .and_then(fusiform_protocol::ServiceTier::from_name)
+                    .is_some())
+        {
+            return Some(
+                "model.mode_of requires model_id and a supported service level in mode".into(),
+            );
         }
         if key == "wire.api" {
             let valid = value.as_object().is_some_and(|object| {

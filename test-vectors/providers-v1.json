@@ -1,6 +1,6 @@
 {
   "format": "providers-v1",
-  "snapshot_fetched_at": "2026-12-18T22:28:59Z",
+  "snapshot_fetched_at": "2026-12-21T20:00:28Z",
   "providers": [
     {
       "id": "302ai",
@@ -504,6 +504,7 @@
         "AZURE_API_KEY"
       ],
       "output_modalities": [
+        "audio",
         "embedding",
         "image",
         "text"
@@ -996,7 +997,8 @@
       "output_modalities": [
         "embedding",
         "image",
-        "text"
+        "text",
+        "video"
       ]
     },
     {
@@ -2586,6 +2588,7 @@
         "MUNITO_API_KEY"
       ],
       "output_modalities": [
+        "embedding",
         "text"
       ]
     },
@@ -2598,6 +2601,7 @@
         "MUNITO_API_KEY"
       ],
       "output_modalities": [
+        "embedding",
         "text"
       ]
     },
@@ -3212,7 +3216,7 @@
     {
       "id": "qvac",
       "name": "QVAC",
-      "doc": "https://www.npmjs.com/package/@qvac/ai-sdk-provider",
+      "doc": "https://docs.qvac.tether.io/cli/http-server/connection",
       "source": "models.dev",
       "env": [
         "QVAC_API_KEY"
@@ -4208,6 +4212,7 @@
         "TRUSTEDROUTER_API_KEY"
       ],
       "output_modalities": [
+        "image",
         "text"
       ]
     },
@@ -4452,6 +4457,7 @@
         "ARK_CODING_PLAN_API_KEY"
       ],
       "output_modalities": [
+        "embedding",
         "text"
       ]
     },

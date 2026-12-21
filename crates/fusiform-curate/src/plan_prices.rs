@@ -363,6 +363,7 @@ pub fn validate_model_service_tiers(
         let seen = match entry.mode {
             ServiceTier::Fast => &mut seen_fast,
             ServiceTier::Ultrafast => &mut seen_ultrafast,
+            _ => return Err("plan speed tiers must be fast or ultrafast".into()),
         };
         for id in &entry.models {
             let valid = id.split_once('/').is_some_and(|(p, model)| {
@@ -507,6 +508,9 @@ fn parse_service_tiers(
                 return Err("an established entitlement must list at least one tier".into());
             }
             for (i, tier) in tiers.iter().enumerate() {
+                if !matches!(tier.tier, ServiceTier::Fast | ServiceTier::Ultrafast) {
+                    return Err("plan speed tiers must be fast or ultrafast".into());
+                }
                 if tiers[..i].iter().any(|prior| prior.tier == tier.tier) {
                     return Err("a service tier is listed more than once".into());
                 }

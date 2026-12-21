@@ -235,7 +235,7 @@ jobs:
             python scripts/release/assets.py pack "$RELEASE_DIR" target/release-assets "$RELEASE_TARGET" "$binary"
           done
 
-      - name: Verify packaged binaries and checksum final ZIPs
+      - name: Verify packaged binaries (including Windows DLL imports) and checksum final ZIPs
         run: python scripts/release/assets.py verify-target target/release-assets "$RELEASE_TARGET" "$RELEASE_VERSION" "$RELEASE_REVISION"
 
       - uses: actions/upload-artifact@v4

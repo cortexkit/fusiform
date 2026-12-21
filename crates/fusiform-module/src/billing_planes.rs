@@ -122,8 +122,8 @@ mod tests {
         assert!(plane.rules.is_empty());
         assert_eq!(plane.source_ref, "https://opencode.ai/v2/docs/console/go/");
         assert_eq!(plane.established_by, "fusiform");
-        assert_eq!(plane.established_at_ms, 1_792_627_200_000); // 2026-10-22 UTC
-        assert_eq!(plane.review_by_ms, 1_797_811_200_000); // 2026-12-21 UTC
+        assert_eq!(plane.established_at_ms, 1_797_811_200_000); // 2026-12-21 UTC
+        assert_eq!(plane.review_by_ms, 1_802_995_200_000); // 2027-02-19 UTC
         assert_eq!(
             plane.review_by_ms - plane.established_at_ms,
             60 * 86_400_000

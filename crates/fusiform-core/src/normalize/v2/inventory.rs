@@ -133,7 +133,7 @@ impl Kind {
                 "reasoning_field": REQUEST, "max_tokens_field": REQUEST, "media_input": REQUEST,
             ],
             Self::ApiCapabilities => keys![
-                "system_updates": NOT_SERVED, "effort_updates": NOT_SERVED,
+                "system_updates": NOT_SERVED, "effort_updates": NOT_SERVED, "reasoning": NOT_SERVED,
                 "tools": NOT_SERVED => Object(ApiTools),
             ],
             Self::ApiTools => keys![

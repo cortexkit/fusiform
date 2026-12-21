@@ -86,6 +86,19 @@
       "quote": "Caching is supported on \"all active Claude models\". \"Cache write tokens with a 5-minute TTL are 1.25 times the base input tokens price.\" \"Cache write tokens with a 1-hour TTL are 2 times the base input tokens price.\" The Messages API types set the default ttl to 5m. The pricing page lists claude-opus-5-5 input at $4, 5m writes at $5, and 1h writes at $8.",
       "established_at_ms": 1794009600000,
       "review_by_ms": 1799193600000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_ids": ["claude-opus-5-6", "claude-sonnet-5-6"],
+      "lifetimes": ["5m", "1h"],
+      "multipliers": {
+        "5m": { "numerator": 5, "denominator": 4 },
+        "1h": { "numerator": 2, "denominator": 1 }
+      },
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching#cache-limitations; https://platform.claude.com/docs/en/about-claude/pricing#model-pricing; https://platform.claude.com/docs/en/about-claude/pricing#prompt-caching",
+      "quote": "An entry has a 5-minute lifetime unless you set the 1-hour duration. […] | 5-minute cache write | 1.25x base input price | Cache valid for 5 minutes | […] | 1-hour cache write | 2x base input price | Cache valid for 1 hour |. In the model pricing table (input, 5m write, 1h write, cache hit, output): \"| Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok | $20 / MTok |\" and \"| Claude Sonnet 5.6 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok |\".",
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000
     }
   ]
 }

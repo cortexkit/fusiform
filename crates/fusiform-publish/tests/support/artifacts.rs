@@ -421,9 +421,16 @@ fn signed_chain_replays_and_snapshot_reproduces_state() {
 
 #[test]
 fn signed_release_replay_uses_the_envelope_time_on_both_sides_of_a_price_boundary() {
+    check_dated_release_replay("gte", 0.31, 2.0);
+    check_dated_release_replay("lt", 0.62, 0.5);
+}
+
+fn check_dated_release_replay(operator: &str, base: f64, factor: f64) {
     let mut models = parse(MODELS);
-    models["alpha"]["models"]["-"]["cost"]["multipliers"] = json!([
-        {"when": {"date": {"gte": DAY}}, "factor": {"text": {"input": {"price": 2}}}}
+    let cost = &mut models["alpha"]["models"]["-"]["cost"];
+    cost["text"]["input"]["price"] = json!(base);
+    cost["multipliers"] = json!([
+        {"when": {"date": {(operator): DAY}}, "factor": {"text": {"input": {"price": factor}}}}
     ]);
     let models = wire(models);
     let mut previous = FactIndex::from_snapshot_upstream(&Upstream::new()).unwrap();

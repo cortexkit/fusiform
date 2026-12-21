@@ -3,11 +3,12 @@ use std::collections::BTreeMap;
 use fusiform_core::SourceId;
 use fusiform_protocol::{UncertainFactWire, WithheldFactWire};
 
+use crate::speed_twins::{self, FireworksVariants, SpeedTwins, FIREWORKS_PROVIDER};
 use crate::{
-    alias_applies, annotate_speed_twin, apply_curated_row, apply_login_methods, apply_speed_twin,
-    curated_applies, derive_row_facts, finish_view, inherit_rates, inheritance_source, merge_alias,
-    project_alias, render_row, response_envelope, CurationSet, Quality, RawFacts, ServedState,
-    RATE,
+    alias_applies, annotate_fireworks_variants, annotate_speed_twin, apply_curated_row,
+    apply_login_methods, apply_speed_twin, curated_applies, derive_row_facts, finish_view,
+    inherit_rates, inheritance_source, merge_alias, project_alias, render_row, response_envelope,
+    CurationSet, Quality, RawFacts, ServedState, RATE,
 };
 
 /// The upstream state at the instant being published, before any serve-only
@@ -65,8 +66,8 @@ pub fn curate(
             .then_some(row)
         })
         .collect::<Vec<_>>();
-    let twins = curation
-        .speed_twins
+    let (pairs, variants) = speed_variants(&upstream, curation);
+    let twins = pairs
         .values()
         .map(|row| (row, upstream.present(&row.provider_id, &row.twin_model_id)))
         .collect::<Vec<_>>();
@@ -122,9 +123,46 @@ pub fn curate(
             }
         }
     }
+    annotate_fireworks_variants(&variants, &mut response);
     let windows = crate::time_windows::eras_at(curation.time_windows, response.resolved_at_ms);
-    finish_view(&mut response, Some(curation.speed_twins), &windows, None);
+    finish_view(&mut response, Some(&pairs), &windows, None);
     response
+}
+
+fn speed_variants(
+    upstream: &UpstreamState,
+    curation: &CurationSet<'_>,
+) -> (SpeedTwins, FireworksVariants) {
+    let mut pairs = curation.speed_twins.clone();
+    let Some((rule, models)) = curation
+        .fireworks_rule
+        .filter(|rule| rule.established_by(upstream.resolved_at_ms))
+        .zip(upstream.models.get(FIREWORKS_PROVIDER))
+    else {
+        return (pairs, FireworksVariants::new());
+    };
+    let resolution = rule.resolve_upstream(
+        models
+            .iter()
+            .filter(|(_, row)| is_present(row))
+            .map(|(model, facts)| {
+                (
+                    model.as_str(),
+                    facts.iter().map(|(key, raw)| (key.as_str(), raw.as_str())),
+                )
+            }),
+        upstream.withheld.iter().filter_map(|row| {
+            let (provider, model) = row.model.split_once('/')?;
+            (provider == FIREWORKS_PROVIDER).then_some((model, row.fact_key.as_str()))
+        }),
+    );
+    for notice in resolution.notices {
+        speed_twins::report(&notice);
+    }
+    for (key, pair) in resolution.pairs {
+        pairs.entry(key).or_insert(pair);
+    }
+    (pairs, resolution.variants)
 }
 
 fn projected_aliases(upstream: &UpstreamState, curation: &CurationSet<'_>) -> Vec<ServedState> {

@@ -2336,7 +2336,7 @@ fn render_concurrency(value: &fusiform_protocol::ConcurrencyWire) -> String {
 }
 
 fn render_service_tiers(value: &fusiform_protocol::ServiceTiersWire) -> String {
-    use fusiform_protocol::{ServiceTier, ServiceTiersWire};
+    use fusiform_protocol::ServiceTiersWire;
     match value {
         ServiceTiersWire::Established {
             tiers,
@@ -2348,10 +2348,7 @@ fn render_service_tiers(value: &fusiform_protocol::ServiceTiersWire) -> String {
             let tiers = tiers
                 .iter()
                 .map(|tier| {
-                    let name = match tier.tier {
-                        ServiceTier::Fast => "fast",
-                        ServiceTier::Ultrafast => "ultrafast",
-                    };
+                    let name = tier.tier.as_str();
                     let credits = tier
                         .credit_rate
                         .as_ref()
@@ -2382,17 +2379,13 @@ fn render_service_tiers(value: &fusiform_protocol::ServiceTiersWire) -> String {
 }
 
 fn render_service_tier_model(group: &fusiform_protocol::ServiceTierModelWire) -> String {
-    use fusiform_protocol::ServiceTier;
     // The wire carries model-specific rates at the top level because they are
     // one list across plans; the text view joins each group back onto its plan
     // so a reader comparing plans meets each plan's own rates with it. For a
     // named model these rates replace the plan-wide ones above, while unnamed
     // models keep them — which is why the plan-wide rate is the highest among
     // the plan's models rather than the rate for any one of them.
-    let mode = match group.mode {
-        ServiceTier::Fast => "fast",
-        ServiceTier::Ultrafast => "ultrafast",
-    };
+    let mode = group.mode.as_str();
     let credits = group
         .credit_rate
         .as_ref()

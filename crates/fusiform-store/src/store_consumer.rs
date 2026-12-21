@@ -952,6 +952,18 @@ impl CatalogStore {
             documents
         })
     }
+
+    /// Ordered publication instants, including withdrawals, for a document
+    /// that contributes to a served fact history.
+    pub fn store_document_boundaries(&self, document: &str) -> Result<Vec<i64>, CatalogError> {
+        self.raw_conn(|conn| {
+            let mut query = conn.prepare(
+                "SELECT DISTINCT recorded_at_ms FROM store_document_era WHERE document = ?1 ORDER BY recorded_at_ms",
+            )?;
+            let dates = query.query_map([document], |row| row.get(0))?.collect();
+            dates
+        })
+    }
 }
 
 fn write_streamed_base(

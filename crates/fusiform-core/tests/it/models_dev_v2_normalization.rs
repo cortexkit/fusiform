@@ -953,6 +953,184 @@ fn v2_combined_context_mode_rates_require_both_rates_and_use_the_observed_factor
 }
 
 #[test]
+fn v2_tts_date_multipliers_use_the_observation_millisecond() {
+    use fusiform_core::{normalize_models_dev_with, Timestamp};
+
+    let evidence = ChargeUnitEvidence::none().with_output_audio_per_token(["provider"]);
+    let midnight = 1_798_761_600_000;
+    for (op, factor, input, audio) in [("lt", 0.5, 1.0, 18.0), ("gte", 2.0, 0.5, 9.0)] {
+        let mut body = document();
+        let row = model(&mut body);
+        row["experimental"]["modes"] = json!({"flex": {}, "priority": {}});
+        row["cost"] = json!({
+            "text": {"input": {"price": input}},
+            "audio": {"output": {"price": audio}},
+            "multipliers": [
+                {"when": {"date": {(op): "2027-01-01"}}, "factor": factor},
+                {"when": {"service_tier": {"equals": "flex"}}, "factor": 0.5},
+                {"when": {"service_tier": {"equals": "priority"}}, "factor": 1.8},
+                {"when": {"batch": {"equals": true}}, "factor": {"text": 0.5, "audio": 0.5}}
+            ]
+        });
+        let bytes = serde_json::to_vec(&body).unwrap();
+        for (at, input, audio, next) in [
+            (
+                midnight - 1,
+                500_000_000u64,
+                9_000_000_000u64,
+                Some(midnight),
+            ),
+            (midnight, 1_000_000_000, 18_000_000_000, None),
+            (midnight + 1, 1_000_000_000, 18_000_000_000, None),
+        ] {
+            let outcome = normalize_models_dev_with(&bytes, &evidence, Timestamp(at)).unwrap();
+            let rates = facts(&outcome);
+            for (key, units) in [
+                ("rate.input", input),
+                ("rate.output_audio", audio),
+                ("rate.input.mode.flex", input / 2),
+                ("rate.output_audio.mode.flex", audio / 2),
+                ("rate.input.mode.priority", input * 18 / 10),
+                ("rate.output_audio.mode.priority", audio * 18 / 10),
+            ] {
+                assert_eq!(rates[key]["units"], units, "{op} at {at}: {key}");
+            }
+            assert_eq!(outcome.next_date_boundary_ms, next);
+            assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+            assert_refused_finding(&outcome, "unsupported condition batch");
+            assert_eq!(outcome.finding_counts()["refused_price"], 1);
+        }
+    }
+}
+
+#[test]
+fn v2_date_multiplier_comparisons_track_the_next_millisecond_change() {
+    use fusiform_core::{normalize_models_dev_with, Timestamp};
+
+    let midnight = 1_798_761_600_000;
+    let tomorrow = midnight + 86_400_000;
+    for (date, at, active, next) in [
+        (
+            json!({"gt": "2027-01-01"}),
+            midnight,
+            false,
+            Some(midnight + 1),
+        ),
+        (json!({"gt": "2027-01-01"}), midnight + 1, true, None),
+        (
+            json!({"lte": "2027-01-01"}),
+            midnight,
+            true,
+            Some(midnight + 1),
+        ),
+        (json!({"lte": "2027-01-01"}), midnight + 1, false, None),
+        (
+            json!({"equals": "2027-01-01"}),
+            midnight - 1,
+            false,
+            Some(midnight),
+        ),
+        (
+            json!({"equals": "2027-01-01"}),
+            midnight,
+            true,
+            Some(midnight + 1),
+        ),
+        (json!({"equals": "2027-01-01"}), midnight + 1, false, None),
+        (
+            json!({"in": ["2027-01-02", "2027-01-01"]}),
+            midnight + 1,
+            false,
+            Some(tomorrow),
+        ),
+        (
+            json!({"in": ["2027-01-02", "2027-01-01"]}),
+            tomorrow,
+            true,
+            Some(tomorrow + 1),
+        ),
+    ] {
+        let mut body = document();
+        model(&mut body)["cost"]["multipliers"] = json!([
+            {"when": {"date": date}, "factor": 2}
+        ]);
+        let bytes = serde_json::to_vec(&body).unwrap();
+        let outcome =
+            normalize_models_dev_with(&bytes, &ChargeUnitEvidence::none(), Timestamp(at)).unwrap();
+        assert_eq!(outcome.next_date_boundary_ms, next, "{date} at {at}");
+        let units = if active { 250_000_000 } else { 125_000_000 };
+        assert_eq!(
+            facts(&outcome)["rate.output"]["units"],
+            units,
+            "{date} at {at}"
+        );
+    }
+}
+
+#[test]
+fn v2_unevaluable_date_multiplier_refuses_only_prices_its_factor_could_change() {
+    for (when, detail) in [
+        (
+            json!({"date": {"eq": "2027-01-01"}}),
+            "unsupported condition date (eq)",
+        ),
+        (json!({"date": {"lt": "2027-02-29"}}), "invalid date"),
+        (
+            json!({"date": {"lt": "2027-01-01", "gte": "2026-01-01"}}),
+            "date requires one operator",
+        ),
+        (
+            json!({"any": [
+                {"date": {"gt": "2026-12-15"}},
+                {"date": {"equals": "2026-12-15"}, "utc_hours": {"gte": "10:00"}}
+            ]}),
+            "unsupported condition any",
+        ),
+    ] {
+        let mut body = document();
+        let row = model(&mut body);
+        row["experimental"]["modes"] = json!({
+            "fast": {}, "flex": {"cost": {"text": {"output": {"price": 1}}}}
+        });
+        row["cost"]["text"]["output"]["overrides"] = json!([
+            {"when": {"context": {"gt": 32}}, "price": 0.5}
+        ]);
+        row["cost"]["multipliers"] = json!([
+            {"when": {"service_tier": {"equals": "fast"}}, "factor": {"text": 2}},
+            {"when": when, "factor": {"text": 0.5}}
+        ]);
+        let outcome = normalize(&body);
+        let actual = facts(&outcome);
+        let refused = &outcome.catalog.models().next().unwrap().refused;
+        assert_refused_finding(&outcome, detail);
+        for key in [
+            "rate.output",
+            "rate.output.above_context.32",
+            "rate.output.mode.fast",
+            "rate.output.above_context.32.mode.fast",
+        ] {
+            assert!(!actual.contains_key(key), "must not quote {key}");
+            assert!(refused.contains(&RefusedFactScope::Fact(FactKey::from_stored(key.into()))));
+        }
+        assert_eq!(actual["rate.input_audio.per_second"]["units"], 625_000_000);
+        assert_eq!(actual["rate.output.mode.flex"]["units"], 1_000_000_000);
+        assert_eq!(actual["model.name"], "Example");
+    }
+}
+
+#[test]
+fn v2_date_with_unsupported_request_variant_does_not_refuse_base_prices() {
+    let mut body = document();
+    model(&mut body)["cost"]["multipliers"] = json!([
+        {"when": {"date": {"lt": "2027-01-01"}, "not": {"batch": {"equals": true}}}, "factor": 0.5}
+    ]);
+    let outcome = normalize(&body);
+    assert_refused_finding(&outcome, "combined conditions");
+    assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+    assert_unaffected(&facts(&outcome));
+}
+
+#[test]
 fn v2_gt_and_gte_date_prices_use_the_observation_millisecond() {
     use fusiform_core::{normalize_models_dev_with, Timestamp};
 
