@@ -3412,7 +3412,7 @@ fn opencode_go_apikey_serves_its_own_rates_as_quota_weights() {
         serde_json::json!({
             "provider_id":"opencode-go", "auth_method":"apikey", "kind":"quota_proxy",
             "source_ref":"https://opencode.ai/v2/docs/console/go/",
-            "review_by_ms":1797811200000_i64
+            "review_by_ms":1802995200000_i64
         })
     );
     assert!(response.get("billing_rules").is_none());

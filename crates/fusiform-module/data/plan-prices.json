@@ -389,13 +389,13 @@
       "quota_value": {
         "state": "not_established",
         "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
-        "review_by_ms": 1797811200000
+        "review_by_ms": 1802995200000
       },
-      "note": "'Go $10 per month', read 2026-10-22 from https://opencode.ai/go, which also says 'OpenCode Go is a low cost $10/month subscription.' The docs at the source_ref list 'Go | $10/month' and 'Go Plus | $40/month'. Only Go is curated, because it is the tier the operator holds. The pages show '$' with no currency code and list monthly plans only, so USD and month follow the US web listing this plane prices. Usage is metered as per-model monthly dollar limits valued at the listed token prices (see the opencode-go apikey billing plane); those limits are quota, not price, and are not a quota_value measurement.",
+      "note": "https://opencode.ai/go lists Go at '$10 per month'. The billing cycles table at the source_ref lists $10 for Go in the '1 month' column; longer terms are discounted and are not this row's price. The pages show '$' with no currency code; USD follows the US web listing. Only Go is curated, because it is the tier the operator holds. The docs say 'The paid models you use on Go share one allowance' and 'Switching models draws from the same allowance.' A model's dollar limit describes how much the plan covers if only that model is used over the month (see the opencode-go apikey billing plane). It is neither the subscription price nor a quota_value measurement.",
       "boundary_at_ms": 1792627200000,
       "established_by": "fusiform",
-      "established_at_ms": 1792627200000,
-      "review_by_ms": 1797811200000,
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000,
       "source_ref": "https://opencode.ai/v2/docs/console/go/"
     },
     {
@@ -406,14 +406,14 @@
       "quota_value": {
         "state": "not_established",
         "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
-        "review_by_ms": 1798070400000
+        "review_by_ms": 1802995200000
       },
-      "note": "'Google AI Ultra 5x $99.99/month', read 2026-10-25 from Google One's plan comparison, which lists AI Plus $4.99, AI Pro $19.99, AI Ultra 5x $99.99 and AI Ultra 20x $199.99. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) says 'We're launching a $100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18, so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+      "note": "Google One's US Ultra savings calculator lists '$99.99/mo - Ultra plans are billed monthly only' and 'Included in Ultra:5x more Gemini access than Pro'. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) calls this a '$100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18 (https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals), so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
       "boundary_at_ms": 1792886400000,
       "established_by": "fusiform",
-      "established_at_ms": 1792886400000,
-      "review_by_ms": 1798070400000,
-      "source_ref": "https://one.google.com/about/google-ai-plans/"
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000,
+      "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/"
     },
     {
       "provider_id": "kimi-code-plan-global",

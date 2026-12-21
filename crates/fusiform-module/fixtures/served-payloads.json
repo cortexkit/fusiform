@@ -22000,7 +22000,7 @@
         "auth_method": "apikey",
         "kind": "quota_proxy",
         "provider_id": "opencode-go",
-        "review_by_ms": 1797811200000,
+        "review_by_ms": 1802995200000,
         "source_ref": "https://opencode.ai/v2/docs/console/go/"
       },
       "resolved_at_ms": -1,
@@ -22544,7 +22544,7 @@
         },
         {
           "boundary_at_ms": 1792886400000,
-          "established_at_ms": 1792886400000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
           "price": {
@@ -22555,8 +22555,8 @@
           },
           "provider_id": "google",
           "provider_name": "Google",
-          "review_by_ms": 1798070400000,
-          "source_ref": "https://one.google.com/about/google-ai-plans/",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/",
           "tier": "ultra_5x"
         },
         {
@@ -22795,7 +22795,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "established_at_ms": 1792627200000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "Go",
           "price": {
@@ -22806,7 +22806,7 @@
           },
           "provider_id": "opencode-go",
           "provider_name": "OpenCode Go",
-          "review_by_ms": 1797811200000,
+          "review_by_ms": 1802995200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
         },
@@ -23940,7 +23940,7 @@
         {
           "boundary_at_ms": 1792886400000,
           "charge_basis": "subscription_included",
-          "established_at_ms": 1792886400000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
           "price": {
@@ -23953,11 +23953,11 @@
           "provider_name": "Google",
           "quota_value": {
             "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
-            "review_by_ms": 1798070400000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1798070400000,
-          "source_ref": "https://one.google.com/about/google-ai-plans/",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/",
           "tier": "ultra_5x"
         },
         {
@@ -24257,7 +24257,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "established_at_ms": 1792627200000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "Go",
           "price": {
@@ -24270,10 +24270,10 @@
           "provider_name": "OpenCode Go",
           "quota_value": {
             "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
-            "review_by_ms": 1797811200000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797811200000,
+          "review_by_ms": 1802995200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
         },
@@ -26251,7 +26251,7 @@
         {
           "boundary_at_ms": 1792886400000,
           "charge_basis": "subscription_included",
-          "established_at_ms": 1792886400000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "AI Ultra 5x",
           "price": {
@@ -26264,11 +26264,11 @@
           "provider_name": "Google",
           "quota_value": {
             "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
-            "review_by_ms": 1798070400000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1798070400000,
-          "source_ref": "https://one.google.com/about/google-ai-plans/",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://one.google.com/intl/en_us/about/google-ai-plans/",
           "tier": "ultra_5x"
         },
         {
@@ -26568,7 +26568,7 @@
         },
         {
           "boundary_at_ms": 1792627200000,
-          "established_at_ms": 1792627200000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "name": "Go",
           "price": {
@@ -26581,10 +26581,10 @@
           "provider_name": "OpenCode Go",
           "quota_value": {
             "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
-            "review_by_ms": 1797811200000,
+            "review_by_ms": 1802995200000,
             "state": "not_established"
           },
-          "review_by_ms": 1797811200000,
+          "review_by_ms": 1802995200000,
           "source_ref": "https://opencode.ai/v2/docs/console/go/",
           "tier": "go"
         },
