@@ -36,7 +36,8 @@ pub(crate) struct KeyListJudgment {
     pub(crate) key_list_seq: u64,
     /// Why the catalog may not be used, if the list withdraws it.
     pub(crate) withdrawal: Option<String>,
-    /// The snapshot at a closed key's cutoff has not been checked yet.
+    /// A retired or compromised key has a cutoff whose snapshot has not been
+    /// checked yet.
     pub(crate) proof_pending: bool,
 }
 
