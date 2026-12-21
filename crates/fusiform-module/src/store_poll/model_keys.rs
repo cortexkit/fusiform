@@ -3,15 +3,16 @@ use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
     check_release_signer_bound, history_day_name, sha256, validate_history_files,
-    verify_checkpoint_state, verify_history_attestation, Hash, Signatures,
+    verify_checkpoint_state, verify_history_attestation, Hash, ReleaseEnvelope, Signatures,
+    VerifyingKey,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    history_day, state, step, Current, PackedSnapshot, Progress, ReleaseKeys, ReplayError,
-    SignedRelease, StorePoller, HISTORY_BASE_PATH,
+    applied_proof::SignerProbe, history_day, state, step, Current, PackedSnapshot, Progress,
+    ReleaseKeys, ReplayError, SignedRelease, StorePoller, HISTORY_BASE_PATH,
 };
 
 const PURPOSE: Purpose = Purpose::ModelsRelease;
@@ -38,12 +39,14 @@ impl Checkpoint {
 pub(super) struct ModelKeys {
     list: VerifiedKeyList,
     cutoffs: BTreeMap<String, Checkpoint>,
+    listed: ReleaseKeys,
 }
 
 impl ModelKeys {
     pub(super) fn new(list: VerifiedKeyList) -> Result<Self, String> {
-        // The verifier owns the list grammar. Read only the checkpoint locators
-        // from authenticated bytes; the library still decides key eligibility.
+        // The verifier owns the list grammar. Read only the public keys and
+        // checkpoint locators from authenticated bytes; the library still
+        // decides key eligibility.
         #[derive(Deserialize)]
         struct Entries<'a> {
             #[serde(borrow)]
@@ -53,6 +56,7 @@ impl ModelKeys {
         struct Entry<'a> {
             purpose: String,
             key_id: String,
+            public_key: Hash,
             #[serde(borrow)]
             cutoff: Option<&'a RawValue>,
         }
@@ -61,8 +65,14 @@ impl ModelKeys {
             serde_json::from_slice(list.document_bytes()),
         )?;
         let mut cutoffs = BTreeMap::new();
+        let mut listed = ReleaseKeys::new();
         for entry in entries.keys {
             if entry.purpose == PURPOSE.as_str() {
+                let public_key = step(
+                    "read verified model key",
+                    VerifyingKey::from_bytes(entry.public_key.as_bytes()),
+                )?;
+                listed.insert(entry.key_id.clone(), public_key);
                 if let Some(raw) = entry.cutoff {
                     cutoffs.insert(
                         entry.key_id,
@@ -74,7 +84,11 @@ impl ModelKeys {
                 }
             }
         }
-        Ok(Self { list, cutoffs })
+        Ok(Self {
+            list,
+            cutoffs,
+            listed,
+        })
     }
 
     fn active(&self, kid: &str) -> Result<ReleaseKeys, String> {
@@ -82,6 +96,20 @@ impl ModelKeys {
             .for_new(&PURPOSE, kid)
             .map(|key| ReleaseKeys::from([(kid.to_owned(), key)]))
             .map_err(|why| format!("model signer {kid:?} is not active: {why}"))
+    }
+
+    /// Every model release key in the list, whatever its state. Use this only to
+    /// tell who signed something, never to authorize it.
+    pub(super) fn listed(&self) -> &ReleaseKeys {
+        &self.listed
+    }
+
+    /// A model release key that may have signed releases it was not allowed to:
+    /// it is compromised, or closed without a cutoff.
+    pub(super) fn suspect(&self) -> Option<&str> {
+        self.listed.keys().map(String::as_str).find(|kid| {
+            self.is_compromised(kid) || (self.active(kid).is_err() && !self.has_cutoff(kid))
+        })
     }
 
     pub(super) fn sequence(&self) -> u64 {
@@ -242,28 +270,50 @@ impl ModelPolicy {
     }
 }
 
+fn note_refusal(
+    probe: Option<&SignerProbe>,
+    keys: &ModelKeys,
+    envelope: &ReleaseEnvelope,
+    signature: &Signatures,
+) {
+    if let Some(probe) = probe {
+        probe.check(keys, envelope, signature);
+    }
+}
+
 pub(super) enum ReleasePolicy {
     Pinned(Arc<ReleaseKeys>),
-    Fleet(Arc<ModelPolicy>),
+    Fleet(Arc<ModelPolicy>, Option<Arc<SignerProbe>>),
 }
 
 impl ReleasePolicy {
     pub(super) fn head(&self, kid: &str) -> Result<Cow<'_, ReleaseKeys>, String> {
         match self {
             Self::Pinned(keys) => Ok(Cow::Borrowed(keys)),
-            Self::Fleet(policy) => Ok(Cow::Owned(policy.keys.active(kid)?)),
+            Self::Fleet(policy, _) => Ok(Cow::Owned(policy.keys.active(kid)?)),
         }
     }
 
     pub(super) fn release(
         &self,
-        number: u64,
+        envelope: &ReleaseEnvelope,
         sig: &Signatures,
         head: u64,
     ) -> Result<Cow<'_, ReleaseKeys>, String> {
         match self {
             Self::Pinned(keys) => Ok(Cow::Borrowed(keys)),
-            Self::Fleet(policy) => Ok(Cow::Owned(policy.release(number, sig, number == head)?)),
+            Self::Fleet(policy, probe) => {
+                let number = envelope.release;
+                policy
+                    .release(number, sig, number == head)
+                    .map(Cow::Owned)
+                    .inspect_err(|_| {
+                        // A verified cutoff already names the signers it covers.
+                        if policy.proven(number).is_none() {
+                            note_refusal(probe.as_deref(), &policy.keys, envelope, sig);
+                        }
+                    })
+            }
         }
     }
 
@@ -274,7 +324,7 @@ impl ReleasePolicy {
     ) -> Result<Cow<'_, ReleaseKeys>, String> {
         match self {
             Self::Pinned(keys) => Ok(Cow::Borrowed(keys)),
-            Self::Fleet(policy) => Ok(Cow::Owned(policy.keys.attestation(file, kid)?)),
+            Self::Fleet(policy, _) => Ok(Cow::Owned(policy.keys.attestation(file, kid)?)),
         }
     }
 }
@@ -361,6 +411,7 @@ impl StorePoller {
         progress: &Progress,
     ) -> Result<(Current, Vec<Signatures>), ReplayError> {
         let check_keys = Arc::clone(&keys);
+        let probe = self.signer_probe.clone();
         let (envelope, snapshot_signature, history) = self
             .worker
             .run("verify checkpoint snapshot", move || {
@@ -374,6 +425,9 @@ impl StorePoller {
                 let envelope = &file.snapshot.envelope;
                 let release_keys = check_keys
                     .bounded(&signature.kid, envelope.release)
+                    .inspect_err(|_| {
+                        note_refusal(probe.as_deref(), &check_keys, envelope, signature);
+                    })
                     .map_err(ReplayError::Verification)?;
                 step(
                     "checkpoint history attestation",
@@ -404,6 +458,10 @@ impl StorePoller {
         let rules = self.rules;
         let first_keys = keys
             .bounded(&first.signatures.kid, 1)
+            .inspect_err(|_| {
+                let probe = self.signer_probe.as_deref();
+                note_refusal(probe, &keys, &first.envelope, &first.signatures);
+            })
             .map_err(ReplayError::Verification)?;
         let mut current = self
             .worker
@@ -419,14 +477,19 @@ impl StorePoller {
                 .to_owned();
             let input = self.attested_file(&path, day).await?;
             let keys = Arc::clone(&keys);
+            let probe = self.signer_probe.clone();
             let progress = Arc::clone(progress);
             let history_path = path.clone();
             (current, signatures) = self
                 .worker
                 .run(&path, move || {
                     history_day::read(input, &date, |release| {
-                        let release_keys =
-                            keys.bounded(&release.signatures.kid, release.envelope.release)?;
+                        let (envelope, signature) = (&release.envelope, &release.signatures);
+                        let release_keys = keys
+                            .bounded(&signature.kid, envelope.release)
+                            .inspect_err(|_| {
+                                note_refusal(probe.as_deref(), &keys, envelope, signature);
+                            })?;
                         current.advance(&release, &release_keys, rules)?;
                         current.finish_release()?;
                         signatures.push(release.signatures);

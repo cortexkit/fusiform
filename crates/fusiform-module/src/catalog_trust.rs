@@ -476,6 +476,12 @@ fn revise_withdrawal(
     if key_list_seq < known.0 || known == (key_list_seq, proof_pending) {
         return false;
     }
+    // Under one list, a proven refusal is not reopened by a later start that no
+    // longer knows the signers. Only the same finding may add the proof flag,
+    // which an interrupted withdrawal did not get to record.
+    if key_list_seq == known.0 && proof_pending && status.trust.reason != reason {
+        return false;
+    }
     status.trust.key_list_seq = key_list_seq;
     status.trust.reason = reason.into();
     status.proof_pending = proof_pending;

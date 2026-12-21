@@ -2,6 +2,7 @@ use std::{
     fs,
     io::{self, Read, Seek},
     path::Path,
+    sync::OnceLock,
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
@@ -34,6 +35,12 @@ impl Identity {
             && self.envelope.curation_hash.to_string() == row.curation_hash
     }
 
+    /// The list names this signer, and the key signed this envelope. Whether
+    /// the key was allowed to sign it is a separate question.
+    fn genuine(&self, keys: &ModelKeys) -> bool {
+        verify_envelope(&self.envelope, &self.signature, keys.listed()).is_ok()
+    }
+
     pub(super) fn unauthorized(&self, keys: &ModelKeys) -> Option<String> {
         let release = self.envelope.release;
         keys.bounded(&self.signature.kid, release)
@@ -51,7 +58,66 @@ fn directory(store: &CatalogStore) -> Result<&Path, String> {
         .ok_or_else(|| format!("{LABEL}: store has no data directory"))
 }
 
-pub(super) fn load(store: &CatalogStore) -> Result<Vec<Identity>, String> {
+/// The recorded signers. A missing or unreadable record means that nobody on
+/// this computer knows who signed the applied releases.
+pub(super) fn load(store: &CatalogStore) -> Vec<Identity> {
+    read(store).unwrap_or_else(|error| {
+        eprintln!("fusiform: {error}; treating the applied signers as unknown");
+        Vec::new()
+    })
+}
+
+/// The leading applied releases with a trustworthy signer record. Anything
+/// after the first gap or damaged entry has an unknown signer.
+pub(super) fn known_signers(
+    recorded: &[Identity],
+    keys: &ModelKeys,
+    applied: u64,
+) -> Vec<Identity> {
+    recorded
+        .iter()
+        .take_while(|identity| identity.envelope.release <= applied && identity.genuine(keys))
+        .cloned()
+        .collect()
+}
+
+/// Learns from the signed archive that a stored release has a refused signer,
+/// when the local record could not name the signers.
+pub(super) struct SignerProbe {
+    rows: Vec<StoreRelease>,
+    refused: OnceLock<String>,
+}
+
+impl SignerProbe {
+    pub(super) fn new(rows: Vec<StoreRelease>) -> Self {
+        Self {
+            rows,
+            refused: OnceLock::new(),
+        }
+    }
+
+    /// Only a genuine signature over the stored release identifies its signer.
+    /// Any other refused file says nothing about the data on this computer.
+    pub(super) fn check(
+        &self,
+        keys: &ModelKeys,
+        envelope: &ReleaseEnvelope,
+        signature: &Signatures,
+    ) {
+        let identity = Identity::new(envelope, signature);
+        if self.rows.iter().any(|row| identity.matches(row)) && identity.genuine(keys) {
+            if let Some(reason) = identity.unauthorized(keys) {
+                let _ = self.refused.set(reason);
+            }
+        }
+    }
+
+    pub(super) fn refused(&self) -> Option<&String> {
+        self.refused.get()
+    }
+}
+
+fn read(store: &CatalogStore) -> Result<Vec<Identity>, String> {
     let file = match fs::File::open(directory(store)?.join(FILE)) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

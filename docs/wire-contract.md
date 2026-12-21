@@ -1531,6 +1531,13 @@ Changing only the proof flag does not change the id or the file. A newer key lis
 that changes nothing for the catalog updates `key_list_seq` in the file and keeps
 the id and `since_ms`. A status response without `trust` is from an older producer.
 
+When this computer has no usable record of who signed the applied releases, a key
+list with a compromised model release key, or one closed without a cutoff,
+withdraws the catalog with `proof_pending: true`. The comparison with the signed
+archive then names the signers. It either recovers the catalog, or leaves it
+withdrawn with `proof_pending: false`. A key retired with a cutoff does not
+withdraw it before that comparison, and keys of other purposes never affect it.
+
 A withdrawal is written to the file before the key list that caused it is saved,
 and the event follows both. A recovery is written only after the verified catalog
 is saved. An interruption between two steps therefore leaves requests blocked, and

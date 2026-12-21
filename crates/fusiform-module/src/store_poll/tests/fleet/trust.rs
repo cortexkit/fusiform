@@ -421,24 +421,233 @@ async fn fleet_trust_damaged_rows_leave_the_file_untouched_until_the_list_withdr
         .await;
 }
 
+/// Forge one entry, so that the record no longer names the signers.
+fn damage_signer_record(store: &CatalogStore) {
+    let mut signers: Value =
+        serde_json::from_slice(&std::fs::read(signer_record(store)).unwrap()).unwrap();
+    signers[0]["signature"]["kid"] = json!("unknown-key");
+    std::fs::write(signer_record(store), signers.to_string()).unwrap();
+}
+
+fn forget_signers(store: &CatalogStore) {
+    std::fs::remove_file(signer_record(store)).unwrap();
+}
+
 #[tokio::test]
 async fn fleet_trust_damaged_signer_record_is_not_a_withdrawal() {
     let module = Module::new(fixture()).await;
     let before = bytes_on_disk(&module.store);
-    let mut module = module.restart(|store| {
-        let mut signers: Value =
-            serde_json::from_slice(&std::fs::read(signer_record(store)).unwrap()).unwrap();
-        signers[0]["signature"]["kid"] = json!("unknown-key");
-        std::fs::write(signer_record(store), signers.to_string()).unwrap();
-    });
+    let mut module = module.restart(damage_signer_record);
     module
         .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
         .await;
-    assert!(!module.tick().await);
+    // The list has no suspect key, so the restart proof alone names the signers
+    // again and repairs the record.
+    assert!(module.tick().await);
     module
-        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
         .await;
     assert_eq!(bytes_on_disk(&module.store), before);
+    let signers: Value =
+        serde_json::from_slice(&std::fs::read(signer_record(&module.store)).unwrap()).unwrap();
+    assert_eq!(signers[0]["signature"]["kid"], KID);
+}
+
+/// Restart without a usable signer record, then learn list 2: either it is
+/// already on disk at the start, or the first poll downloads it.
+async fn learn_list_two(
+    module: Module,
+    at_start: bool,
+    list: &[u8],
+    lose_signers: fn(&CatalogStore),
+) -> Module {
+    let head = module.take("/v1/head");
+    let mut module = module.restart(|store| {
+        lose_signers(store);
+        if at_start {
+            std::fs::write(saved_list(store), list).unwrap();
+        }
+    });
+    if !at_start {
+        assert_eq!(on_disk(&module.store).state, CatalogTrustState::Verified);
+        assert!(!module.tick().await);
+        assert_eq!(saved_seq(&module.store), 2);
+    }
+    module.fixture.object("/v1/head", head);
+    module
+}
+
+#[tokio::test]
+async fn fleet_trust_unknown_signer_withdraws_for_a_compromised_key_until_the_restart_proof() {
+    for lose_signers in [forget_signers, damage_signer_record] {
+        for at_start in [false, true] {
+            let mut module = Module::new(fixture()).await;
+            let before = on_disk(&module.store);
+            let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+            module.fixture.compromised_list(cutoff);
+            let list = module.fixture.replies.lock().unwrap()[LIST].body.clone();
+            let mut module = learn_list_two(module, at_start, &list, lose_signers).await;
+            let withdrawn = module
+                .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+                .await;
+            assert_ne!(withdrawn.id, before.id);
+            assert!(withdrawn.reason.contains("unknown signer"), "{withdrawn:?}");
+
+            // The cutoff proof holds, but the refused head keeps the stored rows
+            // from being compared with it, so the signers are still unknown.
+            assert!(!module.tick().await);
+            assert_eq!(
+                module
+                    .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+                    .await,
+                withdrawn
+            );
+
+            module.fixture.head(3, NEW);
+            assert!(module.tick().await);
+            let recovered = module
+                .assert(CatalogTrustState::Verified, false, Reads::Served)
+                .await;
+            assert_ne!(recovered.id, withdrawn.id);
+            assert_ne!(recovered.id, before.id);
+        }
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_unknown_signer_withdraws_for_a_key_closed_without_a_cutoff() {
+    // Whether the closed key is the one that signed the applied releases.
+    for signed_by_closed in [false, true] {
+        for at_start in [false, true] {
+            let mut module = Module::new(fixture()).await;
+            let before = on_disk(&module.store);
+            let list = module.fixture.serve_keys(
+                2,
+                &[
+                    model_key(KID, signed_by_closed, None),
+                    model_key(NEW, false, None),
+                    model_key(LATER_CUTOFF_KEY, true, None),
+                ],
+            );
+            module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+            module.fixture.head(3, NEW);
+            let mut module = learn_list_two(module, at_start, &list, forget_signers).await;
+            let withdrawn = module
+                .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+                .await;
+            assert_ne!(withdrawn.id, before.id);
+
+            assert_eq!(module.tick().await, !signed_by_closed);
+            if signed_by_closed {
+                let refused = module
+                    .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+                    .await;
+                assert_eq!(refused.id, withdrawn.id);
+                assert!(
+                    refused.reason.contains("no longer authorized"),
+                    "{refused:?}"
+                );
+                // The signers are unknown again after a restart. What the
+                // archive showed under this list still stands.
+                module.fixture.replies.lock().unwrap().clear();
+                let mut module = module.restart(|_| {});
+                assert!(!module.tick().await);
+                assert_eq!(
+                    module
+                        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+                        .await,
+                    refused
+                );
+            } else {
+                let recovered = module
+                    .assert(CatalogTrustState::Verified, false, Reads::Served)
+                    .await;
+                assert_ne!(recovered.id, withdrawn.id);
+                assert_ne!(recovered.id, before.id);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_unknown_signer_stays_verified_for_a_key_retired_with_a_cutoff() {
+    for past_cutoff in [false, true] {
+        for at_start in [false, true] {
+            let fixture = if past_cutoff {
+                fixture_past_the_cutoff()
+            } else {
+                fixture()
+            };
+            let mut module = Module::new(fixture).await;
+            let before = on_disk(&module.store);
+            let cutoff = if past_cutoff {
+                module.fixture.next(NEW, None);
+                module.fixture.head(2, NEW);
+                module.fixture.cutoff_two()
+            } else {
+                let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+                module.fixture.head(3, NEW);
+                cutoff
+            };
+            let list = module.fixture.list(2, true, Some(cutoff));
+            let mut module = learn_list_two(module, at_start, &list, forget_signers).await;
+            let trust = module
+                .assert(CatalogTrustState::Verified, true, Reads::Unavailable)
+                .await;
+            assert_eq!(trust.id, before.id);
+
+            assert_eq!(module.tick().await, !past_cutoff);
+            if past_cutoff {
+                let refused = module
+                    .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+                    .await;
+                assert_ne!(refused.id, before.id);
+                assert!(refused.reason.contains("applied release 3"), "{refused:?}");
+            } else {
+                let proven = module
+                    .assert(CatalogTrustState::Verified, false, Reads::Served)
+                    .await;
+                assert_eq!(proven.id, before.id);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_closed_keys_of_other_purposes_never_touch_the_catalog() {
+    let other = |purpose: &str, seed: u8, state: &str| {
+        json!({
+            "purpose": purpose,
+            "key_id": KID,
+            "public_key": hex::encode(key(seed).verifying_key().as_bytes()),
+            "state": state,
+        })
+    };
+    for at_start in [false, true] {
+        let module = Module::new(fixture()).await;
+        let before = on_disk(&module.store);
+        // The other keys even share the model signer's name.
+        let list = module.fixture.serve_keys(
+            2,
+            &[
+                model_key(KID, false, None),
+                model_key(NEW, false, None),
+                other("release-index", 61, "compromised"),
+                other("harness-versions", 62, "retired"),
+                other("future-purpose", 63, "compromised"),
+            ],
+        );
+        let mut module = learn_list_two(module, at_start, &list, forget_signers).await;
+        let trust = module
+            .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+            .await;
+        assert_eq!(trust.id, before.id);
+        assert!(module.tick().await);
+        let served = module
+            .assert(CatalogTrustState::Verified, false, Reads::Served)
+            .await;
+        assert_eq!(served, trust);
+    }
 }
 
 #[tokio::test]

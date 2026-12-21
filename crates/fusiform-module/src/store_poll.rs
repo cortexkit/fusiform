@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
-use applied_proof::Identity;
+use applied_proof::{Identity, SignerProbe};
 use apply_worker::ApplyWorker;
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;
@@ -368,6 +368,7 @@ pub struct StorePoller {
     applied_identities: Option<Arc<Vec<Identity>>>,
     proof_pending: bool,
     withdrawn: bool,
+    signer_probe: Option<Arc<SignerProbe>>,
     recovery: Option<PollError>,
     rules: ReaderRules,
     last_skips: Option<CurationSkippedWire>,
@@ -430,6 +431,7 @@ impl StorePoller {
             applied_identities: None,
             proof_pending: false,
             withdrawn: false,
+            signer_probe: None,
             recovery: None,
             rules: ReaderRules::default(),
             last_skips: None,
@@ -549,7 +551,7 @@ impl StorePoller {
     fn release_policy(&self) -> ReleasePolicy {
         self.model_policy.as_ref().map_or_else(
             || ReleasePolicy::Pinned(Arc::clone(&self.keys)),
-            |policy| ReleasePolicy::Fleet(Arc::clone(policy)),
+            |policy| ReleasePolicy::Fleet(Arc::clone(policy), self.signer_probe.clone()),
         )
     }
 
@@ -592,7 +594,7 @@ impl StorePoller {
                         )));
                     }
                     let keys = policy
-                        .release(number, &release.signatures, head_release)
+                        .release(&release.envelope, &release.signatures, head_release)
                         .map_err(ReplayError::Verification)?;
                     replay.advance(release, &keys)?;
                     progress();
@@ -623,8 +625,11 @@ impl StorePoller {
         let (envelope, snapshot_signature, history) = self
             .worker
             .run(&path, move || {
-                let keys =
-                    policy.release(snapshot_number, &file.snapshot.signatures, head_release)?;
+                let keys = policy.release(
+                    &file.snapshot.envelope,
+                    &file.snapshot.signatures,
+                    head_release,
+                )?;
                 state::verify_snapshot(&mut file.snapshot, &keys)?;
                 let attestation = file
                     .snapshot
@@ -664,7 +669,7 @@ impl StorePoller {
         let first = self
             .worker
             .run("verify release 1", move || {
-                let keys = policy.release(1, &first.signatures, head_release)?;
+                let keys = policy.release(&first.envelope, &first.signatures, head_release)?;
                 let first = Current::first(first, &keys, rules, cache_genesis)?;
                 stamp();
                 Ok::<_, String>(first)
@@ -744,7 +749,7 @@ impl StorePoller {
                         &history_path,
                         history_day::read(input, &day, |release| {
                             let keys = policy.release(
-                                release.envelope.release,
+                                &release.envelope,
                                 &release.signatures,
                                 head_release,
                             )?;
@@ -863,7 +868,7 @@ impl StorePoller {
             .run("read store cursor", move || {
                 let cursor = step("read store cursor", cursor_store.latest_store_release())?;
                 let recorded = if restart_proof && cursor.is_some() {
-                    applied_proof::load(&cursor_store)?
+                    applied_proof::load(&cursor_store)
                 } else {
                     Vec::new()
                 };
@@ -878,7 +883,8 @@ impl StorePoller {
             })
             .await?;
         let applied = cursor.as_ref().map_or(0, |cursor| cursor.release);
-        let identities = self
+        self.signer_probe = None;
+        let mut identities = self
             .applied_identities
             .clone()
             .unwrap_or_else(|| Arc::new(recorded));
@@ -897,10 +903,8 @@ impl StorePoller {
                 .map_err(PollError::Trust)?
             {
                 let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
-                match self
-                    .accept_key_list(&keys, &identities, applied, &trust)
-                    .await
-                {
+                let known = applied_proof::known_signers(&identities, &keys, applied);
+                match self.accept_key_list(&keys, &known, applied, &trust).await {
                     // Damage must not stop the download of a list that may
                     // withdraw the catalog. The same list reports it again below.
                     Ok(_) | Err(PollError::Damaged(_)) => (),
@@ -917,12 +921,27 @@ impl StorePoller {
             let known_valid = trust.holds_under(seq);
             if self.verified_list.as_ref() != Some(list.document_digest()) || restart_proof {
                 let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
+                if restart_proof {
+                    let known = applied_proof::known_signers(&identities, &keys, applied);
+                    if !known_valid && (known.len() as u64) < applied {
+                        let store = Arc::clone(store);
+                        let rows = self
+                            .worker
+                            .run("read stored releases", move || {
+                                step("read stored releases", store.store_releases())
+                            })
+                            .await?;
+                        self.signer_probe = Some(Arc::new(SignerProbe::new(rows)));
+                    }
+                    identities = Arc::new(known);
+                }
                 let applied_needs_proof = self
                     .accept_key_list(&keys, &identities, applied, &trust)
                     .await?;
                 if let Err(error) = self.prepare_model_policy(keys, &progress).await {
                     let invalid = matches!(error, ReplayError::Verification(_));
                     let detail = String::from(error);
+                    self.withdraw_refused_signer(&trust, seq).await?;
                     if invalid && applied_needs_proof && !known_valid {
                         let reason =
                             format!("applied release {applied}: cutoff proof failed: {detail}");
@@ -931,7 +950,6 @@ impl StorePoller {
                     }
                     return Err(PollError::Trust(detail));
                 }
-                self.proof_pending = false;
             } else {
                 self.save_judged_key_list(&list).await?;
             }
@@ -969,7 +987,7 @@ impl StorePoller {
                         .verified_prefix
                         .is_some_and(|prefix| policy.matches_prefix(applied, prefix)))
         });
-        let release = self
+        let applied_head = self
             .apply_head(
                 store,
                 progress,
@@ -982,7 +1000,11 @@ impl StorePoller {
                     identities,
                 },
             )
-            .await?;
+            .await;
+        if let (Err(_), Some(seq)) = (&applied_head, key_list_seq) {
+            self.withdraw_refused_signer(&trust, seq).await?;
+        }
+        let release = applied_head?;
         if let Some(seq) = key_list_seq {
             self.stored_catalog_holds(&trust, seq).await?;
         }

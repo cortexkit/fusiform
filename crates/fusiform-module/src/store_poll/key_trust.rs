@@ -1,5 +1,8 @@
 //! Turn what a signing key list says about the applied releases into the trust
 //! state that other programs read.
+//!
+//! The start check uses only the module's own saved list. The daemon also has a
+//! verified copy, which should join the comparison once modules can ask for it.
 
 use std::{fmt, io, sync::Arc};
 
@@ -35,12 +38,14 @@ impl StartCheck {
         let Some(list) = list else { return Ok(None) };
         let applied = step("read store cursor", store.latest_store_release())?
             .map_or(0, |cursor| cursor.release);
-        let identities = if applied > 0 {
-            applied_proof::load(store)?
+        let recorded = if applied > 0 {
+            applied_proof::load(store)
         } else {
             Vec::new()
         };
-        Ok(Some(judge(&ModelKeys::new(list)?, &identities, applied)))
+        let keys = ModelKeys::new(list)?;
+        let known = applied_proof::known_signers(&recorded, &keys, applied);
+        Ok(Some(judge(&keys, &known, applied)))
     }
 }
 
@@ -50,10 +55,18 @@ fn in_use(identities: &[Identity], applied: u64) -> impl Iterator<Item = &Identi
         .take_while(move |identity| identity.envelope.release <= applied)
 }
 
+fn signers_known(identities: &[Identity], applied: u64) -> bool {
+    identities.len() as u64 >= applied
+}
+
 /// Judge the applied releases from the list alone, without its cutoff proofs.
+/// `identities` holds only the releases whose signers are known.
 fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudgment {
     let unauthorized = in_use(identities, applied).find_map(|identity| identity.unauthorized(keys));
-    let proof_pending = unauthorized.is_none() && keys.has_cutoffs();
+    let suspect = keys
+        .suspect()
+        .filter(|_| !signers_known(identities, applied));
+    let proof_pending = unauthorized.is_none() && (keys.has_cutoffs() || suspect.is_some());
     // A valid signature from a compromised key does not identify which version
     // of a release the cutoff authorizes, so even a release below it must wait.
     let withdrawal = unauthorized.or_else(|| {
@@ -68,6 +81,16 @@ fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudg
                     identity.envelope.release,
                     keys.sequence(),
                 )
+            })
+            // Any release with an unknown signer may be the suspect key's.
+            .or_else(|| {
+                suspect.map(|kid| {
+                    format!(
+                        "applied release {}: unknown signer, which may be the closed key {kid:?} in key-list sequence {}; waiting for proof of stored catalog history",
+                        identities.len() + 1,
+                        keys.sequence(),
+                    )
+                })
             })
     });
     KeyListJudgment {
@@ -229,7 +252,9 @@ impl StorePoller {
             proof_pending,
         } = judge(keys, identities, applied);
         let known_valid = link.holds_under(key_list_seq);
-        self.proof_pending = proof_pending && !known_valid && !self.has_model_policy(keys.list());
+        // A verified cutoff settles the proof only for releases with known signers.
+        let proven = signers_known(identities, applied) && self.has_model_policy(keys.list());
+        self.proof_pending = proof_pending && !known_valid && !proven;
         match withdrawal {
             Some(reason) if !proof_pending => {
                 if known_valid {
@@ -275,14 +300,16 @@ impl StorePoller {
         let trust = link.clone();
         // Without a signer record for every applied release, a withdrawal can
         // only end after the stored rows are compared with the signed archive.
-        let signers_known = applied > 0 && identities.len() as u64 >= applied;
+        let signers_known = signers_known(&identities, applied);
+        self.proof_pending &= !signers_known;
+        let proof_pending = self.proof_pending;
         self.write_trust(move || {
-            if signers_known {
+            if signers_known && applied > 0 {
                 trust.catalog_holds(key_list_seq, || {
                     applied_proof::save(&trust.store, &identities).map_err(io::Error::other)
                 })
             } else {
-                trust.key_list_accepted(key_list_seq, false)
+                trust.key_list_accepted(key_list_seq, proof_pending)
             }
         })
         .await?;
@@ -296,12 +323,30 @@ impl StorePoller {
         link: &TrustLink,
         key_list_seq: u64,
     ) -> Result<(), PollError> {
-        if link.withdrawn() {
-            let trust = link.clone();
-            self.write_trust(move || trust.catalog_holds(key_list_seq, || Ok(())))
-                .await?;
-        }
+        let trust = link.clone();
+        self.write_trust(move || trust.catalog_holds(key_list_seq, || Ok(())))
+            .await?;
+        self.proof_pending = false;
         self.withdrawn = link.withdrawn();
         Ok(())
+    }
+
+    /// Withdraw if the signed archive just showed that a stored release with an
+    /// unknown signer comes from a key the list refuses.
+    pub(super) async fn withdraw_refused_signer(
+        &mut self,
+        link: &TrustLink,
+        key_list_seq: u64,
+    ) -> Result<(), PollError> {
+        let refused = self
+            .signer_probe
+            .take()
+            .and_then(|probe| probe.refused().cloned());
+        let Some(reason) = refused else {
+            return Ok(());
+        };
+        self.withdraw(link, key_list_seq, reason.clone(), false, None)
+            .await?;
+        Err(PollError::Withdrawn(reason))
     }
 }
