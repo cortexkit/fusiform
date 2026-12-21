@@ -136,7 +136,7 @@ fn gemini_flash_tts_keeps_its_speech_rates_and_conversion_on_v2() {
             "capability.input_modalities":["text"], "capability.output_modalities":["audio"],
             "limit.context":8192, "limit.output":16384, "limit.output_audio_tokens_per_second":25,
             "limit.temperature_min":0.0, "limit.temperature_max":2.0,
-            "rate.input":price(1,0), "rate.output_audio":price(18,0),
+            "rate.input":price(50,2), "rate.output_audio":price(9,0),
             "wire.api":{"value":"https://generativelanguage.googleapis.com/v1beta","from":"model"},
             "wire.family":"google.generate_content"
         }),

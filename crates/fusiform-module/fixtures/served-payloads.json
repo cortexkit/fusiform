@@ -3057,7 +3057,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 1000000000
+            "units": 500000000
           },
           "rate.input.mode.flex": {
             "currency": "USD",
@@ -3067,7 +3067,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 500000000
+            "units": 250000000
           },
           "rate.input.mode.priority": {
             "currency": "USD",
@@ -3077,7 +3077,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 1800000000
+            "units": 900000000
           },
           "rate.output_audio": {
             "currency": "USD",
@@ -3087,7 +3087,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 18000000000
+            "units": 9000000000
           },
           "rate.output_audio.mode.flex": {
             "currency": "USD",
@@ -3097,7 +3097,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 9000000000
+            "units": 4500000000
           },
           "rate.output_audio.mode.priority": {
             "currency": "USD",
@@ -3107,7 +3107,7 @@
               "kind": "assumed_by_policy",
               "policy": "models-dev-usd-v1"
             },
-            "units": 32400000000
+            "units": 16200000000
           },
           "wire.api": {
             "from": "model",
