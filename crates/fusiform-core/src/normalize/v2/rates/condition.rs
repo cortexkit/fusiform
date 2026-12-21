@@ -9,33 +9,73 @@ pub(super) enum Parsed {
     Date(DateGate),
 }
 
+const MINUTE_MS: i64 = 60_000;
+const DAY_MS: i64 = 86_400_000;
+
+/// A condition that changes only at fixed instants.
 pub(super) enum DateGate {
     From(i64),
-    Before(i64),
-    At(Vec<i64>),
+    All(Vec<DateGate>),
+    Any(Vec<DateGate>),
+    Not(Box<DateGate>),
 }
 
 impl DateGate {
-    pub(super) fn is_active(&self, dates: &mut DateBoundaries) -> bool {
-        match *self {
-            Self::From(at) => dates.is_active(at),
-            Self::Before(at) => !dates.is_active(at),
-            // Each ISO date denotes its UTC midnight. An exact match ends
-            // at the next millisecond; visit every entry to track future edges.
-            Self::At(ref instants) => instants.iter().fold(false, |matched, &at| {
-                let active = dates.is_active(at) && !dates.is_active(at + 1);
-                matched | active
-            }),
+    fn before(at: i64) -> Self {
+        Self::Not(Box::new(Self::From(at)))
+    }
+
+    fn span(start: i64, end: i64) -> Self {
+        Self::All(vec![Self::From(start), Self::before(end)])
+    }
+
+    fn holds(&self, at: i64) -> bool {
+        match self {
+            Self::From(start) => at >= *start,
+            Self::All(terms) => terms.iter().all(|term| term.holds(at)),
+            Self::Any(terms) => terms.iter().any(|term| term.holds(at)),
+            Self::Not(term) => !term.holds(at),
         }
+    }
+
+    fn edges(&self) -> Vec<i64> {
+        match self {
+            Self::From(start) => vec![*start],
+            Self::All(terms) | Self::Any(terms) => terms.iter().flat_map(Self::edges).collect(),
+            Self::Not(term) => term.edges(),
+        }
+    }
+
+    pub(super) fn is_active(&self, dates: &mut DateBoundaries) -> bool {
+        let now = dates.observed_at.0;
+        let active = self.holds(now);
+        // One part of a condition can change without changing the result: the
+        // midnight before a dated hour does not start its price. Only an edge
+        // that flips the whole condition is a boundary.
+        let next = self
+            .edges()
+            .into_iter()
+            .filter(|&edge| edge > now && self.holds(edge) != active)
+            .min();
+        if let Some(next) = next {
+            dates.record(next);
+        }
+        active
     }
 }
 
 pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<DateGate>), String> {
     if let [(key, date)] = when.0.as_slice() {
-        match key.as_str() {
-            "date" => return date_gate(date).map(|gate| (Parsed::Date(gate), None)),
-            "all" | "any" => return Err(format!("unsupported condition {key}")),
-            _ => {}
+        if key == "date" {
+            return date_gate(date).map(|gate| (Parsed::Date(gate), None));
+        }
+    }
+    if let Some(gate) = fixed_schedule(when) {
+        return Ok((Parsed::Date(gate), None));
+    }
+    if let [(key, _)] = when.0.as_slice() {
+        if matches!(key.as_str(), "all" | "any") {
+            return Err(format!("unsupported condition {key}"));
         }
     }
     if let [(first, left), (second, right)] = when.0.as_slice() {
@@ -52,6 +92,72 @@ pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<Date
         return Ok((Parsed::Rate(RateCondition::Mode { name }), Some(gate)));
     }
     parse(when).map(|parsed| (parsed, None))
+}
+
+/// Read a combination of `date` and `utc_hours` predicates that changes only at
+/// fixed instants. `None` leaves the condition to the caller's refusal.
+fn fixed_schedule(when: &Object<'_>) -> Option<DateGate> {
+    // Without an instant (an empty `any`, for example) there is no schedule.
+    schedule(when, None).filter(|gate| !gate.edges().is_empty())
+}
+
+/// `day` is the UTC midnight of a `date equals` that an enclosing condition
+/// already requires. An hour with no such day recurs daily, so no single
+/// observed value is right for the whole day and it is not a fixed schedule.
+fn schedule(when: &Object<'_>, day: Option<i64>) -> Option<DateGate> {
+    let day = required_day(when).or(day);
+    let terms = when.0.iter().map(|(key, value)| match key.as_str() {
+        "date" => date_gate(value).ok(),
+        "utc_hours" => hours_gate(value, day?),
+        "all" => schedules(value, day).map(DateGate::All),
+        "any" => schedules(value, day).map(DateGate::Any),
+        "not" => {
+            let term = schedule(&Object::parse(value).ok()?, day)?;
+            Some(DateGate::Not(Box::new(term)))
+        }
+        _ => None,
+    });
+    terms.collect::<Option<_>>().map(DateGate::All)
+}
+
+fn schedules(raw: &RawValue, day: Option<i64>) -> Option<Vec<DateGate>> {
+    serde_json::from_str::<Vec<Object<'_>>>(raw.get())
+        .ok()?
+        .iter()
+        .map(|when| schedule(when, day))
+        .collect()
+}
+
+/// The day a condition cannot hold outside of. Members of an `all` belong to
+/// the same conjunction; members of an `any` or a `not` do not.
+fn required_day(when: &Object<'_>) -> Option<i64> {
+    when.0.iter().find_map(|(key, value)| match key.as_str() {
+        "date" => match operator("date", value).ok()? {
+            (op, day) if op == "equals" => parse_date_ms(day),
+            _ => None,
+        },
+        "all" => serde_json::from_str::<Vec<Object<'_>>>(value.get())
+            .ok()?
+            .iter()
+            .find_map(required_day),
+        _ => None,
+    })
+}
+
+/// The hours of one day. The upstream schema compares "HH:MM" strings, so a
+/// time stands for its whole minute, as a date stands for its whole day.
+fn hours_gate(predicate: &RawValue, day: i64) -> Option<DateGate> {
+    let (op, value) = operator("utc_hours", predicate).ok()?;
+    if op == "in" {
+        let minutes: Vec<&RawValue> = serde_json::from_str(value.get()).ok()?;
+        let spans = minutes.into_iter().map(|raw| {
+            let start = day + parse_time_ms(raw)?;
+            Some(DateGate::span(start, start + MINUTE_MS))
+        });
+        return spans.collect::<Option<_>>().map(DateGate::Any);
+    }
+    let start = day + parse_time_ms(value)?;
+    Some(comparison(&op)?(start, start + MINUTE_MS))
 }
 
 pub(super) fn is_date_only(raw: &RawValue) -> bool {
@@ -104,7 +210,7 @@ pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
         ("service_tier", _) => Ok(Parsed::Rate(RateCondition::Mode {
             name: service_tier(&op, value)?,
         })),
-        ("date", "gt" | "gte") => Ok(Parsed::Date(DateGate::From(date_boundary_ms(&op, value)?))),
+        ("date", "gt" | "gte") => date_gate(predicate).map(Parsed::Date),
         ("context", _) => Err(format!("unsupported {key} operator {op}")),
         _ => Err(format!("unsupported condition {key} ({op})")),
     }
@@ -126,24 +232,37 @@ fn service_tier(op: &str, value: &RawValue) -> Result<String, String> {
     read_name(value).ok_or_else(|| format!("invalid service_tier: {}", value.get()))
 }
 
+/// The upstream schema says "Strings compare lexicographically, so ISO dates
+/// (`date`) and "HH:MM" times work." The other side of the comparison is today's
+/// UTC date, so a date names a whole day, not its midnight: `gt` starts when
+/// that day is over and `equals` lasts all of it.
 fn date_gate(predicate: &RawValue) -> Result<DateGate, String> {
     let (op, value) = operator("date", predicate)?;
-    match op.as_str() {
-        "gt" | "gte" => Ok(DateGate::From(date_boundary_ms(&op, value)?)),
-        "lt" | "lte" => Ok(DateGate::Before(date_boundary_ms(&op, value)?)),
-        "equals" => Ok(DateGate::At(vec![date_ms(value)?])),
-        "in" => {
-            let values: Vec<&RawValue> = serde_json::from_str(value.get())
-                .map_err(|_| format!("date in requires an array: {}", value.get()))?;
-            let instants = values.into_iter().map(date_ms).collect::<Result<_, _>>()?;
-            Ok(DateGate::At(instants))
-        }
-        _ => Err(format!("unsupported condition date ({op})")),
+    if op == "in" {
+        let values: Vec<&RawValue> = serde_json::from_str(value.get())
+            .map_err(|_| format!("date in requires an array: {}", value.get()))?;
+        let days = values
+            .into_iter()
+            .map(|raw| date_ms(raw).map(|day| DateGate::span(day, day + DAY_MS)));
+        return days.collect::<Result<_, _>>().map(DateGate::Any);
     }
+    let gate = comparison(&op).ok_or_else(|| format!("unsupported condition date ({op})"))?;
+    let day = date_ms(value)?;
+    Ok(gate(day, day + DAY_MS))
 }
 
-fn date_boundary_ms(op: &str, value: &RawValue) -> Result<i64, String> {
-    Ok(date_ms(value)? + i64::from(matches!(op, "gt" | "lte")))
+/// Compare the clock with a published day or minute, given its start and its
+/// exclusive end.
+fn comparison(op: &str) -> Option<fn(i64, i64) -> DateGate> {
+    let gate: fn(i64, i64) -> DateGate = match op {
+        "gt" => |_, end| DateGate::From(end),
+        "gte" => |start, _| DateGate::From(start),
+        "lt" => |start, _| DateGate::before(start),
+        "lte" => |_, end| DateGate::before(end),
+        "equals" => DateGate::span,
+        _ => return None,
+    };
+    Some(gate)
 }
 
 fn date_ms(raw: &RawValue) -> Result<i64, String> {
@@ -155,18 +274,29 @@ fn parse_date_ms(raw: &RawValue) -> Option<i64> {
     let [a, b, c, d, b'-', e, f, b'-', g, h] = value.as_bytes() else {
         return None;
     };
-    let digits = |bytes: &[u8]| {
-        bytes.iter().try_fold(0_i32, |n, &digit| {
-            digit
-                .is_ascii_digit()
-                .then(|| 10 * n + i32::from(digit - b'0'))
-        })
-    };
     let year = digits(&[*a, *b, *c, *d])?;
     let month = time::Month::try_from(digits(&[*e, *f])? as u8).ok()?;
     let day = digits(&[*g, *h])? as u8;
     let date = time::Date::from_calendar_date(year, month, day).ok()?;
     Some(date.midnight().assume_utc().unix_timestamp() * 1_000)
+}
+
+fn parse_time_ms(raw: &RawValue) -> Option<i64> {
+    let value = serde_json::from_str::<String>(raw.get()).ok()?;
+    let [a, b, b':', c, d] = value.as_bytes() else {
+        return None;
+    };
+    let hour = digits(&[*a, *b]).filter(|&hour| hour < 24)?;
+    let minute = digits(&[*c, *d]).filter(|&minute| minute < 60)?;
+    Some(i64::from(60 * hour + minute) * MINUTE_MS)
+}
+
+fn digits(bytes: &[u8]) -> Option<i32> {
+    bytes.iter().try_fold(0, |n, &digit| {
+        digit
+            .is_ascii_digit()
+            .then(|| 10 * n + i32::from(digit - b'0'))
+    })
 }
 
 pub(super) fn read_name(raw: &RawValue) -> Option<String> {

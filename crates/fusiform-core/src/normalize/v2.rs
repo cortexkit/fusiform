@@ -151,15 +151,11 @@ struct DateBoundaries {
 }
 
 impl DateBoundaries {
-    fn is_active(&mut self, boundary_ms: i64) -> bool {
-        if self.observed_at.0 >= boundary_ms {
-            return true;
-        }
+    fn record(&mut self, boundary_ms: i64) {
         self.next_ms = Some(
             self.next_ms
                 .map_or(boundary_ms, |next| next.min(boundary_ms)),
         );
-        false
     }
 }
 
