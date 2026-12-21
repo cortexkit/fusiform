@@ -702,7 +702,7 @@ mod store_boot_tests {
         cortexkit_trust::KeyListState::open(root.clone(), saved, &[&list]).unwrap();
 
         let module = Fusiform::new(
-            Source::with_trust_root("http://127.0.0.1:1/".into(), root),
+            Source::with_trust_root("http://127.0.0.1:1/".into(), root, None),
             Instant::now(),
         );
         module

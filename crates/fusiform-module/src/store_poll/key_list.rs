@@ -5,7 +5,7 @@ use std::{
 };
 
 use cortexkit_trust::{
-    check_successor, verify, FileStore, KeyListState, TrustRoot, VerifiedKeyList,
+    check_successor, verify, FileStore, KeyListState, TrustError, TrustRoot, VerifiedKeyList,
     MAX_ENVELOPE_BYTES,
 };
 use fusiform_release::sha256;
@@ -21,10 +21,13 @@ const LABEL: &str = "store signing key list";
 
 type State = KeyListState<FileStore>;
 
-/// The key list saved on this computer.
+/// The key lists already on this computer: the one saved under this root, and
+/// the one the build carries. A directory per root keeps a list saved under
+/// another root out of reach.
 #[derive(Clone)]
 pub(super) struct Local {
     root: TrustRoot,
+    bundled: Option<Arc<Vec<u8>>>,
     data_dir: PathBuf,
     state: Arc<Mutex<Option<State>>>,
 }
@@ -44,7 +47,29 @@ impl Local {
         call(state.as_mut().expect("key-list state is open"))
     }
 
-    pub(super) fn stored(&self) -> Result<Option<VerifiedKeyList>, String> {
+    pub(super) fn root_id(&self) -> &str {
+        &self.root.key_id
+    }
+
+    /// The newest list on this computer, and whether it still has to be saved.
+    /// A bundled list is judged before it is saved, like a downloaded one.
+    pub(super) fn newest(&self) -> Result<Option<(VerifiedKeyList, bool)>, String> {
+        let saved = self.saved()?;
+        let Some(bundled) = &self.bundled else {
+            return Ok(saved.map(|list| (list, false)));
+        };
+        let bundled = step("bundled signing key list", verify(bundled, &self.root))?;
+        let Some(saved) = saved else {
+            return Ok(Some((bundled, true)));
+        };
+        match check_successor(&saved, &bundled) {
+            Ok(()) if saved.seq() < bundled.seq() => Ok(Some((bundled, true))),
+            Ok(()) | Err(TrustError::OlderList) => Ok(Some((saved, false))),
+            Err(error) => step("bundled signing key list", Err(error)),
+        }
+    }
+
+    fn saved(&self) -> Result<Option<VerifiedKeyList>, String> {
         self.with_state(|state| {
             step(LABEL, state.reload())?;
             Ok(step(LABEL, state.current())?.cloned())
@@ -56,8 +81,8 @@ impl Local {
     /// the trust file says so.
     fn candidate(&self, envelope: &[u8]) -> Result<VerifiedKeyList, String> {
         let candidate = step(LABEL, verify(envelope, &self.root))?;
-        if let Some(saved) = self.stored()? {
-            step(LABEL, check_successor(&saved, &candidate))?;
+        if let Some((known, _)) = self.newest()? {
+            step(LABEL, check_successor(&known, &candidate))?;
         }
         Ok(candidate)
     }
@@ -75,7 +100,12 @@ pub(super) struct Reader {
 }
 
 impl Reader {
-    pub(super) fn new(url: &Url, root: TrustRoot, store_path: &Path) -> Result<Self, String> {
+    pub(super) fn new(
+        url: &Url,
+        root: TrustRoot,
+        bundled: Option<Vec<u8>>,
+        store_path: &Path,
+    ) -> Result<Self, String> {
         let data_dir = store_path.parent().ok_or("store has no data directory")?;
         let client = step(
             LABEL,
@@ -91,6 +121,7 @@ impl Reader {
             client,
             local: Local {
                 root,
+                bundled: bundled.map(Arc::new),
                 data_dir: data_dir.to_owned(),
                 state: Arc::default(),
             },
@@ -106,7 +137,9 @@ impl Reader {
         worker: &ApplyWorker,
     ) -> Result<Option<VerifiedKeyList>, String> {
         let local = self.local();
-        worker.run(LABEL, move || local.stored()).await
+        worker
+            .run(LABEL, move || Ok(local.newest()?.map(|(list, _)| list)))
+            .await
     }
 
     /// Download and verify the current list without saving a new one.
@@ -136,19 +169,17 @@ impl Reader {
                 let local = self.local();
                 worker
                     .run(LABEL, move || {
-                        local.with_state(|state| {
-                            let bytes = current(state)?.envelope_bytes().to_vec();
-                            // Even an idempotent accept checks the actual durable record and
-                            // refuses a stale 304 if another writer committed a newer list.
-                            step(LABEL, state.accept(&bytes))?;
-                            let list = current(state)?;
-                            if etag(list.envelope_bytes()) != expected {
-                                return Err(format!(
+                        // Another writer may have saved a newer list meanwhile.
+                        // Saving the list again checks the durable copy itself.
+                        local
+                            .newest()?
+                            .map(|(list, _)| list)
+                            .filter(|list| etag(list.envelope_bytes()) == expected)
+                            .ok_or_else(|| {
+                                format!(
                                     "{LABEL}: HTTP 304 no longer matches the verified local copy"
-                                ));
-                            }
-                            Ok(list.clone())
-                        })
+                                )
+                            })
                     })
                     .await
             }
@@ -179,10 +210,6 @@ impl Reader {
 
 fn etag(bytes: &[u8]) -> String {
     format!("\"{}\"", sha256(bytes))
-}
-
-fn current(state: &State) -> Result<&VerifiedKeyList, String> {
-    step(LABEL, state.current())?.ok_or_else(|| format!("{LABEL}: no verified list"))
 }
 
 fn open(data_dir: &Path, root: TrustRoot, bundle: &[&[u8]]) -> Result<State, String> {

@@ -85,6 +85,8 @@ struct Fixture {
     replies: Replies,
     requests: Requests,
     snapshot: Snapshot,
+    root: (&'static str, u8),
+    bundled: Option<Vec<u8>>,
 }
 
 impl Fixture {
@@ -96,6 +98,8 @@ impl Fixture {
             replies,
             requests,
             snapshot,
+            root: (ROOT, 25),
+            bundled: None,
         };
         fixture.object("/v1/history/base.json", BASE.to_vec());
         fixture.object("/v1/releases/1", FIRST.to_vec());
@@ -259,24 +263,30 @@ impl Fixture {
     }
 
     fn serve_keys(&self, seq: u64, keys: &[Value]) -> Vec<u8> {
-        let root = key(25);
+        let bytes = self.sign_keys(seq, keys);
+        serve_list(&self.replies, &bytes);
+        bytes
+    }
+
+    fn sign_keys(&self, seq: u64, keys: &[Value]) -> Vec<u8> {
+        let (root_id, seed) = self.root;
+        let root = key(seed);
         let document =
             json!({"format": "cortexkit-keys/v1", "seq": seq, "issued_at": "2026-12-01T00:00:00Z",
             "keys": keys})
             .to_string();
         let signature = root.sign(&issuer::signing_input(document.as_bytes()));
-        let bytes = serde_json::to_vec(&json!({"document": document, "key_id": ROOT, "signature": hex::encode(signature.to_bytes())})).unwrap();
-        serve_list(&self.replies, &bytes);
-        bytes
+        serde_json::to_vec(&json!({"document": document, "key_id": root_id, "signature": hex::encode(signature.to_bytes())})).unwrap()
     }
 
     fn poller(&self, store: &CatalogStore) -> StorePoller {
         Source::with_trust_root(
             self.url.to_string(),
             TrustRoot {
-                key_id: ROOT.into(),
-                public_key: key(25).verifying_key(),
+                key_id: self.root.0.into(),
+                public_key: key(self.root.1).verifying_key(),
             },
+            self.bundled.clone(),
         )
         .into_poller(store.path())
         .unwrap()

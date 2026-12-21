@@ -889,3 +889,146 @@ async fn fleet_trust_key_list_renewal_advances_the_sequence_and_keeps_the_id() {
     assert_eq!(recorded(&module.store).trust, renewed);
     assert!(drain_events(&module.signals).is_empty());
 }
+
+const NEW_ROOT: (&str, u8) = ("replacement-fixture-root", 26);
+
+impl Module {
+    /// Install a build with another root, which carries the list `keys`.
+    fn change_root(mut self, seq: u64, keys: &[Value]) -> Self {
+        self.fixture.replies.lock().unwrap().remove(LIST);
+        self.fixture.root = NEW_ROOT;
+        self.fixture.bundled = Some(self.fixture.sign_keys(seq, keys));
+        self.restart(|_| {})
+    }
+
+    fn serve_under_old_root(&mut self, seq: u64, keys: &[Value]) {
+        self.fixture.root = (ROOT, 25);
+        self.fixture.serve_keys(seq, keys);
+        self.fixture.root = NEW_ROOT;
+    }
+
+    async fn at_sequence_five() -> Self {
+        let mut module = Self::new(fixture()).await;
+        module.fixture.list(5, false, None);
+        assert!(module.tick().await);
+        assert_eq!(on_disk(&module.store).key_list_seq, 5);
+        module
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_new_root_keeps_the_id_of_a_catalog_that_still_verifies() {
+    let module = Module::at_sequence_five().await;
+    let before = on_disk(&module.store);
+    let active = [model_key(KID, false, None), model_key(NEW, false, None)];
+    let mut module = module.change_root(1, &active);
+    let trust = module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert_eq!(
+        trust,
+        CatalogTrust {
+            key_list_seq: 1,
+            ..before
+        }
+    );
+    assert!(drain_events(&module.signals).is_empty());
+
+    module.fixture.serve_keys(1, &active);
+    assert!(module.tick().await);
+    let served = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(served, trust);
+
+    // The old root has no say any more, not even with a higher sequence.
+    let file = bytes_on_disk(&module.store);
+    module.serve_under_old_root(
+        6,
+        &[model_key(KID, true, None), model_key(NEW, false, None)],
+    );
+    assert!(!module.tick().await);
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(bytes_on_disk(&module.store), file);
+
+    module.fixture.serve_keys(2, &active);
+    assert!(module.tick().await);
+    let renewed = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!((renewed.id, renewed.key_list_seq), (trust.id, 2));
+}
+
+#[tokio::test]
+async fn fleet_trust_new_root_withdraws_a_catalog_that_no_longer_verifies() {
+    // Under another root, even the same sequence is a different list.
+    for seq in [1, 5] {
+        let module = Module::at_sequence_five().await;
+        let before = on_disk(&module.store);
+        let closed = [model_key(KID, true, None), model_key(NEW, false, None)];
+        let mut module = module.change_root(seq, &closed);
+        let withdrawn = module
+            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+            .await;
+        assert_ne!(withdrawn.id, before.id);
+        assert_eq!(withdrawn.key_list_seq, seq);
+
+        // The old root cannot bring the catalog back.
+        let active = [model_key(KID, false, None), model_key(NEW, false, None)];
+        module.serve_under_old_root(6, &active);
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            module = module.restart(|_| {});
+            assert_eq!(
+                module
+                    .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+                    .await,
+                withdrawn
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_new_root_can_end_a_withdrawal_from_a_higher_old_sequence() {
+    let mut module = Module::at_sequence_five().await;
+    module.fixture.list(6, true, None);
+    assert!(!module.tick().await);
+    let withdrawn = module
+        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+        .await;
+    assert_eq!(withdrawn.key_list_seq, 6);
+
+    let active = [model_key(KID, false, None), model_key(NEW, false, None)];
+    let mut module = module.change_root(1, &active);
+    let kept = module
+        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+        .await;
+    assert_eq!(kept.id, withdrawn.id);
+    module.fixture.serve_keys(1, &active);
+    assert!(module.tick().await);
+    let recovered = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_ne!(recovered.id, withdrawn.id);
+    assert_eq!(recovered.key_list_seq, 1);
+}
+
+#[tokio::test]
+async fn fleet_trust_newer_bundled_list_is_judged_before_it_is_saved() {
+    let mut module = Module::new(fixture()).await;
+    module.take(LIST);
+    let closed = [model_key(KID, true, None), model_key(NEW, false, None)];
+    module.fixture.bundled = Some(module.fixture.sign_keys(2, &closed));
+    let mut module = module.restart(|_| {});
+    let withdrawn = module
+        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+        .await;
+    assert_eq!(withdrawn.key_list_seq, 2);
+    assert_eq!(saved_seq(&module.store), 1);
+    assert!(!module.tick().await);
+    assert_eq!(saved_seq(&module.store), 2);
+    assert_eq!(on_disk(&module.store), withdrawn);
+}

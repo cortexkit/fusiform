@@ -1529,7 +1529,9 @@ release. A compromised key waiting on that proof is `withdrawn` with
 A retired key with no authorized cutoff is withdrawn with no proof pending.
 Changing only the proof flag does not change the id or the file. A newer key list
 that changes nothing for the catalog updates `key_list_seq` in the file and keeps
-the id and `since_ms`. A status response without `trust` is from an older producer.
+the id and `since_ms`. Sequences belong to one root: a build with a new root starts
+again at a lower number, judged from the list it carries, and the id stays if the
+catalog still verifies. A status response without `trust` is from an older producer.
 
 When this computer has no usable record of who signed the applied releases, a key
 list with a compromised model release key, or one closed without a cutoff,
@@ -1558,8 +1560,8 @@ the data tools refuse with `catalog_withdrawn` and `detail: {"trust": {...}}`
 with no proof field or retry time. `catalog.status` still answers. Readers must
 not fall back to built-in tables during withdrawal.
 
-At startup the applied releases are first compared with the key list saved on this
-computer, so missing trust files cannot turn a withdrawn catalog into a verified
+At startup the applied releases are first compared with the newest key list on this
+computer, saved or carried by the build, so missing trust files cannot turn a withdrawn catalog into a verified
 one. With a saved key list, missing files were deleted rather than never written,
 so `since_ms` is not zero. If the comparison cannot be made, the file is not
 written. The file is then checked against the durable record. A missing or

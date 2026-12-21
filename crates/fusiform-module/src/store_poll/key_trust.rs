@@ -27,15 +27,22 @@ impl fmt::Debug for StartCheck {
 }
 
 impl StartCheck {
-    /// `None` means that no key list has been accepted on this computer.
+    /// The root that signs the key lists, if this build uses one.
+    pub(crate) fn root_id(&self) -> Option<&str> {
+        self.0.as_ref().map(key_list::Local::root_id)
+    }
+
+    /// `None` means that there is no key list on this computer.
     pub(crate) fn judge_stored(
         &self,
         store: &CatalogStore,
     ) -> Result<Option<KeyListJudgment>, String> {
-        let Some(list) = self.0.as_ref().map(key_list::Local::stored).transpose()? else {
+        let Some(local) = &self.0 else {
             return Ok(None);
         };
-        let Some(list) = list else { return Ok(None) };
+        let Some((list, unsaved)) = local.newest()? else {
+            return Ok(None);
+        };
         let applied = step("read store cursor", store.latest_store_release())?
             .map_or(0, |cursor| cursor.release);
         let recorded = if applied > 0 {
@@ -45,7 +52,10 @@ impl StartCheck {
         };
         let keys = ModelKeys::new(list)?;
         let known = applied_proof::known_signers(&recorded, &keys, applied);
-        Ok(Some(judge(&keys, &known, applied)))
+        Ok(Some(KeyListJudgment {
+            list_saved: !unsaved,
+            ..judge(&keys, &known, applied)
+        }))
     }
 }
 
@@ -95,6 +105,7 @@ fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudg
     });
     KeyListJudgment {
         key_list_seq: keys.sequence(),
+        list_saved: false,
         withdrawal,
         proof_pending,
     }
@@ -129,8 +140,9 @@ impl TrustLink {
     /// cutoff proof checked. A process start loses the proof but not this fact,
     /// so a later mismatch is damage to local files and not a withdrawal.
     pub(super) fn holds_under(&self, key_list_seq: u64) -> bool {
-        self.status()
-            .is_some_and(|status| crate::catalog_trust::holds_under(&status, key_list_seq))
+        self.signals
+            .as_ref()
+            .is_some_and(|signals| signals.catalog_trust.holds_under(key_list_seq))
     }
 
     fn ensure_started(&self) -> io::Result<()> {
@@ -250,6 +262,7 @@ impl StorePoller {
             key_list_seq,
             withdrawal,
             proof_pending,
+            ..
         } = judge(keys, identities, applied);
         let known_valid = link.holds_under(key_list_seq);
         // A verified cutoff settles the proof only for releases with known signers.

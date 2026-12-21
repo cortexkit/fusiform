@@ -442,10 +442,16 @@ impl StorePoller {
     pub(crate) fn with_trust_root(
         url: Url,
         root: cortexkit_trust::TrustRoot,
+        bundled_list: Option<Vec<u8>>,
         store_path: &std::path::Path,
     ) -> Result<Self, String> {
         let mut poller = step("build store client", Self::new(url, ReleaseKeys::new()))?;
-        poller.key_list = Some(key_list::Reader::new(&poller.url, root, store_path)?);
+        poller.key_list = Some(key_list::Reader::new(
+            &poller.url,
+            root,
+            bundled_list,
+            store_path,
+        )?);
         Ok(poller)
     }
 

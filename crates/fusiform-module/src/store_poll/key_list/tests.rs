@@ -133,6 +133,10 @@ pub(in crate::store_poll) fn serve_list(replies: &Replies, bytes: &[u8]) {
         .insert(format!("/{PATH}"), Response::envelope(bytes));
 }
 
+fn current(state: &State) -> Result<&VerifiedKeyList, String> {
+    step(LABEL, state.current())?.ok_or_else(|| format!("{LABEL}: no verified list"))
+}
+
 impl Reader {
     /// What a poll does with a list that withdraws nothing.
     async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
@@ -152,7 +156,7 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
     let (url, replies, _) = http();
     let worker = ApplyWorker::default();
     let start = |dir: &tempfile::TempDir, root| {
-        Reader::new(&url, root, &dir.path().join("store.db")).unwrap()
+        Reader::new(&url, root, None, &dir.path().join("store.db")).unwrap()
     };
 
     let mut verified = BTreeMap::new();
@@ -289,7 +293,7 @@ async fn fleet_refresh_requires_a_verified_etag_and_restarts_from_disk() {
     let all = vectors();
     let trust = root(&all["trust"]);
     let worker = ApplyWorker::default();
-    let start = || Reader::new(&url, trust.clone(), &dir.path().join("store.db")).unwrap();
+    let start = || Reader::new(&url, trust.clone(), None, &dir.path().join("store.db")).unwrap();
     let path = format!("/{PATH}");
     let envelope = text(&all["envelopes"]["one"]).as_bytes();
     let worker_ref = &worker;
@@ -336,7 +340,7 @@ async fn fleet_refresh_refuses_redirects_weak_tags_and_a_damaged_304_copy() {
     let all = vectors();
     let trust = root(&all["trust"]);
     let worker = ApplyWorker::default();
-    let reader = Reader::new(&url, trust.clone(), &dir.path().join("store.db")).unwrap();
+    let reader = Reader::new(&url, trust.clone(), None, &dir.path().join("store.db")).unwrap();
     let path = format!("/{PATH}");
     let envelope = text(&all["envelopes"]["one"]).as_bytes();
     let tag = test_etag(envelope);

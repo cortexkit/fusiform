@@ -13,7 +13,7 @@ const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U
 pub struct Source {
     pub url: String,
     pub keys: Vec<PinnedKey>,
-    trust_root: Option<cortexkit_trust::TrustRoot>,
+    trust_root: Option<(cortexkit_trust::TrustRoot, Option<Vec<u8>>)>,
 }
 
 impl Default for Source {
@@ -37,17 +37,25 @@ impl Source {
         }
     }
 
-    pub fn with_trust_root(url: String, root: cortexkit_trust::TrustRoot) -> Self {
+    /// Trust the model keys in lists signed by `root`. A build that changes the
+    /// root also carries the first list signed by it, because lists saved under
+    /// the previous root grant nothing.
+    pub fn with_trust_root(
+        url: String,
+        root: cortexkit_trust::TrustRoot,
+        bundled_list: Option<Vec<u8>>,
+    ) -> Self {
         Self {
             url,
             keys: Vec::new(),
-            trust_root: Some(root),
+            trust_root: Some((root, bundled_list)),
         }
     }
 
     pub fn into_poller(self, store_path: &Path) -> Result<StorePoller, String> {
-        if let Some(root) = self.trust_root {
-            StorePoller::with_trust_root(validate_store_url(&self.url)?, root, store_path)
+        if let Some((root, bundled_list)) = self.trust_root {
+            let url = validate_store_url(&self.url)?;
+            StorePoller::with_trust_root(url, root, bundled_list, store_path)
         } else {
             let (url, keys) = validate_store(&self.url, &self.keys)?;
             StorePoller::new(url, keys).map_err(|error| error.to_string())
