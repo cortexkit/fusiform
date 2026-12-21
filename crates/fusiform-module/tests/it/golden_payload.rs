@@ -761,8 +761,14 @@ fn render_combined_context_mode_rate() -> Value {
 pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = super::cache_lifetimes::store(None);
     let mut cases = serde_json::Map::new();
-    for (provider, model) in [("anthropic", "claude-opus-5-5"), ("openai", "gpt-6.1-sol")] {
-        for at in [None, Some(1_794_490_800_000_i64)] {
+    for (provider, model, include_dated) in [
+        ("anthropic", "claude-opus-5-5", true),
+        ("anthropic", "claude-opus-5-6", false),
+        ("anthropic", "claude-sonnet-5-6", false),
+        ("openai", "gpt-6.1-sol", true),
+    ] {
+        for at in std::iter::once(None).chain(include_dated.then_some(Some(1_794_490_800_000_i64)))
+        {
             let mut request = serde_json::json!({"name":"catalog.get", "arguments":{"provider_id":provider, "model_id":model}});
             if let Some(at) = at {
                 request["arguments"]["at_ms"] = serde_json::json!(at);
@@ -2892,7 +2898,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             serde_json::json!({"search_engines":render_search_engines()}).to_string(),
             1,
         ),
-        (serde_json::to_string(&render_cache_lifetimes()).unwrap(), 4),
+        (serde_json::to_string(&render_cache_lifetimes()).unwrap(), 6),
         (serde_json::to_string(&served_history).unwrap(), 5),
         (
             serde_json::to_string(&render_attachment_limits()).unwrap(),
