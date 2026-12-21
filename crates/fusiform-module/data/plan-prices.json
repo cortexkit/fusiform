@@ -12,8 +12,8 @@
       "name": "Ultra",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated (saturated share 0.5-0.6 on 13-19 Dec), so no day is routing-eligible; raw readings of 69-101x are not published. Only the Fable subset pool is eligible (13.3-17.6x, 11-18 Dec), a subset figure, not a plan figure. The last eligible all-models days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-20.",
-        "review_by_ms": 1798329600000
+        "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated (at its limit for 62% of hours on 2026-12-21), so no day is routing-eligible; raw readings of 68.6-101.2x are not published. Only the Fable subset pool is eligible (13.3-17.6x, 10 of 14 days, 8-19 Dec), a subset figure, not a plan figure. The last eligible all-models days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-21.",
+        "review_by_ms": 1800403200000
       },
       "price": {
         "minor_units": 20000,
@@ -141,12 +141,12 @@
         "state": "measured",
         "low": {"units": 227, "exponent": 1},
         "high": {"units": 512, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
         "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14.",
         "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-20",
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
         "as_of_ms": 1797552000000,
-        "review_by_ms": 1798329600000
+        "review_by_ms": 1800403200000
       },
       "price": {
         "minor_units": 20000,
@@ -293,12 +293,12 @@
         "state": "measured",
         "low": {"units": 521, "exponent": 1},
         "high": {"units": 601, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
         "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14.",
         "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-20",
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
         "as_of_ms": 1797638400000,
-        "review_by_ms": 1798329600000
+        "review_by_ms": 1800403200000
       },
       "note": "OpenAI lists 'Pro 500 | $500' under 'Monthly price (USD)' (rechecked 2026-12-06). The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
       "boundary_at_ms": 1791504000000,
@@ -429,9 +429,21 @@
       },
       "price": {"minor_units": 9900, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
-        "state": "not_established",
-        "refusal_reason": "No Kimi Code account is measured yet; astrocyte has no Kimi readings. The operator can state a figure.",
-        "review_by_ms": 1798329600000
+        "state": "measured",
+        "low": {
+          "units": 125,
+          "exponent": 1
+        },
+        "high": {
+          "units": 134,
+          "exponent": 1
+        },
+        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Allegro account. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-18 through 12-21 read 12.5-13.4. All daily readings for 2026-12-08 through 12-21, eligible or not, span 10.2-14.4.",
+        "token_mix": "Agentic coding through Kimi Code on one account.",
+        "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+        "as_of_ms": 1797811200000,
+        "review_by_ms": 1800403200000
       },
       "note": "Kimi forum staff calls it 'The $99/month Allegro plan'. Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing#what-happens-to-legacy-plans) says 'Existing subscribers keep their plan names, benefit rules, and auto-renewal arrangements.' Both sources were read 2026-12-21. The original K2.7 Code pricing row read 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month' in an indexed copy on 2026-10-28; the live page now shows only new tiers. The Help Center does not give a new Allegro price. The operator reported holding Allegro on 2026-10-28; this records the vendor-confirmed legacy monthly price, not a new account invoice.",
       "boundary_at_ms": 1793145600000,

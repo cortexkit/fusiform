@@ -3100,6 +3100,7 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
     for (provider, tier, low_units, high_units) in [
         ("openai", "pro_200", 227, 512),
         ("openai", "pro_500", 521, 601),
+        ("kimi-code-plan-global", "allegro", 125, 134),
     ] {
         let Some(QuotaValueWire::Measured {
             low,
@@ -3114,7 +3115,7 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
         assert_eq!((*low, *high), (decimal(low_units), decimal(high_units)));
         assert_eq!(
             source_ref,
-            "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-20"
+            "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21"
         );
     }
     for tier in ["max_5x", "max_20x"] {
