@@ -441,8 +441,8 @@ async fn fleet_trust_damaged_signer_record_is_not_a_withdrawal() {
     module
         .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
         .await;
-    // The list has no suspect key, so the restart proof alone names the signers
-    // again and repairs the record.
+    // The list has no suspect key. Comparing the stored rows with the signed
+    // archive names the signers again and repairs the record.
     assert!(module.tick().await);
     module
         .assert(CatalogTrustState::Verified, false, Reads::Served)
