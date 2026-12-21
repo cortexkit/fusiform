@@ -11,3 +11,4 @@ mod deps;
 mod refusal_kinds;
 mod served_fact_selectors;
 mod service_tiers;
+mod wire_fixtures;

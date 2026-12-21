@@ -109,8 +109,9 @@ if [ "$fast_only" -eq 0 ]; then
             PATH="$tools:$PATH" RUSTUP_TOOLCHAIN=1.100.0 bash scripts/check-publish-wasm.sh); p=$?
         cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
         cargo test --locked --workspace --all-targets; t=$?
-        echo "wasm=$w publisher=$p clippy=$c test=$t"
-        [ "$w" -eq 0 ] && [ "$p" -eq 0 ] && [ "$c" -eq 0 ] && [ "$t" -eq 0 ]'
+        cargo test --locked -p fusiform-protocol --no-default-features; n=$?
+        echo "wasm=$w publisher=$p clippy=$c test=$t protocol_no_defaults=$n"
+        [ "$w" -eq 0 ] && [ "$p" -eq 0 ] && [ "$c" -eq 0 ] && [ "$t" -eq 0 ] && [ "$n" -eq 0 ]'
     if [ "$(uname -s)" = Darwin ]; then
         echo "phase 2 (remote Linux build server)"
         # One job, so the steps share a snapshot and a warm build folder.

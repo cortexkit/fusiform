@@ -973,16 +973,30 @@ pub(super) fn golden_cases() -> serde_json::Map<String, Value> {
 
 #[test]
 fn served_history_preserves_legacy_golden_bytes_and_validates_selectors() {
+    use super::golden_payload::{render_trust_read, TRUST_HISTORY_CASE};
+
     let golden: Value =
         serde_json::from_str(include_str!("../../fixtures/served-payloads.json")).unwrap();
     let (store, _dir) = super::golden_payload::store();
     let mut checked = 0;
-    for case in golden.as_object().unwrap().values() {
+    let mut checked_trust = false;
+    for (label, case) in golden.as_object().unwrap() {
         let request = &case["request"];
         if request["name"] != "catalog.history"
             || request["arguments"].get("served").is_some()
             || request["arguments"].get("fact_prefix").is_some()
         {
+            continue;
+        }
+        if label == TRUST_HISTORY_CASE {
+            // This case was recorded from a separate signed store. Use that
+            // store and the daemon's path, which adds the trust id to the reply.
+            let mut explicit_false = request.clone();
+            explicit_false["arguments"]["served"] = false.into();
+            for request in [request.clone(), explicit_false] {
+                assert_eq!(render_trust_read(request)["response"], case["response"]);
+            }
+            checked_trust = true;
             continue;
         }
         let old = serde_json::to_vec(&case["response"]).unwrap();
@@ -1002,6 +1016,7 @@ fn served_history_preserves_legacy_golden_bytes_and_validates_selectors() {
         checked += 1;
     }
     assert!(checked >= 3, "legacy history cases: {checked}");
+    assert!(checked_trust, "missing history trust-period case");
     for selector in [
         json!({}),
         json!({"fact_key":"rate.input", "fact_prefix":"rate."}),

@@ -1574,12 +1574,12 @@ producer. If status cannot answer, refuse because the check could not be made,
 not because trust was withdrawn.
 
 `CatalogTrust::permits(held_id)` returns `CatalogUse::Withdrawn` whenever the
-state is withdrawn, even if the id matches. Otherwise, a matching id is
-`Current`. Data without an id is also `Current` only in `verified` with
-`since_ms: 0`. In every other case, `Refresh` means reread the catalog before
-using it. This check is for data obtained from the catalog. A program that holds
-no catalog data, such as a sign-in plugin using built-in tables, checks only
-whether the state is `withdrawn`.
+state is withdrawn, even if the id matches. Data is `Current` only in `verified`
+with a matching id, or in `verified` with no held id and `since_ms: 0`. In every
+other case, `Refresh` means reread the catalog before using it. In
+`first_release_pending` there is no catalog data to use, even if the id matches.
+A program using only its built-in tables checks only whether the state is
+`withdrawn`.
 
 On a trust transition the producer advances `catalog_version` (not
 `rates_version`) and publishes `ck.{acct}.event.fusiform.catalog_trust.v1` through
