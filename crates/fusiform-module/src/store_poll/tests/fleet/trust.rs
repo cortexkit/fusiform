@@ -1,0 +1,682 @@
+//! The key list drives the trust file that other programs read. Each test checks
+//! that file, `catalog.status` and a data read together.
+
+use std::path::PathBuf;
+
+use super::*;
+
+const RECORD: &str = "catalog-trust-record.json";
+
+/// What a data read must return.
+#[derive(Clone, Copy)]
+enum Reads {
+    Served,
+    Withdrawn,
+    Unavailable,
+}
+
+pub(super) fn file(store: &CatalogStore) -> PathBuf {
+    store.path().with_file_name("catalog-trust.json")
+}
+
+fn signer_record(store: &CatalogStore) -> PathBuf {
+    store.path().with_file_name("applied-model-releases.json")
+}
+
+fn saved_list(store: &CatalogStore) -> PathBuf {
+    store
+        .path()
+        .with_file_name("trust")
+        .join(ROOT)
+        .join("keys.json")
+}
+
+fn saved_seq(store: &CatalogStore) -> u64 {
+    let envelope: Value =
+        serde_json::from_slice(&std::fs::read(saved_list(store)).unwrap()).unwrap();
+    let document: Value = serde_json::from_str(envelope["document"].as_str().unwrap()).unwrap();
+    document["seq"].as_u64().unwrap()
+}
+
+fn on_disk(store: &CatalogStore) -> CatalogTrust {
+    fusiform_protocol::read_catalog_trust(&file(store)).unwrap()
+}
+
+fn bytes_on_disk(store: &CatalogStore) -> Vec<u8> {
+    std::fs::read(file(store)).unwrap()
+}
+
+fn recorded(store: &CatalogStore) -> CatalogTrustStatus {
+    let record = store.path().with_file_name(RECORD);
+    serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap()
+}
+
+fn drain_events(signals: &Signals) -> Vec<CatalogTrustState> {
+    let mut states = Vec::new();
+    while let Some(event) = signals.catalog_trust.next_event() {
+        states.push(event.state);
+        signals.catalog_trust.event_published();
+    }
+    states
+}
+
+async fn assert_trust(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    state: CatalogTrustState,
+    proof_pending: bool,
+    reads: Reads,
+) -> CatalogTrust {
+    let trust = on_disk(store);
+    assert_eq!(trust.state, state, "{trust:?}");
+    let status = request(store, signals, br#"{"name":"catalog.status"}"#).await;
+    let HandlerOutcome::Response(bytes) = status else {
+        panic!("status must always answer: {status:?}");
+    };
+    let status: fusiform_protocol::StatusResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        status.trust.unwrap(),
+        CatalogTrustStatus {
+            trust: trust.clone(),
+            proof_pending,
+        }
+    );
+    let read = request(
+        store,
+        signals,
+        br#"{"name":"catalog.get","arguments":{"provider_id":"zeta","model_id":"mini"}}"#,
+    )
+    .await;
+    match (reads, read) {
+        (Reads::Served, HandlerOutcome::Response(bytes)) => {
+            let reply: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(reply["trust_id"], trust.id);
+        }
+        (Reads::Withdrawn, HandlerOutcome::ErrorWithDetail { code, detail, .. }) => {
+            assert_eq!(code, CODE_CATALOG_WITHDRAWN);
+            assert_eq!(detail["trust"], serde_json::to_value(&trust).unwrap());
+        }
+        (Reads::Unavailable, HandlerOutcome::Error { code, .. }) => assert_eq!(code, "unavailable"),
+        (_, read) => panic!("unexpected data read: {read:?}"),
+    }
+    trust
+}
+
+/// A started module that has applied the fixture's releases under list 1.
+struct Module {
+    fixture: Fixture,
+    dir: tempfile::TempDir,
+    store: Arc<CatalogStore>,
+    poller: StorePoller,
+    signals: Arc<Signals>,
+}
+
+impl Module {
+    async fn new(fixture: Fixture) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = fixture.store(&dir);
+        let (poller, signals) = fixture.start(&store);
+        fixture.list(1, false, None);
+        let mut module = Self {
+            fixture,
+            dir,
+            store,
+            poller,
+            signals,
+        };
+        assert!(module.tick().await);
+        let trust = module
+            .assert(CatalogTrustState::Verified, false, Reads::Served)
+            .await;
+        assert_eq!(trust.key_list_seq, 1);
+        drain_events(&module.signals);
+        module
+    }
+
+    async fn tick(&mut self) -> bool {
+        self.poller.poll_tick(&self.store, &self.signals).await
+    }
+
+    async fn assert(
+        &self,
+        state: CatalogTrustState,
+        proof_pending: bool,
+        reads: Reads,
+    ) -> CatalogTrust {
+        assert_trust(&self.store, &self.signals, state, proof_pending, reads).await
+    }
+
+    /// Stop the module, change the files it left, and start it again.
+    fn restart(self, while_stopped: impl FnOnce(&CatalogStore)) -> Self {
+        let Self {
+            fixture,
+            dir,
+            store,
+            poller,
+            signals,
+        } = self;
+        drop((poller, signals));
+        while_stopped(&store);
+        drop(store);
+        let store = fixture.store(&dir);
+        let (poller, signals) = fixture.start(&store);
+        Self {
+            fixture,
+            dir,
+            store,
+            poller,
+            signals,
+        }
+    }
+
+    fn take(&self, path: &str) -> Vec<u8> {
+        let mut replies = self.fixture.replies.lock().unwrap();
+        replies.remove(path).unwrap().body
+    }
+
+    /// Withdraw because the signer is compromised, with its proof missing.
+    async fn withdraw_as_compromised(&mut self) -> (CatalogTrust, Vec<u8>) {
+        let cutoff = self.fixture.next(NEW, Some("2026-11-21")).unwrap();
+        self.fixture.compromised_list(cutoff);
+        let proof = self.take("/v1/snapshots/3");
+        assert!(!self.tick().await);
+        let trust = self
+            .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+            .await;
+        (trust, proof)
+    }
+}
+
+fn fixture() -> Fixture {
+    Fixture::new(KID, KID)
+}
+
+/// Release 3 is signed by the first key, past the only cutoff it can get.
+fn fixture_past_the_cutoff() -> Fixture {
+    let mut fixture = fixture();
+    fixture.next(KID, None);
+    fixture.head(2, KID);
+    fixture
+}
+
+fn damage_saved_list(store: &CatalogStore) -> Vec<u8> {
+    let saved = std::fs::read(saved_list(store)).unwrap();
+    std::fs::write(saved_list(store), b"{").unwrap();
+    saved
+}
+
+#[tokio::test]
+async fn fleet_trust_unauthorized_signer_withdraws_without_a_pending_proof() {
+    for past_cutoff in [false, true] {
+        let mut module = Module::new(fixture_past_the_cutoff()).await;
+        let before = on_disk(&module.store);
+        let cutoff = past_cutoff.then(|| module.fixture.cutoff_two());
+        module.fixture.list(2, true, cutoff);
+        assert!(!module.tick().await);
+        let trust = module
+            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+            .await;
+        assert_ne!(trust.id, before.id);
+        assert_eq!(trust.key_list_seq, 2);
+        assert!(trust.reason.contains("no longer authorized"), "{trust:?}");
+        assert_eq!(saved_seq(&module.store), 2);
+        assert_eq!(
+            drain_events(&module.signals),
+            [CatalogTrustState::Withdrawn]
+        );
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_compromised_signer_withdraws_while_its_proof_is_missing() {
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    let (trust, _) = module.withdraw_as_compromised().await;
+    assert_ne!(trust.id, before.id);
+    assert_eq!(trust.key_list_seq, 2);
+    assert_eq!(saved_seq(&module.store), 2);
+    // Another poll without the proof is the same withdrawal.
+    drain_events(&module.signals);
+    assert!(!module.tick().await);
+    assert_eq!(on_disk(&module.store), trust);
+    assert!(drain_events(&module.signals).is_empty());
+}
+
+#[tokio::test]
+async fn fleet_trust_retired_signer_stays_verified_while_its_proof_is_missing() {
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+    module.fixture.list(2, true, Some(cutoff));
+    let proof = module.take("/v1/snapshots/3");
+    assert!(!module.tick().await);
+    let trust = module
+        .assert(CatalogTrustState::Verified, true, Reads::Served)
+        .await;
+    assert_eq!(trust.id, before.id);
+    assert_eq!(trust.key_list_seq, 2);
+    assert!(drain_events(&module.signals).is_empty());
+
+    // A restart keeps the same answer in the file. Only reads wait for the rows.
+    let module = module.restart(|_| {});
+    let restarted = module
+        .assert(CatalogTrustState::Verified, true, Reads::Unavailable)
+        .await;
+    assert_eq!(restarted, trust);
+    drop(proof);
+}
+
+#[tokio::test]
+async fn fleet_trust_invalid_proof_withdraws_until_a_retry_proves_it() {
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+    module.fixture.list(2, true, Some(cutoff));
+    let day = module.take(DAY_TWO);
+    let mut altered = day.clone();
+    altered.push(b' ');
+    module.fixture.object(DAY_TWO, altered);
+    assert!(!module.tick().await);
+    let withdrawn = module
+        .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+        .await;
+    assert_ne!(withdrawn.id, before.id);
+    assert!(withdrawn.reason.contains(PROOF_FAILED), "{withdrawn:?}");
+    assert!(!module.tick().await);
+    assert_eq!(
+        module
+            .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+            .await,
+        withdrawn
+    );
+
+    module.fixture.object(DAY_TWO, day);
+    module.fixture.head(3, NEW);
+    assert!(module.tick().await);
+    let recovered = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_ne!(recovered.id, withdrawn.id);
+    assert_ne!(recovered.id, before.id);
+}
+
+#[tokio::test]
+async fn fleet_trust_proof_after_a_withdrawal_recovers_with_a_new_id() {
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    let (withdrawn, proof) = module.withdraw_as_compromised().await;
+    drain_events(&module.signals);
+    module.fixture.object("/v1/snapshots/3", proof);
+    // The advertised release is still the compromised one, so the poll fails.
+    // The proven catalog is served all the same.
+    assert!(!module.tick().await);
+    let recovered = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_ne!(recovered.id, withdrawn.id);
+    assert_ne!(recovered.id, before.id);
+    assert!(recovered.since_ms > 0);
+    assert_eq!(recovered.key_list_seq, 2);
+    assert_eq!(recovered.reason, "");
+    assert_eq!(drain_events(&module.signals), [CatalogTrustState::Verified]);
+}
+
+#[tokio::test]
+async fn fleet_trust_recovery_leaves_reads_unavailable_until_the_restart_proof() {
+    let mut module = Module::new(fixture()).await;
+    let (withdrawn, proof) = module.withdraw_as_compromised().await;
+    let mut module = module.restart(|_| {});
+    assert_eq!(
+        module
+            .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+            .await,
+        withdrawn
+    );
+    module.fixture.object("/v1/snapshots/3", proof);
+    // The refused head keeps the stored rows from being compared.
+    assert!(!module.tick().await);
+    let recovered = module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert_ne!(recovered.id, withdrawn.id);
+
+    module.fixture.head(3, NEW);
+    assert!(module.tick().await);
+    let served = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(served, recovered);
+}
+
+#[tokio::test]
+async fn fleet_trust_proof_without_a_withdrawal_keeps_the_id() {
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+    module.fixture.list(2, true, Some(cutoff));
+    let proof = module.take("/v1/snapshots/3");
+    assert!(!module.tick().await);
+    module
+        .assert(CatalogTrustState::Verified, true, Reads::Served)
+        .await;
+    module.fixture.object("/v1/snapshots/3", proof);
+    module.fixture.head(3, NEW);
+    assert!(module.tick().await);
+    let proven = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(proven.id, before.id);
+    assert_eq!(proven.since_ms, before.since_ms);
+    assert!(drain_events(&module.signals).is_empty());
+}
+
+#[tokio::test]
+async fn fleet_trust_running_restart_proof_leaves_the_file_untouched() {
+    let module = Module::new(fixture()).await;
+    let before = bytes_on_disk(&module.store);
+    let mut module = module.restart(|_| {});
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    let head = module.take("/v1/head");
+    assert!(!module.tick().await);
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert_eq!(bytes_on_disk(&module.store), before);
+    module.fixture.object("/v1/head", head);
+    assert!(module.tick().await);
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(bytes_on_disk(&module.store), before);
+}
+
+#[tokio::test]
+async fn fleet_trust_damaged_rows_leave_the_file_untouched_until_the_list_withdraws() {
+    let module = Module::new(fixture()).await;
+    let before = bytes_on_disk(&module.store);
+    let mut module = module.restart(|store| {
+        let db = rusqlite::Connection::open(store.path()).unwrap();
+        let changed = db
+            .execute(
+                "UPDATE store_release SET state_hash = ?1 WHERE release = 1",
+                ["0".repeat(64)],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+    });
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+        module
+            .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+            .await;
+        assert_eq!(bytes_on_disk(&module.store), before);
+    }
+    // A damaged store must still learn that its signer was withdrawn.
+    module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    module
+        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+        .await;
+}
+
+#[tokio::test]
+async fn fleet_trust_damaged_signer_record_is_not_a_withdrawal() {
+    let module = Module::new(fixture()).await;
+    let before = bytes_on_disk(&module.store);
+    let mut module = module.restart(|store| {
+        let mut signers: Value =
+            serde_json::from_slice(&std::fs::read(signer_record(store)).unwrap()).unwrap();
+        signers[0]["signature"]["kid"] = json!("unknown-key");
+        std::fs::write(signer_record(store), signers.to_string()).unwrap();
+    });
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert!(!module.tick().await);
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert_eq!(bytes_on_disk(&module.store), before);
+}
+
+#[tokio::test]
+async fn fleet_trust_failed_fetch_and_refused_release_leave_the_file_untouched() {
+    let mut fixture = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    let (mut poller, signals) = fixture.start(&store);
+    fixture.serve_keys(1, &[model_key(KID, false, None)]);
+    assert!(poller.poll_tick(&store, &signals).await);
+    let before = bytes_on_disk(&store);
+
+    fixture.next(NEW, None);
+    fixture.head(2, NEW);
+    assert!(!poller.poll_tick(&store, &signals).await);
+    assert_trust(
+        &store,
+        &signals,
+        CatalogTrustState::Verified,
+        false,
+        Reads::Served,
+    )
+    .await;
+    assert_eq!(bytes_on_disk(&store), before);
+
+    fixture.replies.lock().unwrap().clear();
+    assert!(!poller.poll_tick(&store, &signals).await);
+    assert_trust(
+        &store,
+        &signals,
+        CatalogTrustState::Verified,
+        false,
+        Reads::Served,
+    )
+    .await;
+    assert_eq!(bytes_on_disk(&store), before);
+}
+
+#[tokio::test]
+async fn fleet_trust_withdrawal_retries_an_unsaved_key_list_under_the_same_id() {
+    let mut module = Module::new(fixture()).await;
+    let saved = damage_saved_list(&module.store);
+    module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    let withdrawn = module
+        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+        .await;
+    // The file is ahead. Nothing else may claim the withdrawal is complete.
+    assert_eq!(
+        recorded(&module.store).trust.state,
+        CatalogTrustState::Verified
+    );
+    assert!(drain_events(&module.signals).is_empty());
+
+    std::fs::write(saved_list(&module.store), saved).unwrap();
+    assert_eq!(saved_seq(&module.store), 1);
+    assert!(!module.tick().await);
+    assert_eq!(
+        module
+            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+            .await,
+        withdrawn
+    );
+    assert_eq!(saved_seq(&module.store), 2);
+    assert_eq!(recorded(&module.store).trust, withdrawn);
+    assert_eq!(
+        drain_events(&module.signals),
+        [CatalogTrustState::Withdrawn]
+    );
+}
+
+#[tokio::test]
+async fn fleet_trust_withdrawal_survives_a_crash_before_the_key_list_is_saved() {
+    let mut module = Module::new(fixture()).await;
+    let saved = damage_saved_list(&module.store);
+    let list = module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    let withdrawn = on_disk(&module.store);
+    assert_eq!(withdrawn.state, CatalogTrustState::Withdrawn);
+
+    // Restart offline, with the list that still authorizes the catalog.
+    let mut module = module.restart(|store| {
+        std::fs::write(saved_list(store), saved).unwrap();
+    });
+    module.take(LIST);
+    assert!(!module.tick().await);
+    assert_eq!(saved_seq(&module.store), 1);
+    assert_eq!(
+        module
+            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+            .await,
+        withdrawn
+    );
+    // The older list, served again, cannot undo it either.
+    module.fixture.list(1, false, None);
+    module.tick().await;
+    assert_eq!(on_disk(&module.store), withdrawn);
+
+    serve_list(&module.fixture.replies, &list);
+    assert!(!module.tick().await);
+    assert_eq!(saved_seq(&module.store), 2);
+    assert_eq!(
+        module
+            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+            .await,
+        withdrawn
+    );
+}
+
+#[tokio::test]
+async fn fleet_trust_recovery_crash_before_the_commit_stays_withdrawn() {
+    let mut module = Module::new(fixture()).await;
+    let (withdrawn, proof) = module.withdraw_as_compromised().await;
+    module.fixture.object("/v1/snapshots/3", proof);
+    // The signer record of the verified catalog cannot be saved.
+    let signers = std::fs::read(signer_record(&module.store)).unwrap();
+    std::fs::remove_file(signer_record(&module.store)).unwrap();
+    std::fs::create_dir(signer_record(&module.store)).unwrap();
+    assert!(!module.tick().await);
+    let failed = on_disk(&module.store);
+    assert_eq!(failed, withdrawn);
+
+    let mut module = module.restart(|store| {
+        std::fs::remove_dir(signer_record(store)).unwrap();
+        std::fs::write(signer_record(store), signers).unwrap();
+    });
+    assert_eq!(on_disk(&module.store), withdrawn);
+    module.fixture.head(3, NEW);
+    assert!(module.tick().await);
+    let recovered = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_ne!(recovered.id, withdrawn.id);
+}
+
+#[tokio::test]
+async fn fleet_trust_deleted_files_follow_the_stored_key_list() {
+    let delete = |store: &CatalogStore| {
+        std::fs::remove_file(file(store)).unwrap();
+        std::fs::remove_file(store.path().with_file_name(RECORD)).unwrap();
+    };
+    for (compromised, proof_pending) in [(false, false), (true, true)] {
+        let mut module = Module::new(fixture()).await;
+        if compromised {
+            module.withdraw_as_compromised().await;
+        } else {
+            module.fixture.list(2, true, None);
+            assert!(!module.tick().await);
+        }
+        let before = on_disk(&module.store);
+        module.fixture.replies.lock().unwrap().clear();
+        let mut module = module.restart(delete);
+        for _ in 0..2 {
+            let trust = module
+                .assert(
+                    CatalogTrustState::Withdrawn,
+                    proof_pending,
+                    Reads::Withdrawn,
+                )
+                .await;
+            assert_ne!(trust.id, before.id);
+            assert!(trust.since_ms > 0);
+            assert_eq!(trust.key_list_seq, 2);
+            assert!(!module.tick().await);
+        }
+    }
+
+    // Under a list that authorizes the catalog, this is still not an upgrade:
+    // copies without an id must not count as current.
+    let module = Module::new(fixture()).await.restart(delete);
+    let trust = module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert!(trust.since_ms > 0);
+}
+
+#[tokio::test]
+async fn fleet_trust_withdrawal_survives_an_offline_restart() {
+    let mut module = Module::new(fixture_past_the_cutoff()).await;
+    module
+        .fixture
+        .list(2, true, Some(module.fixture.cutoff_two()));
+    assert!(!module.tick().await);
+    let withdrawn = bytes_on_disk(&module.store);
+    module.fixture.replies.lock().unwrap().clear();
+    let mut module = module.restart(|_| {});
+    for _ in 0..2 {
+        module
+            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+            .await;
+        assert_eq!(bytes_on_disk(&module.store), withdrawn);
+        assert!(!module.tick().await);
+    }
+}
+
+#[tokio::test]
+async fn fleet_trust_restart_after_a_recovery_does_not_withdraw_again() {
+    let mut module = Module::new(fixture()).await;
+    let (_, proof) = module.withdraw_as_compromised().await;
+    module.fixture.object("/v1/snapshots/3", proof);
+    module.fixture.head(3, NEW);
+    assert!(module.tick().await);
+    let recovered = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+
+    let list = module.take(LIST);
+    let mut module = module.restart(|_| {});
+    // The proof is not in memory any more, but it was checked under this list.
+    assert!(!module.tick().await);
+    let restarted = module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    assert_eq!(restarted, recovered);
+    serve_list(&module.fixture.replies, &list);
+    assert!(module.tick().await);
+    let served = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(served, recovered);
+}
+
+#[tokio::test]
+async fn fleet_trust_key_list_renewal_advances_the_sequence_and_keeps_the_id() {
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    module.fixture.list(2, false, None);
+    assert!(module.tick().await);
+    let renewed = module
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
+        .await;
+    assert_eq!(
+        renewed,
+        CatalogTrust {
+            key_list_seq: 2,
+            ..before
+        }
+    );
+    assert_eq!(recorded(&module.store).trust, renewed);
+    assert!(drain_events(&module.signals).is_empty());
+}

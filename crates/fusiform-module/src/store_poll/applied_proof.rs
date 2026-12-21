@@ -143,5 +143,5 @@ pub(super) fn verify_store(
 }
 
 fn mismatch(reason: String) -> PollError {
-    PollError::Recovery(format!("{reason}; separately approved recovery is needed"))
+    PollError::Damaged(format!("{reason}; separately approved recovery is needed"))
 }

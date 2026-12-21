@@ -1527,8 +1527,17 @@ not be treated as verified. `catalog.status` carries that same object under
 release. A compromised key waiting on that proof is `withdrawn` with
 `proof_pending: true`; recovery after the proof holds issues a new verified id.
 A retired key with no authorized cutoff is withdrawn with no proof pending.
-Changing only the proof flag does not change the id or the file. A status
-response without `trust` is from an older producer.
+Changing only the proof flag does not change the id or the file. A newer key list
+that changes nothing for the catalog updates `key_list_seq` in the file and keeps
+the id and `since_ms`. A status response without `trust` is from an older producer.
+
+A withdrawal is written to the file before the key list that caused it is saved,
+and the event follows both. A recovery is written only after the verified catalog
+is saved. An interruption between two steps therefore leaves requests blocked, and
+a retry completes the same withdrawal under the same id. Data tools return
+`unavailable`, not `catalog_withdrawn`, while stored rows are still being compared
+with the signed archive after a restart, or when that comparison finds local
+damage. Neither changes the trust file.
 
 `catalog.get` (each page included), `catalog.history`, `plan.prices`,
 `quality.grades`, and `quality.marks` put `trust_id` in the reply envelope. Compare
@@ -1542,8 +1551,12 @@ the data tools refuse with `catalog_withdrawn` and `detail: {"trust": {...}}`
 with no proof field or retry time. `catalog.status` still answers. Readers must
 not fall back to built-in tables during withdrawal.
 
-At startup the file is checked against the durable record. A missing or mismatched
-file is repaired with a new id. The exception is a withdrawn file ahead of a
+At startup the applied releases are first compared with the key list saved on this
+computer, so missing trust files cannot turn a withdrawn catalog into a verified
+one. With a saved key list, missing files were deleted rather than never written,
+so `since_ms` is not zero. If the comparison cannot be made, the file is not
+written. The file is then checked against the durable record. A missing or
+mismatched file is repaired with a new id. The exception is a withdrawn file ahead of a
 not-yet-withdrawn record: it wins, preserving its id and reason, so an interrupted
 withdrawal or a restore cannot re-enable the catalog. Only a verified recovery
 can move a withdrawn catalog back to verified. An undecodable or non-private

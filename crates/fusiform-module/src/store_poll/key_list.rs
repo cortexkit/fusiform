@@ -4,7 +4,10 @@ use std::{
     time::Duration,
 };
 
-use cortexkit_trust::{FileStore, KeyListState, TrustRoot, VerifiedKeyList, MAX_ENVELOPE_BYTES};
+use cortexkit_trust::{
+    check_successor, verify, FileStore, KeyListState, TrustRoot, VerifiedKeyList,
+    MAX_ENVELOPE_BYTES,
+};
 use fusiform_release::sha256;
 use reqwest::{header, Client, StatusCode, Url};
 
@@ -18,12 +21,57 @@ const LABEL: &str = "store signing key list";
 
 type State = KeyListState<FileStore>;
 
-pub(super) struct Reader {
-    url: Url,
-    client: Client,
+/// The key list saved on this computer.
+#[derive(Clone)]
+pub(super) struct Local {
     root: TrustRoot,
     data_dir: PathBuf,
     state: Arc<Mutex<Option<State>>>,
+}
+
+impl Local {
+    fn with_state<T>(
+        &self,
+        call: impl FnOnce(&mut State) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "store signing key list worker failed")?;
+        if state.is_none() {
+            *state = Some(open(&self.data_dir, self.root.clone(), &[])?);
+        }
+        call(state.as_mut().expect("key-list state is open"))
+    }
+
+    pub(super) fn stored(&self) -> Result<Option<VerifiedKeyList>, String> {
+        self.with_state(|state| {
+            step(LABEL, state.reload())?;
+            Ok(step(LABEL, state.current())?.cloned())
+        })
+    }
+
+    /// Verify a downloaded list and that it may follow the saved one. Nothing is
+    /// saved: a list that withdraws the catalog must not reach the disk before
+    /// the trust file says so.
+    fn candidate(&self, envelope: &[u8]) -> Result<VerifiedKeyList, String> {
+        let candidate = step(LABEL, verify(envelope, &self.root))?;
+        if let Some(saved) = self.stored()? {
+            step(LABEL, check_successor(&saved, &candidate))?;
+        }
+        Ok(candidate)
+    }
+
+    /// Save a list that has been judged. Repeating this for the same list is safe.
+    pub(super) fn accept(&self, envelope: &[u8]) -> Result<(), String> {
+        self.with_state(|state| step(LABEL, state.accept(envelope)).map(drop))
+    }
+}
+
+pub(super) struct Reader {
+    url: Url,
+    client: Client,
+    local: Local,
 }
 
 impl Reader {
@@ -41,45 +89,28 @@ impl Reader {
         Ok(Self {
             url: step(LABEL, url.join(PATH))?,
             client,
-            root,
-            data_dir: data_dir.to_owned(),
-            state: Arc::default(),
+            local: Local {
+                root,
+                data_dir: data_dir.to_owned(),
+                state: Arc::default(),
+            },
         })
     }
 
-    async fn with_state<T: Send + 'static>(
-        &self,
-        worker: &ApplyWorker,
-        call: impl FnOnce(&mut State) -> Result<T, String> + Send + 'static,
-    ) -> Result<T, String> {
-        let root = self.root.clone();
-        let data_dir = self.data_dir.clone();
-        let state = Arc::clone(&self.state);
-        worker
-            .run(LABEL, move || {
-                let mut state = state
-                    .lock()
-                    .map_err(|_| "store signing key list worker failed")?;
-                if state.is_none() {
-                    *state = Some(open(&data_dir, root, &[])?);
-                }
-                call(state.as_mut().expect("key-list state is open"))
-            })
-            .await
+    pub(super) fn local(&self) -> Local {
+        self.local.clone()
     }
 
     pub(super) async fn cached(
         &self,
         worker: &ApplyWorker,
     ) -> Result<Option<VerifiedKeyList>, String> {
-        self.with_state(worker, |state| {
-            step(LABEL, state.reload())?;
-            Ok(step(LABEL, state.current())?.cloned())
-        })
-        .await
+        let local = self.local();
+        worker.run(LABEL, move || local.stored()).await
     }
 
-    pub(super) async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
+    /// Download and verify the current list without saving a new one.
+    pub(super) async fn fetch(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
         let prior = self
             .cached(worker)
             .await?
@@ -102,20 +133,24 @@ impl Reader {
                 let expected = prior
                     .filter(|prior| Some(prior) == supplied.as_ref())
                     .ok_or_else(|| format!("{LABEL}: HTTP 304 without a matching verified ETag"))?;
-                self.with_state(worker, move |state| {
-                    let bytes = current(state)?.envelope_bytes().to_vec();
-                    // Even an idempotent accept checks the actual durable record and
-                    // refuses a stale 304 if another writer committed a newer list.
-                    step(LABEL, state.accept(&bytes))?;
-                    let list = current(state)?;
-                    if etag(list.envelope_bytes()) != expected {
-                        return Err(format!(
-                            "{LABEL}: HTTP 304 no longer matches the verified local copy"
-                        ));
-                    }
-                    Ok(list.clone())
-                })
-                .await
+                let local = self.local();
+                worker
+                    .run(LABEL, move || {
+                        local.with_state(|state| {
+                            let bytes = current(state)?.envelope_bytes().to_vec();
+                            // Even an idempotent accept checks the actual durable record and
+                            // refuses a stale 304 if another writer committed a newer list.
+                            step(LABEL, state.accept(&bytes))?;
+                            let list = current(state)?;
+                            if etag(list.envelope_bytes()) != expected {
+                                return Err(format!(
+                                    "{LABEL}: HTTP 304 no longer matches the verified local copy"
+                                ));
+                            }
+                            Ok(list.clone())
+                        })
+                    })
+                    .await
             }
             StatusCode::OK => {
                 let mut bytes = Vec::new();
@@ -125,16 +160,17 @@ impl Reader {
                     }
                     bytes.extend_from_slice(&chunk);
                 }
-                self.with_state(worker, move |state| {
-                    if supplied.as_deref() != Some(&etag(&bytes)) {
-                        return Err(format!(
-                            "{LABEL}: HTTP 200 without the envelope's strong ETag"
-                        ));
-                    }
-                    step(LABEL, state.accept(&bytes))?;
-                    Ok(current(state)?.clone())
-                })
-                .await
+                let local = self.local();
+                worker
+                    .run(LABEL, move || {
+                        if supplied.as_deref() != Some(&etag(&bytes)) {
+                            return Err(format!(
+                                "{LABEL}: HTTP 200 without the envelope's strong ETag"
+                            ));
+                        }
+                        local.candidate(&bytes)
+                    })
+                    .await
             }
             status => Err(format!("{LABEL}: HTTP {status}")),
         }

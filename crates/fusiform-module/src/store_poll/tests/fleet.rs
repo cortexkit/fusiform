@@ -4,12 +4,18 @@ use fusiform_release::{sign_history_attestation, HistoryAttestation, HistoryFile
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::session::HealthStatus;
 
+use fusiform_protocol::{
+    refusal::CODE_CATALOG_WITHDRAWN, CatalogTrust, CatalogTrustState, CatalogTrustStatus,
+};
+
 use crate::source::Source;
 
 use super::{
     super::key_list::tests::{http, serve_list, Replies, Requests, Response},
     *,
 };
+
+mod trust;
 
 const NEW: &str = "new-models-key";
 const LATER_CUTOFF_KEY: &str = "later-cutoff-key";
@@ -53,6 +59,21 @@ async fn assert_refused(
     };
     assert_eq!(code, "unavailable");
     assert!(message.contains(expected), "{message}");
+}
+
+async fn assert_withdrawn(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    body: &[u8],
+    expected: &str,
+) {
+    let response = request(store, signals, body).await;
+    let HandlerOutcome::ErrorWithDetail { code, detail, .. } = response else {
+        panic!("expected {CODE_CATALOG_WITHDRAWN}, got {response:?}");
+    };
+    assert_eq!(code, CODE_CATALOG_WITHDRAWN);
+    let reason = detail["trust"]["reason"].as_str().unwrap();
+    assert!(reason.contains(expected), "{reason}");
 }
 
 fn key(seed: u8) -> SigningKey {
@@ -261,6 +282,25 @@ impl Fixture {
         .unwrap()
     }
 
+    /// Start a poller in the order the module does: hold back unproven rows, then
+    /// judge the stored catalog, and only then let requests reach it.
+    fn start(&self, store: &Arc<CatalogStore>) -> (StorePoller, Arc<Signals>) {
+        let poller = self.poller(store);
+        let signals = Arc::new(Signals::for_store(self.url.to_string()));
+        if let Some(cursor) = store.latest_store_release().unwrap() {
+            poller.block_unproven_start(&signals, cursor.release);
+            signals.record_store_applied_release(cursor.release);
+        }
+        let _ = signals.catalog_trust.start(
+            trust::file(store),
+            poller.start_check(),
+            store,
+            crate::route::now_ms(),
+        );
+        signals.store_opened();
+        (poller, signals)
+    }
+
     fn store(&self, dir: &tempfile::TempDir) -> Arc<CatalogStore> {
         poll_store(&descriptor(dir, "store.db"))
     }
@@ -293,9 +333,7 @@ async fn fleet_model_active_head_refresh_failure_and_restart() {
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let mut poller = fixture.poller(&store);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
+    let (mut poller, signals) = fixture.start(&store);
     let original_list = fixture.list(1, false, None);
     assert!(poller.poll_tick(&store, &signals).await);
     assert_eq!(signals.store_applied_release(), Some(2));
@@ -524,9 +562,7 @@ async fn fleet_model_planned_rotation_keeps_the_authorized_applied_prefix() {
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let mut poller = fixture.poller(&store);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
+    let (mut poller, signals) = fixture.start(&store);
     fixture.list(1, false, None);
     assert!(poller.poll_tick(&store, &signals).await);
     assert_eq!(signals.store_applied_release(), Some(2));
@@ -555,9 +591,7 @@ async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_proves_the_ap
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    let mut poller = fixture.poller(&store);
+    let (mut poller, signals) = fixture.start(&store);
     fixture.list(1, false, None);
     assert!(poller.poll_tick(&store, &signals).await);
     assert_eq!(signals.store_applied_release(), Some(2));
@@ -574,16 +608,15 @@ async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_proves_the_ap
     assert!(!poller.poll_tick(&store, &signals).await);
     assert!(poller.proof_pending());
     assert!(poller.applied_prefix_withdrawn());
-    assert_refused(&store, &signals, b"", PROOF_PENDING).await;
+    assert_withdrawn(&store, &signals, b"", PROOF_PENDING).await;
 
     fixture.object("/v1/snapshots/3", checkpoint.body);
     let during_proof = Arc::clone(&signals);
     let error = poller
         .poll_with_progress(&store, Some(&signals), move || {
-            let refusal = during_proof
-                .catalog_read_refusal()
-                .expect("applied catalog must be withdrawn during cutoff replay");
-            assert!(refusal.contains(PROOF_PENDING), "{refusal}");
+            let trust = during_proof.catalog_trust.snapshot().unwrap().trust;
+            assert_eq!(trust.state, CatalogTrustState::Withdrawn);
+            assert!(trust.reason.contains(PROOF_PENDING), "{trust:?}");
         })
         .await
         .unwrap_err();
@@ -601,9 +634,7 @@ async fn fleet_model_retired_signer_with_cutoff_keeps_serving_during_proof() {
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    let mut poller = fixture.poller(&store);
+    let (mut poller, signals) = fixture.start(&store);
     fixture.list(1, false, None);
     assert!(poller.poll_tick(&store, &signals).await);
 
@@ -625,6 +656,8 @@ async fn fleet_model_retired_signer_with_cutoff_keeps_serving_during_proof() {
     let error = poller
         .poll_with_progress(&store, Some(&signals), move || {
             assert!(during_proof.catalog_read_refusal().is_none());
+            let trust = during_proof.catalog_trust.snapshot().unwrap().trust;
+            assert_eq!(trust.state, CatalogTrustState::Verified);
         })
         .await
         .unwrap_err();
@@ -640,9 +673,7 @@ async fn fleet_model_retired_signer_without_cutoff_withdraws_the_applied_catalog
     let fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    let mut poller = fixture.poller(&store);
+    let (mut poller, signals) = fixture.start(&store);
     fixture.list(1, false, None);
     assert!(poller.poll_tick(&store, &signals).await);
 
@@ -651,7 +682,7 @@ async fn fleet_model_retired_signer_without_cutoff_withdraws_the_applied_catalog
     assert!(!poller.poll_tick(&store, &signals).await);
     assert!(!poller.proof_pending());
     assert!(poller.applied_prefix_withdrawn());
-    assert_refused(
+    assert_withdrawn(
         &store,
         &signals,
         b"",
@@ -699,9 +730,7 @@ async fn reject_corrupt_cutoff(compromised: bool, refusal: &str) {
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    let mut poller = fixture.poller(&store);
+    let (mut poller, signals) = fixture.start(&store);
     fixture.list(1, false, None);
     assert!(poller.poll_tick(&store, &signals).await);
 
@@ -723,7 +752,7 @@ async fn reject_corrupt_cutoff(compromised: bool, refusal: &str) {
     assert!(String::from(error).contains("history file does not match its attested hash"));
     assert!(poller.proof_pending());
     assert!(poller.applied_prefix_withdrawn());
-    assert_refused(&store, &signals, b"", refusal).await;
+    assert_withdrawn(&store, &signals, b"", refusal).await;
     assert_eq!(signals.store_applied_release(), Some(2));
 
     fixture.object(DAY_TWO, day);
@@ -740,9 +769,7 @@ async fn fleet_model_closing_the_applied_signer_forces_recovery_without_writes()
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let mut poller = fixture.poller(&store);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
+    let (mut poller, signals) = fixture.start(&store);
     fixture.next(KID, None);
     fixture.head(2, KID);
     fixture.list(1, false, None);
@@ -775,10 +802,11 @@ async fn fleet_model_closing_the_applied_signer_forces_recovery_without_writes()
         br#"{"name":"quality.grades"}"#,
         br#"{"name":"quality.marks"}"#,
     ] {
-        assert_refused(&store, &signals, body, WITHDRAWN).await;
+        assert_withdrawn(&store, &signals, body, WITHDRAWN).await;
     }
     assert_eq!(store.latest_store_release().unwrap().unwrap().release, 3);
-    assert_eq!(store.catalog_version().unwrap(), before);
+    // The withdrawal wakes readers, but writes no catalog row.
+    assert!(store.catalog_version().unwrap() > before);
     assert_eq!(model_name_at(&store, seen_at), "Mini 3");
 }
 
@@ -800,12 +828,9 @@ async fn fleet_model_withdrawal_survives_an_offline_restart() {
     fixture.replies.lock().unwrap().clear();
     fixture.requests.lock().unwrap().clear();
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    signals.record_store_applied_release(3);
-    let mut restarted = fixture.poller(&store);
+    let (mut restarted, signals) = fixture.start(&store);
     assert!(!restarted.poll_tick(&store, &signals).await);
-    assert_refused(&store, &signals, b"", WITHDRAWN).await;
+    assert_withdrawn(&store, &signals, b"", WITHDRAWN).await;
     assert_eq!(
         crate::health::report(&signals, crate::route::now_ms()).status,
         HealthStatus::Degraded
@@ -818,9 +843,7 @@ async fn fleet_model_ineligible_new_head_keeps_serving_the_applied_release() {
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    let mut poller = fixture.poller(&store);
+    let (mut poller, signals) = fixture.start(&store);
     fixture.serve_keys(1, &[model_key(KID, false, None)]);
     assert!(poller.poll_tick(&store, &signals).await);
     fixture.next(NEW, None);
@@ -849,11 +872,9 @@ async fn fleet_model_restart_refuses_tampered_price_history() {
     fixture.head(2, KID);
 
     let store = fixture.store(&dir);
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    signals.record_store_applied_release(2);
+    let (mut restarted, signals) = fixture.start(&store);
     assert!(
-        !fixture.poller(&store).poll_tick(&store, &signals).await,
+        !restarted.poll_tick(&store, &signals).await,
         "restart accepted tampered price history"
     );
     assert_refused(
@@ -878,11 +899,7 @@ async fn fleet_model_restart_of_single_key_store_requires_archive_proof() {
     assert_eq!(pinned.poll(&store).await.unwrap(), 2);
     let version = store.catalog_version().unwrap();
 
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    signals.record_store_applied_release(2);
-    let mut restarted = fixture.poller(&store);
-    restarted.block_unproven_start(&signals, 2);
+    let (mut restarted, signals) = fixture.start(&store);
     assert_refused(
         &store,
         &signals,
@@ -924,10 +941,8 @@ async fn fleet_model_restart_compares_store_release_rows_before_the_cursor() {
     );
     drop(db);
 
-    let signals = Arc::new(Signals::for_store(fixture.url.to_string()));
-    signals.store_opened();
-    signals.record_store_applied_release(2);
-    assert!(!fixture.poller(&store).poll_tick(&store, &signals).await);
+    let (mut restarted, signals) = fixture.start(&store);
+    assert!(!restarted.poll_tick(&store, &signals).await);
     assert_refused(
         &store,
         &signals,

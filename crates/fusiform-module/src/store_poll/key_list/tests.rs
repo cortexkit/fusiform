@@ -133,6 +133,15 @@ pub(in crate::store_poll) fn serve_list(replies: &Replies, bytes: &[u8]) {
         .insert(format!("/{PATH}"), Response::envelope(bytes));
 }
 
+impl Reader {
+    /// What a poll does with a list that withdraws nothing.
+    async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
+        let list = self.fetch(worker).await?;
+        self.local.accept(list.envelope_bytes())?;
+        Ok(list)
+    }
+}
+
 #[tokio::test]
 async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
     let all = vectors();

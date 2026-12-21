@@ -16,6 +16,13 @@ use subc_client_rs::HandlerOutcome;
 use super::*;
 use crate::signals::Signals;
 
+impl TrustManager {
+    /// Start without a key list on disk.
+    fn initialize(&self, file: PathBuf, store: &CatalogStore, at_ms: i64) -> io::Result<()> {
+        self.initialize_locked(&mut self.lock(), file, Ok(None), store, at_ms)
+    }
+}
+
 struct Fixture {
     _dir: tempfile::TempDir,
     file: PathBuf,
@@ -496,7 +503,7 @@ async fn catalog_trust_compromised_signer_stays_withdrawn_while_proof_is_pending
     manager.event_published();
     *manager.denied_write.lock().unwrap() = Some(f.file.clone());
     for pending in [false, true] {
-        manager.set_proof_pending(pending).unwrap();
+        manager.key_list_accepted(&f.store, 1, pending).unwrap();
         let status: Value = serde_json::from_slice(&f.status().await).unwrap();
         assert_eq!(status["trust"]["state"], "withdrawn");
         assert_eq!(status["trust"]["proof_pending"], pending);
@@ -785,7 +792,7 @@ async fn catalog_trust_samples_and_wire_reads() {
     samples.insert("restored-file-after.json", fs::read(&f.file).unwrap());
     samples.insert("restored-status.json", f.status().await);
 
-    manager.set_proof_pending(true).unwrap();
+    manager.key_list_accepted(&f.store, 2, true).unwrap();
     assert_eq!(f.public(), repaired);
     let pending_proof = f.status().await;
     let value: Value = serde_json::from_slice(&pending_proof).unwrap();

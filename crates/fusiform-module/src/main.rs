@@ -44,6 +44,7 @@ use fusiform_store::CatalogStore;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
+use fusiform_module::store_poll::{StartCheck, StorePoller};
 use fusiform_module::{catalog_trust, enrollment};
 use fusiform_module::{route, serve_request};
 
@@ -432,16 +433,15 @@ impl StoreStartup {
             Ok(store.path().with_file_name("catalog-trust.json"));
         match trust_file {
             Ok(file) => {
-                let (path, check_store, signals) =
-                    (file.clone(), Arc::clone(&store), Arc::clone(&self.signals));
+                let check = poller
+                    .as_ref()
+                    .map_or_else(|_| StartCheck::default(), StorePoller::start_check);
+                let (check_store, signals) = (Arc::clone(&store), Arc::clone(&self.signals));
                 if let Err(error) = tokio::task::spawn_blocking(move || {
-                    signals
+                    // The manager keeps the result for health and status.
+                    let _ = signals
                         .catalog_trust
-                        .record_result(signals.catalog_trust.initialize(
-                            path,
-                            &check_store,
-                            startup_at,
-                        ));
+                        .start(file, check, &check_store, startup_at);
                 })
                 .await
                 {
@@ -450,7 +450,6 @@ impl StoreStartup {
                         .record_result(Err(std::io::Error::other(error)));
                 }
                 tokio::spawn(catalog_trust::run_recheck(
-                    file,
                     Arc::clone(&store),
                     Arc::clone(&self.signals),
                 ));
@@ -647,6 +646,82 @@ mod store_boot_tests {
                 .unwrap();
         assert_eq!(trust["id"], file.id);
         assert_eq!(file.state, fusiform_protocol::CatalogTrustState::Verified);
+    }
+
+    #[tokio::test]
+    async fn catalog_trust_startup_applies_the_key_list_on_disk_before_writing_the_file() {
+        use ed25519_dalek::{Signer as _, SigningKey};
+
+        const RELEASE: &[u8] = include_bytes!(
+            "../../fusiform-release/fixtures/release-format-v1/chain/release-1.json"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = store_descriptor(dir.path());
+        let store = CatalogStore::open_for_store(&descriptor).unwrap();
+        apply_first_release(&store);
+        drop(store);
+        let release: serde_json::Value = serde_json::from_slice(RELEASE).unwrap();
+        let signers = serde_json::json!([
+            {"envelope": release["envelope"], "signature": release["signatures"]}
+        ]);
+        std::fs::write(
+            dir.path().join("applied-model-releases.json"),
+            signers.to_string(),
+        )
+        .unwrap();
+
+        let root_key = SigningKey::from_bytes(&[25; 32]);
+        let root = cortexkit_trust::TrustRoot {
+            key_id: "startup-fixture-root".into(),
+            public_key: root_key.verifying_key(),
+        };
+        // The key that signed the stored release is closed without a cutoff.
+        let document = serde_json::json!({
+            "format": "cortexkit-keys/v1", "seq": 2, "issued_at": "2026-12-01T00:00:00Z",
+            "keys": [{
+                "purpose": "models-release",
+                "key_id": release["signatures"]["kid"],
+                "public_key": hex::encode(SigningKey::from_bytes(&[42; 32]).verifying_key().as_bytes()),
+                "state": "retired",
+            }],
+        })
+        .to_string();
+        let signature = root_key.sign(&cortexkit_trust::issuer::signing_input(document.as_bytes()));
+        let list = serde_json::to_vec(&serde_json::json!({
+            "document": document,
+            "key_id": root.key_id,
+            "signature": hex::encode(signature.to_bytes()),
+        }))
+        .unwrap();
+        let saved = cortexkit_trust::FileStore::new(
+            dir.path(),
+            root.clone(),
+            std::time::Duration::from_secs(1),
+        )
+        .unwrap();
+        cortexkit_trust::KeyListState::open(root.clone(), saved, &[&list]).unwrap();
+
+        let module = Fusiform::new(
+            Source::with_trust_root("http://127.0.0.1:1/".into(), root),
+            Instant::now(),
+        );
+        module
+            .boot_after_hello(&hello_ack(descriptor))
+            .unwrap()
+            .await
+            .unwrap();
+        let file =
+            fusiform_protocol::read_catalog_trust(&dir.path().join("catalog-trust.json")).unwrap();
+        assert_eq!(file.state, fusiform_protocol::CatalogTrustState::Withdrawn);
+        assert_eq!(file.key_list_seq, 2);
+        assert!(file.since_ms > 0);
+        let status = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
+        assert_eq!(status["trust"]["id"], file.id);
+        let read = module.handle_tool(Vec::new()).await;
+        assert!(
+            matches!(&read, HandlerOutcome::ErrorWithDetail { code, .. } if code == "catalog_withdrawn"),
+            "{read:?}"
+        );
     }
 
     #[tokio::test]

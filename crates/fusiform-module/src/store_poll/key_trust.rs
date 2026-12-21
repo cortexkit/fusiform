@@ -1,0 +1,307 @@
+//! Turn what a signing key list says about the applied releases into the trust
+//! state that other programs read.
+
+use std::{fmt, io, sync::Arc};
+
+use cortexkit_trust::VerifiedKeyList;
+use fusiform_protocol::{CatalogTrustState, CatalogTrustStatus};
+use fusiform_store::CatalogStore;
+
+use super::{applied_proof, key_list, step, Identity, ModelKeys, PollError, StorePoller};
+use crate::{catalog_trust::KeyListJudgment, signals::Signals};
+
+/// The offline comparison of the applied releases with the key list on disk.
+/// Startup runs it before the trust file may say anything about the catalog.
+#[derive(Clone, Default)]
+pub struct StartCheck(Option<key_list::Local>);
+
+impl fmt::Debug for StartCheck {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("StartCheck")
+            .field(&self.0.is_some())
+            .finish()
+    }
+}
+
+impl StartCheck {
+    /// `None` means that no key list has been accepted on this computer.
+    pub(crate) fn judge_stored(
+        &self,
+        store: &CatalogStore,
+    ) -> Result<Option<KeyListJudgment>, String> {
+        let Some(list) = self.0.as_ref().map(key_list::Local::stored).transpose()? else {
+            return Ok(None);
+        };
+        let Some(list) = list else { return Ok(None) };
+        let applied = step("read store cursor", store.latest_store_release())?
+            .map_or(0, |cursor| cursor.release);
+        let identities = if applied > 0 {
+            applied_proof::load(store)?
+        } else {
+            Vec::new()
+        };
+        Ok(Some(judge(&ModelKeys::new(list)?, &identities, applied)))
+    }
+}
+
+fn in_use(identities: &[Identity], applied: u64) -> impl Iterator<Item = &Identity> + Clone {
+    identities
+        .iter()
+        .take_while(move |identity| identity.envelope.release <= applied)
+}
+
+/// Judge the applied releases from the list alone, without its cutoff proofs.
+fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudgment {
+    let unauthorized = in_use(identities, applied).find_map(|identity| identity.unauthorized(keys));
+    let proof_pending = unauthorized.is_none() && keys.has_cutoffs();
+    // A valid signature from a compromised key does not identify which version
+    // of a release the cutoff authorizes, so even a release below it must wait.
+    let withdrawal = unauthorized.or_else(|| {
+        in_use(identities, applied)
+            .find(|identity| {
+                keys.has_cutoff(&identity.signature.kid)
+                    && keys.is_compromised(&identity.signature.kid)
+            })
+            .map(|identity| {
+                format!(
+                    "applied release {}: compromised signer, waiting for cutoff proof under key-list sequence {}",
+                    identity.envelope.release,
+                    keys.sequence(),
+                )
+            })
+    });
+    KeyListJudgment {
+        key_list_seq: keys.sequence(),
+        withdrawal,
+        proof_pending,
+    }
+}
+
+/// The trust file and the store behind it. A poller without signals, as used by
+/// tooling, follows the same order but has no trust file to write.
+#[derive(Clone)]
+pub(super) struct TrustLink {
+    signals: Option<Arc<Signals>>,
+    store: Arc<CatalogStore>,
+}
+
+impl TrustLink {
+    pub(super) fn new(signals: Option<&Arc<Signals>>, store: &Arc<CatalogStore>) -> Self {
+        Self {
+            signals: signals.cloned(),
+            store: Arc::clone(store),
+        }
+    }
+
+    fn status(&self) -> Option<CatalogTrustStatus> {
+        self.signals.as_ref()?.catalog_trust.snapshot()
+    }
+
+    pub(super) fn withdrawn(&self) -> bool {
+        self.status()
+            .is_some_and(|status| status.trust.state == CatalogTrustState::Withdrawn)
+    }
+
+    /// The catalog was already found valid under this exact list, with any
+    /// cutoff proof checked. A process start loses the proof but not this fact,
+    /// so a later mismatch is damage to local files and not a withdrawal.
+    pub(super) fn holds_under(&self, key_list_seq: u64) -> bool {
+        self.status()
+            .is_some_and(|status| crate::catalog_trust::holds_under(&status, key_list_seq))
+    }
+
+    fn ensure_started(&self) -> io::Result<()> {
+        self.signals.as_ref().map_or(Ok(()), |signals| {
+            signals
+                .catalog_trust
+                .ensure_started(&self.store, crate::route::now_ms())
+        })
+    }
+
+    fn withdraw(
+        &self,
+        key_list_seq: u64,
+        reason: &str,
+        proof_pending: bool,
+        commit: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        match &self.signals {
+            Some(signals) => signals.catalog_trust.withdraw(
+                &self.store,
+                key_list_seq,
+                reason,
+                proof_pending,
+                commit,
+            ),
+            None => commit(),
+        }
+    }
+
+    fn key_list_accepted(&self, key_list_seq: u64, proof_pending: bool) -> io::Result<()> {
+        self.signals.as_ref().map_or(Ok(()), |signals| {
+            signals
+                .catalog_trust
+                .key_list_accepted(&self.store, key_list_seq, proof_pending)
+        })
+    }
+
+    /// The applied releases are valid under this list. End a withdrawal, or
+    /// record that no proof is outstanding.
+    fn catalog_holds(
+        &self,
+        key_list_seq: u64,
+        commit: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        match self.signals.as_ref().filter(|_| self.withdrawn()) {
+            Some(signals) => signals
+                .catalog_trust
+                .recover(&self.store, key_list_seq, commit),
+            None => self.key_list_accepted(key_list_seq, false),
+        }
+    }
+}
+
+impl StorePoller {
+    pub fn start_check(&self) -> StartCheck {
+        StartCheck(self.key_list.as_ref().map(key_list::Reader::local))
+    }
+
+    async fn write_trust(
+        &self,
+        work: impl FnOnce() -> io::Result<()> + Send + 'static,
+    ) -> Result<(), PollError> {
+        self.worker
+            .run("update catalog trust", move || {
+                step("catalog trust file", work())
+            })
+            .await
+            .map_err(PollError::Trust)
+    }
+
+    pub(super) async fn ensure_trust_started(&self, link: &TrustLink) -> Result<(), PollError> {
+        let link = link.clone();
+        self.write_trust(move || link.ensure_started()).await
+    }
+
+    /// Write the withdrawal, and only then save the key list that caused it.
+    pub(super) async fn withdraw(
+        &mut self,
+        link: &TrustLink,
+        key_list_seq: u64,
+        reason: String,
+        proof_pending: bool,
+        list: Option<&VerifiedKeyList>,
+    ) -> Result<(), PollError> {
+        self.withdrawn = true;
+        let commit = self.save_key_list(list);
+        let link = link.clone();
+        self.write_trust(move || link.withdraw(key_list_seq, &reason, proof_pending, commit))
+            .await
+    }
+
+    fn save_key_list(
+        &self,
+        list: Option<&VerifiedKeyList>,
+    ) -> impl FnOnce() -> io::Result<()> + Send + 'static {
+        let save = self
+            .key_list
+            .as_ref()
+            .zip(list)
+            .map(|(reader, list)| (reader.local(), list.envelope_bytes().to_vec()));
+        move || {
+            save.map_or(Ok(()), |(local, envelope)| local.accept(&envelope))
+                .map_err(io::Error::other)
+        }
+    }
+
+    /// Judge the applied releases under `keys`, then save the list. Returns
+    /// whether the releases in use still depend on a cutoff proof.
+    pub(super) async fn accept_key_list(
+        &mut self,
+        keys: &ModelKeys,
+        identities: &[Identity],
+        applied: u64,
+        link: &TrustLink,
+    ) -> Result<bool, PollError> {
+        let KeyListJudgment {
+            key_list_seq,
+            withdrawal,
+            proof_pending,
+        } = judge(keys, identities, applied);
+        let known_valid = link.holds_under(key_list_seq);
+        self.proof_pending = proof_pending && !known_valid && !self.has_model_policy(keys.list());
+        match withdrawal {
+            Some(reason) if !proof_pending => {
+                if known_valid {
+                    return Err(PollError::Damaged(reason));
+                }
+                self.withdraw(link, key_list_seq, reason.clone(), false, Some(keys.list()))
+                    .await?;
+                return Err(PollError::Withdrawn(reason));
+            }
+            Some(reason) if self.proof_pending => {
+                self.withdraw(link, key_list_seq, reason, true, Some(keys.list()))
+                    .await?;
+            }
+            _ => {
+                let commit = self.save_key_list(Some(keys.list()));
+                let (link, proof_pending) = (link.clone(), self.proof_pending);
+                self.write_trust(move || {
+                    commit()?;
+                    link.key_list_accepted(key_list_seq, proof_pending)
+                })
+                .await?;
+            }
+        }
+        Ok(in_use(identities, applied).any(|identity| keys.has_cutoff(&identity.signature.kid)))
+    }
+
+    /// Save a list that needs no new judgment, which also checks the saved copy.
+    pub(super) async fn save_judged_key_list(
+        &self,
+        list: &VerifiedKeyList,
+    ) -> Result<(), PollError> {
+        self.write_trust(self.save_key_list(Some(list))).await
+    }
+
+    /// Every cutoff proof in the list holds and no applied signer is refused.
+    pub(super) async fn applied_releases_hold(
+        &mut self,
+        link: &TrustLink,
+        key_list_seq: u64,
+        identities: Arc<Vec<Identity>>,
+        applied: u64,
+    ) -> Result<(), PollError> {
+        let trust = link.clone();
+        // Without a signer record for every applied release, a withdrawal can
+        // only end after the stored rows are compared with the signed archive.
+        let signers_known = applied > 0 && identities.len() as u64 >= applied;
+        self.write_trust(move || {
+            if signers_known {
+                trust.catalog_holds(key_list_seq, || {
+                    applied_proof::save(&trust.store, &identities).map_err(io::Error::other)
+                })
+            } else {
+                trust.key_list_accepted(key_list_seq, false)
+            }
+        })
+        .await?;
+        self.withdrawn = link.withdrawn();
+        Ok(())
+    }
+
+    /// A poll finished: the store holds only releases the list authorizes.
+    pub(super) async fn stored_catalog_holds(
+        &mut self,
+        link: &TrustLink,
+        key_list_seq: u64,
+    ) -> Result<(), PollError> {
+        if link.withdrawn() {
+            let trust = link.clone();
+            self.write_trust(move || trust.catalog_holds(key_list_seq, || Ok(())))
+                .await?;
+        }
+        self.withdrawn = link.withdrawn();
+        Ok(())
+    }
+}

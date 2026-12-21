@@ -5,6 +5,7 @@ mod apply_worker;
 mod current;
 mod history_day;
 mod key_list;
+mod key_trust;
 mod model_keys;
 mod retained;
 mod state;
@@ -36,6 +37,8 @@ use applied_proof::Identity;
 use apply_worker::ApplyWorker;
 pub use current::VerifiedStoreHead;
 pub use fusiform_release::validate_judgments;
+pub use key_trust::StartCheck;
+use key_trust::TrustLink;
 use model_keys::{extend_signed_prefix, ModelKeys, ModelPolicy, ReleasePolicy, SnapshotFile};
 use retained::{Current, PackedSnapshot, Retained};
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
@@ -73,11 +76,14 @@ enum ReplayError {
     Other(String),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum PollError {
     Store(String),
     Trust(String),
-    Recovery(String),
+    /// The key list withdraws the applied catalog, and no later list can restore it.
+    Withdrawn(String),
+    /// Local catalog data does not match its signed history. Signing keys are not involved.
+    Damaged(String),
     Unproven(String),
 }
 
@@ -92,7 +98,8 @@ impl From<PollError> for String {
         match error {
             PollError::Store(detail)
             | PollError::Trust(detail)
-            | PollError::Recovery(detail)
+            | PollError::Withdrawn(detail)
+            | PollError::Damaged(detail)
             | PollError::Unproven(detail) => detail,
         }
     }
@@ -360,8 +367,8 @@ pub struct StorePoller {
     verified: Option<Arc<Retained>>,
     applied_identities: Option<Arc<Vec<Identity>>>,
     proof_pending: bool,
-    cutoff_refusal: Option<String>,
-    recovery: Option<String>,
+    withdrawn: bool,
+    recovery: Option<PollError>,
     rules: ReaderRules,
     last_skips: Option<CurationSkippedWire>,
     worker: ApplyWorker,
@@ -377,21 +384,6 @@ fn check_head(envelope: &ReleaseEnvelope, head: &HeadBody) -> Result<(), String>
         || envelope.published_at_ms != head.published_at_ms
     {
         return Err(format!("verified release does not match {HEAD_PATH}"));
-    }
-    Ok(())
-}
-
-fn check_applied_signers(
-    keys: &ModelKeys,
-    identities: &[Identity],
-    applied: u64,
-) -> Result<(), PollError> {
-    if let Some(reason) = identities
-        .iter()
-        .take_while(|identity| identity.envelope.release <= applied)
-        .find_map(|identity| identity.unauthorized(keys))
-    {
-        return Err(PollError::Recovery(reason));
     }
     Ok(())
 }
@@ -437,7 +429,7 @@ impl StorePoller {
             verified: None,
             applied_identities: None,
             proof_pending: false,
-            cutoff_refusal: None,
+            withdrawn: false,
             recovery: None,
             rules: ReaderRules::default(),
             last_skips: None,
@@ -809,7 +801,7 @@ impl StorePoller {
 
     /// The applied prefix has been withdrawn; this does not include startup proof.
     pub fn applied_prefix_withdrawn(&self) -> bool {
-        self.cutoff_refusal.is_some() || self.recovery.is_some()
+        self.withdrawn
     }
 
     /// Keep persisted rows behind the read gate until the restart proof runs.
@@ -821,61 +813,20 @@ impl StorePoller {
         }
     }
 
-    fn refuse_cutoff_reads(&mut self, signals: Option<&Signals>, reason: String) {
-        if let Some(signals) = signals {
-            signals.set_catalog_read_refusal(Some(reason.clone()));
-        }
-        self.cutoff_refusal = Some(reason);
-    }
-
-    fn check_model_keys(
-        &mut self,
-        keys: &ModelKeys,
-        identities: &[Identity],
-        applied: u64,
-        signals: Option<&Signals>,
-    ) -> Result<bool, PollError> {
-        check_applied_signers(keys, identities, applied)?;
-        self.proof_pending = keys.has_cutoffs() && !self.has_model_policy(keys.list());
-        if !self.proof_pending {
-            return Ok(false);
-        }
-        let mut applied_cutoffs = identities
-            .iter()
-            .take_while(|identity| identity.envelope.release <= applied)
-            .filter(|identity| keys.has_cutoff(&identity.signature.kid))
-            .peekable();
-        let applied_needs_proof = applied_cutoffs.peek().is_some();
-        // A valid signature from a compromised key does not identify which
-        // version of a release the cutoff authorizes. Close reads before I/O.
-        if let Some(identity) = applied_cutoffs.find(|i| keys.is_compromised(&i.signature.kid)) {
-            self.refuse_cutoff_reads(
-                signals,
-                format!(
-                    "applied release {}: compromised signer, waiting for cutoff proof under key-list sequence {}",
-                    identity.envelope.release,
-                    keys.sequence(),
-                ),
-            );
-        }
-        Ok(applied_needs_proof)
-    }
-
     async fn poll_with_progress(
         &mut self,
         store: &Arc<CatalogStore>,
-        signals: Option<&Signals>,
+        signals: Option<&Arc<Signals>>,
         progress: impl Fn() + Send + Sync + 'static,
     ) -> Result<u64, PollError> {
-        if let (Some(signals), Some(reason)) = (signals, &self.cutoff_refusal) {
-            signals.set_catalog_read_refusal(Some(reason.clone()));
-        }
         let result = self.poll_once(store, signals, progress).await;
         match &result {
-            Err(PollError::Recovery(reason)) => {
+            Err(error @ PollError::Withdrawn(_)) => {
                 self.proof_pending = false;
-                self.cutoff_refusal = None;
-                self.recovery = Some(reason.clone());
+                self.recovery = Some(error.clone());
+            }
+            Err(error @ PollError::Damaged(reason)) => {
+                self.recovery = Some(error.clone());
                 if let Some(signals) = signals {
                     signals.set_catalog_read_refusal(Some(reason.clone()));
                 }
@@ -894,12 +845,16 @@ impl StorePoller {
     async fn poll_once(
         &mut self,
         store: &Arc<CatalogStore>,
-        signals: Option<&Signals>,
+        signals: Option<&Arc<Signals>>,
         progress: impl Fn() + Send + Sync + 'static,
     ) -> Result<u64, PollError> {
         let progress: Progress = Arc::new(progress);
-        if let Some(reason) = &self.recovery {
-            return Err(PollError::Recovery(reason.clone()));
+        if let Some(error @ PollError::Withdrawn(_)) = &self.recovery {
+            return Err(error.clone());
+        }
+        let trust = TrustLink::new(signals, store);
+        if self.key_list.is_some() {
+            self.ensure_trust_started(&trust).await?;
         }
         let restart_proof = self.key_list.is_some() && self.applied_identities.is_none();
         let cursor_store = Arc::clone(store);
@@ -932,7 +887,7 @@ impl StorePoller {
             .as_ref()
             .filter(|_| restart_proof && applied > 0)
         {
-            if let Some(signals) = signals {
+            if let Some(signals) = signals.filter(|_| self.recovery.is_none()) {
                 self.block_unproven_start(signals, applied);
             }
             // A failed refresh must not hide a withdrawal already on disk.
@@ -942,48 +897,63 @@ impl StorePoller {
                 .map_err(PollError::Trust)?
             {
                 let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
-                self.check_model_keys(&keys, &identities, applied, signals)?;
+                match self
+                    .accept_key_list(&keys, &identities, applied, &trust)
+                    .await
+                {
+                    // Damage must not stop the download of a list that may
+                    // withdraw the catalog. The same list reports it again below.
+                    Ok(_) | Err(PollError::Damaged(_)) => (),
+                    Err(error) => return Err(error),
+                }
             }
         }
+        let mut key_list_seq = None;
         if let Some(reader) = &self.key_list {
-            let list = reader
-                .refresh(&self.worker)
-                .await
-                .map_err(PollError::Trust)?;
+            let list = reader.fetch(&self.worker).await.map_err(PollError::Trust)?;
+            let seq = list.seq();
+            key_list_seq = Some(seq);
+            // Read before this list is recorded as accepted for the catalog.
+            let known_valid = trust.holds_under(seq);
             if self.verified_list.as_ref() != Some(list.document_digest()) || restart_proof {
                 let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
-                let applied_needs_proof =
-                    self.check_model_keys(&keys, &identities, applied, signals)?;
+                let applied_needs_proof = self
+                    .accept_key_list(&keys, &identities, applied, &trust)
+                    .await?;
                 if let Err(error) = self.prepare_model_policy(keys, &progress).await {
                     let invalid = matches!(error, ReplayError::Verification(_));
                     let detail = String::from(error);
-                    if invalid && applied_needs_proof && self.cutoff_refusal.is_none() {
-                        self.refuse_cutoff_reads(
-                            signals,
-                            format!("applied release {applied}: cutoff proof failed: {detail}"),
-                        );
+                    if invalid && applied_needs_proof && !known_valid {
+                        let reason =
+                            format!("applied release {applied}: cutoff proof failed: {detail}");
+                        // A later download may still prove the cutoff.
+                        self.withdraw(&trust, seq, reason, true, None).await?;
                     }
                     return Err(PollError::Trust(detail));
                 }
                 self.proof_pending = false;
+            } else {
+                self.save_judged_key_list(&list).await?;
             }
             if let Some(mismatch) = self
                 .model_policy
                 .as_ref()
                 .and_then(|policy| policy.applied_mismatch(&identities, applied))
             {
-                return Err(PollError::Recovery(mismatch));
-            }
-            // If the persisted rows were already verified, reads can resume
-            // without accepting a new head. A restart still needs that proof.
-            if self.cutoff_refusal.take().is_some() {
-                if let Some(signals) = signals {
-                    if restart_proof {
-                        self.block_unproven_start(signals, applied);
-                    } else {
-                        signals.set_catalog_read_refusal(None);
-                    }
+                if known_valid {
+                    return Err(PollError::Damaged(mismatch));
                 }
+                self.withdraw(&trust, seq, mismatch.clone(), false, None)
+                    .await?;
+                return Err(PollError::Withdrawn(mismatch));
+            }
+            // This precedes the head check, so a refused new release cannot keep
+            // a proven catalog withdrawn. After a restart, reads still wait for
+            // the proof of the stored rows.
+            self.applied_releases_hold(&trust, seq, Arc::clone(&identities), applied)
+                .await?;
+            if let Some(error) = &self.recovery {
+                return Err(error.clone());
             }
         }
         let known_signature = cursor
@@ -999,19 +969,24 @@ impl StorePoller {
                         .verified_prefix
                         .is_some_and(|prefix| policy.matches_prefix(applied, prefix)))
         });
-        self.apply_head(
-            store,
-            progress,
-            Applied {
-                cursor,
-                skips,
-                known_signature,
-                require_archive,
-                restart_proof: restart_proof && applied > 0,
-                identities,
-            },
-        )
-        .await
+        let release = self
+            .apply_head(
+                store,
+                progress,
+                Applied {
+                    cursor,
+                    skips,
+                    known_signature,
+                    require_archive,
+                    restart_proof: restart_proof && applied > 0,
+                    identities,
+                },
+            )
+            .await?;
+        if let Some(seq) = key_list_seq {
+            self.stored_catalog_holds(&trust, seq).await?;
+        }
+        Ok(release)
     }
 
     async fn apply_head(
@@ -1338,7 +1313,10 @@ impl StorePoller {
                 false
             }
             Err(
-                PollError::Trust(error) | PollError::Recovery(error) | PollError::Unproven(error),
+                PollError::Trust(error)
+                | PollError::Withdrawn(error)
+                | PollError::Damaged(error)
+                | PollError::Unproven(error),
             ) => {
                 signals.store_trust_poll_failure(error);
                 false
