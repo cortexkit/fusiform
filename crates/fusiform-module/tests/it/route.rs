@@ -3003,11 +3003,15 @@ fn plan_prices_joins_service_tiers_for_each_openai_plan() {
         };
         assert_eq!(*tiers, expected, "openai/{plan}");
         assert_eq!(established_by, "fusiform");
-        assert_eq!(*review_by_ms - *established_at_ms, 30 * 86_400_000);
+        // Rechecking the source starts a new review period without moving
+        // the date at which the entitlements first became available.
+        let source_read_at_ms = 1_797_811_200_000; // 2026-12-21 00:00 UTC
+        assert_eq!(*established_at_ms, 1_795_996_800_000);
+        assert_eq!(*review_by_ms, source_read_at_ms + 30 * 86_400_000);
         // The rates differ by model, so every plan quotes the pricing page's
         // per-model Fast rows that the plan-wide maximum was taken from.
         for source in [
-            "https://developers.openai.com/codex/pricing",
+            "https://developers.openai.com/codex/pricing.md#speed-multipliers",
             "'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x'",
             "'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'",
         ] {
