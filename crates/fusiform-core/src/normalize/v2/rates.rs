@@ -100,7 +100,8 @@ enum ConditionUse<'a> {
 
 enum ActiveCondition {
     Rate(RateCondition),
-    Date,
+    /// Part of the current price of every request.
+    Now,
 }
 
 impl<'raw> Prices<'_, 'raw> {
@@ -314,7 +315,7 @@ impl<'raw> Prices<'_, 'raw> {
                             }
                             self.read_fields(&schedule, &rule, &condition, owner)
                         }
-                        Some(ActiveCondition::Date) => {
+                        Some(ActiveCondition::Now) => {
                             self.read_fields(&schedule, &rule, &RateCondition::Always, owner)
                         }
                         None => {}
@@ -337,6 +338,9 @@ impl<'raw> Prices<'_, 'raw> {
             self.refuse(scope(owner), role, "missing or malformed when");
             return None;
         };
+        let Some(when) = condition::for_ordinary_request(when) else {
+            return Some(ActiveCondition::Now);
+        };
         let parsed = match context {
             ConditionUse::Override { .. } => condition::parse(&when),
             ConditionUse::Multiplier => match condition::parse_multiplier(&when) {
@@ -346,7 +350,7 @@ impl<'raw> Prices<'_, 'raw> {
             },
         };
         match parsed {
-            Ok(Parsed::Date(gate)) => gate.is_active(self.dates).then_some(ActiveCondition::Date),
+            Ok(Parsed::Date(gate)) => gate.is_active(self.dates).then_some(ActiveCondition::Now),
             Ok(Parsed::Rate(condition))
                 if owner.is_none() || condition == RateCondition::Always =>
             {
@@ -365,9 +369,7 @@ impl<'raw> Prices<'_, 'raw> {
             Err(detail) => {
                 // A multiplier selected only by time may change the default
                 // request's price; an unsupported request variant does not.
-                if matches!(context, ConditionUse::Multiplier)
-                    && rule.raw("when").is_some_and(condition::is_date_only)
-                {
+                if matches!(context, ConditionUse::Multiplier) && condition::is_date_only(&when) {
                     self.refused_date_factors.push(rule.raw("factor"));
                 }
                 self.report_refused_price(role, detail);
@@ -667,7 +669,7 @@ impl<'raw> Prices<'_, 'raw> {
                 continue;
             };
             match condition {
-                ActiveCondition::Date => match rule.raw("factor") {
+                ActiveCondition::Now => match rule.raw("factor") {
                     Some(factor) => self.date_factors.push(factor),
                     None => self.refuse(scope(None), "multipliers", "missing multiplier factor"),
                 },

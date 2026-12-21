@@ -169,7 +169,7 @@ impl Kind {
                 "context" => Object(Predicate), "duration" => Object(Predicate),
                 "megapixels" => Object(Predicate), "input_images" => Object(Predicate),
                 "service_tier" => Object(Predicate), "region" => Object(Predicate),
-                "batch": BATCH => Object(Predicate),
+                "batch" => Object(Predicate),
                 "date" => Object(Predicate), "utc_days" => Object(Predicate), "utc_hours" => Object(Predicate),
                 "holiday" => Object(Predicate), "thinking" => Object(Predicate), "resolution" => Object(Predicate),
                 "quality" => Object(Predicate), "aspect_ratio" => Object(Predicate), "generate_audio" => Object(Predicate),

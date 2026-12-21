@@ -500,9 +500,18 @@ The base rate is the upstream price when no price condition applies. An
 override or multiplier with an unsupported condition (including a combined
 condition that cannot be represented in full) is not served and produces a
 normalization finding. It does not suppress the base or other supported
-variants. A dated rule with a supported start boundary still takes effect at
-that boundary. An unreadable price in a supported schedule is different:
-ingest can keep a previously recorded value rather than treat it as withdrawn.
+variants. Every served price is for an ordinary request, never a batch request:
+a condition that excludes batch requests holds, so the rest of it decides, and
+a rule only for batch requests is not served. A dated rule with a supported
+start boundary still takes effect at that boundary. A `date` names a whole UTC
+day: `gt` starts when that day ends. A multiplier can also combine `date` and
+`utc_hours` with `all`, `any` and `not`, as long as each hour is tied to one
+day by `date equals`; it then takes effect at that UTC minute. An hour without
+such a day recurs daily and stays unsupported. When a multiplier that depends
+only on time and names a date is unsupported, the prices it could change are
+withheld and ingest keeps the recorded ones. An unreadable price in a supported
+schedule is different: ingest can keep a previously recorded value rather than
+treat it as withdrawn.
 
 ### 4.2 Absent, null and zero
 
