@@ -1,4 +1,4 @@
-use serde_json::{value::RawValue, Number, Value};
+use serde_json::{value::RawValue, Number};
 
 use super::super::{raw::Object, DateBoundaries};
 use crate::normalize::{exact_decimal_key, is_servable_mode_name};
@@ -27,6 +27,14 @@ impl DateGate {
 
     fn span(start: i64, end: i64) -> Self {
         Self::All(vec![Self::From(start), Self::before(end)])
+    }
+
+    fn constant(holds: bool) -> Self {
+        if holds {
+            Self::All(Vec::new())
+        } else {
+            Self::Any(Vec::new())
+        }
     }
 
     fn holds(&self, at: i64) -> bool {
@@ -64,6 +72,57 @@ impl DateGate {
     }
 }
 
+/// Drop the parts of a condition that hold for every price served here. `None`
+/// means nothing is left to decide, so the rule always applies. An empty
+/// condition is returned unchanged: it states no `batch` to resolve.
+pub(super) fn for_ordinary_request(mut when: Object<'_>) -> Option<Object<'_>> {
+    if when.0.is_empty() {
+        return Some(when);
+    }
+    when.0
+        .retain(|(key, value)| settled_by_batch(key, value) != Some(true));
+    (!when.0.is_empty()).then_some(when)
+}
+
+/// The result of a condition member that `batch` alone decides. Batch prices
+/// are never served, so every served price is for a request with `batch` false.
+fn settled_by_batch(key: &str, value: &RawValue) -> Option<bool> {
+    match key {
+        "batch" => match operator("batch", value).ok()? {
+            (op, batch) if op == "equals" => serde_json::from_str::<bool>(batch.get())
+                .ok()
+                .map(|batch| !batch),
+            _ => None,
+        },
+        "all" | "any" => {
+            let terms: Vec<Object<'_>> = serde_json::from_str(value.get()).ok()?;
+            let decisive = key == "any";
+            settled(terms.iter().map(settled_condition), decisive)
+        }
+        "not" => settled_condition(&Object::parse(value).ok()?).map(|holds| !holds),
+        _ => None,
+    }
+}
+
+fn settled_condition(when: &Object<'_>) -> Option<bool> {
+    let members = when.0.iter();
+    settled(
+        members.map(|(key, value)| settled_by_batch(key, value)),
+        false,
+    )
+}
+
+/// One `decisive` term settles the whole list: false for a conjunction, true
+/// for a disjunction. Otherwise every term must be settled. An empty list names
+/// no `batch`, so it is not settled by one.
+fn settled(terms: impl Iterator<Item = Option<bool>>, decisive: bool) -> Option<bool> {
+    let terms: Vec<_> = terms.collect();
+    if terms.contains(&Some(decisive)) {
+        return Some(decisive);
+    }
+    (!terms.is_empty() && terms.iter().all(Option::is_some)).then_some(!decisive)
+}
+
 pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<DateGate>), String> {
     if let [(key, date)] = when.0.as_slice() {
         if key == "date" {
@@ -97,7 +156,8 @@ pub(super) fn parse_multiplier(when: &Object<'_>) -> Result<(Parsed, Option<Date
 /// Read a combination of `date` and `utc_hours` predicates that changes only at
 /// fixed instants. `None` leaves the condition to the caller's refusal.
 fn fixed_schedule(when: &Object<'_>) -> Option<DateGate> {
-    // Without an instant (an empty `any`, for example) there is no schedule.
+    // Without an instant there is no schedule. An empty `any` has none, and
+    // neither has a rule only for batch requests, which is an unserved price.
     schedule(when, None).filter(|gate| !gate.edges().is_empty())
 }
 
@@ -105,17 +165,25 @@ fn fixed_schedule(when: &Object<'_>) -> Option<DateGate> {
 /// already requires. An hour with no such day recurs daily, so no single
 /// observed value is right for the whole day and it is not a fixed schedule.
 fn schedule(when: &Object<'_>, day: Option<i64>) -> Option<DateGate> {
+    if let Some(holds) = settled_condition(when) {
+        return Some(DateGate::constant(holds));
+    }
     let day = required_day(when).or(day);
-    let terms = when.0.iter().map(|(key, value)| match key.as_str() {
-        "date" => date_gate(value).ok(),
-        "utc_hours" => hours_gate(value, day?),
-        "all" => schedules(value, day).map(DateGate::All),
-        "any" => schedules(value, day).map(DateGate::Any),
-        "not" => {
-            let term = schedule(&Object::parse(value).ok()?, day)?;
-            Some(DateGate::Not(Box::new(term)))
+    let terms = when.0.iter().map(|(key, value)| {
+        if let Some(holds) = settled_by_batch(key, value) {
+            return Some(DateGate::constant(holds));
         }
-        _ => None,
+        match key.as_str() {
+            "date" => date_gate(value).ok(),
+            "utc_hours" => hours_gate(value, day?),
+            "all" => schedules(value, day).map(DateGate::All),
+            "any" => schedules(value, day).map(DateGate::Any),
+            "not" => {
+                let term = schedule(&Object::parse(value).ok()?, day)?;
+                Some(DateGate::Not(Box::new(term)))
+            }
+            _ => None,
+        }
     });
     terms.collect::<Option<_>>().map(DateGate::All)
 }
@@ -160,26 +228,33 @@ fn hours_gate(predicate: &RawValue, day: i64) -> Option<DateGate> {
     Some(comparison(&op)?(start, start + MINUTE_MS))
 }
 
-pub(super) fn is_date_only(raw: &RawValue) -> bool {
-    fn time_only(when: &Value, saw_date: &mut bool) -> bool {
-        when.as_object().is_some_and(|fields| {
-            fields.iter().all(|(key, value)| match key.as_str() {
+/// Whether only the time decides the condition for a served price, and it names
+/// a date. A member that `batch` settles is not a request variant here.
+pub(super) fn is_date_only(when: &Object<'_>) -> bool {
+    fn time_only(when: &Object<'_>, saw_date: &mut bool) -> bool {
+        if settled_condition(when).is_some() {
+            return true;
+        }
+        when.0.iter().all(|(key, value)| {
+            if settled_by_batch(key, value).is_some() {
+                return true;
+            }
+            match key.as_str() {
                 "date" => {
                     *saw_date = true;
                     true
                 }
                 "utc_hours" | "utc_days" => true,
-                "all" | "any" => value
-                    .as_array()
-                    .is_some_and(|terms| terms.iter().all(|term| time_only(term, saw_date))),
-                "not" => time_only(value, saw_date),
+                "all" | "any" => serde_json::from_str::<Vec<Object<'_>>>(value.get())
+                    .is_ok_and(|terms| terms.iter().all(|term| time_only(term, saw_date))),
+                "not" => Object::parse(value).is_ok_and(|term| time_only(&term, saw_date)),
                 _ => false,
-            })
+            }
         })
     }
 
     let mut saw_date = false;
-    serde_json::from_str(raw.get()).is_ok_and(|when| time_only(&when, &mut saw_date)) && saw_date
+    time_only(when, &mut saw_date) && saw_date
 }
 
 pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {

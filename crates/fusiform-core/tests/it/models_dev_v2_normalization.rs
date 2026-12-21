@@ -1314,12 +1314,217 @@ fn v2_unevaluable_date_multiplier_refuses_only_prices_its_factor_could_change() 
 fn v2_date_with_unsupported_request_variant_does_not_refuse_base_prices() {
     let mut body = document();
     model(&mut body)["cost"]["multipliers"] = json!([
-        {"when": {"date": {"lt": "2027-01-01"}, "not": {"batch": {"equals": true}}}, "factor": 0.5}
+        {"when": {"date": {"lt": "2027-01-01"}, "not": {"region": {"equals": "us"}}}, "factor": 0.5}
     ]);
     let outcome = normalize(&body);
     assert_refused_finding(&outcome, "combined conditions");
     assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
     assert_unaffected(&facts(&outcome));
+}
+
+fn normalize_at(body: &Value, at: i64) -> NormalizeV2Outcome {
+    fusiform_core::normalize_models_dev_with(
+        &serde_json::to_vec(body).unwrap(),
+        &ChargeUnitEvidence::none(),
+        fusiform_core::Timestamp(at),
+    )
+    .unwrap()
+}
+
+/// The amounts of every token rate, in billionths of a dollar.
+fn token_rates(outcome: &NormalizeV2Outcome) -> BTreeMap<String, u64> {
+    facts(outcome)
+        .into_iter()
+        .filter(|(key, _)| key.starts_with("rate."))
+        .map(|(key, value)| (key, value["units"].as_u64().unwrap()))
+        .collect()
+}
+
+fn rates<const N: usize>(expected: [(&str, u64); N]) -> BTreeMap<String, u64> {
+    expected.map(|(key, units)| (key.to_owned(), units)).into()
+}
+
+#[test]
+fn v2_hy4_discount_excluding_batch_requests_applies_to_served_prices() {
+    let mut body = document();
+    model(&mut body)["cost"] = json!({
+        "text": {
+            "input": {"price": 0.834, "cache": {"read": 0.042}}, "output": {"price": 2.501}
+        },
+        "multipliers": [
+            {"when": {"batch": {"equals": true}}, "factor": {"text": 0.5}},
+            {"when": {"date": {"lt": "2027-01-01"}, "not": {"batch": {"equals": true}}},
+             "factor": {"text": 0.5}}
+        ]
+    });
+    for (at, next, input, cache_read, output) in [
+        (
+            JAN_1 - 1,
+            Some(JAN_1),
+            417_000_000,
+            21_000_000,
+            1_250_500_000,
+        ),
+        (JAN_1, None, 834_000_000, 42_000_000, 2_501_000_000),
+    ] {
+        let outcome = normalize_at(&body, at);
+        assert_eq!(outcome.next_date_boundary_ms, next);
+        assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+        assert_eq!(outcome.finding_counts()["refused_price"], 1);
+        assert_refused_finding(&outcome, "unsupported condition batch");
+        assert_eq!(
+            token_rates(&outcome),
+            rates([
+                ("rate.input", input),
+                ("rate.cache_read", cache_read),
+                ("rate.output", output),
+            ])
+        );
+    }
+}
+
+#[test]
+fn v2_dated_override_excluding_batch_requests_starts_with_its_priority_and_flex_prices() {
+    let mut body = document();
+    model(&mut body)["cost"] = json!({
+        "text": {
+            "input": {"price": 3, "cache": {"read": 0.15}, "overrides": [
+                {"when": {"date": {"gte": "2027-01-12"}, "not": {"batch": {"equals": true}}},
+                 "price": 3, "cache": {"read": 0.15, "write": 3.75}}
+            ]},
+            "output": {"price": 15}
+        },
+        "multipliers": [
+            {"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": 1.8}},
+            {"when": {"service_tier": {"equals": "flex"}}, "factor": {"text": 0.5}},
+            {"when": {"batch": {"equals": true}}, "factor": {"text": 0.5}}
+        ]
+    });
+    let start = JAN_1 + 11 * DAY;
+    let before = rates([
+        ("rate.input", 3_000_000_000),
+        ("rate.input.mode.flex", 1_500_000_000),
+        ("rate.input.mode.priority", 5_400_000_000),
+        ("rate.cache_read", 150_000_000),
+        ("rate.cache_read.mode.flex", 75_000_000),
+        ("rate.cache_read.mode.priority", 270_000_000),
+        ("rate.output", 15_000_000_000),
+        ("rate.output.mode.flex", 7_500_000_000),
+        ("rate.output.mode.priority", 27_000_000_000),
+    ]);
+    let mut after = before.clone();
+    after.extend(rates([
+        ("rate.cache_write", 3_750_000_000),
+        ("rate.cache_write.mode.flex", 1_875_000_000),
+        ("rate.cache_write.mode.priority", 6_750_000_000),
+    ]));
+    for (at, next, expected) in [(start - 1, Some(start), before), (start, None, after)] {
+        let outcome = normalize_at(&body, at);
+        assert_eq!(outcome.next_date_boundary_ms, next);
+        assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+        assert_eq!(token_rates(&outcome), expected);
+    }
+}
+
+#[test]
+fn v2_batch_only_multiplier_never_touches_the_served_price() {
+    for when in [
+        json!({"batch": {"equals": true}}),
+        json!({"not": {"batch": {"equals": false}}}),
+        json!({"batch": {"equals": true}, "date": {"lt": "2027-01-01"}}),
+        json!({"batch": {"equals": true}, "date": {"lt": "not a date"}}),
+        json!({"batch": {"equals": true}, "service_tier": {"equals": "flex"}}),
+    ] {
+        let mut body = document();
+        model(&mut body)["cost"]["multipliers"] = json!([{"when": when, "factor": {"text": 0.5}}]);
+        let outcome = normalize(&body);
+        assert_eq!(outcome.finding_counts()["refused_price"], 1, "{when}");
+        assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+        assert_eq!(outcome.next_date_boundary_ms, None, "{when}");
+        let actual = facts(&outcome);
+        assert_unaffected(&actual);
+        assert!(!actual.contains_key("rate.output.mode.flex"), "{when}");
+    }
+}
+
+#[test]
+fn v2_excluding_batch_requests_leaves_the_rest_of_the_condition_to_decide() {
+    let not_batch = [
+        ("not", json!({"batch": {"equals": true}})),
+        ("batch", json!({"equals": false})),
+    ];
+    for (key, member) in not_batch {
+        // Alone it always holds, for a multiplier and for an override.
+        let mut body = document();
+        let cost = &mut model(&mut body)["cost"];
+        cost["text"]["output"]["overrides"] = json!([{"when": {key: member}, "price": 2}]);
+        cost["multipliers"] = json!([{"when": {key: member}, "factor": {"text": 3}}]);
+        let outcome = normalize(&body);
+        assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+        assert_eq!(outcome.next_date_boundary_ms, None);
+        assert_eq!(token_rates(&outcome)["rate.output"], 6_000_000_000);
+
+        // Beside another selector, that selector alone decides.
+        let mut body = document();
+        let cost = &mut model(&mut body)["cost"];
+        cost["text"]["output"]["overrides"] = json!([
+            {"when": {key: member, "context": {"gt": 32}}, "price": 2},
+            {"when": {key: member, "service_tier": {"equals": "priority"}}, "price": 4}
+        ]);
+        let outcome = normalize(&body);
+        assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+        let actual = token_rates(&outcome);
+        assert_eq!(actual["rate.output"], 125_000_000);
+        assert_eq!(actual["rate.output.above_context.32"], 2_000_000_000);
+        assert_eq!(actual["rate.output.mode.priority"], 4_000_000_000);
+
+        let mut body = document();
+        model(&mut body)["cost"]["multipliers"] = json!([
+            {"when": {key: member, "service_tier": {"equals": "fast"}}, "factor": {"text": 3}},
+            {"when": {key: member, "service_tier": {"equals": "ultrafast"},
+                      "date": {"lt": "2027-01-01"}}, "factor": {"text": 3}}
+        ]);
+        for (at, ultrafast) in [(JAN_1 - 1, Some(&375_000_000)), (JAN_1, None)] {
+            let outcome = normalize_at(&body, at);
+            assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+            let actual = token_rates(&outcome);
+            assert_eq!(actual["rate.output"], 125_000_000);
+            assert_eq!(actual["rate.output.mode.fast"], 375_000_000);
+            assert_eq!(actual.get("rate.output.mode.ultrafast"), ultrafast);
+        }
+    }
+    // Inside a group it is dropped, or decides the group, in the same way.
+    for when in [
+        json!({"all": [{"date": {"gte": "2027-01-01"}}, {"batch": {"equals": false}}]}),
+        json!({"any": [{"date": {"gte": "2027-01-01"}}, {"batch": {"equals": true}}]}),
+        json!({"any": [
+            {"date": {"gte": "2027-01-01"}},
+            {"batch": {"equals": true}, "region": {"equals": "us"}}
+        ]}),
+    ] {
+        assert_schedule(
+            &when,
+            &[(JAN_1 - 1, false, Some(JAN_1)), (JAN_1, true, None)],
+        );
+    }
+    assert_schedule(
+        &json!({"any": [{"date": {"gte": "2027-01-01"}}, {"batch": {"equals": false}}]}),
+        &[(JAN_1 - 1, true, None)],
+    );
+}
+
+#[test]
+fn v2_unreadable_date_excluding_batch_requests_withholds_the_price() {
+    let mut body = document();
+    model(&mut body)["cost"]["multipliers"] = json!([
+        {"when": {"date": {"lt": "2027-02-29"}, "not": {"batch": {"equals": true}}}, "factor": 0.5}
+    ]);
+    let outcome = normalize(&body);
+    assert_refused_finding(&outcome, "invalid date");
+    assert!(!facts(&outcome).contains_key("rate.output"));
+    let refused = &outcome.catalog.models().next().unwrap().refused;
+    let output = RefusedFactScope::Fact(FactKey::from_stored("rate.output".into()));
+    assert!(refused.contains(&output));
 }
 
 #[test]
