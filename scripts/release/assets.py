@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
+from check_windows_imports import check_executable
+
 
 BINARIES = ("ck-fusiform", "ck-models")
 # The documentation site takes each module's page from its newest release,
@@ -87,6 +89,7 @@ def check_glibc(args):
 
 def verify_target(args):
     validate_revision(args.revision)
+    verified = []
     for binary in BINARIES:
         path = archive_path(args.directory, args.target, binary)
         # Test the extracted release bytes, including the effect of hardened
@@ -97,6 +100,11 @@ def verify_target(args):
             with archive.open(member) as source, executable.open("xb") as destination:
                 shutil.copyfileobj(source, destination)
             executable.chmod(0o755)
+            if args.target.startswith("windows-"):
+                try:
+                    check_executable(executable)
+                except ValueError as error:
+                    raise ValueError(f"{path}: {error}") from error
             version = probe(executable, "--version")
             reported = re.fullmatch(rf"{binary} (\S+) \({args.revision}\) schema \S+", version)
             if not reported or (binary == "ck-fusiform" and reported[1] != args.version):
@@ -107,6 +115,8 @@ def verify_target(args):
                 if revision != args.revision:
                     raise ValueError(f"{path}: --manifest reports {revision!r}, expected {args.revision}")
             print(f"{path.name}: {version}")
+        verified.append(path)
+    for path in verified:
         path.with_suffix(".zip.sha256").write_bytes(checksum(path))
 
 

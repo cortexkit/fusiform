@@ -23,6 +23,13 @@ t = "test --locked"
 # tell you something the alias could have.
 c = "clippy --locked --workspace --all-targets -- -D warnings"
 
+# Windows release packages must start without a Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 [env]
 # The bundled default shares one page-cache mutex across all connections when
 # memory management is enabled. We use neither release_memory nor soft heap
