@@ -99,6 +99,55 @@ impl FireworksRule {
         self.levels.contains_key(mode.as_str())
     }
 
+    pub fn established_by(&self, at_ms: i64) -> bool {
+        self.established_at_ms <= at_ms
+    }
+
+    /// Resolve against present upstream rows, before any served identity or
+    /// price corrections. A withheld upstream rate still occupies its level.
+    pub fn resolve_upstream<'a, I>(
+        &self,
+        models: impl IntoIterator<Item = (&'a str, I)>,
+        withheld: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> (SpeedTwins, Vec<String>)
+    where
+        I: IntoIterator<Item = (&'a str, &'a str)>,
+    {
+        let mut canonical = BTreeMap::new();
+        let mut upstream_levels = BTreeSet::new();
+        for (model, facts) in models {
+            for (key, raw) in facts {
+                if key == "model.canonical_id" {
+                    canonical.insert(model, canonical_id(raw));
+                } else if key.starts_with("rate.") {
+                    canonical.entry(model).or_insert(None);
+                    if let Some(level) = native_mode(key) {
+                        if !is_missing_rate(&crate::fact_for_the_wire(raw)) {
+                            upstream_levels.insert((model, level));
+                        }
+                    }
+                }
+            }
+        }
+        upstream_levels.extend(
+            withheld
+                .into_iter()
+                .filter_map(|(model, key)| native_mode(key).map(|level| (model, level))),
+        );
+        let (mut pairs, mut notices) = self.resolve(&canonical);
+        pairs.retain(|_, pair| {
+            if upstream_levels.contains(&(pair.base_model_id.as_str(), pair.mode.as_str())) {
+                notices.push(format!(
+                    "{}/{}: upstream .mode.{} conflicts with {}; keeping the upstream level",
+                    pair.provider_id, pair.base_model_id, pair.mode, pair.twin_model_id
+                ));
+                return false;
+            }
+            true
+        });
+        (pairs, notices)
+    }
+
     pub fn resolve(&self, models: &BTreeMap<&str, Option<&str>>) -> (SpeedTwins, Vec<String>) {
         let mut pairs = SpeedTwins::new();
         let mut notices = Vec::new();
@@ -182,11 +231,25 @@ pub fn fireworks_rule(doc: &str) -> Result<Option<FireworksRule>, String> {
     Ok(rule)
 }
 
+pub fn report(notice: &str) {
+    eprintln!("fusiform: speed-twins: {notice}");
+}
+
+pub fn canonical_id(raw: &str) -> Option<&str> {
+    raw.strip_prefix('"')
+        .and_then(|raw| raw.strip_suffix('"'))
+        .filter(|id| !id.is_empty())
+}
+
+fn native_mode(key: &str) -> Option<&str> {
+    if !key.starts_with("rate.") {
+        return None;
+    }
+    key.split_once(".mode.")?.1.split('.').next()
+}
+
 pub fn is_native_mode_rate(key: &str, mode: &str) -> bool {
-    key.starts_with("rate.")
-        && key
-            .split_once(".mode.")
-            .is_some_and(|(_, name)| name.split('.').next() == Some(mode))
+    native_mode(key) == Some(mode)
 }
 
 pub fn is_missing_rate(value: &serde_json::Value) -> bool {

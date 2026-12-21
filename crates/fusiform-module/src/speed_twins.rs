@@ -4,7 +4,7 @@ pub use fusiform_curate::speed_twins::*;
 
 use fusiform_core::{SourceId, Timestamp};
 use fusiform_store::serve::{CatalogQuery, FactFilter};
-use fusiform_store::{CatalogStore, FactKey};
+use fusiform_store::CatalogStore;
 
 use crate::route::{store_error, RouteError};
 
@@ -17,10 +17,6 @@ pub(crate) fn rule_at(store: &CatalogStore, at: i64) -> Result<Option<FireworksR
     doc.as_deref().map_or(Ok(None), |doc| {
         fireworks_rule(doc).map_err(RouteError::unavailable)
     })
-}
-
-pub(crate) fn report(notice: &str) {
-    eprintln!("fusiform: speed-twins: {notice}");
 }
 
 /// Select pairs against the upstream rows at the same instant, independent of
@@ -38,61 +34,34 @@ pub(crate) fn fireworks_at(
     let snapshot = store
         .read_catalog_for_provider(&query, Some(FIREWORKS_PROVIDER))
         .map_err(|error| store_error(&error))?;
-    let canonical = FactKey::from_stored("model.canonical_id".into());
-    let models = snapshot
-        .models
-        .iter()
-        .map(|model| {
+    let (pairs, notices) = rule.resolve_upstream(
+        snapshot.models.iter().map(|model| {
             (
                 model.model_id.as_str(),
                 model
                     .facts
-                    .get(&canonical)
-                    .and_then(|raw| canonical_id(raw)),
+                    .iter()
+                    .map(|(key, raw)| (key.as_str(), raw.as_str())),
             )
-        })
-        .collect();
-    let (mut pairs, notices) = rule.resolve(&models);
-    for notice in &notices {
-        report(notice);
-    }
-    let by_id: std::collections::BTreeMap<_, _> = snapshot
-        .models
-        .iter()
-        .map(|row| (row.model_id.as_str(), row))
-        .collect();
-    pairs.retain(|_, pair| {
-        let native = by_id[pair.base_model_id.as_str()]
-            .facts
+        }),
+        snapshot
+            .withheld
             .iter()
-            .any(|(key, value)| {
-                is_native_mode_rate(key.as_str(), &pair.mode)
-                    && !is_missing_rate(&fusiform_curate::fact_for_the_wire(value))
-            })
-            || snapshot.withheld.iter().any(|withheld| {
-                withheld.model_id == pair.base_model_id
-                    && is_native_mode_rate(withheld.fact_key.as_str(), &pair.mode)
-            });
-        if native {
-            report(&conflict(pair));
-        }
-        !native
-    });
+            .filter(|withheld| withheld.provider_id == FIREWORKS_PROVIDER)
+            .map(|withheld| (withheld.model_id.as_str(), withheld.fact_key.as_str())),
+    );
+    for notice in notices {
+        report(&notice);
+    }
     Ok(pairs)
 }
 
-pub(crate) fn conflict(pair: &SpeedTwin) -> String {
-    format!(
-        "{}/{}: upstream .mode.{} conflicts with {}; keeping the upstream level",
-        pair.provider_id, pair.base_model_id, pair.mode, pair.twin_model_id
-    )
+pub(crate) fn embedded_rule() -> Option<&'static FireworksRule> {
+    static RULE: std::sync::OnceLock<Option<FireworksRule>> = std::sync::OnceLock::new();
+    RULE.get_or_init(|| fireworks_rule(DOCUMENT).expect("valid embedded speed-twins rule"))
+        .as_ref()
 }
 
-pub(crate) fn canonical_id(raw: &str) -> Option<&str> {
-    raw.strip_prefix('"')
-        .and_then(|raw| raw.strip_suffix('"'))
-        .filter(|id| !id.is_empty())
-}
 /// Embedded curation is immutable for the process, so parse and validate it once.
 pub fn rows() -> &'static SpeedTwins {
     static ROWS: std::sync::OnceLock<SpeedTwins> = std::sync::OnceLock::new();

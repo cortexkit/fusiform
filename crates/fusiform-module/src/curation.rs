@@ -182,6 +182,7 @@ pub fn embedded() -> CurationSet<'static> {
         login_methods: crate::login_methods::rows(),
         model_lineage: crate::model_lineage::classifications(),
         speed_twins: crate::speed_twins::rows(),
+        fireworks_rule: crate::speed_twins::embedded_rule(),
         temperature_ranges: crate::temperature_ranges::ranges(),
         time_windows: crate::time_windows::rows(),
         wire_corrections: crate::wire_corrections::corrections(),
