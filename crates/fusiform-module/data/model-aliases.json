@@ -14,10 +14,10 @@
         "provider_id": "anthropic",
         "model_id": "claude-sonnet-5-5"
       },
-      "basis": "ALL_MODEL_DEFINITIONS exposes antigravity-claude-sonnet-5-5 with low, medium and high variants and limits context: 1000000, output: 128000; ANTIGRAVITY_OPENCODE_MODEL_IDS includes it. The native claude-sonnet-5-5-low, -medium and -high entries all declare vertexModelId: 'claude-sonnet-5-5@default', so every tier reaches the same Anthropic model and the suffix selects only its thinking level. resolveModelWithTier maps the bare id to actualModel: `${modelWithoutQuota}-low`, tier: 'low'.",
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (vertexModelId: 'claude-sonnet-5-5@default' on all three tiers), #L327-L340 (variants and limits), #L472 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+      "basis": "Google's Antigravity documentation lists \"Claude Sonnet 5.5 (thinking)\" as a core reasoning model. The exact route id, backend mapping, tier wire ids and default, limits (context: 1000000, output: 128000), and Code Assist protocol are documented by the pinned routing code, not by Google's model list. The native low, medium and high entries all declare vertexModelId: 'claude-sonnet-5-5@default', and the resolver sends the bare id to the low tier.",
+      "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (backend mapping and native tier ids), #L327-L340 (limits), #L472 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
       "established_at_ms": 1792713600000,
-      "review_by_ms": 1797897600000,
+      "review_by_ms": 1802995200000,
       "reasoning_wire_ids": {
         "low": "claude-sonnet-5-5-low",
         "medium": "claude-sonnet-5-5-medium",
@@ -34,10 +34,10 @@
         "provider_id": "anthropic",
         "model_id": "claude-opus-5-5"
       },
-      "basis": "ALL_MODEL_DEFINITIONS exposes antigravity-claude-opus-5-5 with low, medium and high variants and limits context: 1000000, output: 128000; ANTIGRAVITY_OPENCODE_MODEL_IDS includes it. The native claude-opus-5-5-low, -medium and -high entries all declare vertexModelId: 'claude-opus-5-5@default', so every tier reaches the same Anthropic model and the suffix selects only its thinking level. resolveModelWithTier maps the bare id to actualModel: `${modelWithoutQuota}-low`, tier: 'low'.",
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L158-L187 (vertexModelId: 'claude-opus-5-5@default' on all three tiers), #L341-L351 (variants and limits), #L473 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+      "basis": "Google's Antigravity documentation lists \"Claude Opus 5.5 (thinking)\" as a core reasoning model. The exact route id, backend mapping, tier wire ids and default, limits (context: 1000000, output: 128000), and Code Assist protocol are documented by the pinned routing code, not by Google's model list. The native low, medium and high entries all declare vertexModelId: 'claude-opus-5-5@default', and the resolver sends the bare id to the low tier.",
+      "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L158-L187 (backend mapping and native tier ids), #L341-L351 (limits), #L473 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
       "established_at_ms": 1792713600000,
-      "review_by_ms": 1797897600000,
+      "review_by_ms": 1802995200000,
       "reasoning_wire_ids": {
         "low": "claude-opus-5-5-low",
         "medium": "claude-opus-5-5-medium",

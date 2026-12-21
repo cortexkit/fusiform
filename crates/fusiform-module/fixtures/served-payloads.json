@@ -147,16 +147,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "claude-sonnet-4-5",
           "provider": "anthropic",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://docs.anthropic.com/claude/reference/getting-started-with-the-api; https://docs.anthropic.com/en/api/messages#messages-create",
-            "repo": "https://docs.anthropic.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://platform.claude.com/docs/en/get-started#call-the-api",
+            "repo": "https://platform.claude.com"
           },
           "withheld": false
         }
@@ -947,16 +947,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gpt-5.6-luna",
           "provider": "openai",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example",
-            "repo": "https://platform.openai.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://developers.openai.com/api/docs/guides/text",
+            "repo": "https://developers.openai.com"
           },
           "withheld": false
         }
@@ -1492,13 +1492,13 @@
       "aliased": [
         {
           "model": "google/antigravity-claude-opus-5-5",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L158-L187 (vertexModelId: 'claude-opus-5-5@default' on all three tiers), #L341-L351 (variants and limits), #L473 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L158-L187 (backend mapping and native tier ids), #L341-L351 (limits), #L473 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
           "target_model_id": "claude-opus-5-5",
           "target_provider_id": "anthropic"
         },
         {
           "model": "google/antigravity-claude-sonnet-5-5",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (vertexModelId: 'claude-sonnet-5-5@default' on all three tiers), #L327-L340 (variants and limits), #L472 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (backend mapping and native tier ids), #L327-L340 (limits), #L472 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
           "target_model_id": "claude-sonnet-5-5",
           "target_provider_id": "anthropic"
         },
@@ -1613,7 +1613,7 @@
       "aliased": [
         {
           "model": "google/antigravity-claude-opus-5-5",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L158-L187 (vertexModelId: 'claude-opus-5-5@default' on all three tiers), #L341-L351 (variants and limits), #L473 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L158-L187 (backend mapping and native tier ids), #L341-L351 (limits), #L473 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
           "target_model_id": "claude-opus-5-5",
           "target_provider_id": "anthropic"
         }
@@ -1846,7 +1846,7 @@
       "aliased": [
         {
           "model": "google/antigravity-claude-sonnet-5-5",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (vertexModelId: 'claude-sonnet-5-5@default' on all three tiers), #L327-L340 (variants and limits), #L472 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (backend mapping and native tier ids), #L327-L340 (limits), #L472 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
           "target_model_id": "claude-sonnet-5-5",
           "target_provider_id": "anthropic"
         }
@@ -11940,16 +11940,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "claude-sonnet-4-5",
           "provider": "anthropic",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://docs.anthropic.com/claude/reference/getting-started-with-the-api; https://docs.anthropic.com/en/api/messages#messages-create",
-            "repo": "https://docs.anthropic.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://platform.claude.com/docs/en/get-started#call-the-api",
+            "repo": "https://platform.claude.com"
           },
           "withheld": false
         }
@@ -13528,16 +13528,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gpt-6.1-sol",
           "provider": "openai",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example",
-            "repo": "https://platform.openai.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://developers.openai.com/api/docs/guides/text",
+            "repo": "https://developers.openai.com"
           },
           "withheld": false
         }
@@ -15679,7 +15679,7 @@
       "aliased": [
         {
           "model": "google/antigravity-claude-sonnet-5-5",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (vertexModelId: 'claude-sonnet-5-5@default' on all three tiers), #L327-L340 (variants and limits), #L472 (public id); packages/core/src/transform/model-resolver.ts#L205-L211 (actualModel: `${modelWithoutQuota}-low`, tier: 'low') at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://antigravity.google/docs/models#reasoning-model (Antigravity model offering); https://github.com/cortexkit/antigravity-auth/blob/d17ca2e88fe033f54f745faf31f6b815a75c32e1/packages/core/src/model-registry.ts#L188-L216 (backend mapping and native tier ids), #L327-L340 (limits), #L472 (public route id); packages/core/src/transform/model-resolver.ts#L205-L211 (low default) at the same revision; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
           "target_model_id": "claude-sonnet-5-5",
           "target_provider_id": "anthropic"
         }
@@ -17643,14 +17643,14 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gemini-live-duplex-1",
           "provider": "google",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
+            "commit": "accessed 2026-12-21",
             "file": "https://ai.google.dev/gemini-api/docs/generate-content/text-generation#rest",
             "repo": "https://ai.google.dev"
           },
@@ -19191,16 +19191,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gpt-image-1",
           "provider": "openai",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example",
-            "repo": "https://platform.openai.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://developers.openai.com/api/docs/guides/text",
+            "repo": "https://developers.openai.com"
           },
           "withheld": false
         }
@@ -20219,30 +20219,30 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gpt-5.6-luna",
           "provider": "openai",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example",
-            "repo": "https://platform.openai.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://developers.openai.com/api/docs/guides/text",
+            "repo": "https://developers.openai.com"
           },
           "withheld": false
         },
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gpt-image-1",
           "provider": "openai",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example",
-            "repo": "https://platform.openai.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://developers.openai.com/api/docs/guides/text",
+            "repo": "https://developers.openai.com"
           },
           "withheld": false
         }
@@ -21224,16 +21224,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "gpt-5.6-luna",
           "provider": "openai",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example",
-            "repo": "https://platform.openai.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://developers.openai.com/api/docs/guides/text",
+            "repo": "https://developers.openai.com"
           },
           "withheld": false
         }
@@ -21449,16 +21449,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "claude-sonnet-4-5",
           "provider": "anthropic",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://docs.anthropic.com/claude/reference/getting-started-with-the-api; https://docs.anthropic.com/en/api/messages#messages-create",
-            "repo": "https://docs.anthropic.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://platform.claude.com/docs/en/get-started#call-the-api",
+            "repo": "https://platform.claude.com"
           },
           "withheld": false
         }
@@ -22837,16 +22837,16 @@
       "source": "models.dev",
       "wire_corrections": [
         {
-          "established_at_ms": 1792713600000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "field": "wire.api",
           "model": "claude-sonnet-4-5",
           "provider": "anthropic",
-          "review_by_ms": 1797897600000,
+          "review_by_ms": 1802995200000,
           "source_ref": {
-            "commit": "accessed 2026-10-23",
-            "file": "https://docs.anthropic.com/claude/reference/getting-started-with-the-api; https://docs.anthropic.com/en/api/messages#messages-create",
-            "repo": "https://docs.anthropic.com"
+            "commit": "accessed 2026-12-21",
+            "file": "https://platform.claude.com/docs/en/get-started#call-the-api",
+            "repo": "https://platform.claude.com"
           },
           "withheld": false
         }
