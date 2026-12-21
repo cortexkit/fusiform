@@ -2,7 +2,10 @@
 //! evaluate the same inputs and then use the ordinary renderer and finishers.
 
 use super::*;
+use fusiform_protocol::ServiceTier;
 use fusiform_store::serve::{HistoryRow, ModelFacts, UncertainFact, WithheldFact};
+
+use crate::speed_twins::{self, FireworksRule, SpeedTwins, FIREWORKS_PROVIDER};
 
 pub(super) struct DatedModel {
     pub(super) begins: Option<Timestamp>,
@@ -57,6 +60,12 @@ impl DatedModel {
                 ))
             })
             .collect::<Result<_, RouteError>>()?;
+        let mut speed_twins = DatedSpeedTwins::load(store, source, |row| {
+            row.provider_id == provider && row.base_model_id == model
+        })?;
+        if provider == FIREWORKS_PROVIDER && FireworksRule::base_name(model).is_some() {
+            speed_twins.load_fireworks(store, source, model)?;
+        }
         Ok(Self {
             begins: store
                 .record_begins_at(source)
@@ -70,9 +79,7 @@ impl DatedModel {
             curated,
             overrides,
             lifetimes,
-            speed_twins: DatedSpeedTwins::load(store, source, |row| {
-                row.provider_id == provider && row.base_model_id == model
-            })?,
+            speed_twins,
             time_windows: crate::time_windows::load(store)
                 .map_err(|e| store_error(&e))?
                 .into_iter()
@@ -183,12 +190,22 @@ impl DatedModel {
     }
 }
 
-pub(super) struct DatedSpeedTwins(Vec<DatedSpeedTwin>);
+pub(super) struct DatedSpeedTwins {
+    twins: Vec<DatedSpeedTwin>,
+    fireworks: Option<DatedFireworksBase>,
+}
+
+struct DatedFireworksBase {
+    rules: Vec<(i64, Option<FireworksRule>)>,
+    canonical: FactHistory,
+    native: BTreeMap<String, FactHistory>,
+}
 
 struct DatedSpeedTwin {
     base: String,
     existence: FactHistory,
     rates: BTreeMap<String, FactHistory>,
+    fireworks: Option<(ServiceTier, String, FactHistory)>,
 }
 
 impl DatedSpeedTwins {
@@ -201,48 +218,107 @@ impl DatedSpeedTwins {
         // when the catalog first learned to describe it as a mode.
         let rows = crate::curation::PublishedCuration::current_speed_twins(store)
             .map_err(RouteError::unavailable)?;
-        let mut twins = Vec::new();
+        let mut twins = Self {
+            twins: Vec::new(),
+            fireworks: None,
+        };
+        twins.extend(store, source, &rows, matches_base)?;
+        Ok(twins)
+    }
+
+    pub(super) fn extend(
+        &mut self,
+        store: &CatalogStore,
+        source: SourceId,
+        rows: &SpeedTwins,
+        matches_base: impl Fn(&speed_twins::SpeedTwin) -> bool,
+    ) -> Result<(), RouteError> {
         for row in rows.values().filter(|row| matches_base(row)) {
-            let mut facts = store
-                .model_fact_histories(source, &row.provider_id, &row.twin_model_id)
-                .map_err(|err| store_error(&err))?;
-            let Some(existence) = facts.remove(&FactKey::existence()) else {
-                continue;
-            };
-            let rates = facts
-                .into_iter()
-                .filter_map(|(key, eras)| {
-                    curate::speed_twins::mode_rate_key(key.as_str(), &row.mode)
-                        .map(|key| (key, FactHistory::new(eras)))
-                })
-                .collect();
-            twins.push(DatedSpeedTwin {
-                base: format!("{}/{}", row.provider_id, row.base_model_id),
-                existence: FactHistory::new(existence),
-                rates,
-            });
+            self.twins.extend(DatedSpeedTwin::load(
+                store,
+                source,
+                &row.provider_id,
+                &row.base_model_id,
+                &row.twin_model_id,
+                &row.mode,
+                None,
+            )?);
         }
-        Ok(Self(twins))
+        Ok(())
+    }
+
+    fn load_fireworks(
+        &mut self,
+        store: &CatalogStore,
+        source: SourceId,
+        base: &str,
+    ) -> Result<(), RouteError> {
+        let mut rules = store
+            .store_document_boundaries("speed-twins")
+            .map_err(|error| store_error(&error))?
+            .into_iter()
+            .map(|at| Ok((at, speed_twins::rule_at(store, at)?)))
+            .collect::<Result<Vec<_>, RouteError>>()?;
+        if let Some(first) = rules.iter().position(|(_, rule)| rule.is_some()) {
+            rules.drain(..first);
+        } else {
+            return Ok(());
+        }
+        let mut base_facts = store
+            .model_fact_histories(source, FIREWORKS_PROVIDER, base)
+            .map_err(|error| store_error(&error))?;
+        let canonical = base_facts
+            .remove(&FactKey::from_stored("model.canonical_id".into()))
+            .unwrap_or_default();
+        let native = base_facts
+            .into_iter()
+            .filter(|(key, _)| key.as_str().starts_with("rate.") && key.as_str().contains(".mode."))
+            .map(|(key, eras)| (key.as_str().into(), FactHistory::new(eras)))
+            .collect();
+        for (mode, twin) in FireworksRule::twin_ids(base) {
+            if rules
+                .iter()
+                .any(|(_, rule)| rule.as_ref().is_some_and(|rule| rule.includes(mode)))
+            {
+                self.twins.extend(DatedSpeedTwin::load(
+                    store,
+                    source,
+                    FIREWORKS_PROVIDER,
+                    base,
+                    &twin,
+                    mode.as_str(),
+                    Some(mode),
+                )?);
+            }
+        }
+        self.fireworks = Some(DatedFireworksBase {
+            rules,
+            canonical: FactHistory::new(canonical),
+            native,
+        });
+        Ok(())
     }
 
     pub(super) fn extend_boundaries(&self, boundaries: &mut BTreeSet<i64>) {
-        for twin in &self.0 {
-            for history in std::iter::once(&twin.existence).chain(twin.rates.values()) {
-                for era in &history.eras {
-                    boundaries.insert(era.boundary_at.0);
-                    if let Some(correction) = &era.correction {
-                        boundaries.insert(correction.affected_from.0);
-                        boundaries.extend(correction.affected_until.0.checked_add(1));
-                    }
-                }
+        if let Some(base) = &self.fireworks {
+            boundaries.extend(base.rules.iter().map(|(at, _)| *at));
+        }
+        for twin in &self.twins {
+            for history in std::iter::once(&twin.existence)
+                .chain(twin.rates.values())
+                .chain(twin.fireworks.as_ref().map(|(_, _, canonical)| canonical))
+            {
+                history.extend_boundaries(boundaries);
             }
         }
     }
 
     pub(super) fn has_rate_at(&self, base: &str, key: &str, at: Timestamp) -> bool {
-        self.0.iter().any(|twin| {
+        self.twins.iter().any(|twin| {
             twin.base == base
-                && twin.present_at(at)
+                && twin
+                    .eligible_at(at, self.fireworks.as_ref())
+                    .unwrap_or(false)
                 && twin
                     .rates
                     .get(key)
@@ -252,12 +328,17 @@ impl DatedSpeedTwins {
     }
 
     pub(super) fn apply(&self, at: Timestamp, response: &mut CatalogGetResponse) {
-        for twin in &self.0 {
+        for twin in &self.twins {
             let Some(facts) = response.models.get_mut(&twin.base) else {
                 continue;
             };
-            if !twin.present_at(at) {
-                continue;
+            match twin.eligible_at(at, self.fireworks.as_ref()) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(notice) => {
+                    speed_twins::report(&notice);
+                    continue;
+                }
             }
             for (key, rate) in &twin.rates {
                 if response
@@ -276,8 +357,90 @@ impl DatedSpeedTwins {
 }
 
 impl DatedSpeedTwin {
-    fn present_at(&self, at: Timestamp) -> bool {
-        self.existence.readable_at(at) == Some("\"present\"")
+    fn load(
+        store: &CatalogStore,
+        source: SourceId,
+        provider: &str,
+        base: &str,
+        twin: &str,
+        mode: &str,
+        fireworks: Option<ServiceTier>,
+    ) -> Result<Option<Self>, RouteError> {
+        let mut facts = store
+            .model_fact_histories(source, provider, twin)
+            .map_err(|error| store_error(&error))?;
+        let Some(existence) = facts.remove(&FactKey::existence()) else {
+            return Ok(None);
+        };
+        let fireworks = fireworks.map(|mode| {
+            let canonical = facts
+                .remove(&FactKey::from_stored("model.canonical_id".into()))
+                .unwrap_or_default();
+            (mode, twin.into(), FactHistory::new(canonical))
+        });
+        let rates = facts
+            .into_iter()
+            .filter_map(|(key, eras)| {
+                speed_twins::mode_rate_key(key.as_str(), mode)
+                    .map(|key| (key, FactHistory::new(eras)))
+            })
+            .collect();
+        Ok(Some(Self {
+            base: format!("{provider}/{base}"),
+            existence: FactHistory::new(existence),
+            rates,
+            fireworks,
+        }))
+    }
+
+    fn eligible_at(
+        &self,
+        at: Timestamp,
+        guard: Option<&DatedFireworksBase>,
+    ) -> Result<bool, String> {
+        if self.existence.readable_at(at) != Some("\"present\"") {
+            return Ok(false);
+        }
+        let Some((mode, twin, canonical)) = &self.fireworks else {
+            return Ok(true);
+        };
+        let guard = guard.expect("a dated Fireworks twin has its base's history");
+        let index = guard.rules.partition_point(|(start, _)| *start <= at.0);
+        if !index
+            .checked_sub(1)
+            .and_then(|i| guard.rules[i].1.as_ref())
+            .is_some_and(|rule| rule.includes(*mode))
+        {
+            return Ok(false);
+        }
+        let base_id = guard
+            .canonical
+            .readable_at(at)
+            .and_then(speed_twins::canonical_id);
+        if base_id.is_none()
+            || base_id
+                != canonical
+                    .readable_at(at)
+                    .and_then(speed_twins::canonical_id)
+        {
+            return Err(format!(
+                "{FIREWORKS_PROVIDER}/{twin}: {} has no matching model.canonical_id",
+                self.base
+            ));
+        }
+        if guard.native.iter().any(|(key, history)| {
+            speed_twins::is_native_mode_rate(key, mode.as_str())
+                && history
+                    .raw_at(at)
+                    .is_some_and(|raw| !speed_twins::is_missing_rate(&fact_for_the_wire(raw)))
+        }) {
+            return Err(format!(
+                "{}: upstream .mode.{} conflicts with {twin}; keeping the upstream level",
+                self.base,
+                mode.as_str()
+            ));
+        }
+        Ok(true)
     }
 }
 
@@ -285,7 +448,7 @@ fn dated_rate(rate: &FactHistory, at: Timestamp) -> Option<serde_json::Value> {
     let mut value = fact_for_the_wire(rate.readable_at(at)?);
     // Ingest writes missing_rate as the tombstone when a published rate
     // disappears. The mode key advertises only rates held by the twin.
-    if value["state"] == "unpriced" && value["reason"] == "missing_rate" {
+    if speed_twins::is_missing_rate(&value) {
         return None;
     }
     name_the_provenance_of_a_pre_0_11_row(&mut value);
@@ -299,6 +462,16 @@ struct FactHistory {
 }
 
 impl FactHistory {
+    fn extend_boundaries(&self, boundaries: &mut BTreeSet<i64>) {
+        for era in &self.eras {
+            boundaries.insert(era.boundary_at.0);
+            if let Some(correction) = &era.correction {
+                boundaries.insert(correction.affected_from.0);
+                boundaries.extend(correction.affected_until.0.checked_add(1));
+            }
+        }
+    }
+
     fn raw_at(&self, at: Timestamp) -> Option<&str> {
         let index = self.eras.partition_point(|era| era.boundary_at <= at);
         index

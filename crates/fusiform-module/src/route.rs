@@ -122,7 +122,7 @@ impl RouteError {
         }
     }
 
-    fn unavailable(message: impl Into<String>) -> Self {
+    pub(crate) fn unavailable(message: impl Into<String>) -> Self {
         Self {
             code: "unavailable",
             message: message.into(),
@@ -2329,16 +2329,26 @@ fn finish_plane_view(
             &cards,
         );
     }
+    let has_fireworks = response.models.keys().any(|id| {
+        id.split_once('/')
+            .is_some_and(|(provider, _)| provider == crate::speed_twins::FIREWORKS_PROVIDER)
+    });
+    let mut current_twins = None;
     if let Some(at) = at {
         if requested_prefixes.is_none_or(|prefixes| admits_rates(prefixes)) {
             if let Some(prepared) = prepared {
                 prepared.speed_twins.apply(at, &mut response);
             } else {
-                let twins = dated_model::DatedSpeedTwins::load(store, source, |row| {
+                let selects_base = |row: &curate::speed_twins::SpeedTwin| {
                     response
                         .models
                         .contains_key(&format!("{}/{}", row.provider_id, row.base_model_id))
-                })?;
+                };
+                let mut twins = dated_model::DatedSpeedTwins::load(store, source, selects_base)?;
+                if has_fireworks {
+                    let pairs = crate::speed_twins::fireworks_at(store, source, at)?;
+                    twins.extend(store, source, &pairs, selects_base)?;
+                }
                 twins.apply(at, &mut response);
             }
         }
@@ -2347,13 +2357,26 @@ fn finish_plane_view(
             .plane
             .as_ref()
             .map(|plane| plane.auth_method.clone());
-        read_speed_twin_cards(
-            store,
-            source,
-            &mut response,
-            method.as_deref(),
-            tables.speed_twins,
-        )?;
+        let mut pairs = tables.speed_twins.clone();
+        if has_fireworks
+            && requested_prefixes.is_none_or(|prefixes| {
+                admits_rates(prefixes)
+                    || crate::speed_twins::KEYS
+                        .iter()
+                        .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
+            })
+        {
+            let rule_pairs = crate::speed_twins::fireworks_at(
+                store,
+                source,
+                Timestamp(response.resolved_at_ms),
+            )?;
+            for (key, pair) in rule_pairs {
+                pairs.entry(key).or_insert(pair);
+            }
+        }
+        read_speed_twin_cards(store, source, &mut response, method.as_deref(), &pairs)?;
+        current_twins = Some(pairs);
     }
     // Every read cuts the full definition timeline at its own instant, so a
     // past read finds the schedule that applied then. A served-history sample
@@ -2364,7 +2387,7 @@ fn finish_plane_view(
     );
     curate::finish_view(
         &mut response,
-        current.map(|tables| tables.speed_twins),
+        current_twins.as_ref(),
         &windows,
         requested_prefixes,
     );

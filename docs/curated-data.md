@@ -11,7 +11,7 @@ that keep them honest.
 | --- | --- | --- |
 | `model-creators.json` | which provider published an open-weight family | at read time |
 | `model-aliases.json` | route-specific ids and the published row each one is | at read time, current reads only |
-| `speed-twins.json` | separately named speed servings of the same model, their wire ids and exact API proxy cards | current pairing on all reads; dated mode rates use the twin's stored eras |
+| `speed-twins.json` | separately named servings of the same model, and exact API proxy cards for quota twins | dated mode rates use the twin's stored eras; the Fireworks rule starts at publication |
 | `curated-models.json` | provider rows models.dev does not carry | at read time on current reads; written to `curated_model_era` at start, which point-in-time reads serve (§4) |
 | `canonical-links.json` | sourced lab identities missing from upstream provider rows | at read time, current reads only |
 | store quality grades | operator-assigned ELO/EQ and per-kind task judgments for routing selection | at read time, current reads only (§11) |
@@ -1518,8 +1518,8 @@ aliases, planes, history and filters through the served route.
 ## 14. Speed twins (`speed-twins.json`)
 
 A speed twin is a separately named serving of the same model, not an alias
-and not another capability tier. Each row records `provider_id`,
-`base_model_id`, `twin_model_id`, the closed `mode` (`fast` or `ultrafast`),
+and not another capability tier. Each explicit row records `provider_id`,
+`base_model_id`, `twin_model_id`, the closed service level in `mode`,
 a vendor display `label`, the twin's exact quota-proxy `api_card`,
 `source_ref`, verbatim `quote`, `established_at_ms` and `review_by_ms` exactly
 60 days later. The table is loaded and validated once per process.
@@ -1537,6 +1537,16 @@ The `kimi-for-coding` / `kimi-for-coding-highspeed` near-match is deliberately
 excluded: Kimi identifies them as K2.8 Preview and K2.7 Code Highspeed,
 respectively, so they are different models.
 
+The optional `fireworks_rule` names the `fireworks-ai` provider, the router
+suffixes and display labels in `levels`, and the dated first-party evidence.
+It pairs `accounts/fireworks/routers/<name>-<level>` with
+`accounts/fireworks/models/<name>` and with `accounts/fireworks/routers/<name>`
+if present, only where both rows share a nonempty canonical ID. The twin's
+`model.mode_of` names the models row when both bases qualify. Combined
+`-flex-spot` and regional `-us` / `-us-spot` rows stay separate. Missing or
+non-matching bases are reported by candidate ID. An upstream rate for the same
+level takes precedence, with a conflict notice instead of a paired level.
+
 `src/speed_twins.rs` fences both ids' existence in the seed, collisions with
 native base `.mode.<mode>` rates, twins that are also bases, and modes outside
 the closed set. Every fence has a planted-violation test. The scheduled CI
@@ -1553,11 +1563,12 @@ Billing-plane reads derive the base mode
 only after projecting the twin onto its own sourced API card, preserving the
 rule that unrelated API mode rates are stripped from quota proxies.
 
-Dated reads and served history apply today's pairing over the twin's stored
-history. Only the mode rates project: the routing facts and `speed_twins`
-disclosure are current-only. For each dimension, no key is served before the
-twin has a rate or while the rate or twin is withdrawn. The pairing and
-projected values do not create upstream rate eras on the base row.
+Dated reads and served history apply the explicit Kimi pairings over the twins'
+stored history. For Fireworks they use the rule published at the requested
+instant and the rows present then, so a newly observed twin starts no earlier
+than both its coverage and the publication of the rule. Only mode rates
+project: the routing facts and `speed_twins` disclosure are current-only. The
+pairings and projected values do not create upstream rate eras on the base row.
 
 ## 15. Time windows (`time-windows.json`)
 

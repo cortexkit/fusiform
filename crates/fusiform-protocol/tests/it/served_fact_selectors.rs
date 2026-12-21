@@ -57,6 +57,7 @@ fn combined_context_mode_family_matches_only_canonical_token_rate_keys() {
         "rate.output.above_context.200000.mode.priority",
         "rate.cache_read.above_context.1.mode.fast",
         "rate.cache_write.above_context.1.mode.flex",
+        "rate.input.above_context.272000.mode.spot",
     ] {
         assert!(served_fact_key_matches(family, key), "{key}");
     }
@@ -90,6 +91,7 @@ fn window_family_matches_only_window_names_after_a_canonical_token_rate() {
         "rate.input.above_context.200000.window.peak",
         "rate.input.mode.fast.window.peak",
         "rate.input.above_context.200000.mode.fast.window.peak",
+        "rate.input.mode.spot.window.peak",
     ] {
         assert!(served_fact_key_matches(family, key), "{key}");
         assert!(fusiform_protocol::time_window_key(key).is_some(), "{key}");

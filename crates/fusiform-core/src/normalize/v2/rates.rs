@@ -114,7 +114,7 @@ impl<'raw> Prices<'_, 'raw> {
     }
 
     fn admit_mode(&mut self, name: &str) -> bool {
-        if matches!(name, "fast" | "flex" | "priority" | "ultrafast") {
+        if fusiform_protocol::ServiceTier::from_name(name).is_some() {
             return true;
         }
         self.refuse(

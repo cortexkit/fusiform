@@ -457,6 +457,18 @@ mod tests {
     }
 
     #[test]
+    fn model_mode_of_requires_a_level() {
+        let doc = planted_in("openai", "gpt-transcribe", |row| {
+            row["facts"]["model.mode_of"] = serde_json::json!({"model_id":"base"});
+        });
+        let reject = single_reject(&doc, "openai", "gpt-transcribe");
+        assert!(
+            reject.contains("model.mode_of requires model_id and a supported service level"),
+            "{reject}"
+        );
+    }
+
+    #[test]
     fn planted_unlisted_unit_rate_is_rejected() {
         let doc = planted_in("openai", "gpt-transcribe", |row| {
             let rate = row["facts"]

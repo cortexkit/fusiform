@@ -119,9 +119,15 @@ fn snapshot_document_eras(name: &str, doc: Value, capture: i64) -> Vec<(i64, Val
         .iter()
         .filter_map(|&field| doc[field].as_array().map(|rows| (field, rows)))
         .collect();
+    let rule_date = if name == "speed-twins" {
+        doc["fireworks_rule"]["established_at_ms"].as_i64()
+    } else {
+        None
+    };
     let dates: BTreeSet<_> = dated_fields
         .iter()
         .flat_map(|(_, rows)| rows.iter().map(row_at))
+        .chain(rule_date)
         .collect();
     if dates.is_empty() {
         return vec![(capture, doc)];
@@ -132,6 +138,9 @@ fn snapshot_document_eras(name: &str, doc: Value, capture: i64) -> Vec<(i64, Val
         .into_iter()
         .map(|at| {
             let mut snapshot = doc.clone();
+            if rule_date.is_some_and(|start| at < start) {
+                snapshot.as_object_mut().unwrap().remove("fireworks_rule");
+            }
             for &(field, rows) in &dated_fields {
                 snapshot[field] = Value::Array(
                     rows.iter()

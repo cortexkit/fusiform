@@ -242,9 +242,9 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `wire.shape` | advisory | `{"value": "<published request shape>", "from": "model"}`; otherwise no fact |
 | `wire.family` | byte-affecting | verified request protocol token; absent when the request protocol is not verified |
 | `route.reasoning_wire_ids` | byte-affecting | curated effort → backend model id object on live aliases only; otherwise no fact |
-| `route.mode_wire_ids` | byte-affecting | curated speed tier (`fast` or `ultrafast`) → separately served model id; the runner sends that id |
-| `route.mode_labels` | advisory | vendor display labels for those speed tiers, such as `{"fast":"Highspeed"}` |
-| `model.mode_of` | advisory | `{"model_id":"<base id>","mode":"fast"}` on a speed twin; omit the row from routing pickers, but keep its facts for twin-id pricing |
+| `route.mode_wire_ids` | byte-affecting | curated service level → separately served model id; the runner sends that id |
+| `route.mode_labels` | advisory | vendor display labels for those service levels, such as `{"fast":"Highspeed","spot":"Spot"}` |
+| `model.mode_of` | advisory | `{"model_id":"<base id>","mode":"spot"}` on a twin; both fields are required. Omit the row from routing pickers, but keep its facts for twin-id pricing |
 | `route.reasoning_default` | byte-affecting | default effort selected when the alias is requested without a tier suffix; a key in `route.reasoning_wire_ids`; otherwise no fact |
 | `successor` | advisory | sourced replacement `provider/model` identity on retired aliases; otherwise no fact |
 | `rate.input` | money | rate value (§4.3), per million input tokens |
@@ -464,13 +464,16 @@ Rate keys can carry selectors whose values come from the upstream:
   excess; that is the provider's billing rule. A text context band can
   override just the cache price. The band still carries the upstream text
   input and output prices, at their base amounts unless overridden.
-- **Modes**: `rate.<class>.mode.<name>`, the rate in one of the upstream's
-  named request modes, with the name restricted to `[a-z0-9_-]+`
+- **Modes**: `rate.<class>.mode.<name>`, the full rate for a named service
+  level, from an upstream request option or a separately served twin
   (`mode_rates::a_rate_read_returns_mode_rates_shaped_like_base_rates`). A
   class the mode does not price has no key, which means unpriced in that mode,
   never the base rate (`mode_rates::a_dimension_the_mode_omits_stays_absent`).
-   The request bytes that select a mode are never served
-   (`mode_rates::a_modes_request_bytes_are_never_served`).
+  The catalog does not serve the request parameters that select a mode
+  (`mode_rates::a_modes_request_bytes_are_never_served`). For a twin it serves
+  the model ID in `route.mode_wire_ids`. An upstream request-level price wins
+  a conflict with a twin; the catalog does not advertise the conflicting twin
+  as the base's level.
 - **Context tier in a mode**: `rate.<role>.above_context.<n>.mode.<mode>`
   applies only when both selectors match. Fusiform always writes `above_context`
   first. When a models.dev v2 row publishes a context-band rate for a role
@@ -479,6 +482,18 @@ Rate keys can carry selectors whose values come from the upstream:
   evaluated at the upstream observation time. An absent band or mode rate
   has no combined key; neither the base mode rate nor the band rate changes.
   Added in `fusiform-protocol` 0.103.0.
+
+Standard has no mode suffix. The service level names and meanings are fixed,
+not decided per model. The level `spot` was added in `fusiform-protocol` 0.108.0.
+
+| Level | Meaning |
+|---|---|
+| Standard | The usual speed and price. Always the default. |
+| `fast` | Faster replies at a higher price. |
+| `ultrafast` | The fastest replies at a higher price. |
+| `priority` | Pay more to go ahead of standard requests when the service is busy. |
+| `flex` | Pay less. Replies may take longer to start or finish. |
+| `spot` | Pay less. The service may refuse the request or stop it mid-reply. |
 
 The base rate is the upstream price when no price condition applies. An
 override or multiplier with an unsupported condition (including a combined

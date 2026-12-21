@@ -157,6 +157,39 @@ fn release_builder_validates_and_preserves_charge_basis_plans() {
 }
 
 #[test]
+fn release_builder_validates_and_preserves_fireworks_service_levels() {
+    let mut curation: Value =
+        serde_json::from_slice(include_bytes!("../fixtures/curation.json")).unwrap();
+    let document: Value =
+        serde_json::from_str(include_str!("../../fusiform-module/data/speed-twins.json")).unwrap();
+    curation["vendor_facts"]["speed-twins"] = document.clone();
+    let empty = FactIndex::from_snapshot_upstream(&Default::default())
+        .unwrap()
+        .to_bytes();
+    let (summary, _) = publish_step(MODELS, &empty, EVIDENCE, 0).unwrap();
+    let build = |curation: &Value| {
+        fusiform_release::build_release(&summary, &canonical_json(curation), &[], 1, 1, 0)
+    };
+    let unsigned: Value = serde_json::from_slice(&build(&curation).unwrap()).unwrap();
+    assert_eq!(
+        unsigned["change"]["curation_set"]["vendor_facts"]["speed-twins"],
+        document
+    );
+
+    for (field, invalid) in [
+        ("levels", json!({"spot":"Spot","unknown":"Unknown"})),
+        ("provider_id", json!("other-provider")),
+        ("quote", json!("")),
+    ] {
+        let mut malformed = curation.clone();
+        malformed["vendor_facts"]["speed-twins"]["fireworks_rule"][field] = invalid;
+        let error = build(&malformed).unwrap_err();
+        assert_eq!(error.class, "invalid_curation");
+        assert!(error.detail.contains("fireworks_rule"), "{error:?}");
+    }
+}
+
+#[test]
 fn release_builder_refuses_a_diff_from_a_stale_index() {
     use fusiform_release::{ReleaseEnvelope, build_release};
 

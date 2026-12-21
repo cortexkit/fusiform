@@ -669,6 +669,28 @@ pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value>
             );
         }
     }
+    let (store, _dir) = super::service_levels::fireworks_store();
+    for (label, model) in [
+        (
+            "Fireworks DeepSeek Flash 1214 base",
+            super::service_levels::BASE.to_owned(),
+        ),
+        (
+            "Fireworks DeepSeek Flash 1214 Spot twin",
+            format!("{}-spot", super::service_levels::ROUTER),
+        ),
+    ] {
+        let request = json!({"name":"catalog.get","arguments":{
+            "provider_id":"fireworks-ai", "model_id":model
+        }});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut response = serde_json::to_value(response).unwrap();
+        response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+        cases.insert(
+            format!("catalog.get — speed twin {label}"),
+            json!({"request":request, "response":response}),
+        );
+    }
     cases
 }
 
@@ -2830,7 +2852,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .values()
         .filter(|case| case["request"]["arguments"].get("auth_method").is_none())
         .count();
-    assert_eq!(plain_speed_twins, 4);
+    assert_eq!(plain_speed_twins, 6);
     let plain_login_cases = login_methods
         .values()
         .filter(|case| case["request"]["arguments"].get("auth_method").is_none())

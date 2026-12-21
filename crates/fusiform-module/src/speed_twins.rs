@@ -2,7 +2,97 @@
 
 pub use fusiform_curate::speed_twins::*;
 
+use fusiform_core::{SourceId, Timestamp};
+use fusiform_store::serve::{CatalogQuery, FactFilter};
+use fusiform_store::{CatalogStore, FactKey};
+
+use crate::route::{store_error, RouteError};
+
 const DOCUMENT: &str = include_str!("../data/speed-twins.json");
+
+pub(crate) fn rule_at(store: &CatalogStore, at: i64) -> Result<Option<FireworksRule>, RouteError> {
+    let doc = store
+        .store_document_at("speed-twins", at)
+        .map_err(|error| store_error(&error))?;
+    doc.as_deref().map_or(Ok(None), |doc| {
+        fireworks_rule(doc).map_err(RouteError::unavailable)
+    })
+}
+
+pub(crate) fn report(notice: &str) {
+    eprintln!("fusiform: speed-twins: {notice}");
+}
+
+/// Select pairs against the upstream rows at the same instant, independent of
+/// the caller's fact filter or whether it asked for the base or the twin.
+pub(crate) fn fireworks_at(
+    store: &CatalogStore,
+    source: SourceId,
+    at: Timestamp,
+) -> Result<SpeedTwins, RouteError> {
+    let Some(rule) = rule_at(store, at.0)? else {
+        return Ok(SpeedTwins::new());
+    };
+    let mut query = CatalogQuery::at(source, at);
+    query.facts = FactFilter::Prefixes(["model.canonical_id", "rate."].map(str::to_owned).into());
+    let snapshot = store
+        .read_catalog_for_provider(&query, Some(FIREWORKS_PROVIDER))
+        .map_err(|error| store_error(&error))?;
+    let canonical = FactKey::from_stored("model.canonical_id".into());
+    let models = snapshot
+        .models
+        .iter()
+        .map(|model| {
+            (
+                model.model_id.as_str(),
+                model
+                    .facts
+                    .get(&canonical)
+                    .and_then(|raw| canonical_id(raw)),
+            )
+        })
+        .collect();
+    let (mut pairs, notices) = rule.resolve(&models);
+    for notice in &notices {
+        report(notice);
+    }
+    let by_id: std::collections::BTreeMap<_, _> = snapshot
+        .models
+        .iter()
+        .map(|row| (row.model_id.as_str(), row))
+        .collect();
+    pairs.retain(|_, pair| {
+        let native = by_id[pair.base_model_id.as_str()]
+            .facts
+            .iter()
+            .any(|(key, value)| {
+                is_native_mode_rate(key.as_str(), &pair.mode)
+                    && !is_missing_rate(&fusiform_curate::fact_for_the_wire(value))
+            })
+            || snapshot.withheld.iter().any(|withheld| {
+                withheld.model_id == pair.base_model_id
+                    && is_native_mode_rate(withheld.fact_key.as_str(), &pair.mode)
+            });
+        if native {
+            report(&conflict(pair));
+        }
+        !native
+    });
+    Ok(pairs)
+}
+
+pub(crate) fn conflict(pair: &SpeedTwin) -> String {
+    format!(
+        "{}/{}: upstream .mode.{} conflicts with {}; keeping the upstream level",
+        pair.provider_id, pair.base_model_id, pair.mode, pair.twin_model_id
+    )
+}
+
+pub(crate) fn canonical_id(raw: &str) -> Option<&str> {
+    raw.strip_prefix('"')
+        .and_then(|raw| raw.strip_suffix('"'))
+        .filter(|id| !id.is_empty())
+}
 /// Embedded curation is immutable for the process, so parse and validate it once.
 pub fn rows() -> &'static SpeedTwins {
     static ROWS: std::sync::OnceLock<SpeedTwins> = std::sync::OnceLock::new();
@@ -33,6 +123,49 @@ mod tests {
         assert!(missing_seed_rows(&rows, &seed).is_empty());
         assert!(native_mode_collisions(&rows, &crate::seed::catalog().unwrap()).is_empty());
         assert!(twin("kimi-code-plan-global", "kimi-for-coding-highspeed").is_none());
+    }
+
+    #[test]
+    fn fireworks_rule_names_every_refused_candidate() {
+        let rule = fireworks_rule(DOCUMENT).unwrap().unwrap();
+        let models = [
+            ("accounts/fireworks/models/one", Some("vendor/one")),
+            ("accounts/fireworks/routers/one-spot", Some("vendor/one")),
+            ("accounts/fireworks/routers/one-flex", Some("vendor/two")),
+            (
+                "accounts/fireworks/routers/one-flex-spot",
+                Some("vendor/one"),
+            ),
+            ("accounts/fireworks/routers/one-us", Some("vendor/one")),
+            ("accounts/fireworks/routers/one-us-spot", Some("vendor/one")),
+            (
+                "accounts/fireworks/routers/missing-spot",
+                Some("vendor/one"),
+            ),
+            (
+                "accounts/fireworks/routers/one-fast-latest",
+                Some("vendor/one"),
+            ),
+        ]
+        .into();
+        let (pairs, notices) = rule.resolve(&models);
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(notices.len(), 5, "{notices:?}");
+        for (id, reason) in [
+            ("one-flex", "no matching model.canonical_id"),
+            ("one-flex-spot", "stays separate"),
+            ("one-us", "stays separate"),
+            ("one-us-spot", "stays separate"),
+            ("missing-spot", "no base row"),
+        ] {
+            assert!(
+                notices
+                    .iter()
+                    .any(|notice| notice.contains(&format!("/routers/{id}:"))
+                        && notice.contains(reason)),
+                "{id}: {notices:?}"
+            );
+        }
     }
 
     #[test]
@@ -93,9 +226,14 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert!(rows.values().all(|row| row.provider_id == "moonshotai"));
         assert_eq!(rejects.len(), 1);
-        assert!(rejects[0].contains("fast or ultrafast"));
-        doc["speed_twins"][0]["mode"] = json!("ultrafast");
-        assert!(load_reporting_rejects(&doc.to_string()).1.is_empty());
+        assert!(rejects[0].contains("supported service level"));
+        for mode in ["fast", "ultrafast", "priority", "flex", "spot"] {
+            doc["speed_twins"][0]["mode"] = json!(mode);
+            assert!(
+                load_reporting_rejects(&doc.to_string()).1.is_empty(),
+                "{mode}"
+            );
+        }
     }
 
     #[test]
@@ -129,6 +267,8 @@ mod tests {
             "NOT A BUILD FAILURE. A speed twin review date passed.\n{}",
             overdue.join("\n")
         );
+        let rule = fireworks_rule(DOCUMENT).unwrap().unwrap();
+        assert!(rule.review_by_ms >= now, "Re-verify the Fireworks speed-twins source and update its review dates, or remove the rule.");
     }
 
     #[test]

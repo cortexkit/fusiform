@@ -167,6 +167,19 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
                 fusiform_protocol::MODEL_KINDS
             ));
         }
+        if key == "model.mode_of"
+            && !(value["model_id"]
+                .as_str()
+                .is_some_and(|id| !id.trim().is_empty())
+                && value["mode"]
+                    .as_str()
+                    .and_then(fusiform_protocol::ServiceTier::from_name)
+                    .is_some())
+        {
+            return Some(
+                "model.mode_of requires model_id and a supported service level in mode".into(),
+            );
+        }
         if key == "wire.api" {
             let valid = value.as_object().is_some_and(|object| {
                 object.len() == 2

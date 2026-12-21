@@ -1,7 +1,15 @@
 {
   "schema": "speed-twins/v1",
-  "purpose": "Separately named servings of the same model, mapped to the closed fast/ultrafast speed tiers. Mode rates follow the twin's rates on current reads and its stored eras on dated reads and served history. The vendor's speed name is a display label; the twin remains served and priced under its own id.",
+  "purpose": "Separately named servings of the same model, mapped to the closed service levels. Mode rates follow the twin's rates on current reads and its stored eras on dated reads and served history. The vendor's level name is a display label; the twin remains served and priced under its own id.",
   "note": "Do not pair kimi-for-coding with kimi-for-coding-highspeed: the models page identifies them as K2.8 Preview and K2.7 Code Highspeed respectively, not the same model.",
+  "fireworks_rule": {
+    "provider_id": "fireworks-ai",
+    "levels": {"fast": "Fast", "flex": "Flex", "ultrafast": "Ultra-fast", "spot": "Spot"},
+    "source_ref": "https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214 ; https://app.fireworks.ai/models/fireworks/kimi-k3 ; https://app.fireworks.ai/models/fireworks/glm-5p3 ; https://docs.fireworks.ai/serverless/serverless-modes",
+    "quote": "Spot: For workloads that can wait and retry, on the same API at lower cost. | Flex: For cost-sensitive workloads that can tolerate slower response speeds. | Ultra-fast: For latency-critical agents that need fast speeds. | Fast: For interactive applications that require fast response speeds. | Like fast, it is not a different model and the quality of the model remains the same. | Spot is best-effort, with no availability guarantee.",
+    "established_at_ms": 1797724800000,
+    "review_by_ms": 1802908800000
+  },
   "speed_twins": [
     {
       "provider_id": "kimi-code-plan-global",
