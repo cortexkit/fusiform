@@ -1,6 +1,9 @@
 //! On-disk and wire vocabulary for the trust period of the served catalog.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +45,72 @@ pub struct CatalogTrust {
     pub reason: String,
 }
 
+/// Whether existing catalog data may be used for a new request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogUse {
+    /// The data belongs to the current trust period (or the initial rollout).
+    Current,
+    /// Refresh the data before using it.
+    Refresh,
+    /// Use no catalog data; even an exact id match does not authorize use.
+    Withdrawn,
+}
+
+impl CatalogTrust {
+    /// Whether data read under `held_id` may still be used for a new request.
+    /// A program holding no catalog data, such as a sign-in plugin using its
+    /// built-in tables, checks only whether the state is `withdrawn`.
+    pub fn permits(&self, held_id: Option<&str>) -> CatalogUse {
+        if self.state == CatalogTrustState::Withdrawn {
+            CatalogUse::Withdrawn
+        } else if held_id == Some(self.id.as_str())
+            || (held_id.is_none()
+                && self.state == CatalogTrustState::Verified
+                && self.since_ms == 0)
+        {
+            CatalogUse::Current
+        } else {
+            CatalogUse::Refresh
+        }
+    }
+}
+
+/// Read the trust file, retrying Windows sharing errors for about 100 ms.
+/// Missing files return `NotFound`; invalid JSON, format, state, or id returns
+/// `InvalidData`. Other I/O errors are returned unchanged.
+///
+/// If the file is missing, ask `catalog.status`. A response without `trust`
+/// comes from an older Model Catalog. If status cannot answer, refuse because
+/// the check could not be made, not because trust was withdrawn.
+pub fn read_catalog_trust(path: &Path) -> io::Result<CatalogTrust> {
+    #[cfg(not(windows))]
+    let bytes = fs::read(path)?;
+    #[cfg(windows)]
+    let bytes = {
+        use std::{
+            thread,
+            time::{Duration, Instant},
+        };
+
+        let start = Instant::now();
+        loop {
+            match fs::read(path) {
+                // Replacing a file can briefly return access denied or a
+                // sharing violation. Syntax errors are not transient.
+                Err(error)
+                    if matches!(error.raw_os_error(), Some(5 | 32))
+                        && start.elapsed() < Duration::from_millis(100) =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                result => break result?,
+            }
+        }
+    };
+    serde_json::from_slice(&bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
 fn decode_id<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<String, D::Error> {
     let id = String::deserialize(decoder)?;
     if id.len() == 32
@@ -61,9 +130,9 @@ fn decode_id<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<String, D::
 pub struct CatalogTrustStatus {
     #[serde(flatten)]
     pub trust: CatalogTrust,
-    /// The snapshot named by the key list at a retired signing key's last
-    /// authorized release has not been checked yet. A previously verified
-    /// catalog can remain usable while this is pending.
+    /// The snapshot named in the key list at a closed signing key's last
+    /// authorized release has not been checked yet. A retired key can keep
+    /// the catalog verified while waiting; a compromised key cannot.
     pub proof_pending: bool,
 }
 
@@ -85,13 +154,71 @@ pub struct CatalogTrustEvent {
 mod tests {
     use super::*;
 
+    const ID: &str = "0123456789abcdef0123456789abcdef";
+    const OTHER_ID: &str = "123456789abcdef0123456789abcdef0";
+
     #[test]
-    fn catalog_trust_does_not_decode_unknown_format_or_state_or_bad_id() {
+    fn catalog_trust_permits_only_current_catalog_data() {
+        use CatalogTrustState::{FirstReleasePending, Verified, Withdrawn};
+        use CatalogUse::{Current, Refresh, Withdrawn as Refuse};
+
+        for (state, since_ms, expected) in [
+            (Withdrawn, 0, [Refuse, Refuse, Refuse]),
+            (Withdrawn, 1, [Refuse, Refuse, Refuse]),
+            (Verified, 0, [Current, Current, Refresh]),
+            (Verified, 1, [Refresh, Current, Refresh]),
+            (FirstReleasePending, 0, [Refresh, Current, Refresh]),
+            (FirstReleasePending, 1, [Refresh, Current, Refresh]),
+        ] {
+            let trust = CatalogTrust {
+                format: CatalogTrustFormat::V1,
+                state,
+                id: ID.into(),
+                since_ms,
+                key_list_seq: 0,
+                reason: String::new(),
+            };
+            for (held_id, expected) in [None, Some(ID), Some(OTHER_ID)].into_iter().zip(expected) {
+                assert_eq!(
+                    trust.permits(held_id),
+                    expected,
+                    "{state:?}, {since_ms}, {held_id:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn catalog_trust_reader_distinguishes_missing_invalid_and_other_io_errors() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "fusiform-catalog-trust-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("catalog-trust.json");
+        assert_eq!(
+            read_catalog_trust(&file).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            read_catalog_trust(&dir).unwrap_err().kind(),
+            fs::read(&dir).unwrap_err().kind()
+        );
         let valid = serde_json::json!({
             "format":"cortexkit-catalog-trust/v1", "state":"verified",
-            "id":"0123456789abcdef0123456789abcdef", "since_ms":0, "key_list_seq":0, "reason":"",
+            "id":ID, "since_ms":0, "key_list_seq":0, "reason":"",
         });
-        assert!(serde_json::from_value::<CatalogTrust>(valid.clone()).is_ok());
+        fs::write(&file, valid.to_string()).unwrap();
+        assert_eq!(read_catalog_trust(&file).unwrap().id, ID);
+        fs::write(&file, b"{").unwrap();
+        assert_eq!(
+            read_catalog_trust(&file).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
         for (field, invalid) in [
             ("format", "cortexkit-catalog-trust/v2"),
             ("state", "unknown"),
@@ -99,10 +226,13 @@ mod tests {
         ] {
             let mut mutated = valid.clone();
             mutated[field] = invalid.into();
-            assert!(
-                serde_json::from_value::<CatalogTrust>(mutated).is_err(),
-                "accepted invalid {field}"
+            fs::write(&file, mutated.to_string()).unwrap();
+            assert_eq!(
+                read_catalog_trust(&file).unwrap_err().kind(),
+                io::ErrorKind::InvalidData,
+                "{field}"
             );
         }
+        fs::remove_dir_all(dir).unwrap();
     }
 }

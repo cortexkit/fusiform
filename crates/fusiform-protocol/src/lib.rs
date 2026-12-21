@@ -36,8 +36,8 @@ pub mod money;
 pub mod refusal;
 
 pub use catalog_trust::{
-    catalog_trust_path, CatalogTrust, CatalogTrustEvent, CatalogTrustFormat, CatalogTrustState,
-    CatalogTrustStatus, CatalogWithdrawnDetail, CATALOG_TRUST_PATH,
+    catalog_trust_path, read_catalog_trust, CatalogTrust, CatalogTrustEvent, CatalogTrustFormat,
+    CatalogTrustState, CatalogTrustStatus, CatalogUse, CatalogWithdrawnDetail, CATALOG_TRUST_PATH,
 };
 
 pub use refusal::{
@@ -3025,7 +3025,7 @@ pub struct CurationSkippedWire {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusResponse {
     pub source: String,
-    /// Current catalog trust, including whether the snapshot at a retired
+    /// Current catalog trust, including whether the snapshot at a closed
     /// signing key's last authorized release still needs to be checked.
     /// Absent on older producers.
     #[serde(default, skip_serializing_if = "Option::is_none")]

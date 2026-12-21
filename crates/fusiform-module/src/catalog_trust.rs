@@ -12,8 +12,8 @@ use std::{
 use cortexkit_lease::{create_private_dir, create_private_file, durable_replace, verify_private};
 use fusiform_core::Timestamp;
 use fusiform_protocol::{
-    catalog_trust_path, CatalogTrust, CatalogTrustEvent, CatalogTrustFormat, CatalogTrustState,
-    CatalogTrustStatus,
+    catalog_trust_path, read_catalog_trust, CatalogTrust, CatalogTrustEvent, CatalogTrustFormat,
+    CatalogTrustState, CatalogTrustStatus,
 };
 use fusiform_store::CatalogStore;
 use serde::{de::DeserializeOwned, Serialize};
@@ -31,9 +31,13 @@ pub fn installed_path() -> Result<PathBuf, cortexkit_paths::PathsError> {
 #[derive(Debug, Default)]
 pub struct TrustManager {
     active: Mutex<Option<Active>>,
+    // Readers see the last published status even while a writer commits a catalog.
+    current: arc_swap::ArcSwapOption<CatalogTrustStatus>,
     events: Mutex<VecDeque<CatalogTrustEvent>>,
     changed: Notify,
     error: arc_swap::ArcSwapOption<String>,
+    #[cfg(test)]
+    denied_write: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Debug)]
@@ -41,9 +45,10 @@ struct Active {
     file: PathBuf,
     record: PathBuf,
     status: CatalogTrustStatus,
-    // A failed operation may have published the file without finishing the record
-    // or change cursor. Rechecking completes the same transition, not a new one.
-    notify_pending: bool,
+    // Retry from the first unfinished write without changing the trust id.
+    file_pending: bool,
+    record_pending: bool,
+    notify_pending: Option<Timestamp>,
 }
 
 impl TrustManager {
@@ -64,100 +69,84 @@ impl TrustManager {
         let dir = file
             .parent()
             .ok_or_else(|| io::Error::other("trust path has no parent"))?;
-        if !dir.is_dir() {
-            create_private_dir(dir)?;
-        }
         let record = dir.join(RECORD_NAME);
-        let public: Option<CatalogTrust> = match read_json(&file) {
-            Ok(trust) => Some(trust),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::InvalidData
-                ) =>
-            {
-                None
-            }
-            Err(error) => return Err(error),
-        };
-        let saved: Option<CatalogTrustStatus> = match read_json(&record) {
-            Ok(status) => {
-                verify_private(&record).map_err(io::Error::other)?;
-                Some(status)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
+        let public = classify_read(read_catalog_trust(&file))?;
+        let saved: Disk<CatalogTrustStatus> = classify_read(read_json(&record))?;
+        let previous = saved.value.filter(|_| verify_private(&record).is_ok());
         let has_catalog = store
             .latest_store_release()
             .map_err(io::Error::other)?
             .is_some();
-        let rollout = saved.is_none() && public.is_none() && has_catalog;
-        let previous = saved.as_ref().map(|saved| saved.trust.clone());
-        let mut status = match saved {
-            Some(status) => status,
-            None => CatalogTrustStatus {
-                trust: CatalogTrust {
-                    format: CatalogTrustFormat::V1,
-                    state: if has_catalog {
-                        Verified
-                    } else {
-                        FirstReleasePending
-                    },
-                    id: random_id()?,
-                    since_ms: if rollout { 0 } else { at_ms.max(1) },
-                    key_list_seq: 0,
-                    reason: String::new(),
-                },
+        let rollout = !saved.present && !public.present && has_catalog;
+        let mut status = if let Some(previous) = &previous {
+            previous.clone()
+        } else if let Some(trust) = &public.value {
+            CatalogTrustStatus {
+                trust: trust.clone(),
                 proof_pending: false,
-            },
+            }
+        } else {
+            let state = if has_catalog {
+                Verified
+            } else {
+                FirstReleasePending
+            };
+            let mut initial = next_status(state, at_ms, 0, "")?;
+            if rollout {
+                initial.trust.since_ms = 0;
+            }
+            initial
         };
 
         // A withdrawal reaches the public file before the record. An interrupted
         // withdrawal or restored record must not re-enable a catalog readers have
         // already been told to stop using. Only recovery can make it verified.
-        if let Some(withdrawn) = public
-            .as_ref()
-            .filter(|trust| trust.state == Withdrawn && status.trust.state != Withdrawn)
-        {
+        if let Some(withdrawn) = public.value.as_ref().filter(|trust| {
+            trust.state == Withdrawn && previous.as_ref().is_none_or(|s| s.trust.state != Withdrawn)
+        }) {
             status.trust = withdrawn.clone();
             status.proof_pending = false;
         } else if status.trust.state == FirstReleasePending && has_catalog {
             status = next_status(Verified, at_ms, status.trust.key_list_seq, "")?;
-        } else if previous.is_some() && public.as_ref() != Some(&status.trust) {
+        } else if previous.as_ref().map(|s| &s.trust) != public.value.as_ref() {
             status.trust.id = random_id()?;
             status.trust.since_ms = at_ms.max(1);
         }
 
-        if public.as_ref() != Some(&status.trust) || verify_private(&file).is_err() {
-            write_json(&file, &status.trust)?;
-        }
-        write_json(&record, &status)?;
-        let changed_at_boot = [previous, public]
+        let changed_at_boot = [previous.as_ref().map(|s| &s.trust), public.value.as_ref()]
             .into_iter()
             .flatten()
-            .any(|old| old.id != status.trust.id);
-        if changed_at_boot {
-            store
-                .advance_catalog_version_for_trust(Timestamp(at_ms))
-                .map_err(io::Error::other)?;
-            self.enqueue(&status.trust);
-        }
-        *active = Some(Active {
+            .any(|old| old.id != status.trust.id || old.state != status.trust.state)
+            || (previous.is_none() && public.value.is_none() && (saved.present || public.present));
+        // A computed trust state can be served even when disk space or permissions
+        // prevent the projection from being written. Status is the fallback.
+        self.publish_status(&status);
+        let active = active.insert(Active {
+            file_pending: public.value.as_ref() != Some(&status.trust)
+                || verify_private(&file).is_err(),
+            record_pending: previous.as_ref() != Some(&status),
+            notify_pending: changed_at_boot.then_some(Timestamp(at_ms)),
             file,
             record,
             status,
-            notify_pending: false,
         });
-        Ok(())
+        self.synchronize(active, store)
+    }
+
+    fn write(&self, path: &Path, body: &impl Serialize) -> io::Result<()> {
+        #[cfg(test)]
+        if self.denied_write.lock().unwrap().as_deref() == Some(path) {
+            return Err(io::Error::other("injected trust write failure"));
+        }
+        write_json(path, body)
     }
 
     pub(crate) fn snapshot(&self) -> Option<CatalogTrustStatus> {
-        self.active
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_ref()
-            .map(|a| a.status.clone())
+        self.current.load().as_deref().cloned()
+    }
+
+    fn publish_status(&self, status: &CatalogTrustStatus) {
+        self.current.store(Some(Arc::new(status.clone())));
     }
 
     fn enqueue(&self, trust: &CatalogTrust) {
@@ -191,12 +180,34 @@ impl TrustManager {
     }
 
     fn finish_transition(&self, active: &mut Active, store: &CatalogStore) -> io::Result<()> {
-        write_json(&active.record, &active.status)?;
-        store
-            .advance_catalog_version_for_trust(Timestamp(crate::route::now_ms()))
-            .map_err(io::Error::other)?;
-        active.notify_pending = false;
-        self.enqueue(&active.status.trust);
+        active.record_pending = true;
+        active.notify_pending = Some(Timestamp(crate::route::now_ms()));
+        self.synchronize(active, store)
+    }
+
+    fn synchronize(&self, active: &mut Active, store: &CatalogStore) -> io::Result<()> {
+        if active.file_pending {
+            let dir = active
+                .file
+                .parent()
+                .expect("initialized trust path has a parent");
+            if !dir.is_dir() {
+                create_private_dir(dir)?;
+            }
+            self.write(&active.file, &active.status.trust)?;
+            active.file_pending = false;
+        }
+        if active.record_pending {
+            self.write(&active.record, &active.status)?;
+            active.record_pending = false;
+        }
+        if let Some(at) = active.notify_pending {
+            store
+                .advance_catalog_version_for_trust(at)
+                .map_err(io::Error::other)?;
+            active.notify_pending = None;
+            self.enqueue(&active.status.trust);
+        }
         Ok(())
     }
 
@@ -223,9 +234,10 @@ impl TrustManager {
         store: &CatalogStore,
         status: CatalogTrustStatus,
     ) -> io::Result<()> {
-        write_json(&active.file, &status.trust)?;
+        self.write(&active.file, &status.trust)?;
         active.status = status;
-        active.notify_pending = true;
+        active.file_pending = false;
+        self.publish_status(&active.status);
         self.finish_transition(active, store)
     }
 
@@ -237,6 +249,7 @@ impl TrustManager {
         store: &CatalogStore,
         key_list_seq: u64,
         reason: &str,
+        proof_pending: bool,
         commit_key_list: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
         let mut active = self.active.lock().unwrap_or_else(|p| p.into_inner());
@@ -246,14 +259,18 @@ impl TrustManager {
         if active.status.trust.state == Withdrawn {
             return Ok(());
         }
-        let status = next_status(Withdrawn, crate::route::now_ms(), key_list_seq, reason)?;
-        let written = write_json(&active.file, &status.trust);
-        // A flush failure can occur after the name has changed. Do not serve
-        // catalog data or allow the minute check to restore verified in that case.
-        active.status = status;
-        written?;
+        active.status = next_status(Withdrawn, crate::route::now_ms(), key_list_seq, reason)?;
+        active.status.proof_pending = proof_pending;
+        active.file_pending = true;
+        // A flush failure can occur after the name has changed. Refuse reads
+        // as soon as the write is attempted; a pending verified repair must
+        // not restore that state or commit a withdrawal before the key list.
+        active.record_pending = false;
+        active.notify_pending = None;
+        self.publish_status(&active.status);
+        self.write(&active.file, &active.status.trust)?;
+        active.file_pending = false;
         commit_key_list()?;
-        active.notify_pending = true;
         self.finish_transition(active, store)
     }
 
@@ -282,11 +299,15 @@ impl TrustManager {
         let active = active
             .as_mut()
             .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        if active.status.trust.state == Verified && active.status.proof_pending != pending {
+        if active.status.trust.state != FirstReleasePending
+            && active.status.proof_pending != pending
+        {
             let mut status = active.status.clone();
             status.proof_pending = pending;
-            write_json(&active.record, &status)?;
+            self.write(&active.record, &status)?;
             active.status = status;
+            active.record_pending = false;
+            self.publish_status(&active.status);
         }
         Ok(())
     }
@@ -296,13 +317,8 @@ impl TrustManager {
         let active = active
             .as_mut()
             .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        if read_public(&active.file).as_ref() != Some(&active.status.trust) {
-            write_json(&active.file, &active.status.trust)?;
-        }
-        if active.notify_pending {
-            self.finish_transition(active, store)?;
-        }
-        Ok(())
+        active.file_pending |= read_public(&active.file).as_ref() != Some(&active.status.trust);
+        self.synchronize(active, store)
     }
 }
 
@@ -366,16 +382,39 @@ fn random_id() -> io::Result<String> {
 }
 
 fn read_public(path: &Path) -> Option<CatalogTrust> {
-    let trust: CatalogTrust = read_json(path).ok()?;
+    let trust = read_catalog_trust(path).ok()?;
     verify_private(path).ok()?;
     Some(trust)
+}
+
+struct Disk<T> {
+    value: Option<T>,
+    present: bool,
+}
+
+fn classify_read<T>(result: io::Result<T>) -> io::Result<Disk<T>> {
+    match result {
+        Ok(value) => Ok(Disk {
+            value: Some(value),
+            present: true,
+        }),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => Ok(Disk {
+            value: None,
+            present: true,
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Disk {
+            value: None,
+            present: false,
+        }),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
 mod tests;
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
-    serde_json::from_slice(&retry_sharing(|| fs::read(path))?)
+    serde_json::from_slice(&fs::read(path)?)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
@@ -389,7 +428,7 @@ fn write_json(path: &Path, body: &impl Serialize) -> io::Result<()> {
         serde_json::to_writer(&mut file, body)?;
         file.write_all(b"\n")?;
         drop(file);
-        retry_sharing(|| durable_replace(&temp, path))
+        replace_with_sharing_retry(&temp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);
@@ -398,17 +437,17 @@ fn write_json(path: &Path, body: &impl Serialize) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn retry_sharing<T>(mut work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    work()
+fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
+    durable_replace(temp, path)
 }
 
 #[cfg(windows)]
-fn retry_sharing<T>(mut work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
     let start = std::time::Instant::now();
     loop {
-        match work() {
-            // Windows can briefly report sharing violation or access denied
-            // while a replacement is in flight. Do not retry malformed bytes.
+        match durable_replace(temp, path) {
+            // A reader may still have the destination open as the writer
+            // attempts to replace it.
             Err(error)
                 if matches!(error.raw_os_error(), Some(5 | 32))
                     && start.elapsed() < Duration::from_millis(100) =>

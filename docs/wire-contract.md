@@ -1522,10 +1522,13 @@ The object has `format: "cortexkit-catalog-trust/v1"`, `state` (`verified`,
 `since_ms`, `key_list_seq` (the last accepted signing-key list's sequence, or
 zero before any list is accepted), and `reason`. An unknown format or state must
 not be treated as verified. `catalog.status` carries that same object under
-`trust`, with a `proof_pending` boolean added. The snapshot named in the key list
-at a retired signing key's last authorized release can still need checking
-without withdrawing the catalog. A status response without `trust` is from an
-older producer.
+`trust`, with a `proof_pending` boolean added. A retired signing key can remain
+`verified` while waiting to check the snapshot named at its last authorized
+release. A compromised key waiting on that proof is `withdrawn` with
+`proof_pending: true`; recovery after the proof holds issues a new verified id.
+A retired key with no authorized cutoff is withdrawn with no proof pending.
+Changing only the proof flag does not change the id or the file. A status
+response without `trust` is from an older producer.
 
 `catalog.get` (each page included), `catalog.history`, `plan.prices`,
 `quality.grades`, and `quality.marks` put `trust_id` in the reply envelope. Compare
@@ -1543,10 +1546,27 @@ At startup the file is checked against the durable record. A missing or mismatch
 file is repaired with a new id. The exception is a withdrawn file ahead of a
 not-yet-withdrawn record: it wins, preserving its id and reason, so an interrupted
 withdrawal or a restore cannot re-enable the catalog. Only a verified recovery
-can move a withdrawn catalog back to verified. A minute-by-minute check repairs
-the running process's file with the same id; failure degrades health. On Windows,
-readers should retry sharing errors for about 100 ms before treating the file as
-unreadable.
+can move a withdrawn catalog back to verified. An undecodable or non-private
+record is repaired from a readable public file; a write failure degrades health
+without suppressing a trust state the producer could determine. If an I/O error
+prevents determining trust, status itself is unavailable rather than omitting
+the trust object. A minute-by-minute check retries unfinished writes with the
+same id.
+
+Rust readers can call `fusiform_protocol::read_catalog_trust` to read the file.
+It retries Windows sharing errors for about 100 ms and distinguishes `NotFound`,
+`InvalidData` (invalid JSON, format, state, or id), and other I/O errors. If the
+file is missing, ask `catalog.status`: a reply without `trust` means an older
+producer. If status cannot answer, refuse because the check could not be made,
+not because trust was withdrawn.
+
+`CatalogTrust::permits(held_id)` returns `CatalogUse::Withdrawn` whenever the
+state is withdrawn, even if the id matches. Otherwise, a matching id is
+`Current`. Data without an id is also `Current` only in `verified` with
+`since_ms: 0`. In every other case, `Refresh` means reread the catalog before
+using it. This check is for data obtained from the catalog. A program that holds
+no catalog data, such as a sign-in plugin using built-in tables, checks only
+whether the state is `withdrawn`.
 
 On a trust transition the producer advances `catalog_version` (not
 `rates_version`) and publishes `ck.{acct}.event.fusiform.catalog_trust.v1` through
