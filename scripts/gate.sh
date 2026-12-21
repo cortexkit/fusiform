@@ -6,7 +6,7 @@
 #
 # Phase 1 runs on this machine in seconds and compiles nothing: lock parity,
 # formatting, lock resolution, the path-dependency check, the shell-script
-# exit guard and the wire-crate version check.
+# exit guard, Windows import checker tests and the wire-crate version check.
 # Phase 2 runs the CI builds, publisher checks, clippy and the full test suite. On
 # a Mac it sends them as one job to the remote Linux build server (`ck motor
 # run`), never compiling here. Anywhere else it runs them in place, which is
@@ -97,6 +97,7 @@ step cortexkit-layout-self-test scripts/check-cortexkit-layout.sh --self-test
 step cortexkit-layout scripts/check-cortexkit-layout.sh
 step shell-guard-self-test python3 scripts/check-shell-exit-guard.py --self-test
 step shell-guard python3 scripts/check-shell-exit-guard.py
+step windows-imports python3 -B -m unittest discover -s scripts/release -p test_check_windows_imports.py
 step wire-crate-version wire_version
 
 if [ "$fast_only" -eq 0 ]; then
