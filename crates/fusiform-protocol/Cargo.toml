@@ -10,6 +10,12 @@ license = "MIT"
 repository = "https://github.com/cortexkit/fusiform"
 readme = "README.md"
 
+[features]
+default = ["exact-numbers"]
+# Keeps grade numbers as their source text. Cargo applies serde_json features to
+# the whole build, so a program with its own number encoding can turn this off.
+exact-numbers = ["serde_json/arbitrary_precision"]
+
 # Deliberately minimal, and this is a contract rather than an oversight.
 #
 # A consumer's condition for depending on a module-owned crate was that it must
@@ -24,4 +30,4 @@ readme = "README.md"
 # dependency tree stays that shape.
 [dependencies]
 serde = { workspace = true }
-serde_json = { workspace = true, features = ["arbitrary_precision"] }
+serde_json.workspace = true
