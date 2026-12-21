@@ -11,7 +11,7 @@ use super::{Context, DateBoundaries, FindingKey, Findings, RecordFinding};
 use crate::normalize::{rate_value, NormalizedRate, RefusedFactScope};
 use crate::upstream_facts::FactKey;
 use crate::{ChargeBasis, MediaTokenClass, ModelKey, RateCondition, RateValue, TokenClass};
-use condition::{factor_at, DateGate, Decimal, Parsed};
+use condition::{factor_at, Decimal, Parsed};
 
 pub(super) fn normalize_rates(
     model: &ModelKey,
@@ -40,6 +40,7 @@ pub(super) fn normalize_rates(
         shadowed_prices: BTreeMap::new(),
         mode_factors: BTreeMap::new(),
         date_factors: Vec::new(),
+        refused_date_factors: Vec::new(),
     };
     if let Some(modes) = modes {
         prices.read_modes(modes);
@@ -79,6 +80,7 @@ struct Prices<'a, 'raw> {
     shadowed_prices: BTreeMap<(String, ChargeBasis), Decimal>,
     mode_factors: BTreeMap<ChargeBasis, BTreeMap<String, Vec<Decimal>>>,
     date_factors: Vec<&'raw RawValue>,
+    refused_date_factors: Vec<Option<&'raw RawValue>>,
 }
 
 struct Schedule<'a> {
@@ -94,6 +96,11 @@ enum ConditionUse<'a> {
         owner: Option<&'a str>,
     },
     Multiplier,
+}
+
+enum ActiveCondition {
+    Rate(RateCondition),
+    Date,
 }
 
 impl<'raw> Prices<'_, 'raw> {
@@ -295,7 +302,7 @@ impl<'raw> Prices<'_, 'raw> {
                         continue;
                     };
                     match self.read_condition(&rule, ConditionUse::Override { role, owner }) {
-                        Some(Parsed::Rate(condition)) => {
+                        Some(ActiveCondition::Rate(condition)) => {
                             match condition {
                                 RateCondition::MinContextTokens { tokens }
                                     if matches!(role, "text.input" | "text.output")
@@ -307,7 +314,7 @@ impl<'raw> Prices<'_, 'raw> {
                             }
                             self.read_fields(&schedule, &rule, &condition, owner)
                         }
-                        Some(Parsed::Date(_)) => {
+                        Some(ActiveCondition::Date) => {
                             self.read_fields(&schedule, &rule, &RateCondition::Always, owner)
                         }
                         None => {}
@@ -317,7 +324,11 @@ impl<'raw> Prices<'_, 'raw> {
         }
     }
 
-    fn read_condition(&mut self, rule: &Object<'_>, context: ConditionUse<'_>) -> Option<Parsed> {
+    fn read_condition(
+        &mut self,
+        rule: &Object<'raw>,
+        context: ConditionUse<'_>,
+    ) -> Option<ActiveCondition> {
         let (role, owner) = match context {
             ConditionUse::Override { role, owner } => (role, owner),
             ConditionUse::Multiplier => ("multipliers", None),
@@ -329,26 +340,17 @@ impl<'raw> Prices<'_, 'raw> {
         let parsed = match context {
             ConditionUse::Override { .. } => condition::parse(&when),
             ConditionUse::Multiplier => match condition::parse_multiplier(&when) {
-                Ok((parsed, date)) => {
-                    let active = match date {
-                        Some(DateGate::From(at)) => self.dates.is_active(at),
-                        Some(DateGate::Before(at)) => !self.dates.is_active(at),
-                        None => true,
-                    };
-                    if !active {
-                        return None;
-                    }
-                    Ok(parsed)
-                }
+                Ok((_, Some(date))) if !date.is_active(self.dates) => return None,
+                Ok((parsed, _)) => Ok(parsed),
                 Err(detail) => Err(detail),
             },
         };
         match parsed {
-            Ok(Parsed::Date(at)) => self.dates.is_active(at).then_some(Parsed::Date(at)),
+            Ok(Parsed::Date(gate)) => gate.is_active(self.dates).then_some(ActiveCondition::Date),
             Ok(Parsed::Rate(condition))
                 if owner.is_none() || condition == RateCondition::Always =>
             {
-                Some(Parsed::Rate(condition))
+                Some(ActiveCondition::Rate(condition))
             }
             Ok(_) => {
                 self.report_refused_price(
@@ -361,9 +363,13 @@ impl<'raw> Prices<'_, 'raw> {
                 None
             }
             Err(detail) => {
-                // The base price applies when no condition matches. An
-                // unsupported predicate describes a different price, not a
-                // malformed replacement for the base or a supported variant.
+                // A multiplier selected only by time may change the default
+                // request's price; an unsupported request variant does not.
+                if matches!(context, ConditionUse::Multiplier)
+                    && rule.raw("when").is_some_and(condition::is_date_only)
+                {
+                    self.refused_date_factors.push(rule.raw("factor"));
+                }
                 self.report_refused_price(role, detail);
                 None
             }
@@ -661,18 +667,19 @@ impl<'raw> Prices<'_, 'raw> {
                 continue;
             };
             match condition {
-                Parsed::Date(_) => match rule.raw("factor") {
+                ActiveCondition::Date => match rule.raw("factor") {
                     Some(factor) => self.date_factors.push(factor),
                     None => self.refuse(scope(None), "multipliers", "missing multiplier factor"),
                 },
-                Parsed::Rate(RateCondition::Mode { name }) => {
+                ActiveCondition::Rate(RateCondition::Mode { name }) => {
                     tiers.push((name, rule.raw("factor")))
                 }
-                Parsed::Rate(RateCondition::MinContextTokens { .. }) => self.report_refused_price(
-                    "multipliers",
-                    "a context-tier multiplier cannot be represented",
-                ),
-                Parsed::Rate(_) => self.refuse(
+                ActiveCondition::Rate(RateCondition::MinContextTokens { .. }) => self
+                    .report_refused_price(
+                        "multipliers",
+                        "a context-tier multiplier cannot be represented",
+                    ),
+                ActiveCondition::Rate(_) => self.refuse(
                     scope(None),
                     "multipliers",
                     "an unconditional multiplier cannot be represented",
@@ -738,6 +745,14 @@ impl<'raw> Prices<'_, 'raw> {
                 Some(amount) => *amount,
                 None => self.dated_amount(base)?,
             };
+            if self.refuses_dated_price(base) {
+                self.refused.extend(rate_scope(
+                    basis,
+                    &RateCondition::Mode {
+                        name: name.to_owned(),
+                    },
+                ));
+            }
             products.insert(key, amount.product(factor)?);
             if source != ModeSource::ShadowedTier {
                 self.mode_factors
@@ -763,6 +778,13 @@ impl<'raw> Prices<'_, 'raw> {
         }
         Ok(amount)
     }
+
+    fn refuses_dated_price(&self, price: &Price<'_>) -> bool {
+        self.refused_date_factors.iter().any(|factor| {
+            factor
+                .is_none_or(|factor| factor_at(factor, &price.path, price.ttl.as_deref()).is_some())
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -777,6 +799,10 @@ fn scope(mode: Option<&str>) -> RefusedFactScope {
     mode.map_or(RefusedFactScope::BaseAndTierRates, |name| {
         RefusedFactScope::ModeRates(Some(name.to_owned()))
     })
+}
+
+fn rate_scope(basis: &ChargeBasis, condition: &RateCondition) -> Option<RefusedFactScope> {
+    FactKey::for_rate(basis, condition).map(RefusedFactScope::Fact)
 }
 
 impl Prices<'_, '_> {
@@ -800,6 +826,10 @@ impl Prices<'_, '_> {
             }
         }
         for (basis, price) in base {
+            if self.refuses_dated_price(&price) {
+                self.refused
+                    .extend(rate_scope(&basis, &RateCondition::Always));
+            }
             self.publish(
                 basis,
                 RateCondition::Always,
@@ -811,6 +841,12 @@ impl Prices<'_, '_> {
             if let RateCondition::Mode { name: tier } = condition {
                 let amount = self.dated_amount(&price);
                 for (name, source) in self.targets(&tier) {
+                    if self.refuses_dated_price(&price) {
+                        self.refused.extend(rate_scope(
+                            &basis,
+                            &RateCondition::Mode { name: name.clone() },
+                        ));
+                    }
                     match &amount {
                         Ok(amount) => {
                             let prices = if source == ModeSource::ShadowedTier {
@@ -862,16 +898,15 @@ impl Prices<'_, '_> {
         price: &Price<'_>,
         bands: &mut Vec<(ChargeBasis, u64, Decimal)>,
     ) {
+        let condition = RateCondition::MinContextTokens { tokens };
+        if self.refuses_dated_price(price) {
+            self.refused.extend(rate_scope(&basis, &condition));
+        }
         let amount = self.dated_amount(price);
         if let Ok(amount) = amount {
             bands.push((basis.clone(), tokens, amount));
         }
-        self.publish(
-            basis,
-            RateCondition::MinContextTokens { tokens },
-            &price.path,
-            amount,
-        );
+        self.publish(basis, condition, &price.path, amount);
     }
 
     fn publish_combined(&mut self, bands: Vec<(ChargeBasis, u64, Decimal)>) {
@@ -886,6 +921,11 @@ impl Prices<'_, '_> {
                     name: name.clone(),
                 };
                 let key = FactKey::for_rate(&basis, &condition).expect("conditional token rate");
+                if self.has_refused_dated_rate(&basis, &RateCondition::MinContextTokens { tokens })
+                {
+                    self.refused.insert(RefusedFactScope::Fact(key));
+                    continue;
+                }
                 // A failed base mode or band must not produce a combined rate.
                 if self.refused.iter().any(|scope| scope.covers(&key)) {
                     continue;
@@ -899,6 +939,11 @@ impl Prices<'_, '_> {
         }
     }
 
+    fn has_refused_dated_rate(&self, basis: &ChargeBasis, condition: &RateCondition) -> bool {
+        !self.refused_date_factors.is_empty()
+            && rate_scope(basis, condition).is_some_and(|scope| self.refused.contains(&scope))
+    }
+
     fn publish(
         &mut self,
         basis: ChargeBasis,
@@ -906,6 +951,9 @@ impl Prices<'_, '_> {
         role: &str,
         amount: Result<Decimal, String>,
     ) {
+        if self.has_refused_dated_rate(&basis, &condition) {
+            return;
+        }
         let parsed = amount.and_then(|amount| {
             rate_value(self.model, role, &amount.literal()).map_err(|e| e.to_string())
         });
