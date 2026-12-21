@@ -6690,6 +6690,25 @@
         {
           "established_at_ms": 1797811200000,
           "established_by": "fusiform",
+          "fact_key": "capability.allowed_fallback_models",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "notes": "Source is Anthropic's documentation table, not a Models API capture. The list preserves the documented order and applies only to this first-party Claude API row, not to reseller or alias routes.",
+          "provider_id": "anthropic",
+          "quote": "| Claude Opus 5.6 | `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8` |",
+          "reason": "models.dev publishes no fallback-target field. Anthropic documents the permitted fallback model IDs for Claude Opus 5.6.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models#permitted-fallback-models (accessed 2026-12-21)",
+          "value": [
+            "claude-opus-5-5",
+            "claude-opus-5",
+            "claude-opus-4-8"
+          ]
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
           "fact_key": "capability.effort_change_cache",
           "model": "anthropic/claude-opus-5-6",
           "model_id": "claude-opus-5-6",
@@ -6770,6 +6789,11 @@
       ],
       "models": {
         "anthropic/claude-opus-5-6": {
+          "capability.allowed_fallback_models": [
+            "claude-opus-5-5",
+            "claude-opus-5",
+            "claude-opus-4-8"
+          ],
           "capability.attachment": true,
           "capability.cache_lifetimes": [
             "5m",
@@ -6926,6 +6950,24 @@
         {
           "established_at_ms": 1797811200000,
           "established_by": "fusiform",
+          "fact_key": "capability.allowed_fallback_models",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "notes": "Source is Anthropic's documentation table, not a Models API capture. The list preserves the documented order and applies only to this first-party Claude API row, not to reseller or alias routes.",
+          "provider_id": "anthropic",
+          "quote": "| Claude Sonnet 5.6 | `claude-sonnet-5-5`, `claude-sonnet-5` |",
+          "reason": "models.dev publishes no fallback-target field. Anthropic documents the permitted fallback model IDs for Claude Sonnet 5.6.",
+          "replaces": null,
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models#permitted-fallback-models (accessed 2026-12-21)",
+          "value": [
+            "claude-sonnet-5-5",
+            "claude-sonnet-5"
+          ]
+        },
+        {
+          "established_at_ms": 1797811200000,
+          "established_by": "fusiform",
           "fact_key": "capability.effort_change_cache",
           "model": "anthropic/claude-sonnet-5-6",
           "model_id": "claude-sonnet-5-6",
@@ -7006,6 +7048,10 @@
       ],
       "models": {
         "anthropic/claude-sonnet-5-6": {
+          "capability.allowed_fallback_models": [
+            "claude-sonnet-5-5",
+            "claude-sonnet-5"
+          ],
           "capability.attachment": true,
           "capability.cache_lifetimes": [
             "5m",
