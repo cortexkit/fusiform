@@ -2125,6 +2125,300 @@
       ]
     }
   },
+  "catalog.get — Fireworks variant DeepSeek Flash 1214 Flex Spot": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214 Flex Spot",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "model.variant_of": {
+            "levels": [
+              "flex",
+              "spot"
+            ],
+            "model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+            "region": null
+          },
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "state": "stated_zero"
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 37500000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — Fireworks variant DeepSeek Flash 1214 Spot (US)": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214 Spot (US)",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "model.variant_of": {
+            "levels": [
+              "spot"
+            ],
+            "model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+            "region": "us"
+          },
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1875000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 93750000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 375000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://us.api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — Fireworks variant Spot without a base": {
+    "request": {
+      "arguments": {
+        "model_id": "accounts/fireworks/routers/missing-spot",
+        "provider_id": "fireworks-ai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "fireworks-ai/accounts/fireworks/routers/missing-spot": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "toggle"
+            },
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 384000,
+          "model.canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+          "model.family": "deepseek-flash",
+          "model.lineage": "deepseek",
+          "model.name": "DeepSeek V4.1 Flash 1214 Spot",
+          "model.open_weights": true,
+          "model.status": null,
+          "model.type": "chat",
+          "model.variant_of": {
+            "levels": [
+              "spot"
+            ],
+            "model_id": null,
+            "region": null
+          },
+          "provider.name": "Fireworks AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1500000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 75000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.fireworks.ai/inference/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — GPT Image Flare": {
     "request": {
       "arguments": {
@@ -17648,6 +17942,7 @@
       ],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -17782,6 +18077,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -17931,6 +18227,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -18073,6 +18370,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",
@@ -18214,6 +18512,7 @@
       "recent_polls": [],
       "served_facts": [
         "model.mode_of",
+        "model.variant_of",
         "route.mode_wire_ids",
         "route.mode_labels",
         "quality.decommissioned",

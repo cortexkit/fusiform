@@ -19,22 +19,26 @@ pub(crate) fn rule_at(store: &CatalogStore, at: i64) -> Result<Option<FireworksR
     })
 }
 
-/// Select pairs against the upstream rows at the same instant, independent of
-/// the caller's fact filter or whether it asked for the base or the twin.
+/// Classify routers against upstream rows at the same instant, independently
+/// of the caller's fact filter and of which model rows it requested.
 pub(crate) fn fireworks_at(
     store: &CatalogStore,
     source: SourceId,
     at: Timestamp,
-) -> Result<SpeedTwins, RouteError> {
+) -> Result<FireworksResolution, RouteError> {
     let Some(rule) = rule_at(store, at.0)? else {
-        return Ok(SpeedTwins::new());
+        return Ok(FireworksResolution::default());
     };
     let mut query = CatalogQuery::at(source, at);
-    query.facts = FactFilter::Prefixes(["model.canonical_id", "rate."].map(str::to_owned).into());
+    query.facts = FactFilter::Prefixes(
+        ["existence", "model.canonical_id", "rate."]
+            .map(str::to_owned)
+            .into(),
+    );
     let snapshot = store
         .read_catalog_for_provider(&query, Some(FIREWORKS_PROVIDER))
         .map_err(|error| store_error(&error))?;
-    let (pairs, notices) = rule.resolve_upstream(
+    let mut resolution = rule.resolve_upstream(
         snapshot.models.iter().map(|model| {
             (
                 model.model_id.as_str(),
@@ -50,10 +54,10 @@ pub(crate) fn fireworks_at(
             .filter(|withheld| withheld.provider_id == FIREWORKS_PROVIDER)
             .map(|withheld| (withheld.model_id.as_str(), withheld.fact_key.as_str())),
     );
-    for notice in notices {
+    for notice in resolution.notices.drain(..) {
         report(&notice);
     }
-    Ok(pairs)
+    Ok(resolution)
 }
 
 pub(crate) fn embedded_rule() -> Option<&'static FireworksRule> {
@@ -98,27 +102,31 @@ mod tests {
     fn fireworks_rule_names_every_refused_candidate() {
         let rule = fireworks_rule(DOCUMENT).unwrap().unwrap();
         let models = [
-            ("accounts/fireworks/models/one", Some("vendor/one")),
-            ("accounts/fireworks/routers/one-spot", Some("vendor/one")),
-            ("accounts/fireworks/routers/one-flex", Some("vendor/two")),
-            (
-                "accounts/fireworks/routers/one-flex-spot",
-                Some("vendor/one"),
-            ),
-            ("accounts/fireworks/routers/one-us", Some("vendor/one")),
-            ("accounts/fireworks/routers/one-us-spot", Some("vendor/one")),
-            (
-                "accounts/fireworks/routers/missing-spot",
-                Some("vendor/one"),
-            ),
+            ("accounts/fireworks/models/one", "\"vendor/one\""),
+            ("accounts/fireworks/routers/one-spot", "\"vendor/one\""),
+            ("accounts/fireworks/routers/one-flex", "\"vendor/two\""),
+            ("accounts/fireworks/routers/one-flex-spot", "\"vendor/one\""),
+            ("accounts/fireworks/routers/one-us", "\"vendor/one\""),
+            ("accounts/fireworks/routers/one-us-spot", "\"vendor/one\""),
+            ("accounts/fireworks/routers/missing-spot", "\"vendor/one\""),
             (
                 "accounts/fireworks/routers/one-fast-latest",
-                Some("vendor/one"),
+                "\"vendor/one\"",
             ),
-        ]
-        .into();
-        let (pairs, notices) = rule.resolve(&models);
+        ];
+        let resolution = rule.resolve_upstream(
+            models.map(|(model, canonical)| (model, [("model.canonical_id", canonical)])),
+            [],
+        );
+        let FireworksResolution {
+            pairs,
+            variants,
+            notices,
+        } = resolution;
         assert_eq!(pairs.len(), 1);
+        assert!(!variants.contains_key("accounts/fireworks/routers/one-spot"));
+        assert!(!variants.contains_key("accounts/fireworks/routers/one-fast-latest"));
+        assert_eq!(variants.len(), 5);
         assert_eq!(notices.len(), 5, "{notices:?}");
         for (id, reason) in [
             ("one-flex", "no matching model.canonical_id"),

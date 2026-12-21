@@ -137,6 +137,9 @@ pub struct Table {
 /// so only an `apikey`-only row may carry `rate.*` facts.
 fn invalid_facts(row: &CuratedModel) -> Option<String> {
     for (key, value) in &row.facts {
+        if key == crate::speed_twins::VARIANT_OF {
+            return Some(format!("{key} is derived from the Fireworks rule"));
+        }
         if key.starts_with("rate.") && row.auth_methods != ["apikey"] {
             return Some(format!(
                 "a row admitting a subscription login must not carry a list price: {key}"

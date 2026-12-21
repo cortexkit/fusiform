@@ -672,12 +672,24 @@ pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value>
     let (store, _dir) = super::service_levels::fireworks_store();
     for (label, model) in [
         (
-            "Fireworks DeepSeek Flash 1214 base",
+            "speed twin Fireworks DeepSeek Flash 1214 base",
             super::service_levels::BASE.to_owned(),
         ),
         (
-            "Fireworks DeepSeek Flash 1214 Spot twin",
+            "speed twin Fireworks DeepSeek Flash 1214 Spot twin",
             format!("{}-spot", super::service_levels::ROUTER),
+        ),
+        (
+            "Fireworks variant DeepSeek Flash 1214 Flex Spot",
+            format!("{}-flex-spot", super::service_levels::ROUTER),
+        ),
+        (
+            "Fireworks variant DeepSeek Flash 1214 Spot (US)",
+            format!("{}-us-spot", super::service_levels::ROUTER),
+        ),
+        (
+            "Fireworks variant Spot without a base",
+            super::service_levels::MISSING_SPOT.to_owned(),
         ),
     ] {
         let request = json!({"name":"catalog.get","arguments":{
@@ -687,7 +699,7 @@ pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value>
         let mut response = serde_json::to_value(response).unwrap();
         response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
         cases.insert(
-            format!("catalog.get — speed twin {label}"),
+            format!("catalog.get — {label}"),
             json!({"request":request, "response":response}),
         );
     }
@@ -2852,7 +2864,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .values()
         .filter(|case| case["request"]["arguments"].get("auth_method").is_none())
         .count();
-    assert_eq!(plain_speed_twins, 6);
+    assert_eq!(plain_speed_twins, 9);
     let plain_login_cases = login_methods
         .values()
         .filter(|case| case["request"]["arguments"].get("auth_method").is_none())
@@ -4647,6 +4659,8 @@ fn every_served_fact_key_reaches_the_fixture() {
     missing.retain(|key| {
         !crate::wire_fact_table::CURATED_ONLY.contains(&key.as_str())
             || served_curated.contains(key)
+            // The Fireworks rule derives this fact without a curated-model row.
+            || key == fusiform_curate::speed_twins::VARIANT_OF
     });
     assert!(
         count >= 15,
