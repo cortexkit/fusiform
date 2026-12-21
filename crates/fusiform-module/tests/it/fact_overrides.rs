@@ -836,8 +836,8 @@ fn assert_overridden(response: &CatalogGetResponse, model: &str, label: &str) {
     } else {
         (
             "gemini-4-argon",
-            "https://ai.google.dev/gemini-api/docs/generate-content/latest-model",
-            "One streaming request returns up to 65,536 tokens.",
+            "https://ai.google.dev/gemini-api/docs/models/gemini-4-argon",
+            "65,536 (default synchronous)",
         )
     };
     assert_eq!(
@@ -1325,6 +1325,14 @@ fn the_antigravity_route_to_opus_does_not_carry_server_side_fallback() {
 
 #[test]
 fn a_current_read_serves_the_documented_mid_conversation_system() {
+    // Anthropic now gives one list of supported models rather than separate
+    // exclusion sentences. Check the same availability evidence for both cases.
+    let availability = concat!(
+        "Messages API | Available | Claude Fable 5.2, Claude Mythos 5.2, ",
+        "Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, ",
+        "Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, ",
+        "Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5",
+    );
     let (store, _dir) = anthropic_store_with_capability("mid_conversation_system", None);
     for response in [
         get(
@@ -1348,24 +1356,13 @@ fn a_current_read_serves_the_documented_mid_conversation_system() {
         assert!(rows[0]
             .source_ref
             .contains("/mid-conversation-system-messages"));
-        assert!(rows[0]
-            .quote
-            .contains("No beta header is required for mid-conversation system messages."));
+        assert!(rows[0].quote.contains(availability));
         assert_eq!(
             rows[0].review_by_ms - rows[0].established_at_ms,
             60 * 86_400_000
         );
     }
-    for (model_id, sentence) in [
-        (
-            "claude-sonnet-5",
-            "This feature is not available on Claude Sonnet 5.",
-        ),
-        (
-            "claude-opus-4-7",
-            "Claude Opus 4.7 rejects `role: \"system\"` in `messages` with a 400 error.",
-        ),
-    ] {
+    for model_id in ["claude-sonnet-5", "claude-opus-4-7"] {
         let response = get(
             &store,
             json!({"provider_id":"anthropic","model_id":model_id}),
@@ -1375,7 +1372,7 @@ fn a_current_read_serves_the_documented_mid_conversation_system() {
         let rows = disclosed_fact(&response, &model, MID_SYSTEM);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].value, json!(false));
-        assert!(rows[0].quote.contains(sentence));
+        assert!(rows[0].quote.contains(availability));
     }
     let filtered = get(&store, json!({"fact_prefixes":[MID_SYSTEM]}));
     assert!(filtered

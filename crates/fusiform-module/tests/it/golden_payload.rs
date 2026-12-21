@@ -831,7 +831,7 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
-            "60629de7b682eb1279b4c97536cbf86c6c23e8c853338dceaafd9ea5b557019f",
+            "b05c38ce99210ee2eeffd767e766f08d3083b3ee0c3a1a2f044f84553c0d4618",
         ),
         (
             "openai/gpt-6.1-sol",

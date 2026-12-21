@@ -1174,18 +1174,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1793404800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.mid_conversation_system",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Covers only persistent role: \"system\" messages inside messages, not the beta turn-scoped clear_at variant. Applies only to this anthropic row when it exists, never to resellers, Bedrock, Vertex or Code Assist aliases.",
           "provider_id": "anthropic",
-          "quote": "\"This feature is available on Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 4.8, Claude Opus 5, Claude Sonnet 5.5, and Claude Haiku 5.5.\" \"No beta header is required for mid-conversation system messages.\"",
+          "quote": "Mid-conversation system messages are available on select models and eligible for zero data retention and HIPAA readiness. Messages API | Available | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5",
           "reason": "models.dev publishes no mid-conversation system message field. Anthropic explicitly lists Claude Opus 5.5 as supporting persistent system messages inside messages without a beta header.",
           "replaces": null,
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages (accessed 2026-10-31)",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#feature-availability (accessed 2026-12-21)",
           "value": true
         },
         {
@@ -1222,18 +1222,18 @@
           }
         },
         {
-          "established_at_ms": 1792972800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.server_side_fallback",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
-          "notes": "https://github.com/cortexkit/anthropic-auth/blob/a9b4c35b1ed5aef217d29e6dc699d60589b0c9e2/packages/core/src/model-capabilities.ts marks id 'claude-opus-5-5' serverSideFallback: true. The page names no dated snapshot ids. Server-side fallback is in beta on the Claude API and on Claude Models on Google Cloud (Anthropic managed), so the fact is not projected onto alias routes that reach the model another way. Live check 2026-10-28 about 16:05Z: a Claude subscription (OAuth) request to claude-opus-5-5 with fallbacks set to default and the server-side-fallback-2026-07-01 beta returned HTTP 200 and handed off mid-reply to claude-opus-4-8 (response sha256 fdec66cc43c189769f8571c01e861be2370abc82729f5791733b89dfb5f39259).",
+          "notes": "The fact is scoped to the Claude API model id; it is not projected onto alias routes that reach the model another way. Live check 2026-10-28 about 16:05Z: a Claude subscription (OAuth) request to claude-opus-5-5 with fallbacks set to default and the server-side-fallback-2026-07-01 beta returned HTTP 200 and handed off mid-reply to claude-opus-4-8 (response sha256 fdec66cc43c189769f8571c01e861be2370abc82729f5791733b89dfb5f39259).",
           "provider_id": "anthropic",
-          "quote": "\"Claude Fable 5.1, Claude Fable 5, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.5, and Claude Haiku 5.5 include safety classifiers that can decline a request.\" \"Set the `fallbacks` parameter to the string `\"default\"` and send the `server-side-fallback-2026-07-01` beta header. The API then applies the requested model's server-defined default routing, which selects a recommended fallback model based on the refusal category the classifier reports, so refused requests are served without you maintaining a model list as recommendations change.\" \"Claude Haiku 5.5 has no server-side fallback: with `fallbacks: \"default\"`, a declined request stays declined, and a list of fallback models returns a 400 error.\"",
-          "reason": "models.dev publishes no server-side fallback field. Anthropic's page names six models with safety classifiers, Claude Opus 5.5 among them, states the fallback generally for the Claude API, and excludes only Haiku 5.5. anthropic-auth's model table (a9b4c35) also marks this model true. This is a reading of the page's structure, not a sentence naming Claude Opus 5.5.",
+          "quote": "Server-side fallback is in beta on select models. Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5; required beta headers: `server-side-fallback-2026-07-01` or `server-side-fallback-2026-06-01`",
+          "reason": "models.dev publishes no server-side fallback field. Anthropic now lists Claude Opus 5.5 explicitly in the Messages API availability table.",
           "replaces": null,
-          "review_by_ms": 1798156800000,
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback (accessed 2026-10-26); https://github.com/cortexkit/anthropic-auth/blob/a9b4c35b1ed5aef217d29e6dc699d60589b0c9e2/packages/core/src/model-capabilities.ts",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback#feature-availability (accessed 2026-12-21)",
           "value": true
         },
         {
@@ -6401,18 +6401,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1793404800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.mid_conversation_system",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Covers only persistent role: \"system\" messages inside messages, not the beta turn-scoped clear_at variant. Applies only to this anthropic row when it exists, never to resellers, Bedrock, Vertex or Code Assist aliases.",
           "provider_id": "anthropic",
-          "quote": "\"This feature is available on Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 4.8, Claude Opus 5, Claude Sonnet 5.5, and Claude Haiku 5.5.\" \"No beta header is required for mid-conversation system messages.\"",
+          "quote": "Mid-conversation system messages are available on select models and eligible for zero data retention and HIPAA readiness. Messages API | Available | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5",
           "reason": "models.dev publishes no mid-conversation system message field. Anthropic explicitly lists Claude Opus 5.5 as supporting persistent system messages inside messages without a beta header.",
           "replaces": null,
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages (accessed 2026-10-31)",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#feature-availability (accessed 2026-12-21)",
           "value": true
         },
         {
@@ -6449,18 +6449,18 @@
           }
         },
         {
-          "established_at_ms": 1792972800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.server_side_fallback",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
-          "notes": "https://github.com/cortexkit/anthropic-auth/blob/a9b4c35b1ed5aef217d29e6dc699d60589b0c9e2/packages/core/src/model-capabilities.ts marks id 'claude-opus-5-5' serverSideFallback: true. The page names no dated snapshot ids. Server-side fallback is in beta on the Claude API and on Claude Models on Google Cloud (Anthropic managed), so the fact is not projected onto alias routes that reach the model another way. Live check 2026-10-28 about 16:05Z: a Claude subscription (OAuth) request to claude-opus-5-5 with fallbacks set to default and the server-side-fallback-2026-07-01 beta returned HTTP 200 and handed off mid-reply to claude-opus-4-8 (response sha256 fdec66cc43c189769f8571c01e861be2370abc82729f5791733b89dfb5f39259).",
+          "notes": "The fact is scoped to the Claude API model id; it is not projected onto alias routes that reach the model another way. Live check 2026-10-28 about 16:05Z: a Claude subscription (OAuth) request to claude-opus-5-5 with fallbacks set to default and the server-side-fallback-2026-07-01 beta returned HTTP 200 and handed off mid-reply to claude-opus-4-8 (response sha256 fdec66cc43c189769f8571c01e861be2370abc82729f5791733b89dfb5f39259).",
           "provider_id": "anthropic",
-          "quote": "\"Claude Fable 5.1, Claude Fable 5, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.5, and Claude Haiku 5.5 include safety classifiers that can decline a request.\" \"Set the `fallbacks` parameter to the string `\"default\"` and send the `server-side-fallback-2026-07-01` beta header. The API then applies the requested model's server-defined default routing, which selects a recommended fallback model based on the refusal category the classifier reports, so refused requests are served without you maintaining a model list as recommendations change.\" \"Claude Haiku 5.5 has no server-side fallback: with `fallbacks: \"default\"`, a declined request stays declined, and a list of fallback models returns a 400 error.\"",
-          "reason": "models.dev publishes no server-side fallback field. Anthropic's page names six models with safety classifiers, Claude Opus 5.5 among them, states the fallback generally for the Claude API, and excludes only Haiku 5.5. anthropic-auth's model table (a9b4c35) also marks this model true. This is a reading of the page's structure, not a sentence naming Claude Opus 5.5.",
+          "quote": "Server-side fallback is in beta on select models. Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5; required beta headers: `server-side-fallback-2026-07-01` or `server-side-fallback-2026-06-01`",
+          "reason": "models.dev publishes no server-side fallback field. Anthropic now lists Claude Opus 5.5 explicitly in the Messages API availability table.",
           "replaces": null,
-          "review_by_ms": 1798156800000,
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback (accessed 2026-10-26); https://github.com/cortexkit/anthropic-auth/blob/a9b4c35b1ed5aef217d29e6dc699d60589b0c9e2/packages/core/src/model-capabilities.ts",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback#feature-availability (accessed 2026-12-21)",
           "value": true
         },
         {
@@ -13812,18 +13812,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1792972800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "limit.output",
           "model": "google/gemini-4-argon",
           "model_id": "gemini-4-argon",
-          "notes": "models.dev changed this value from 65,536 to 32,768 at fusiform's 2026-10-13 17:01Z poll. The Antigravity route google/antigravity-gemini-4-argon, a curated alias of this row (model-aliases.json), serves the same value because alias entries are built from the target's served facts; the plugin declares that route as limit: { context: 1048576, output: 65536 } in https://github.com/cortexkit/antigravity-auth/blob/48919aa7ae9378ea19af17e7d9da5b986395f00a/packages/core/src/model-registry.ts.",
+          "notes": "models.dev changed this value from 65,536 to 32,768 at fusiform's 2026-10-13 17:01Z poll. Google's model page now says that existing projects' requests to this deprecated API id route to Gemini Carbon and that new projects cannot call it. The page no longer states a separate cap for streaming requests.",
           "provider_id": "google",
-          "quote": "Model page: \"Max output 65,536 (default synchronous) / up to 1,048,576 (with long decode)\". Latest-model guide: \"One streaming request returns up to 65,536 tokens. One non-streaming request returns up to 32,768 tokens, down from 65,536 on Gemini 3.x.\"",
-          "reason": "models.dev records 32,768, which is Google's cap for a non-streaming request. A streaming request returns up to 65,536 tokens, so a consumer that streams and caps output at the catalog value would stop every answer at half the length the model can produce.",
+          "quote": "65,536 (default synchronous) / up to 1,048,576 (with long decode)",
+          "reason": "Google's model page lists 65,536 output tokens for the default synchronous mode. The override replaces the smaller 32,768-token value from models.dev, not the separate long-decode limit.",
           "replaces": 32768,
-          "review_by_ms": 1798156800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-argon (accessed 2026-10-26); https://ai.google.dev/gemini-api/docs/generate-content/latest-model (accessed 2026-10-26)",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-argon (accessed 2026-12-21)",
           "value": 65536
         }
       ],
@@ -13888,18 +13888,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1793404800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.mid_conversation_system",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Covers only persistent role: \"system\" messages inside messages, not the beta turn-scoped clear_at variant. Applies only to this anthropic row when it exists, never to resellers, Bedrock, Vertex or Code Assist aliases.",
           "provider_id": "anthropic",
-          "quote": "\"This feature is available on Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.5, Claude Opus 4.8, Claude Opus 5, Claude Sonnet 5.5, and Claude Haiku 5.5.\" \"No beta header is required for mid-conversation system messages.\"",
+          "quote": "Mid-conversation system messages are available on select models and eligible for zero data retention and HIPAA readiness. Messages API | Available | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Mythos 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Opus 4.8, Claude Sonnet 5.6, Claude Sonnet 5.5, Claude Haiku 5.5",
           "reason": "models.dev publishes no mid-conversation system message field. Anthropic explicitly lists Claude Opus 5.5 as supporting persistent system messages inside messages without a beta header.",
           "replaces": null,
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages (accessed 2026-10-31)",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#feature-availability (accessed 2026-12-21)",
           "value": true
         },
         {
@@ -13936,18 +13936,18 @@
           }
         },
         {
-          "established_at_ms": 1792972800000,
+          "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.server_side_fallback",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
-          "notes": "https://github.com/cortexkit/anthropic-auth/blob/a9b4c35b1ed5aef217d29e6dc699d60589b0c9e2/packages/core/src/model-capabilities.ts marks id 'claude-opus-5-5' serverSideFallback: true. The page names no dated snapshot ids. Server-side fallback is in beta on the Claude API and on Claude Models on Google Cloud (Anthropic managed), so the fact is not projected onto alias routes that reach the model another way. Live check 2026-10-28 about 16:05Z: a Claude subscription (OAuth) request to claude-opus-5-5 with fallbacks set to default and the server-side-fallback-2026-07-01 beta returned HTTP 200 and handed off mid-reply to claude-opus-4-8 (response sha256 fdec66cc43c189769f8571c01e861be2370abc82729f5791733b89dfb5f39259).",
+          "notes": "The fact is scoped to the Claude API model id; it is not projected onto alias routes that reach the model another way. Live check 2026-10-28 about 16:05Z: a Claude subscription (OAuth) request to claude-opus-5-5 with fallbacks set to default and the server-side-fallback-2026-07-01 beta returned HTTP 200 and handed off mid-reply to claude-opus-4-8 (response sha256 fdec66cc43c189769f8571c01e861be2370abc82729f5791733b89dfb5f39259).",
           "provider_id": "anthropic",
-          "quote": "\"Claude Fable 5.1, Claude Fable 5, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.5, and Claude Haiku 5.5 include safety classifiers that can decline a request.\" \"Set the `fallbacks` parameter to the string `\"default\"` and send the `server-side-fallback-2026-07-01` beta header. The API then applies the requested model's server-defined default routing, which selects a recommended fallback model based on the refusal category the classifier reports, so refused requests are served without you maintaining a model list as recommendations change.\" \"Claude Haiku 5.5 has no server-side fallback: with `fallbacks: \"default\"`, a declined request stays declined, and a list of fallback models returns a 400 error.\"",
-          "reason": "models.dev publishes no server-side fallback field. Anthropic's page names six models with safety classifiers, Claude Opus 5.5 among them, states the fallback generally for the Claude API, and excludes only Haiku 5.5. anthropic-auth's model table (a9b4c35) also marks this model true. This is a reading of the page's structure, not a sentence naming Claude Opus 5.5.",
+          "quote": "Server-side fallback is in beta on select models. Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5; required beta headers: `server-side-fallback-2026-07-01` or `server-side-fallback-2026-06-01`",
+          "reason": "models.dev publishes no server-side fallback field. Anthropic now lists Claude Opus 5.5 explicitly in the Messages API availability table.",
           "replaces": null,
-          "review_by_ms": 1798156800000,
-          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback (accessed 2026-10-26); https://github.com/cortexkit/anthropic-auth/blob/a9b4c35b1ed5aef217d29e6dc699d60589b0c9e2/packages/core/src/model-capabilities.ts",
+          "review_by_ms": 1802995200000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback#feature-availability (accessed 2026-12-21)",
           "value": true
         }
       ],
@@ -23161,8 +23161,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://learn.chatgpt.com/docs/pricing.md#feature-availability: 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast.",
             "state": "established",
             "tiers": [
               {
@@ -23213,8 +23213,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -23266,8 +23266,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -23319,8 +23319,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -23370,8 +23370,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -23394,8 +23394,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -23415,8 +23415,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -23439,8 +23439,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -23460,8 +23460,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -23504,8 +23504,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -23525,8 +23525,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -23570,8 +23570,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -23590,9 +23590,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
@@ -23691,8 +23691,8 @@
             "period": "month"
           },
           "provider_id": "kimi-code-plan-global",
-          "review_by_ms": 1798329600000,
-          "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+          "review_by_ms": 1805587200000,
+          "source_ref": "https://forum.moonshot.ai/t/on-99-plan-but-ran-out-of-quota-in-3-days/287/2",
           "tier": "allegro"
         },
         {
@@ -23776,8 +23776,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -23829,8 +23829,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -23882,8 +23882,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -24079,8 +24079,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -24103,8 +24103,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -24144,8 +24144,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -24188,8 +24188,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -24229,8 +24229,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -24274,8 +24274,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -24294,9 +24294,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
@@ -24338,8 +24338,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://learn.chatgpt.com/docs/pricing.md#feature-availability: 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast.",
             "state": "established",
             "tiers": [
               {
@@ -24390,8 +24390,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -24443,8 +24443,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -24496,8 +24496,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -25097,7 +25097,7 @@
             "review_by_ms": 1798329600000,
             "state": "not_established"
           },
-          "review_by_ms": 1798329600000,
+          "review_by_ms": 1805587200000,
           "service_tiers": {
             "established_at_ms": 1794700800000,
             "established_by": "fusiform",
@@ -25114,7 +25114,7 @@
               }
             ]
           },
-          "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+          "source_ref": "https://forum.moonshot.ai/t/on-99-plan-but-ran-out-of-quota-in-3-days/287/2",
           "tier": "allegro"
         },
         {
@@ -25183,8 +25183,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://learn.chatgpt.com/docs/pricing.md#feature-availability: 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast.",
             "state": "established",
             "tiers": [
               {
@@ -25236,8 +25236,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -25290,8 +25290,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -25344,8 +25344,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -25552,8 +25552,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -25576,8 +25576,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -25617,8 +25617,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -25641,8 +25641,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -25682,8 +25682,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -25726,8 +25726,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -25767,8 +25767,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -25812,8 +25812,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -25832,9 +25832,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
@@ -26322,8 +26322,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://learn.chatgpt.com/docs/pricing.md#feature-availability: 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast.",
             "state": "established",
             "tiers": [
               {
@@ -26375,8 +26375,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -26429,8 +26429,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -26483,8 +26483,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -26554,8 +26554,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -26578,8 +26578,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -26619,8 +26619,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -26643,8 +26643,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -26684,8 +26684,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -26728,8 +26728,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -26769,8 +26769,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -26814,8 +26814,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -26834,9 +26834,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
@@ -27408,7 +27408,7 @@
             "review_by_ms": 1798329600000,
             "state": "not_established"
           },
-          "review_by_ms": 1798329600000,
+          "review_by_ms": 1805587200000,
           "service_tiers": {
             "established_at_ms": 1794700800000,
             "established_by": "fusiform",
@@ -27425,7 +27425,7 @@
               }
             ]
           },
-          "source_ref": "https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing",
+          "source_ref": "https://forum.moonshot.ai/t/on-99-plan-but-ran-out-of-quota-in-3-days/287/2",
           "tier": "allegro"
         },
         {
@@ -27494,8 +27494,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Feature availability says 'GPT-6.2 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu ...' and lists 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast; https://developers.openai.com/codex/whats-new/gpt-62-astra-sol gives Ultrafast to Pro $200 and Pro $500 only.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://learn.chatgpt.com/docs/pricing.md#feature-availability: 'Ultrafast (eligible Pro, Enterprise, and Edu plans)', so Plus has no Ultrafast.",
             "state": "established",
             "tiers": [
               {
@@ -27547,8 +27547,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -27601,8 +27601,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -27655,8 +27655,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -27863,8 +27863,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x\nGPT-6.2 Astra and GPT-6.2 Sol are available on Plus",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -27887,8 +27887,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "plus"
         },
         {
@@ -27928,8 +27928,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -27952,8 +27952,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -27993,8 +27993,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -28037,8 +28037,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -28078,8 +28078,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -28123,8 +28123,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -28143,9 +28143,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
@@ -28281,8 +28281,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -28334,8 +28334,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -28387,8 +28387,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -28458,8 +28458,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -28482,8 +28482,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -28523,8 +28523,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -28567,8 +28567,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -28608,8 +28608,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -28653,8 +28653,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -28673,9 +28673,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
@@ -28801,8 +28801,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500', and https://developers.openai.com/codex/whats-new/gpt-62-astra-sol names Pro $200 and Pro $500 only, so Pro $100 has no Ultrafast.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'Buying credits does not unlock Ultrafast on Pro 100 or give Pro 200 access to Ultrafast on additional models.'",
             "state": "established",
             "tiers": [
               {
@@ -28854,8 +28854,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://developers.openai.com/codex/whats-new/gpt-62-astra-sol: 'Pro $200 subscribers can use Ultrafast with Sol.' That Ultrafast covers GPT-6.2 Sol only, so it is not listed as a plan-wide tier.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: Pro 200 includes Ultrafast for GPT-6.2 Sol only, so it is not a plan-wide tier.",
             "state": "established",
             "tiers": [
               {
@@ -28907,8 +28907,8 @@
           "service_tiers": {
             "established_at_ms": 1795996800000,
             "established_by": "fusiform",
-            "review_by_ms": 1798588800000,
-            "source_ref": "https://developers.openai.com/codex/pricing (read 2026-11-30), Speed multipliers, Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'; Ultrafast: 'GPT-6.2 Astra GPT-6.2 Sol | 6x | 3x* / 6x', 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. The rates vary by model, so each entry carries the highest. The Pro section lists '[Ultrafast mode] access on Pro $500'. https://developers.openai.com/codex/agent-configuration/speed: 'On Pro $500, both models are available' (GPT-6.2 Astra and Sol) and 'GPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500'.",
+            "review_by_ms": 1800403200000,
+            "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers (read 2026-12-21), Fast: 'GPT-6.2 Astra GPT-6.2 Sol | 2x | 2x', 'GPT-6.1 Sol GPT-6.1 Terra | 2.5x | 2x', 'GPT-6 Astra GPT-6 Sol GPT-6 Luna | 2.5x | 2x'. The rate varies by model, so the entry carries the highest. Ultrafast: 'GPT-6 Astra | 8x | 6x', 'GPT-6.1 Sol | 8x | 6x'. https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers: 'For GPT-6 Astra and GPT-6.1 Sol, Ultrafast uses your included allowance at 8× the Standard rate and purchased credits at 6× the Standard credit rate.' Pro 500 includes Ultrafast on eligible models; GPT-6.3 Astra does not offer it.",
             "state": "established",
             "tiers": [
               {
@@ -28978,8 +28978,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -29002,8 +29002,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_100"
         },
         {
@@ -29043,8 +29043,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -29087,8 +29087,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_200"
         },
         {
@@ -29128,8 +29128,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.2 Astra   GPT-6.2 Sol | 2x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -29173,8 +29173,8 @@
           ],
           "provider_id": "openai",
           "quote": "GPT-6.1 Sol   GPT-6.1 Terra | 2.5x | 2x\nGPT-6 Astra   GPT-6 Sol   GPT-6 Luna | 2.5x | 2x",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers",
           "tier": "pro_500"
         },
         {
@@ -29193,9 +29193,9 @@
             "openai/gpt-6.1-sol"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500",
-          "review_by_ms": 1798588800000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/agent-configuration/speed",
+          "quote": "GPT-6 Astra | 8x | 6x\nGPT-6.1 Sol | 8x | 6x\nGPT-6 Astra and GPT-6.1 Sol also support Ultrafast on Pro $500 and eligible Enterprise and Edu plans.",
+          "review_by_ms": 1800403200000,
+          "source_ref": "https://learn.chatgpt.com/docs/pricing.md#speed-multipliers; https://learn.chatgpt.com/docs/agent-configuration/speed.md#ultrafast-mode",
           "tier": "pro_500"
         }
       ],
