@@ -58,15 +58,14 @@ pub enum CatalogUse {
 
 impl CatalogTrust {
     /// Whether data read under `held_id` may still be used for a new request.
-    /// A program holding no catalog data, such as a sign-in plugin using its
-    /// built-in tables, checks only whether the state is `withdrawn`.
+    /// There is no catalog data to use in `first_release_pending`, even if the
+    /// id matches. A program using only its built-in tables checks only whether
+    /// the state is `withdrawn`.
     pub fn permits(&self, held_id: Option<&str>) -> CatalogUse {
         if self.state == CatalogTrustState::Withdrawn {
             CatalogUse::Withdrawn
-        } else if held_id == Some(self.id.as_str())
-            || (held_id.is_none()
-                && self.state == CatalogTrustState::Verified
-                && self.since_ms == 0)
+        } else if self.state == CatalogTrustState::Verified
+            && (held_id == Some(self.id.as_str()) || (held_id.is_none() && self.since_ms == 0))
         {
             CatalogUse::Current
         } else {
@@ -167,8 +166,8 @@ mod tests {
             (Withdrawn, 1, [Refuse, Refuse, Refuse]),
             (Verified, 0, [Current, Current, Refresh]),
             (Verified, 1, [Refresh, Current, Refresh]),
-            (FirstReleasePending, 0, [Refresh, Current, Refresh]),
-            (FirstReleasePending, 1, [Refresh, Current, Refresh]),
+            (FirstReleasePending, 0, [Refresh, Refresh, Refresh]),
+            (FirstReleasePending, 1, [Refresh, Refresh, Refresh]),
         ] {
             let trust = CatalogTrust {
                 format: CatalogTrustFormat::V1,
