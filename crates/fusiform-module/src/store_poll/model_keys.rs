@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
-use cortexkit_trust::{HistoryEvidence, Purpose, VerifiedKeyList};
+use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
     check_release_signer_bound, history_day_name, sha256, validate_history_files,
     verify_checkpoint_state, verify_history_attestation, Hash, Signatures,
@@ -10,8 +10,8 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    history_day, state, step, Current, PackedSnapshot, Progress, ReleaseKeys, SignedRelease,
-    StorePoller, HISTORY_BASE_PATH,
+    history_day, state, step, Current, PackedSnapshot, Progress, ReleaseKeys, ReplayError,
+    SignedRelease, StorePoller, HISTORY_BASE_PATH,
 };
 
 const PURPOSE: Purpose = Purpose::ModelsRelease;
@@ -86,6 +86,24 @@ impl ModelKeys {
 
     pub(super) fn sequence(&self) -> u64 {
         self.list.seq()
+    }
+
+    pub(super) fn list(&self) -> &VerifiedKeyList {
+        &self.list
+    }
+
+    pub(super) fn has_cutoffs(&self) -> bool {
+        !self.cutoffs.is_empty()
+    }
+
+    pub(super) fn has_cutoff(&self, kid: &str) -> bool {
+        self.cutoffs.contains_key(kid)
+    }
+
+    pub(super) fn is_compromised(&self, kid: &str) -> bool {
+        self.list
+            .for_new(&PURPOSE, kid)
+            .is_err_and(|refusal| refusal.kind == RefusalKind::Compromised)
     }
 
     pub(super) fn bounded(&self, kid: &str, release: u64) -> Result<ReleaseKeys, String> {
@@ -262,19 +280,21 @@ impl ReleasePolicy {
 }
 
 impl StorePoller {
-    pub(super) async fn prepare_model_policy(
-        &mut self,
-        list: VerifiedKeyList,
-        progress: &Progress,
-    ) -> Result<(), String> {
-        if self
-            .model_policy
+    pub(super) fn has_model_policy(&self, list: &VerifiedKeyList) -> bool {
+        self.model_policy
             .as_ref()
             .is_some_and(|policy| policy.list().document_digest() == list.document_digest())
-        {
+    }
+
+    pub(super) async fn prepare_model_policy(
+        &mut self,
+        keys: ModelKeys,
+        progress: &Progress,
+    ) -> Result<(), ReplayError> {
+        if self.has_model_policy(keys.list()) {
             return Ok(());
         }
-        let keys = Arc::new(ModelKeys::new(list)?);
+        let keys = Arc::new(keys);
         let mut checkpoints: BTreeMap<u64, Vec<(&str, Checkpoint)>> = BTreeMap::new();
         for (kid, cutoff) in &keys.cutoffs {
             checkpoints
@@ -285,17 +305,17 @@ impl StorePoller {
         let mut prefix = Vec::new();
         for (release, bounds) in checkpoints {
             let file = self.snapshot(release).await?;
-            let actual = file.checkpoint()?;
+            let actual = file.checkpoint().map_err(ReplayError::Verification)?;
             for (kid, expected) in &bounds {
                 if actual.snapshot_sha256 != expected.snapshot_sha256 {
-                    return Err(format!(
+                    return Err(ReplayError::Verification(format!(
                         "model checkpoint {release} snapshot_sha256 mismatch for {kid:?}"
-                    ));
+                    )));
                 }
                 if actual.history_sha256 != expected.history_sha256 {
-                    return Err(format!(
+                    return Err(ReplayError::Verification(format!(
                         "model checkpoint {release} history_sha256 mismatch for {kid:?}"
-                    ));
+                    )));
                 }
             }
             let (current, signatures) = self
@@ -310,12 +330,13 @@ impl StorePoller {
                         expected.state_hash,
                         current.envelope().state_hash,
                     ),
-                )?;
+                )
+                .map_err(ReplayError::Verification)?;
             }
             if !signatures.starts_with(&prefix) {
-                return Err(format!(
+                return Err(ReplayError::Verification(format!(
                     "model checkpoint {release} does not extend the earlier proven prefix"
-                ));
+                )));
             }
             prefix = signatures;
         }
@@ -338,26 +359,29 @@ impl StorePoller {
         mut file: SnapshotFile,
         keys: Arc<ModelKeys>,
         progress: &Progress,
-    ) -> Result<(Current, Vec<Signatures>), String> {
+    ) -> Result<(Current, Vec<Signatures>), ReplayError> {
         let check_keys = Arc::clone(&keys);
         let (envelope, snapshot_signature, history) = self
             .worker
             .run("verify checkpoint snapshot", move || {
-                let attestation = file
-                    .snapshot
-                    .history_attestation
-                    .as_ref()
-                    .ok_or("missing history_attestation")?;
-                let attestation_keys =
-                    check_keys.attestation(&file, &attestation.signatures.kid)?;
+                let attestation = file.snapshot.history_attestation.as_ref().ok_or_else(|| {
+                    ReplayError::Verification("missing history_attestation".into())
+                })?;
+                let attestation_keys = check_keys
+                    .attestation(&file, &attestation.signatures.kid)
+                    .map_err(ReplayError::Verification)?;
                 let signature = &file.snapshot.signatures;
                 let envelope = &file.snapshot.envelope;
-                let release_keys = check_keys.bounded(&signature.kid, envelope.release)?;
+                let release_keys = check_keys
+                    .bounded(&signature.kid, envelope.release)
+                    .map_err(ReplayError::Verification)?;
                 step(
                     "checkpoint history attestation",
                     verify_history_attestation(attestation, envelope, &attestation_keys),
-                )?;
-                state::verify_snapshot(&mut file.snapshot, &release_keys)?;
+                )
+                .map_err(ReplayError::Verification)?;
+                state::verify_snapshot(&mut file.snapshot, &release_keys)
+                    .map_err(ReplayError::Verification)?;
                 let history = file
                     .snapshot
                     .history_attestation
@@ -365,33 +389,38 @@ impl StorePoller {
                     .expect("checked above")
                     .body
                     .history;
-                Ok::<_, String>((file.snapshot.envelope, file.snapshot.signatures, history))
+                Ok::<_, ReplayError>((file.snapshot.envelope, file.snapshot.signatures, history))
             })
             .await?;
-        let (base, days) = validate_history_files(&history)?;
+        let (base, days) = validate_history_files(&history).map_err(ReplayError::Verification)?;
         self.attested_file(HISTORY_BASE_PATH, base).await?;
         let first: SignedRelease = self.json("v1/releases/1").await?;
         if first.envelope.release != 1 {
-            return Err("v1/releases/1: wrong release number".into());
+            return Err(ReplayError::Verification(
+                "v1/releases/1: wrong release number".into(),
+            ));
         }
         let mut signatures = vec![first.signatures.clone()];
         let rules = self.rules;
-        let first_keys = keys.bounded(&first.signatures.kid, 1)?;
+        let first_keys = keys
+            .bounded(&first.signatures.kid, 1)
+            .map_err(ReplayError::Verification)?;
         let mut current = self
             .worker
             .run("verify checkpoint genesis", move || {
-                Current::first(first, &first_keys, rules, true)
+                Current::first(first, &first_keys, rules, true).map_err(ReplayError::Verification)
             })
             .await?;
         progress();
         for day in days {
             let path = format!("v1/history/{}", day.file);
             let date = history_day_name(&day.file)
-                .ok_or("history day path is invalid")?
+                .ok_or_else(|| ReplayError::Verification("history day path is invalid".into()))?
                 .to_owned();
             let input = self.attested_file(&path, day).await?;
             let keys = Arc::clone(&keys);
             let progress = Arc::clone(progress);
+            let history_path = path.clone();
             (current, signatures) = self
                 .worker
                 .run(&path, move || {
@@ -403,16 +432,24 @@ impl StorePoller {
                         signatures.push(release.signatures);
                         progress();
                         Ok(())
+                    })
+                    .map_err(|error| {
+                        let detail = format!("{history_path}: {error}");
+                        if error.is_io() {
+                            ReplayError::Other(detail)
+                        } else {
+                            ReplayError::Verification(detail)
+                        }
                     })?;
-                    Ok::<_, String>((current, signatures))
+                    Ok::<_, ReplayError>((current, signatures))
                 })
                 .await?;
         }
         if current.envelope() != &envelope || current.signatures() != &snapshot_signature {
-            return Err(
+            return Err(ReplayError::Verification(
                 "verified checkpoint history does not reproduce the signed snapshot envelope"
                     .into(),
-            );
+            ));
         }
         Ok((current, signatures))
     }

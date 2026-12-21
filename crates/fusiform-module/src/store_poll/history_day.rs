@@ -11,8 +11,9 @@ pub(super) fn read(
     input: impl Read,
     day: &str,
     mut apply: impl FnMut(SignedRelease) -> Result<(), String>,
-) -> Result<(), String> {
-    let start = history_day_start_ms(day).ok_or("invalid history day date")?;
+) -> Result<(), serde_json::Error> {
+    let start = history_day_start_ms(day)
+        .ok_or_else(|| <serde_json::Error as de::Error>::custom("invalid history day date"))?;
     let mut json = serde_json::Deserializer::from_reader(input);
     json.deserialize_map(Day {
         day,
@@ -22,7 +23,6 @@ pub(super) fn read(
         },
     })
     .and_then(|()| json.end())
-    .map_err(|err| err.to_string())
 }
 
 struct Day<'a> {

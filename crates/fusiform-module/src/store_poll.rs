@@ -359,6 +359,8 @@ pub struct StorePoller {
     verified_prefix: Option<Hash>,
     verified: Option<Arc<Retained>>,
     applied_identities: Option<Arc<Vec<Identity>>>,
+    proof_pending: bool,
+    cutoff_refusal: Option<String>,
     recovery: Option<String>,
     rules: ReaderRules,
     last_skips: Option<CurationSkippedWire>,
@@ -434,6 +436,8 @@ impl StorePoller {
             verified_prefix: None,
             verified: None,
             applied_identities: None,
+            proof_pending: false,
+            cutoff_refusal: None,
             recovery: None,
             rules: ReaderRules::default(),
             last_skips: None,
@@ -462,11 +466,16 @@ impl StorePoller {
         step(name, self.fetch(url).await)
     }
 
-    async fn json<T: DeserializeOwned + Send + 'static>(&self, name: &str) -> Result<T, String> {
+    async fn json<T: DeserializeOwned + Send + 'static>(
+        &self,
+        name: &str,
+    ) -> Result<T, ReplayError> {
         let bytes = step(name, self.response(name).await?.bytes().await)?;
         let path = name.to_owned();
         self.worker
-            .run(name, move || step(&path, serde_json::from_slice(&bytes)))
+            .run(name, move || {
+                step(&path, serde_json::from_slice(&bytes)).map_err(ReplayError::Verification)
+            })
             .await
     }
 
@@ -474,7 +483,7 @@ impl StorePoller {
         &self,
         path: &str,
         attested: &HistoryFile,
-    ) -> Result<BufReader<File>, String> {
+    ) -> Result<BufReader<File>, ReplayError> {
         let mut response = self.response(path).await?;
         let expected_size = response.content_length();
         let mut spool = self
@@ -504,9 +513,7 @@ impl StorePoller {
             }
         }
         if expected_size.is_some_and(|expected| expected != size) {
-            return Err(format!(
-                "{path}: response size does not match Content-Length"
-            ));
+            return Err(format!("{path}: response size does not match Content-Length").into());
         }
         let expected_hash = attested.sha256;
         let name = path.to_owned();
@@ -514,9 +521,9 @@ impl StorePoller {
             .run(path, move || {
                 digest.update(&pending);
                 if Hash::from_bytes(digest.finalize().into()) != expected_hash {
-                    return Err(format!(
+                    return Err(ReplayError::Verification(format!(
                         "{name}: history file does not match its attested hash"
-                    ));
+                    )));
                 }
                 step(&name, spool.write_all(&pending))?;
                 step(&name, spool.rewind())?;
@@ -769,16 +776,19 @@ impl StorePoller {
         Ok((replay, tables))
     }
 
-    async fn snapshot(&self, number: u64) -> Result<SnapshotFile, String> {
+    async fn snapshot(&self, number: u64) -> Result<SnapshotFile, ReplayError> {
         let path = format!("v1/snapshots/{number}");
         let bytes = step(&path, self.response(&path).await?.bytes().await)?;
         let label = path.clone();
         let needs_proof = self.key_list.is_some();
         self.worker
             .run(&path, move || {
-                let file = step(&label, SnapshotFile::decode(&bytes, needs_proof))?;
+                let file = step(&label, SnapshotFile::decode(&bytes, needs_proof))
+                    .map_err(ReplayError::Verification)?;
                 if file.snapshot.envelope.release != number {
-                    return Err(format!("{label}: envelope names a different release"));
+                    return Err(ReplayError::Verification(format!(
+                        "{label}: envelope names a different release"
+                    )));
                 }
                 Ok(file)
             })
@@ -792,6 +802,16 @@ impl StorePoller {
             .map_err(String::from)
     }
 
+    /// The accepted key list requires cutoff replay that has not yet verified.
+    pub fn proof_pending(&self) -> bool {
+        self.proof_pending
+    }
+
+    /// The applied prefix has been withdrawn; this does not include startup proof.
+    pub fn applied_prefix_withdrawn(&self) -> bool {
+        self.cutoff_refusal.is_some() || self.recovery.is_some()
+    }
+
     /// Keep persisted rows behind the read gate until the restart proof runs.
     pub fn block_unproven_start(&self, signals: &Signals, release: u64) {
         if self.key_list.is_some() && self.applied_identities.is_none() {
@@ -801,15 +821,60 @@ impl StorePoller {
         }
     }
 
+    fn refuse_cutoff_reads(&mut self, signals: Option<&Signals>, reason: String) {
+        if let Some(signals) = signals {
+            signals.set_catalog_read_refusal(Some(reason.clone()));
+        }
+        self.cutoff_refusal = Some(reason);
+    }
+
+    fn check_model_keys(
+        &mut self,
+        keys: &ModelKeys,
+        identities: &[Identity],
+        applied: u64,
+        signals: Option<&Signals>,
+    ) -> Result<bool, PollError> {
+        check_applied_signers(keys, identities, applied)?;
+        self.proof_pending = keys.has_cutoffs() && !self.has_model_policy(keys.list());
+        if !self.proof_pending {
+            return Ok(false);
+        }
+        let mut applied_cutoffs = identities
+            .iter()
+            .take_while(|identity| identity.envelope.release <= applied)
+            .filter(|identity| keys.has_cutoff(&identity.signature.kid))
+            .peekable();
+        let applied_needs_proof = applied_cutoffs.peek().is_some();
+        // A valid signature from a compromised key does not identify which
+        // version of a release the cutoff authorizes. Close reads before I/O.
+        if let Some(identity) = applied_cutoffs.find(|i| keys.is_compromised(&i.signature.kid)) {
+            self.refuse_cutoff_reads(
+                signals,
+                format!(
+                    "applied release {}: compromised signer, waiting for cutoff proof under key-list sequence {}",
+                    identity.envelope.release,
+                    keys.sequence(),
+                ),
+            );
+        }
+        Ok(applied_needs_proof)
+    }
+
     async fn poll_with_progress(
         &mut self,
         store: &Arc<CatalogStore>,
         signals: Option<&Signals>,
         progress: impl Fn() + Send + Sync + 'static,
     ) -> Result<u64, PollError> {
+        if let (Some(signals), Some(reason)) = (signals, &self.cutoff_refusal) {
+            signals.set_catalog_read_refusal(Some(reason.clone()));
+        }
         let result = self.poll_once(store, signals, progress).await;
         match &result {
             Err(PollError::Recovery(reason)) => {
+                self.proof_pending = false;
+                self.cutoff_refusal = None;
                 self.recovery = Some(reason.clone());
                 if let Some(signals) = signals {
                     signals.set_catalog_read_refusal(Some(reason.clone()));
@@ -862,38 +927,63 @@ impl StorePoller {
             .applied_identities
             .clone()
             .unwrap_or_else(|| Arc::new(recorded));
-        if let Some(reader) = &self.key_list {
-            if restart_proof && applied > 0 {
-                if let Some(signals) = signals {
-                    self.block_unproven_start(signals, applied);
-                }
-                // A failed refresh must not hide a withdrawal already on disk.
-                if let Some(list) = reader
-                    .cached(&self.worker)
-                    .await
-                    .map_err(PollError::Trust)?
-                {
-                    let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
-                    check_applied_signers(&keys, &identities, applied)?;
-                }
+        if let Some(reader) = self
+            .key_list
+            .as_ref()
+            .filter(|_| restart_proof && applied > 0)
+        {
+            if let Some(signals) = signals {
+                self.block_unproven_start(signals, applied);
             }
+            // A failed refresh must not hide a withdrawal already on disk.
+            if let Some(list) = reader
+                .cached(&self.worker)
+                .await
+                .map_err(PollError::Trust)?
+            {
+                let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
+                self.check_model_keys(&keys, &identities, applied, signals)?;
+            }
+        }
+        if let Some(reader) = &self.key_list {
             let list = reader
                 .refresh(&self.worker)
                 .await
                 .map_err(PollError::Trust)?;
             if self.verified_list.as_ref() != Some(list.document_digest()) || restart_proof {
-                let keys = ModelKeys::new(list.clone()).map_err(PollError::Trust)?;
-                check_applied_signers(&keys, &identities, applied)?;
+                let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
+                let applied_needs_proof =
+                    self.check_model_keys(&keys, &identities, applied, signals)?;
+                if let Err(error) = self.prepare_model_policy(keys, &progress).await {
+                    let invalid = matches!(error, ReplayError::Verification(_));
+                    let detail = String::from(error);
+                    if invalid && applied_needs_proof && self.cutoff_refusal.is_none() {
+                        self.refuse_cutoff_reads(
+                            signals,
+                            format!("applied release {applied}: cutoff proof failed: {detail}"),
+                        );
+                    }
+                    return Err(PollError::Trust(detail));
+                }
+                self.proof_pending = false;
             }
-            self.prepare_model_policy(list, &progress)
-                .await
-                .map_err(PollError::Trust)?;
             if let Some(mismatch) = self
                 .model_policy
                 .as_ref()
                 .and_then(|policy| policy.applied_mismatch(&identities, applied))
             {
                 return Err(PollError::Recovery(mismatch));
+            }
+            // If the persisted rows were already verified, reads can resume
+            // without accepting a new head. A restart still needs that proof.
+            if self.cutoff_refusal.take().is_some() {
+                if let Some(signals) = signals {
+                    if restart_proof {
+                        self.block_unproven_start(signals, applied);
+                    } else {
+                        signals.set_catalog_read_refusal(None);
+                    }
+                }
             }
         }
         let known_signature = cursor
