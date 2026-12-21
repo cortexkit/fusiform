@@ -2095,6 +2095,7 @@ fn correction_fields() -> &'static std::collections::BTreeMap<String, fusiform_c
                     ModelAttributeId::CanonicalId,
                     ModelAttributeId::Status,
                     ModelAttributeId::Type,
+                    ModelAttributeId::ReleaseDate,
                 ]
                 .map(|attribute| FieldId::Model { attribute }),
             )

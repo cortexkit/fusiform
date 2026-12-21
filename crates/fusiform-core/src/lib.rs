@@ -303,6 +303,7 @@ pub enum ModelAttributeId {
     CanonicalId,
     Status,
     Type,
+    ReleaseDate,
 }
 
 /// Which capacity limit a correction names.

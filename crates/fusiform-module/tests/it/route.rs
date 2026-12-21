@@ -1327,6 +1327,9 @@ fn every_field_id() -> Vec<fusiform_core::FieldId> {
         FieldId::Model {
             attribute: fusiform_core::ModelAttributeId::Type,
         },
+        FieldId::Model {
+            attribute: fusiform_core::ModelAttributeId::ReleaseDate,
+        },
         FieldId::Wire {
             attribute: fusiform_core::WireAttributeId::Npm,
         },

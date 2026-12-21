@@ -56,6 +56,7 @@ impl FactKey {
                 crate::ModelAttributeId::CanonicalId => "canonical_id",
                 crate::ModelAttributeId::Status => "status",
                 crate::ModelAttributeId::Type => "type",
+                crate::ModelAttributeId::ReleaseDate => "release_date",
             }),
             FieldId::Wire { attribute } => FactKey::wire(match attribute {
                 crate::WireAttributeId::Npm => "npm",
