@@ -211,7 +211,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 180);
+        assert_eq!(rows.len(), 188);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -418,9 +418,11 @@ mod tests {
             ("claude-fable-5-1", true),
             ("claude-fable-5", true),
             ("claude-opus-5-5", true),
+            ("claude-opus-5-6", true),
             ("claude-opus-4-8", true),
             ("claude-opus-5", true),
             ("claude-sonnet-5-5", true),
+            ("claude-sonnet-5-6", true),
             ("claude-haiku-5-5", true),
             ("claude-sonnet-5", false),
             ("claude-opus-4-7", false),
@@ -877,7 +879,9 @@ mod tests {
             ("openai", "gpt-5.2", "none"),
             ("openai", "gpt-5.1", "none"),
             ("anthropic", "claude-opus-5-5", "medium"),
+            ("anthropic", "claude-opus-5-6", "medium"),
             ("anthropic", "claude-sonnet-5-5", "high"),
+            ("anthropic", "claude-sonnet-5-6", "medium"),
             ("anthropic", "claude-haiku-5-5", "medium"),
             ("anthropic", "claude-fable-5", "high"),
             ("anthropic", "claude-fable-5-1", "high"),

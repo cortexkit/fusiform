@@ -112,6 +112,35 @@ fn price(facts: &Value, key: &str, units: i64) {
 }
 
 #[test]
+fn claude_5_6_serves_documented_capabilities_and_cache_prices() {
+    let (store, _dir) = store(None);
+    for (model, short, long) in [
+        ("claude-opus-5-6", 5_000_000_000, 8_000_000_000),
+        ("claude-sonnet-5-6", 2_500_000_000, 4_000_000_000),
+    ] {
+        let response = get(&store, json!({"provider_id":"anthropic","model_id":model}));
+        let facts = &response["models"][format!("anthropic/{model}")];
+        assert_eq!(facts["capability.cache_lifetimes"], json!(["5m", "1h"]));
+        price(facts, "rate.cache_write.ttl.5m", short);
+        price(facts, "rate.cache_write.ttl.1h", long);
+        for key in [
+            "capability.effort_change_cache",
+            "capability.mid_conversation_system",
+            "capability.preserved_reasoning",
+        ] {
+            assert_eq!(facts[key], true, "{model}: {key}");
+        }
+        assert_eq!(
+            facts["capability.reasoning_default"],
+            json!({"type":"effort","value":"medium"}),
+            "{model}"
+        );
+        assert_eq!(facts["limit.images_per_request"], 600, "{model}");
+        assert_eq!(facts["limit.document_pages"], 600, "{model}");
+    }
+}
+
+#[test]
 fn exact_cache_lifetime_prices_and_context_tiers() {
     let (store, _dir) = store(None);
     let before = (
@@ -347,9 +376,10 @@ fn cache_lifetime_boot_diff_keeps_the_first_provenance_for_the_same_claim() {
         .iter()
         .position(|row| row.model_id == "gpt-6.2-sol")
         .unwrap();
-    // Three new GPT rules and tombstones for the two withdrawn Sonnet rows
-    // and for GPT-5, which upstream withdrew after the v12 backfill.
-    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 6);
+    // Three GPT and two Claude 5.6 additions, and tombstones for the two
+    // withdrawn Sonnet rows and for GPT-5, which upstream withdrew after the
+    // schema v12 backfill.
+    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 8);
     let (provider, model) = (
         rows[index].provider_id.clone(),
         rows[index].model_id.clone(),
@@ -386,9 +416,9 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     use fusiform_module::cache_lifetimes::{rules, stored_rules};
     let (store, dir) = fixture(None, false);
     let original = stored_rules(rules());
-    // Schema v12 backfilled 34 rules before GPT-6.2 was added. The first boot
-    // adds the two Astra rules and withdraws two Sonnet rules no longer in the
-    // seed, plus GPT-5, which upstream withdrew after the backfill. The second boot adds only the Sol rule; neither boot restates a
+    // Schema v12 backfilled 34 rules. The first boot adds the two Astra and
+    // two Claude 5.6 rules and withdraws two older Sonnet rules and GPT-5.
+    // The second boot adds only the Sol rule; neither boot restates a
     // backfilled claim just because its stored model_ids list is stale.
     let history = || {
         fusiform_module::route::serve_history(
@@ -409,7 +439,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
             .unwrap()
             .retain(|model| model != "gpt-6.2-sol");
     }
-    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 5);
+    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 7);
     for model in ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"] {
         let eras = store.model_cache_lifetime_eras("anthropic", model).unwrap();
         assert_eq!(eras.len(), 2, "{model}");
@@ -543,7 +573,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM cache_lifetime_era", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(count, 43);
+    assert_eq!(count, 45);
     // With no newer claim, the latest stored withdrawal applies to current reads too.
     let current = get(
         &store,
