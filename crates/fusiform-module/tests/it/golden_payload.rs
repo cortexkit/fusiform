@@ -598,10 +598,7 @@ fn render_all() -> String {
     ] {
         ordinary.as_object_mut().unwrap().insert(
             format!("{name} — trust period"),
-            render_status_case(
-                StatusCase::CatalogRead(serde_json::json!({"name":name,"arguments":arguments})),
-                None,
-            ),
+            render_trust_read(serde_json::json!({"name":name,"arguments":arguments})),
         );
     }
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
@@ -1725,6 +1722,8 @@ pub(super) fn render_synthetic_quality_scores() -> serde_json::Value {
 }
 
 const STORE_STATUS_URL: &str = "https://models.example/";
+pub(super) const TRUST_HISTORY_CASE: &str = "catalog.history — trust period";
+const TRUST_PLAN_CASE: &str = "plan.prices — trust period";
 
 enum StatusCase {
     AppliedRelease,
@@ -1732,6 +1731,10 @@ enum StatusCase {
     LegacyArchive,
     CurationSkipped,
     CatalogRead(Value),
+}
+
+pub(super) fn render_trust_read(request: Value) -> Value {
+    render_status_case(StatusCase::CatalogRead(request), None)
 }
 
 fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json::Value {
@@ -2925,12 +2928,25 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
     let individually_inserted_cases = 18;
+    let trust_cases = [
+        ("catalog.get — trust period", "catalog.get"),
+        (TRUST_HISTORY_CASE, "catalog.history"),
+        (TRUST_PLAN_CASE, "plan.prices"),
+        ("quality.grades — trust period", "quality.grades"),
+        ("quality.marks — trust period", "quality.marks"),
+    ];
+    let golden: Value = serde_json::from_str(GOLDEN).unwrap();
+    for (label, tool) in trust_cases {
+        assert_eq!(golden[label]["request"]["name"], tool, "{label}");
+        assert!(golden[label]["response"]["trust_id"].is_string(), "{label}");
+    }
     for (text, expected) in [
         (
             GOLDEN.to_string(),
             cases().len()
                 + plain_plane_cases
                 + individually_inserted_cases
+                + trust_cases.len()
                 + curated_media.len()
                 + upstream_gemini_live.len()
                 + curated_wire.len()
@@ -4310,7 +4326,12 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
                 .expect("every plan price reply carries plan_charge_basis, even when empty")
         })
         .collect();
-    assert_eq!(plan_responses.len(), 11);
+    assert_eq!(golden[TRUST_PLAN_CASE]["request"]["name"], "plan.prices");
+    assert_eq!(
+        golden[TRUST_PLAN_CASE]["response"]["plan_charge_basis"],
+        json!([])
+    );
+    assert_eq!(plan_responses.len(), 11 + 1); // Include the plan reply checked by name above.
     assert_eq!(
         plan_responses
             .iter()
