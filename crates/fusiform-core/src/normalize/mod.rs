@@ -132,6 +132,7 @@ pub struct NormalizedModel {
     pub status: Option<String>,
     /// The upstream's sparse model-type label, not the curated `model.kind`.
     pub model_type: Option<String>,
+    /// The published calendar date or month, at its original precision.
     pub release_date: Option<String>,
     pub last_updated: Option<String>,
     pub knowledge_cutoff: Option<String>,

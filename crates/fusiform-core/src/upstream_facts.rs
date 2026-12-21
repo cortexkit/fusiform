@@ -375,6 +375,13 @@ pub fn facts_of(model: &NormalizedModel) -> ModelFacts {
         facts.push((FactKey::model("type"), json_opt_str(Some(model_type))));
     }
 
+    if let Some(release_date) = model.release_date.as_deref() {
+        facts.push((
+            FactKey::model("release_date"),
+            json_opt_str(Some(release_date)),
+        ));
+    }
+
     // Whether models.dev says the model supports structured output.
     // No fact is written when the source omits the key; silence is unknown.
     if let Some(supported) = model.capabilities.structured_output {

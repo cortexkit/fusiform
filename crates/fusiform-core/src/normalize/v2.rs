@@ -401,7 +401,7 @@ fn normalize_model(
         ),
         status: read.value(fields.raw("status"), "status", &["model.status"]),
         model_type,
-        release_date: fields.read("release_date"),
+        release_date: read_release_date(&fields),
         last_updated: fields.read("last_updated"),
         knowledge_cutoff: fields.read("knowledge"),
         open_weights: read.value(
@@ -448,6 +448,25 @@ fn normalize_model(
         &mut row.refused,
     );
     row
+}
+
+fn read_release_date(fields: &Object<'_>) -> Option<String> {
+    fn digits(value: &str, width: usize) -> Option<i32> {
+        if value.len() != width || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        value.parse().ok()
+    }
+
+    // models.dev allows month precision. Validate the date without filling in a day.
+    let value: String = fields.read("release_date")?;
+    let mut parts = value.split('-');
+    let year = digits(parts.next()?, 4)?;
+    let month = time::Month::try_from(digits(parts.next()?, 2)? as u8).ok()?;
+    if let Some(day) = parts.next() {
+        time::Date::from_calendar_date(year, month, digits(day, 2)? as u8).ok()?;
+    }
+    parts.next().is_none().then_some(value)
 }
 
 fn normalize_capabilities(fields: &Object<'_>, read: &mut ModelFactRead<'_>) -> Capabilities {
