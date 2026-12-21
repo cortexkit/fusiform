@@ -1543,9 +1543,11 @@ It pairs `accounts/fireworks/routers/<name>-<level>` with
 `accounts/fireworks/models/<name>` and with `accounts/fireworks/routers/<name>`
 if present, only where both rows share a nonempty canonical ID. The twin's
 `model.mode_of` names the models row when both bases qualify. Combined
-`-flex-spot` and regional `-us` / `-us-spot` rows stay separate. Missing or
-non-matching bases are reported by candidate ID. An upstream rate for the same
-level takes precedence, with a conflict notice instead of a paired level.
+`-flex-spot` and regional rows such as `-us` / `-us-spot` stay separate and
+carry the pin-only `model.variant_of` marker. So do unpaired single-level
+candidates. Missing or non-matching bases are reported by candidate ID. An
+upstream rate for the same level takes precedence, with a conflict notice
+instead of a paired level.
 
 `src/speed_twins.rs` fences both ids' existence in the seed, collisions with
 native base `.mode.<mode>` rates, twins that are also bases, and modes outside
@@ -1569,6 +1571,8 @@ instant and the rows present then, so a newly observed twin starts no earlier
 than both its coverage and the publication of the rule. Only mode rates
 project: the routing facts and `speed_twins` disclosure are current-only. The
 pairings and projected values do not create upstream rate eras on the base row.
+`model.variant_of` is also available on dated catalog reads under the rule and
+rows in force then, but not in served history.
 
 ## 15. Time windows (`time-windows.json`)
 

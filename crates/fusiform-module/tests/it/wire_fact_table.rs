@@ -171,8 +171,8 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
             .filter(|row| row.replaces.is_null())
             .map(|row| row.fact_key.clone()),
     );
-    // Quality facts join operator history, so normalized upstream fixtures
-    // alone cannot demonstrate them. Exercise their actual serving path.
+    // The upstream snapshot does not contain speed pairings or mark which
+    // unpaired Fireworks routers must be pinned rather than auto-selected.
     for case in super::golden_payload::render_speed_twins().values() {
         for facts in case["response"]["models"].as_object().unwrap().values() {
             curated.extend(
@@ -180,11 +180,16 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
                     .as_object()
                     .unwrap()
                     .keys()
-                    .filter(|key| fusiform_module::speed_twins::KEYS.contains(&key.as_str()))
+                    .filter(|key| {
+                        fusiform_module::speed_twins::KEYS.contains(&key.as_str())
+                            || key.as_str() == fusiform_module::speed_twins::VARIANT_OF
+                    })
                     .cloned(),
             );
         }
     }
+    // Quality facts come from recorded operator judgments, not upstream rows.
+    // Exercise their actual serving path.
     let quality = super::golden_payload::render_synthetic_quality_scores();
     curated.extend(
         quality["response"]["models"]
@@ -415,7 +420,7 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
     }
 }
 
-/// Served facts that only fusiform's curated rows state.
+/// Served facts that only fusiform's curation can supply.
 ///
 /// models.dev publishes no such field, so the normalizer must never produce
 /// one. `model.kind` is also derived at serve time from the stored
@@ -428,6 +433,7 @@ pub(crate) const CURATED_ONLY: &[&str] = &[
     "route.mode_wire_ids",
     "route.mode_labels",
     "model.mode_of",
+    "model.variant_of",
     "successor",
 ];
 

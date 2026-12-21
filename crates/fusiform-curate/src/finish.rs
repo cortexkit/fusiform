@@ -5,7 +5,7 @@ use crate::{
     billing_planes::{self, Plane, PlaneKind, RuleState},
     cache_lifetimes, fact_for_the_wire, is_effort_fact, is_mode_rate,
     name_the_provenance_of_a_pre_0_11_row, narrow_to_requested,
-    speed_twins::{SpeedTwin, SpeedTwins},
+    speed_twins::{FireworksVariants, SpeedTwin, SpeedTwins, FIREWORKS_PROVIDER, VARIANT_OF},
     CurationSet, Facts, RawFacts, RecordedEffortGrade, RecordedWorkloadEffort, ServedState, RATE,
 };
 use fusiform_protocol::{BillingRuleWire, CatalogGetResponse, PlaneWire};
@@ -268,6 +268,22 @@ pub fn annotate_speed_twin(row: &SpeedTwin, response: &mut ServedState) {
                 "model_id": row.base_model_id, "mode": row.mode,
             })
         });
+    }
+}
+
+pub fn annotate_fireworks_variants(variants: &FireworksVariants, response: &mut ServedState) {
+    for (model, variant) in variants {
+        if let Some(facts) = response
+            .models
+            .get_mut(&format!("{FIREWORKS_PROVIDER}/{model}"))
+        {
+            if !facts.contains_key("model.mode_of") {
+                facts.insert(
+                    VARIANT_OF.into(),
+                    serde_json::to_value(variant).expect("Fireworks variant serializes"),
+                );
+            }
+        }
     }
 }
 

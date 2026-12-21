@@ -335,6 +335,17 @@ impl ServiceTier {
     }
 }
 
+/// A separate model id that can be pinned but is never selected automatically.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ModelVariantOfWire {
+    /// The provider's base model id, if established.
+    pub model_id: Option<String>,
+    /// Levels in suffix order. Spot requests may be refused or interrupted.
+    pub levels: Vec<ServiceTier>,
+    /// The region where data is processed, if specified.
+    pub region: Option<String>,
+}
+
 /// Exact rates relative to Standard, for included usage and purchased credits.
 /// Unknown fields are ignored so later protocol additions can be read safely.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1367,6 +1378,11 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         key: "model.mode_of",
         class: FactClass::Advisory,
         note: "curated {model_id, mode} on a separately served model, with the level required. Routing pickers omit this row and select the service level on its base. Twin-id calls keep the twin's own prices. Current reads only.",
+    },
+    ServedFact {
+        key: "model.variant_of",
+        class: FactClass::Advisory,
+        note: "curated {model_id, levels, region} for a Fireworks router not paired as a single level. The row is pin-only; never select it automatically. Spot in levels means the request may be refused or interrupted. A non-null region means data is processed there. Served on current and dated catalog reads, not in history.",
     },
     ServedFact {
         key: "route.mode_wire_ids",

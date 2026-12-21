@@ -245,6 +245,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `route.mode_wire_ids` | byte-affecting | curated service level → separately served model id; the runner sends that id |
 | `route.mode_labels` | advisory | vendor display labels for those service levels, such as `{"fast":"Highspeed","spot":"Spot"}` |
 | `model.mode_of` | advisory | `{"model_id":"<base id>","mode":"spot"}` on a twin; both fields are required. Omit the row from routing pickers, but keep its facts for twin-id pricing |
+| `model.variant_of` | advisory | `{"model_id":"<base id>","levels":["flex","spot"],"region":null}` on an unpaired Fireworks router. The row is pin-only; never choose it automatically. If `levels` includes `spot`, requests may be refused or interrupted. A non-null `region` identifies where data is processed |
 | `route.reasoning_default` | byte-affecting | default effort selected when the alias is requested without a tier suffix; a key in `route.reasoning_wire_ids`; otherwise no fact |
 | `successor` | advisory | sourced replacement `provider/model` identity on retired aliases; otherwise no fact |
 | `rate.input` | money | rate value (§4.3), per million input tokens |
@@ -1017,6 +1018,17 @@ from the twin's stored era in force at `at_ms`. There is no projected key for
 a dimension before its first rate or while the rate or twin is withdrawn;
 the base rate is never substituted. Routing facts and `speed_twins` stay
 current-only. The projection creates no upstream eras on the base.
+
+`model.variant_of` (added in `fusiform-protocol` 0.109.0) marks Fireworks
+routers that the rule recognizes but does not pair as a single level. The row
+keeps its own facts and prices and never carries `model.mode_of`. The object
+always has `model_id`, `levels` and `region`: `model_id` is the underlying
+`accounts/fireworks/models/<name>` id, or null if that row is missing or a
+single-level candidate's canonical identity does not match that base.
+`levels` lists the closed service levels in suffix order (empty for a region
+alone); `region` is the two-letter region in the suffix, or null. Current and
+`at_ms` catalog reads use the rule and rows in force at the read instant. The
+marker is not an upstream fact and does not project into served history.
 
 ### 5.8 Fact overrides
 
