@@ -256,6 +256,7 @@ fn every_response_type_round_trips() {
     use std::collections::BTreeMap;
 
     let catalog = CatalogGetResponse {
+        trust_id: None,
         overrides: Vec::new(),
         quality_scores: Some(QualityScoresWire {
             graded_by: "operator".into(),
@@ -392,6 +393,7 @@ fn every_response_type_round_trips() {
     );
 
     let history = HistoryResponse {
+        trust_id: None,
         curated: None,
         last_changed_at_ms: Some(1_786_529_249_396),
         inherited_from: None,
@@ -413,6 +415,7 @@ fn every_response_type_round_trips() {
     assert_eq!(back, history);
 
     let status = StatusResponse {
+        trust: None,
         bus_published_version: Some(7),
         bus_publish_failures: 1,
         bus_last_error: Some("synthetic publication error".into()),

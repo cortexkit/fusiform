@@ -17,7 +17,12 @@ struct Fake {
 
 #[async_trait]
 impl EventPublisher for Arc<Fake> {
-    async fn publish(&mut self, msg_id: &str, body: Vec<u8>) -> Result<(), PublishError> {
+    async fn publish(
+        &mut self,
+        _event: &str,
+        msg_id: &str,
+        body: Vec<u8>,
+    ) -> Result<(), PublishError> {
         self.attempts
             .lock()
             .unwrap()
@@ -490,8 +495,13 @@ impl EventPublisher for WatchedFake {
         ))))
     }
 
-    async fn publish(&mut self, msg_id: &str, body: Vec<u8>) -> Result<(), PublishError> {
-        self.publisher.publish(msg_id, body).await
+    async fn publish(
+        &mut self,
+        event: &str,
+        msg_id: &str,
+        body: Vec<u8>,
+    ) -> Result<(), PublishError> {
+        self.publisher.publish(event, msg_id, body).await
     }
 }
 

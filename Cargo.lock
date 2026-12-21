@@ -543,6 +543,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexkit-paths"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57e7ea934b88f1cd195c79fdeb56bda1a4595252a444eba543689fda561ea7a4"
+
+[[package]]
 name = "cortexkit-role-tool-display"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -921,6 +927,8 @@ dependencies = [
  "cortexkit-bus-client",
  "cortexkit-doctor",
  "cortexkit-doctor-conformance",
+ "cortexkit-lease",
+ "cortexkit-paths",
  "cortexkit-role-tool-provider",
  "cortexkit-store-types",
  "fusiform-core",
@@ -946,7 +954,7 @@ dependencies = [
 
 [[package]]
 name = "fusiform-protocol"
-version = "0.109.0"
+version = "0.110.0"
 dependencies = [
  "serde",
  "serde_json",

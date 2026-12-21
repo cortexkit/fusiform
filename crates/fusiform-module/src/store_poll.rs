@@ -799,6 +799,11 @@ impl StorePoller {
                         signals.poll_recorded();
                         let (store, adopted) = (Arc::clone(&store), Arc::clone(&signals));
                         if let Err(error) = tokio::task::spawn_blocking(move || {
+                            if let Err(error) =
+                                adopted.catalog_trust.first_release_committed(&store)
+                            {
+                                adopted.catalog_trust.record_result(Err(error));
+                            }
                             adopted.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
                         })
                         .await

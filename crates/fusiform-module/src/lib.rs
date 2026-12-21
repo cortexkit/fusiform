@@ -15,6 +15,7 @@ pub mod billing_planes;
 pub mod cache_lifetimes;
 pub mod canonical_links;
 pub mod catalog_bus;
+pub mod catalog_trust;
 mod charge_basis;
 pub mod creators;
 pub mod curated_models;
@@ -43,6 +44,9 @@ pub mod wire_families;
 
 use std::sync::Arc;
 
+use fusiform_protocol::{
+    CatalogTrust, CatalogTrustState, CatalogTrustStatus, CatalogWithdrawnDetail, ToolResponse,
+};
 use fusiform_store::CatalogStore;
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::manifest::{
@@ -87,13 +91,36 @@ pub async fn serve_request(
     signals: Arc<signals::Signals>,
     body: Vec<u8>,
 ) -> HandlerOutcome {
-    // Neither an empty catalog nor an unsigned catalog is safe for a reader to
-    // cache. Only the status tool is useful without a committed release.
-    if signals.store_applied_release().is_none() && !route::is_status_call(&body) {
-        return first_catalog_pending();
-    }
     let scope = route::catalog_work(&body);
     let work = move || {
+        // Snapshot trust before reading data, so a response already in flight
+        // cannot be stamped with the id of a newer, recovered catalog.
+        let trust = signals.catalog_trust.snapshot();
+        let status_call = route::is_status_call(&body);
+        let data_call = route::is_catalog_data_call(&body);
+        if trust.is_none() {
+            if let Some(error) = signals.catalog_trust.error() {
+                return HandlerOutcome::Error {
+                    code: fusiform_protocol::CODE_UNAVAILABLE.into(),
+                    message: error.to_string(),
+                };
+            }
+        }
+        if let Some(withdrawn) = trust
+            .as_ref()
+            .filter(|s| data_call && s.trust.state == CatalogTrustState::Withdrawn)
+        {
+            return catalog_withdrawn(withdrawn.trust.clone());
+        }
+        // Neither an empty catalog nor an unsigned catalog is safe to cache.
+        if !status_call
+            && (signals.store_applied_release().is_none()
+                || trust
+                    .as_ref()
+                    .is_some_and(|s| s.trust.state == CatalogTrustState::FirstReleasePending))
+        {
+            return first_catalog_pending();
+        }
         let response = route::serve_tool_call(&store, &body).and_then(|mut response| {
             if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
                 status.legacy_store_moved_to = signals.legacy_store_moved_to();
@@ -125,11 +152,52 @@ pub async fn serve_request(
                 status.bus_publish_failures = signals.bus_publish_failures();
                 status.bus_last_error = signals.bus_last_error();
             }
+            stamp_trust(
+                &mut response,
+                if status_call {
+                    signals.catalog_trust.snapshot()
+                } else {
+                    trust
+                },
+            );
             Ok(response)
         });
+        if let Some(withdrawn) = signals
+            .catalog_trust
+            .snapshot()
+            .filter(|s| data_call && s.trust.state == CatalogTrustState::Withdrawn)
+        {
+            return catalog_withdrawn(withdrawn.trust);
+        }
         response_outcome(response)
     };
     run_request_work(scope, work).await
+}
+
+/// Adds the trust envelope to a rendered data or status reply.
+fn stamp_trust(response: &mut ToolResponse, status: Option<CatalogTrustStatus>) {
+    let Some(status) = status else { return };
+    let id = match response {
+        ToolResponse::Status(reply) => {
+            reply.trust = Some(status);
+            return;
+        }
+        ToolResponse::Catalog(reply) => &mut reply.trust_id,
+        ToolResponse::History(reply) => &mut reply.trust_id,
+        ToolResponse::PlanPrices(reply) => &mut reply.trust_id,
+        ToolResponse::QualityGrades(reply) => &mut reply.trust_id,
+        ToolResponse::QualityMarks(reply) => &mut reply.trust_id,
+        _ => return,
+    };
+    *id = Some(status.trust.id);
+}
+
+fn catalog_withdrawn(trust: CatalogTrust) -> HandlerOutcome {
+    HandlerOutcome::ErrorWithDetail {
+        code: fusiform_protocol::refusal::CODE_CATALOG_WITHDRAWN.into(),
+        message: "Model Catalog trust was withdrawn; no catalog data was served".into(),
+        detail: serde_json::to_value(CatalogWithdrawnDetail { trust }).expect("trust serializes"),
+    }
 }
 
 fn response_outcome(response: Result<impl serde::Serialize, route::RouteError>) -> HandlerOutcome {

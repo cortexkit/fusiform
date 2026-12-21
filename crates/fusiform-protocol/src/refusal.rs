@@ -41,7 +41,7 @@ pub const CODE_BAD_REQUEST: &str = "bad_request";
 pub const CODE_NO_COVERAGE: &str = "no_coverage";
 
 /// Fusiform could not answer right now: the store is unreadable, the module is
-/// still warming. The only kind worth retrying.
+/// still warming.
 pub const CODE_UNAVAILABLE: &str = "unavailable";
 
 /// A write fusiform declines to perform because performing it would be wrong —
@@ -57,6 +57,9 @@ pub const CODE_REFUSED: &str = "refused";
 /// matching message text, and retrying the same `page_token` fails the same way.
 pub const CODE_CATALOG_CHANGED: &str = "catalog_changed";
 
+/// No catalog data was served because trust was withdrawn, not because of an outage.
+pub const CODE_CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
+
 /// What a consumer should DO about a refusal.
 ///
 /// One kind per response, because a consumer that cannot tell two kinds apart
@@ -70,8 +73,7 @@ pub enum RefusalKind {
     /// it — retrying changes nothing, and treating it as an error reports a
     /// defect that does not exist.
     OutsideCoverage,
-    /// Retry later. A transient condition, and the ONLY kind where retrying is
-    /// the right response.
+    /// Retry later. A transient condition such as an unavailable store.
     Retryable,
     /// A deliberate refusal to act. Retrying is wrong; the request itself is
     /// the thing to reconsider.
@@ -79,6 +81,10 @@ pub enum RefusalKind {
     /// Restart the paged read from page one. The catalog changed between pages;
     /// the same continuation token will be refused again.
     RestartFromFirstPage,
+    /// Nothing was served. Wait for trust to change (watch the trust file,
+    /// `catalog.status` or the `catalog_trust` event); this is not an outage.
+    /// A caller may poll with its own backoff; the producer names no retry time.
+    RetryWhenTrusted,
     /// A code this consumer's build does not recognise.
     ///
     /// Present so an added code NARROWS what a consumer may conclude rather
@@ -102,6 +108,7 @@ impl RefusalKind {
             CODE_UNAVAILABLE => RefusalKind::Retryable,
             CODE_REFUSED => RefusalKind::Declined,
             CODE_CATALOG_CHANGED => RefusalKind::RestartFromFirstPage,
+            CODE_CATALOG_WITHDRAWN => RefusalKind::RetryWhenTrusted,
             _ => RefusalKind::Unrecognized,
         }
     }
@@ -113,7 +120,7 @@ impl RefusalKind {
     /// producer, and a consumer that stops is recoverable by a human while one
     /// that hammers is not.
     pub fn is_retryable(self) -> bool {
-        matches!(self, RefusalKind::Retryable)
+        matches!(self, RefusalKind::Retryable | RefusalKind::RetryWhenTrusted)
     }
 }
 
@@ -131,7 +138,7 @@ mod tests {
              human cannot recover from"
         );
 
-        // CONTROL: the one retryable kind really is retryable, so the assertion
+        // CONTROL: a temporary outage really is retryable, so the assertion
         // above cannot pass by nothing ever being retryable.
         assert!(
             RefusalKind::of(CODE_UNAVAILABLE).is_retryable(),

@@ -1631,6 +1631,16 @@ impl CatalogStore {
         self.signal_catalog_changed();
         Ok(issued)
     }
+
+    /// Invalidate catalog reads and page tokens after a trust transition.
+    /// Prices themselves did not change, so `rates_version` stays put.
+    pub fn advance_catalog_version_for_trust(&self, now: Timestamp) -> Result<i64, CatalogError> {
+        let issued = self
+            .inner
+            .with_conn_fenced(|tx| advance_catalog_version_in(tx, None, now))?;
+        self.signal_catalog_changed();
+        Ok(issued)
+    }
 }
 
 /// Shared transaction-level advancement keeps grade and poll versions identical.

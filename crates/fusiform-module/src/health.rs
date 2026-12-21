@@ -58,6 +58,15 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
     if let Some(error) = signals.store_poll_error() {
         report.detail = Some(format!("published store: {error}"));
     }
+    if let Some(error) = signals.catalog_trust.error() {
+        report.detail = Some(match report.detail.take() {
+            Some(detail) => format!("{detail}; also, {error}"),
+            None => error.to_string(),
+        });
+        if report.status == HealthStatus::Ok {
+            report.status = HealthStatus::Degraded;
+        }
+    }
 
     // A failed enrollment write is checked AFTER everything about serving, and
     // can only lower Ok to Degraded, never raise anything to Failing.

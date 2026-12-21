@@ -31,12 +31,18 @@
 
 use std::collections::BTreeMap;
 
+pub mod catalog_trust;
 pub mod money;
 pub mod refusal;
 
+pub use catalog_trust::{
+    catalog_trust_path, CatalogTrust, CatalogTrustEvent, CatalogTrustFormat, CatalogTrustState,
+    CatalogTrustStatus, CatalogWithdrawnDetail, CATALOG_TRUST_PATH,
+};
+
 pub use refusal::{
-    RefusalKind, CODE_BAD_REQUEST, CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, CODE_REFUSED,
-    CODE_UNAVAILABLE,
+    RefusalKind, CODE_BAD_REQUEST, CODE_CATALOG_CHANGED, CODE_CATALOG_WITHDRAWN, CODE_NO_COVERAGE,
+    CODE_REFUSED, CODE_UNAVAILABLE,
 };
 
 pub use money::{
@@ -534,6 +540,9 @@ pub struct PlanChargeBasisWire {
 /// and charge-basis timelines.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanPricesResponse {
+    /// Trust period of this read; absent only on older producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_id: Option<String>,
     /// Every row in force, including refusals.
     pub prices: Vec<PlanPriceWire>,
     /// The instant this answer describes, for round-tripping with a later
@@ -734,6 +743,9 @@ pub struct CatalogGetRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CatalogGetResponse {
     pub source: String,
+    /// Trust period of this read, repeated on every page; absent only on older producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_id: Option<String>,
     /// Continue with this opaque token and paged: true; absent on the last page
     /// and every unpaged read. Restart from page one if catalog_version changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2632,6 +2644,9 @@ pub struct QualityWriteResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QualityGradesResponse {
+    /// Trust period of this read; absent only on older producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_id: Option<String>,
     /// Current grades ordered by key, or one key's history newest first.
     pub grades: Vec<QualityGradeWire>,
 }
@@ -2722,6 +2737,9 @@ pub struct QualityMarkWriteResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QualityMarksResponse {
+    /// Trust period of this read; absent only on older producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_id: Option<String>,
     /// Current decommissioned keys, or one key's history newest first.
     pub marks: Vec<ModelMarkWire>,
 }
@@ -2753,6 +2771,9 @@ pub struct CanonicalLinkWire {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HistoryResponse {
     pub source: String,
+    /// Trust period of this read; absent only on older producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_id: Option<String>,
     pub provider_id: String,
     pub model_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3004,6 +3025,11 @@ pub struct CurationSkippedWire {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusResponse {
     pub source: String,
+    /// Current catalog trust, including whether the snapshot at a retired
+    /// signing key's last authorized release still needs to be checked.
+    /// Absent on older producers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<CatalogTrustStatus>,
     /// Signed release delivery status, omitted by older producers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store: Option<StoreStatusWire>,

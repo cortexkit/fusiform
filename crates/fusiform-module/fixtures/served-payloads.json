@@ -16583,6 +16583,27 @@
       ]
     }
   },
+  "catalog.get — trust period": {
+    "request": {
+      "arguments": {
+        "at_ms": 2000,
+        "model_id": "example",
+        "provider_id": "fixture"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 2000,
+      "models": {
+        "fixture/example": {
+          "existence": "present"
+        }
+      },
+      "resolved_at_ms": 2000,
+      "source": "models.dev",
+      "trust_id": "00112233445566778899aabbccddeeff"
+    }
+  },
   "catalog.get — ungraded decision model": {
     "request": {
       "arguments": {
@@ -18361,6 +18382,31 @@
       ]
     }
   },
+  "catalog.history — trust period": {
+    "request": {
+      "arguments": {
+        "fact_key": "existence",
+        "model_id": "example",
+        "provider_id": "fixture"
+      },
+      "name": "catalog.history"
+    },
+    "response": {
+      "eras": [
+        {
+          "boundary_at_ms": 1000,
+          "boundary_kind": "seed",
+          "value": "present"
+        }
+      ],
+      "fact_key": "existence",
+      "last_changed_at_ms": 1000,
+      "model_id": "example",
+      "provider_id": "fixture",
+      "source": "models.dev",
+      "trust_id": "00112233445566778899aabbccddeeff"
+    }
+  },
   "catalog.status": {
     "request": {
       "arguments": {
@@ -18666,6 +18712,15 @@
       "store": {
         "release": null,
         "url": "https://models.example/"
+      },
+      "trust": {
+        "format": "cortexkit-catalog-trust/v1",
+        "id": "00112233445566778899aabbccddeeff",
+        "key_list_seq": 0,
+        "proof_pending": false,
+        "reason": "",
+        "since_ms": 2000,
+        "state": "first_release_pending"
       }
     }
   },
@@ -18819,6 +18874,15 @@
         "release": 1,
         "state_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "url": "https://models.example/"
+      },
+      "trust": {
+        "format": "cortexkit-catalog-trust/v1",
+        "id": "00112233445566778899aabbccddeeff",
+        "key_list_seq": 0,
+        "proof_pending": false,
+        "reason": "",
+        "since_ms": 0,
+        "state": "verified"
       }
     }
   },
@@ -18962,6 +19026,15 @@
         "release": 1,
         "state_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "url": "https://models.example/"
+      },
+      "trust": {
+        "format": "cortexkit-catalog-trust/v1",
+        "id": "00112233445566778899aabbccddeeff",
+        "key_list_seq": 0,
+        "proof_pending": false,
+        "reason": "",
+        "since_ms": 0,
+        "state": "verified"
       }
     }
   },
@@ -19105,6 +19178,15 @@
         "release": 1,
         "state_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "url": "https://models.example/"
+      },
+      "trust": {
+        "format": "cortexkit-catalog-trust/v1",
+        "id": "00112233445566778899aabbccddeeff",
+        "key_list_seq": 0,
+        "proof_pending": false,
+        "reason": "",
+        "since_ms": 0,
+        "state": "verified"
       }
     }
   },
@@ -29760,6 +29842,23 @@
       "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which."
     }
   },
+  "plan.prices — trust period": {
+    "request": {
+      "arguments": {
+        "at_ms": 2000
+      },
+      "name": "plan.prices"
+    },
+    "response": {
+      "charge_basis": [],
+      "plan_charge_basis": [],
+      "prices": [],
+      "resolved_at_ms": 2000,
+      "tier_vocabulary": "The tier is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI's Pro 100, Pro 200 and Pro 500 are pro_100, pro_200 and pro_500 here. A consumer holding an API string must map it to a tier itself, with knowledge of the account.",
+      "trust_id": "00112233445566778899aabbccddeeff",
+      "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which."
+    }
+  },
   "quality.decommission — commit": {
     "request": {
       "arguments": {
@@ -30018,6 +30117,16 @@
       ]
     }
   },
+  "quality.grades — trust period": {
+    "request": {
+      "arguments": {},
+      "name": "quality.grades"
+    },
+    "response": {
+      "grades": [],
+      "trust_id": "00112233445566778899aabbccddeeff"
+    }
+  },
   "quality.marks — history": {
     "request": {
       "arguments": {
@@ -30035,6 +30144,16 @@
           "recorded_at_ms": -1
         }
       ]
+    }
+  },
+  "quality.marks — trust period": {
+    "request": {
+      "arguments": {},
+      "name": "quality.marks"
+    },
+    "response": {
+      "marks": [],
+      "trust_id": "00112233445566778899aabbccddeeff"
     }
   },
   "quality.withdraw — commit": {
