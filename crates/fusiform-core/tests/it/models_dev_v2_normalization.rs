@@ -149,6 +149,33 @@ fn v2_unknown_model_type_is_served_verbatim() {
 }
 
 #[test]
+fn v2_release_date_keeps_the_published_calendar_precision() {
+    let unchanged = facts(&normalize(&document()));
+    assert!(!unchanged.contains_key("model.release_date"));
+    for (published, expected) in [
+        (json!("2024-02-29"), Some("2024-02-29")),
+        (json!("2025-02"), Some("2025-02")),
+        (json!("2025"), None),
+        (json!("2025-02-29"), None),
+        (json!("2025-13"), None),
+        (json!("2025-04-31"), None),
+        (json!("2025-4-01"), None),
+        (json!("2025-04-01T00:00:00Z"), None),
+        (json!(20250401), None),
+        (Value::Null, None),
+    ] {
+        let mut input = document();
+        model(&mut input)["release_date"] = published;
+        let mut actual = facts(&normalize(&input));
+        assert_eq!(
+            actual.remove("model.release_date"),
+            expected.map(Value::from)
+        );
+        assert_eq!(actual, unchanged);
+    }
+}
+
+#[test]
 fn v2_unknown_default_api_refuses_only_wire_facts_without_falling_back() {
     let mut input = document();
     input["provider"]["models"]["model"]["api"] = json!({

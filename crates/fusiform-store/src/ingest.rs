@@ -408,6 +408,7 @@ pub const SERVED_FACT_NAMESPACE: &[&str] = &[
     "model.family",
     "model.open_weights",
     "model.canonical_id",
+    "model.release_date",
     // A lifecycle label is upstream's claim about this row, not proof that
     // sibling providers have the same availability or lifecycle.
     "model.status",

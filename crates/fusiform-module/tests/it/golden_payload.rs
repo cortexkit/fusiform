@@ -4779,6 +4779,41 @@ fn model_identity_and_open_status_are_served_with_unpublished_nulls() {
     }
 }
 
+#[test]
+fn release_date_is_served_only_when_known() {
+    let (store, _dir) = store();
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: "anthropic".into(),
+            model_id: "claude-sonnet-4-5".into(),
+            fact_key: FactKey::model("release_date"),
+            value_json: "null".into(),
+            boundary_at: Timestamp(2_500),
+            boundary_kind: BoundaryKind::Observed,
+            observation_id: None,
+        }])
+        .unwrap();
+    for (provider, model, at_ms, expected) in [
+        ("anthropic", "claude-sonnet-4-5", 1_000, Some("2025-09-29")),
+        ("synthetic", "unknown-reasoning", 1_000, None),
+        ("anthropic", "claude-sonnet-4-5", 2_500, None),
+    ] {
+        let request = json!({"name":"catalog.get", "arguments":{
+            "provider_id":provider, "model_id":model, "at_ms":at_ms
+        }});
+        let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let response = serde_json::to_value(response).unwrap();
+        let facts = response["models"][format!("{provider}/{model}")]
+            .as_object()
+            .expect("the requested model is served");
+        assert_eq!(
+            facts.get("model.release_date"),
+            expected.map(Value::from).as_ref()
+        );
+    }
+}
+
 fn anthropic_gateway_store() -> (CatalogStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_fixture::open_with_curation(&StorageDescriptor {

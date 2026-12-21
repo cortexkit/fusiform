@@ -84,6 +84,12 @@ fn hydrogen_antigravity_alias_serves_its_route_and_borrowed_facts() {
             era_at("gemini-4-hydrogen", "limit.output", "65536", 1_000),
             era_at(
                 "gemini-4-hydrogen",
+                "model.release_date",
+                r#""2026-07""#,
+                1_000,
+            ),
+            era_at(
+                "gemini-4-hydrogen",
                 "capability.reasoning_options",
                 r#"[{"type":"effort","values":["minimal","low","medium","high","xhigh"]}]"#,
                 2_000,
@@ -93,6 +99,7 @@ fn hydrogen_antigravity_alias_serves_its_route_and_borrowed_facts() {
     let args = r#"{"provider_id":"google","model_id":"antigravity-gemini-4-hydrogen"}"#;
     let got = get(&store, args).unwrap();
     let facts = &got.models["google/antigravity-gemini-4-hydrogen"];
+    assert_eq!(facts["model.release_date"], "2026-07");
     assert_eq!(facts["limit.context"], 1_048_576);
     // The route enforces the target's limit; it has no output override.
     assert_eq!(facts["limit.output"], 65_536);

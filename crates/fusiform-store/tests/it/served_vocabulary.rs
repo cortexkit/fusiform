@@ -64,6 +64,7 @@ const SERVED_FACT_KEYS: &[&str] = &[
     "model.open_weights",
     "model.canonical_id",
     "model.status",
+    "model.release_date",
     "model.type",
     "wire.npm",
     "wire.api",
@@ -85,13 +86,7 @@ const SERVED_FACT_KEYS: &[&str] = &[
 /// A consumer cannot misuse a field it never receives. That is a producer-side
 /// guarantee and it is the only one available here, since fusiform cannot
 /// constrain what a consumer does with data it hands over.
-const NEVER_SERVED: &[&str] = &[
-    "last_updated",
-    "provider",
-    "experimental",
-    "release_date",
-    "knowledge",
-];
+const NEVER_SERVED: &[&str] = &["last_updated", "provider", "experimental", "knowledge"];
 
 #[test]
 fn the_served_fact_set_is_exactly_this() {
@@ -844,6 +839,7 @@ fn every_domain_field_reaches_a_fact_or_is_declared_unread() {
         open_weights,
         canonical_id,
         status,
+        release_date,
         model_type,
         capabilities: _,
         limits: _,
@@ -854,13 +850,6 @@ fn every_domain_field_reaches_a_fact_or_is_declared_unread() {
 
         // Declared unread, with the reason each is not served.
         //
-        // `release_date` — the MODEL's release, identical across every
-        // provider serving it. Measured 2026-09-06 while testing whether the
-        // creator of an open-weight family is derivable: it is not, precisely
-        // because this field says nothing about WHO is serving. Advisory at
-        // best and misleading at worst, since a reseller's row carries the
-        // originator's date.
-        release_date: _,
         // `last_updated` — upstream's own edit stamp, deliberately not served.
         // Measured on day one: prices changed 20-40% across three models while
         // this field did not move, so it cannot drive change detection and
@@ -888,6 +877,7 @@ fn every_domain_field_reaches_a_fact_or_is_declared_unread() {
         (open_weights.is_some(), "model.open_weights"),
         (canonical_id.is_some(), "model.canonical_id"),
         (status.is_some(), "model.status"),
+        (release_date.is_some(), "model.release_date"),
         (model_type.is_some(), "model.type"),
         (npm.is_some(), "wire.npm"),
         (api.is_some(), "wire.api"),
@@ -904,8 +894,11 @@ fn every_domain_field_reaches_a_fact_or_is_declared_unread() {
     }
 
     assert!(
-        canonical_id.is_some() && status.is_some() && model_type.is_some(),
-        "fixture must exercise canonical identity, lifecycle and model type"
+        canonical_id.is_some()
+            && status.is_some()
+            && model_type.is_some()
+            && release_date.is_some(),
+        "fixture must exercise canonical identity, lifecycle, model type and release date"
     );
     assert!(
         family.is_some() || open_weights.is_some(),
