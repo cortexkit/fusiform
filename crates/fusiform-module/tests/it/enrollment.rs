@@ -246,9 +246,10 @@ fn the_embedded_descriptor_is_one_engram_accepts() {
         "module_id must match the module's directory name"
     );
     let entries = d["entries"].as_array().expect("entries is an array");
-    assert!(
-        !entries.is_empty(),
-        "an enrollment with no entries captures nothing"
+    assert_eq!(
+        entries.len(),
+        1,
+        "only the database is backed up; restoring an old trust file could undo a withdrawal"
     );
     assert_eq!(
         entries[0]["path"], STORE_FILE_NAME,

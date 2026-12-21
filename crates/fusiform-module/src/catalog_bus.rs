@@ -31,7 +31,12 @@ pub trait EventPublisher: Send {
         Ok(None)
     }
 
-    async fn publish(&mut self, msg_id: &str, body: Vec<u8>) -> Result<(), PublishError>;
+    async fn publish(
+        &mut self,
+        event: &str,
+        msg_id: &str,
+        body: Vec<u8>,
+    ) -> Result<(), PublishError>;
 
     fn disconnect(&mut self) {}
 }
@@ -62,14 +67,19 @@ impl EventPublisher for CatalogBus {
         ))))
     }
 
-    async fn publish(&mut self, msg_id: &str, body: Vec<u8>) -> Result<(), PublishError> {
+    async fn publish(
+        &mut self,
+        event: &str,
+        msg_id: &str,
+        body: Vec<u8>,
+    ) -> Result<(), PublishError> {
         // A duplicate acknowledgement is also success: readers already have
         // the wake identified by this version.
         let _ = self
             .client
             .as_ref()
             .expect("connect succeeds before publishing")
-            .publish_event("catalog_changed", 1, None, msg_id, body)
+            .publish_event(event, 1, None, msg_id, body)
             .await?;
         Ok(())
     }
@@ -177,7 +187,10 @@ async fn publish_updates(
             let body = serde_json::json!({"catalog_version": version})
                 .to_string()
                 .into_bytes();
-            if let Err(error) = publisher.publish(&version.to_string(), body).await {
+            if let Err(error) = publisher
+                .publish("catalog_changed", &version.to_string(), body)
+                .await
+            {
                 return error;
             }
             *published = Some(version);
@@ -186,9 +199,17 @@ async fn publish_updates(
                 signals.bus_connected();
             }
         }
+        while let Some(event) = signals.catalog_trust.next_event() {
+            let body = serde_json::to_vec(&event).expect("catalog trust event serializes");
+            if let Err(error) = publisher.publish("catalog_trust", &event.id, body).await {
+                return error;
+            }
+            signals.catalog_trust.event_published();
+        }
         *backoff = Backoff::INITIAL;
         tokio::select! {
             () = store.catalog_changed() => {},
+            () = signals.catalog_trust.changed() => {},
             () = tokio::time::sleep(RECHECK) => {},
         }
     }

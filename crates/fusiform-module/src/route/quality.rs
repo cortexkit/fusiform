@@ -63,7 +63,10 @@ pub(super) fn marks(store: &CatalogStore, body: &[u8]) -> Result<QualityMarksRes
     let marks = store
         .with_read_snapshot(read)
         .map_err(|e| store_error(&e))??;
-    Ok(QualityMarksResponse { marks })
+    Ok(QualityMarksResponse {
+        trust_id: None,
+        marks,
+    })
 }
 
 fn mark_rows(store: &CatalogStore, model: Option<&str>) -> Result<Vec<ModelMarkWire>, RouteError> {
@@ -225,6 +228,7 @@ pub(super) fn grades(
         .with_read_snapshot(read)
         .map_err(|e| store_error(&e))??;
     Ok(QualityGradesResponse {
+        trust_id: None,
         grades: rows.into_iter().map(wire).collect(),
     })
 }

@@ -520,6 +520,8 @@ mod tests {
         // A new response field must be classified here before it can ship.
         let fusiform_protocol::CatalogGetResponse {
             source: _,
+            // The trust id is retained in JSON, not printed with model facts.
+            trust_id: _,
             next_page_token: _,
             resolved_at_ms: _,
             catalog_version: _,

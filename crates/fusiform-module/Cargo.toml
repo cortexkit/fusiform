@@ -26,6 +26,8 @@ cortexkit-store-types = { workspace = true }
 cortexkit-trust = { path = "../../third_party/cortexkit-trust", features = ["file-store"] }
 cortexkit-bus-client = "0.5.1"
 cortexkit-doctor = "=0.4.2"
+cortexkit-lease = "0.1.10"
+cortexkit-paths = "0.1.2"
 cortexkit-role-tool-provider = "=0.15.35"
 arc-swap = "1"
 

@@ -76,6 +76,7 @@ const fn decode_class(value: u64) -> Option<FailureClass> {
 /// `new()`, so the sentinel under test was never the sentinel that ships.
 #[derive(Debug)]
 pub struct Signals {
+    pub catalog_trust: crate::catalog_trust::TrustManager,
     store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
     catalog_read_refusal: arc_swap::ArcSwapOption<String>,
@@ -215,6 +216,7 @@ struct StorePollFailure {
 impl Signals {
     pub fn new() -> Self {
         Self {
+            catalog_trust: crate::catalog_trust::TrustManager::default(),
             store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
             catalog_read_refusal: arc_swap::ArcSwapOption::empty(),

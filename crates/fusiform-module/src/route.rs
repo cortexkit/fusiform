@@ -157,6 +157,20 @@ pub(crate) fn is_status_call(body: &[u8]) -> bool {
     serde_json::from_slice::<ToolCall>(body).is_ok_and(|call| call.name == TOOL_STATUS)
 }
 
+pub(crate) fn is_catalog_data_call(body: &[u8]) -> bool {
+    body.is_empty()
+        || serde_json::from_slice::<ToolCall>(body).is_ok_and(|call| {
+            matches!(
+                call.name.as_str(),
+                TOOL_GET
+                    | TOOL_HISTORY
+                    | TOOL_PLAN_PRICES
+                    | TOOL_QUALITY_GRADES
+                    | TOOL_QUALITY_MARKS
+            )
+        })
+}
+
 /// Whether the tool envelope selects the read allowed on a flow-scoped route.
 pub fn is_catalog_get_call(body: &[u8]) -> bool {
     body.is_empty()
@@ -574,6 +588,7 @@ fn status_snapshot(
     });
 
     Ok(StatusResponse {
+        trust: None,
         source: source.as_str().to_string(),
         store: None,
         curation_skipped: None,
@@ -760,7 +775,9 @@ pub fn serve_catalog_get(
 // The supervisor refuses any module reply frame larger than 4 MiB. A 3 MiB
 // compact page leaves headroom for the reply's envelope and framing.
 const CATALOG_PAGE_BYTES: usize = 3 * 1024 * 1024;
-const REPLY_FRAME_LIMIT_BYTES: usize = 4 * 1024 * 1024;
+// Rendering measures the reply before dispatch adds its trust id.
+const REPLY_FRAME_LIMIT_BYTES: usize =
+    4 * 1024 * 1024 - b",\"trust_id\":\"0123456789abcdef0123456789abcdef\"".len();
 
 // Only refusals are remembered, never served responses. Curated models, aliases,
 // creators, canonical links, wire corrections and billing rules are include_str!
@@ -3114,6 +3131,7 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
     let charge_basis = crate::charge_basis::load(store).map_err(|e| store_error(&e))?;
     let plan_bases = crate::charge_basis::plans_at(&charge_basis.plans, now);
     Ok(PlanPricesResponse {
+        trust_id: None,
         prices: rows
             .into_iter()
             .map(|(r, (quota, tiers, caps))| {

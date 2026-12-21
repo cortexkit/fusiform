@@ -583,6 +583,27 @@ fn render_all() -> String {
         "catalog.status — older reader skipped curation".into(),
         render_status_case(StatusCase::CurationSkipped, None),
     );
+    for (name, arguments) in [
+        (
+            "catalog.get",
+            serde_json::json!({"provider_id":"fixture","model_id":"example","at_ms":2000}),
+        ),
+        (
+            "catalog.history",
+            serde_json::json!({"provider_id":"fixture","model_id":"example","fact_key":"existence"}),
+        ),
+        ("plan.prices", serde_json::json!({"at_ms":2000})),
+        ("quality.grades", serde_json::json!({})),
+        ("quality.marks", serde_json::json!({})),
+    ] {
+        ordinary.as_object_mut().unwrap().insert(
+            format!("{name} — trust period"),
+            render_status_case(
+                StatusCase::CatalogRead(serde_json::json!({"name":name,"arguments":arguments})),
+                None,
+            ),
+        );
+    }
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
     text.push('\n');
     text
@@ -1710,6 +1731,7 @@ enum StatusCase {
     FirstReleasePending,
     LegacyArchive,
     CurationSkipped,
+    CatalogRead(Value),
 }
 
 fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json::Value {
@@ -1730,9 +1752,17 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
     };
     let store = CatalogStore::open_for_store(&descriptor).unwrap();
     if !matches!(case, StatusCase::FirstReleasePending) {
+        let mut base = ImportedTables::new();
+        if matches!(case, StatusCase::CatalogRead(_)) {
+            let era = json!({
+                "id": 1, "source": "models.dev", "provider_id": "fixture", "model_id": "example",
+                "fact_key": "existence", "value_json": "\"present\"", "boundary_kind": "seed", "boundary_at_ms": 1_000,
+            });
+            base.insert("era".into(), vec![era.as_object().unwrap().clone()]);
+        }
         store
             .apply_store_releases(
-                Some(&ImportedTables::new()),
+                Some(&base),
                 &[ReleaseArrival {
                     published_at_ms: 1000,
                     release: StoreRelease {
@@ -1748,6 +1778,13 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
             .unwrap();
     }
     let signals = Arc::new(Signals::for_store(STORE_STATUS_URL.into()));
+    if !matches!(case, StatusCase::FirstReleasePending) {
+        signals.record_store_applied_release(1);
+    }
+    signals
+        .catalog_trust
+        .initialize(dir.path().join("catalog-trust.json"), &store, 2000)
+        .unwrap();
     signals.store_poll_result(poll_error.map(str::to_owned));
     if matches!(case, StatusCase::LegacyArchive) {
         signals.record_legacy_store_moved_to("store.models-dev-20231114T221320Z.db".into());
@@ -1763,7 +1800,10 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
             }],
         });
     }
-    let request = json!({"name":"catalog.status","arguments":{"polls":0}});
+    let request = match case {
+        StatusCase::CatalogRead(call) => call,
+        _ => json!({"name":"catalog.status","arguments":{"polls":0}}),
+    };
     let outcome = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
@@ -1775,7 +1815,14 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
     let HandlerOutcome::Response(bytes) = outcome else {
         panic!("expected catalog.status, got {outcome:?}");
     };
-    let response: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let mut response: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    for pointer in ["/trust/id", "/trust_id"] {
+        if let Some(id) = response.pointer_mut(pointer) {
+            // Samples and lifecycle tests compare the real random ids. The
+            // fixture pins the envelope, so substitute a stable, valid id.
+            *id = json!("00112233445566778899aabbccddeeff");
+        }
+    }
     json!({"request": request, "response": response})
 }
 

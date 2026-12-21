@@ -978,10 +978,9 @@ where
             };
             let mut page: fusiform_protocol::CatalogGetResponse =
                 serde_json::from_value(raw).map_err(|e| format!("invalid catalog page: {e}"))?;
-            if merged
-                .as_ref()
-                .is_some_and(|old| old.catalog_version != page.catalog_version)
-            {
+            if merged.as_ref().is_some_and(|old| {
+                old.catalog_version != page.catalog_version || old.trust_id != page.trust_id
+            }) {
                 if restarts == 3 {
                     return Err("catalog kept changing; gave up after 3 restarts".into());
                 }
@@ -1016,6 +1015,7 @@ where
                 // `wire_corrections` from every page after the first.
                 let fusiform_protocol::CatalogGetResponse {
                     source: _,
+                    trust_id: _,
                     next_page_token: _,
                     resolved_at_ms: _,
                     catalog_version: _,
@@ -5309,6 +5309,26 @@ mod paging_tests {
         );
         assert_eq!(result["curated"].as_array().unwrap().len(), 2);
         assert!(result.get("next_page_token").is_none());
+    }
+
+    #[tokio::test]
+    async fn paging_loop_does_not_merge_pages_from_different_trust_periods() {
+        let old_id = "a".repeat(32);
+        let new_id = "b".repeat(32);
+        let mut first = page(2, "discard", Some("old"));
+        first["trust_id"] = old_id.into();
+        let mut second = page(2, "also-discard", None);
+        second["trust_id"] = new_id.clone().into();
+        let mut restarted = page(2, "fresh", None);
+        restarted["trust_id"] = new_id.clone().into();
+        let mut pages = VecDeque::from([Ok(first), Ok(second), Ok(restarted)]);
+        let result = read_catalog_pages(json!({"paged": true}), |_| {
+            std::future::ready(pages.pop_front().expect("unexpected extra request"))
+        })
+        .await
+        .unwrap();
+        assert_eq!(result["models"], json!({"fresh/m":{"limit.context":100}}));
+        assert_eq!(result["trust_id"], new_id);
     }
 
     #[tokio::test]

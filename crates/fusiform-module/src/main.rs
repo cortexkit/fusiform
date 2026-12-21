@@ -41,10 +41,10 @@ use tokio::time::Instant;
 
 use fusiform_store::CatalogStore;
 
-use fusiform_module::enrollment;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
+use fusiform_module::{catalog_trust, enrollment};
 use fusiform_module::{route, serve_request};
 
 const USAGE: &str = "\
@@ -160,6 +160,8 @@ struct Fusiform {
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
     #[cfg(test)]
+    quick_check_result: Option<&'static str>,
+    #[cfg(test)]
     move_aside_at_ms: Option<i64>,
 }
 
@@ -172,6 +174,8 @@ impl Fusiform {
             startup_source: Mutex::new(Some(source)),
             #[cfg(test)]
             after_store_check: None,
+            #[cfg(test)]
+            quick_check_result: None,
             #[cfg(test)]
             move_aside_at_ms: None,
         }
@@ -291,6 +295,8 @@ impl Fusiform {
             #[cfg(test)]
             after_store_check: self.after_store_check,
             #[cfg(test)]
+            quick_check_result: self.quick_check_result,
+            #[cfg(test)]
             move_aside_at_ms: self.move_aside_at_ms,
         };
         Some(tokio::spawn(startup.run(ack.storage.clone(), source)))
@@ -302,6 +308,8 @@ struct StoreStartup {
     store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
+    #[cfg(test)]
+    quick_check_result: Option<&'static str>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
 }
@@ -357,6 +365,8 @@ impl StoreStartup {
         let result = tokio::task::spawn_blocking(move || check_store.quick_check())
             .await
             .unwrap_or_else(|error| format!("quick_check task did not complete: {error}"));
+        #[cfg(test)]
+        let result = self.quick_check_result.map_or(result, str::to_owned);
         let duration_ms = started.elapsed().as_millis() as u64;
         eprintln!("fusiform: store quick_check: {result:?} ({duration_ms} ms)");
         self.signals
@@ -414,6 +424,41 @@ impl StoreStartup {
             self.signals.record_legacy_store_moved_to(name);
         } else {
             advance_versions_at_start(&store, startup_at);
+        }
+        #[cfg(not(test))]
+        let trust_file = catalog_trust::installed_path();
+        #[cfg(test)]
+        let trust_file: Result<_, cortexkit_paths::PathsError> =
+            Ok(store.path().with_file_name("catalog-trust.json"));
+        match trust_file {
+            Ok(file) => {
+                let (path, check_store, signals) =
+                    (file.clone(), Arc::clone(&store), Arc::clone(&self.signals));
+                if let Err(error) = tokio::task::spawn_blocking(move || {
+                    signals
+                        .catalog_trust
+                        .record_result(signals.catalog_trust.initialize(
+                            path,
+                            &check_store,
+                            startup_at,
+                        ));
+                })
+                .await
+                {
+                    self.signals
+                        .catalog_trust
+                        .record_result(Err(std::io::Error::other(error)));
+                }
+                tokio::spawn(catalog_trust::run_recheck(
+                    file,
+                    Arc::clone(&store),
+                    Arc::clone(&self.signals),
+                ));
+            }
+            Err(error) => self
+                .signals
+                .catalog_trust
+                .record_result(Err(std::io::Error::other(error))),
         }
         *self.store.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&store));
         self.signals.store_opened();
@@ -579,6 +624,61 @@ mod store_boot_tests {
     }
 
     #[tokio::test]
+    async fn catalog_trust_upgrade_starts_verified_without_interrupting_existing_readers() {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = store_descriptor(dir.path());
+        let store = CatalogStore::open_for_store(&descriptor).unwrap();
+        apply_first_release(&store);
+        drop(store);
+
+        let module = start(descriptor).await;
+        let reply = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
+        let trust = &reply["trust"];
+        assert_eq!(
+            trust["state"], "verified",
+            "an existing catalog is not pending"
+        );
+        assert_eq!(
+            trust["since_ms"], 0,
+            "rollout must not invalidate id-less copies"
+        );
+        let file: fusiform_protocol::CatalogTrust =
+            serde_json::from_slice(&std::fs::read(dir.path().join("catalog-trust.json")).unwrap())
+                .unwrap();
+        assert_eq!(trust["id"], file.id);
+        assert_eq!(file.state, fusiform_protocol::CatalogTrustState::Verified);
+    }
+
+    #[tokio::test]
+    async fn catalog_trust_reads_survive_a_failed_quick_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = store_descriptor(dir.path());
+        let store = CatalogStore::open_for_store(&descriptor).unwrap();
+        apply_first_release(&store);
+        drop(store);
+
+        let mut module = Fusiform::new(
+            Source::new("http://127.0.0.1:1/".into(), Source::default().keys),
+            Instant::now(),
+        );
+        // A failed check is not proof that the tables used by reads are damaged.
+        module.quick_check_result = Some("injected check failure");
+        module
+            .boot_after_hello(&hello_ack(descriptor))
+            .unwrap()
+            .await
+            .unwrap();
+        let report = module.health().await;
+        assert_eq!(report.status, HealthStatus::Degraded);
+        assert!(report.detail.unwrap().contains("injected check failure"));
+        let status = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
+        let catalog = read_reply(&module, br#"{"name":"catalog.get","arguments":{"provider_id":"opencode","model_id":"signed-fixture"}}"#).await;
+        assert_eq!(status["trust"]["state"], "verified");
+        assert_eq!(catalog["trust_id"], status["trust"]["id"]);
+        assert!(dir.path().join("catalog-trust.json").exists());
+    }
+
+    #[tokio::test]
     async fn fresh_bootstrap_catalog_get_is_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let module = start(store_descriptor(dir.path())).await;
@@ -626,6 +726,11 @@ mod store_boot_tests {
         let store = module.store.lock().unwrap().clone().unwrap();
         apply_first_release(&store);
         module.signals.record_store_applied_release(1);
+        module
+            .signals
+            .catalog_trust
+            .first_release_committed(&store)
+            .unwrap();
         let after = module.handle_tool(GET.to_vec()).await;
         for reply in [before, after] {
             if let HandlerOutcome::Response(bytes) = reply {

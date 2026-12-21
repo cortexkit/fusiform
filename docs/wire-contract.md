@@ -79,6 +79,7 @@ maps a code to what the consumer should do
 | `unavailable` | `retryable` | fusiform cannot answer now: no store is open, or a store read failed | yes |
 | `refused` | `declined` | fusiform declines the operation, such as a correction the planner rejects or an operation other than `catalog.get` on a flow-scoped route | no; reconsider the request |
 | `catalog_changed` | `restart_from_first_page` | a paged read's continuation arrived after the catalog changed since its first page | no; restart the paged read from page one |
+| `catalog_withdrawn` | `retry_when_trusted` | no catalog data was served because trust was withdrawn; not an outage | yes, with caller-owned backoff and no retry time; watch the trust file, `catalog.status`, or `catalog_trust` |
 | any other code | `unrecognized` | a code this build of the protocol crate does not know | no |
 
 Guarantees:
@@ -1501,6 +1502,78 @@ delays a tool reply. Failures retry with capped exponential backoff (1–60 s),
 and a 60 s store check catches an unsignalled advance. Readers must keep a slow
 polling backstop: the bus is a latency optimisation, not a replacement for the
 catalog read contract.
+
+### Catalog trust file and read envelopes
+
+Fusiform is the only writer of `fusiform/catalog-trust.json`, relative to the
+CortexKit data directory (`fusiform_protocol::catalog_trust_path`). The directory
+comes from `cortexkit_paths::cortexkit_data_dir()`: on Linux and macOS it is
+`$XDG_DATA_HOME/cortexkit` when the override is absolute, otherwise
+`$HOME/.local/share/cortexkit`. On Windows an absolute `XDG_DATA_HOME` also wins;
+otherwise it uses `%LOCALAPPDATA%\cortexkit` (defaulting to
+`%USERPROFILE%\AppData\Local\cortexkit`). Without an XDG override, an existing
+roaming `%APPDATA%\cortexkit` wins when the local directory does not exist.
+The file is owner-only and is atomically replaced and flushed. The
+[backup descriptor](../crates/fusiform-module/data/engram-catalog.json) enrolls
+only `store.db`, not the trust file or its internal record.
+
+The object has `format: "cortexkit-catalog-trust/v1"`, `state` (`verified`,
+`withdrawn`, or `first_release_pending`), `id` (32 lowercase hex digits),
+`since_ms`, `key_list_seq` (the last accepted signing-key list's sequence, or
+zero before any list is accepted), and `reason`. An unknown format or state must
+not be treated as verified. `catalog.status` carries that same object under
+`trust`, with a `proof_pending` boolean added. A retired signing key can remain
+`verified` while waiting to check the snapshot named at its last authorized
+release. A compromised key waiting on that proof is `withdrawn` with
+`proof_pending: true`; recovery after the proof holds issues a new verified id.
+A retired key with no authorized cutoff is withdrawn with no proof pending.
+Changing only the proof flag does not change the id or the file. A status
+response without `trust` is from an older producer.
+
+`catalog.get` (each page included), `catalog.history`, `plan.prices`,
+`quality.grades`, and `quality.marks` put `trust_id` in the reply envelope. Compare
+it to the current file id for equality, not order. An ordinary release or poll
+preserves the id; a trust transition issues a new one. On an upgrade from a
+producer without trust ids, `verified` with `since_ms: 0` permits existing
+id-less copies. A later transition ends that initial rollout period. A fresh
+install with no catalog reports `first_release_pending`; it cannot serve catalog
+data yet, but readers can still use their built-in tables. During `withdrawn`,
+the data tools refuse with `catalog_withdrawn` and `detail: {"trust": {...}}`
+with no proof field or retry time. `catalog.status` still answers. Readers must
+not fall back to built-in tables during withdrawal.
+
+At startup the file is checked against the durable record. A missing or mismatched
+file is repaired with a new id. The exception is a withdrawn file ahead of a
+not-yet-withdrawn record: it wins, preserving its id and reason, so an interrupted
+withdrawal or a restore cannot re-enable the catalog. Only a verified recovery
+can move a withdrawn catalog back to verified. An undecodable or non-private
+record is repaired from a readable public file; a write failure degrades health
+without suppressing a trust state the producer could determine. If an I/O error
+prevents determining trust, status itself is unavailable rather than omitting
+the trust object. A minute-by-minute check retries unfinished writes with the
+same id.
+
+Rust readers can call `fusiform_protocol::read_catalog_trust` to read the file.
+It retries Windows sharing errors for about 100 ms and distinguishes `NotFound`,
+`InvalidData` (invalid JSON, format, state, or id), and other I/O errors. If the
+file is missing, ask `catalog.status`: a reply without `trust` means an older
+producer. If status cannot answer, refuse because the check could not be made,
+not because trust was withdrawn.
+
+`CatalogTrust::permits(held_id)` returns `CatalogUse::Withdrawn` whenever the
+state is withdrawn, even if the id matches. Otherwise, a matching id is
+`Current`. Data without an id is also `Current` only in `verified` with
+`since_ms: 0`. In every other case, `Refresh` means reread the catalog before
+using it. This check is for data obtained from the catalog. A program that holds
+no catalog data, such as a sign-in plugin using built-in tables, checks only
+whether the state is `withdrawn`.
+
+On a trust transition the producer advances `catalog_version` (not
+`rates_version`) and publishes `ck.{acct}.event.fusiform.catalog_trust.v1` through
+the same bus publisher. The body is exactly `{"state": "...", "id": "..."}`;
+the id is also the message deduplication key. As with `catalog_changed`, this is
+a wake to reread the authoritative file, not a replacement for checking it.
+See [catalog trust samples](../test-vectors/catalog-trust-v1/README.md).
 
 ## 8. Writes
 

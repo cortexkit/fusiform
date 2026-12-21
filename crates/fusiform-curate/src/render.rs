@@ -16,6 +16,7 @@ pub fn response_envelope(
     uncertain: Vec<UncertainFactWire>,
 ) -> ServedState {
     ServedState {
+        trust_id: None,
         next_page_token: None,
         source: source.as_str().to_string(),
         resolved_at_ms,
