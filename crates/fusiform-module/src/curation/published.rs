@@ -777,8 +777,7 @@ mod tests {
     fn a_published_announced_row_answers_from_its_announcement() {
         const DAY: i64 = 86_400_000;
         const ANNOUNCED: i64 = 1_797_897_600_000;
-        let bundled: Value =
-            serde_json::from_str(include_str!("../../data/curated-models.json")).unwrap();
+        let bundled = crate::curated_models::document_with_retired_test_models();
         let flash = bundled["models"]
             .as_array()
             .unwrap()

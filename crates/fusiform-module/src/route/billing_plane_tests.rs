@@ -417,6 +417,10 @@ fn kimi_plan_borrows_only_exact_canonical_api_cards_without_changing_storage() {
 #[test]
 fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
     const FLASH: &str = "kimi-k3.2-flash";
+    // Keeps the row available after models.dev lists the model and the shipped
+    // file drops it.
+    let mut held = crate::curated_models::document_with_retired_test_models();
+    let _rows = crate::curated_models::plant(&held.to_string());
     let plan_store = || {
         let (store, dir) = store();
         seed(
@@ -469,8 +473,6 @@ fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
     }
 
     // A held row isn't served, so its prices aren't lent either.
-    let mut held: Value =
-        serde_json::from_str(include_str!("../../data/curated-models.json")).unwrap();
     held["held"] = json!([{"provider_id":"moonshotai", "model_id":FLASH,
         "held_since_ms":1, "reason":"held by a test"}]);
     {
