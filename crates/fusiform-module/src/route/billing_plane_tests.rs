@@ -415,6 +415,90 @@ fn kimi_plan_borrows_only_exact_canonical_api_cards_without_changing_storage() {
 }
 
 #[test]
+fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
+    const FLASH: &str = "kimi-k3.2-flash";
+    let plan_store = || {
+        let (store, dir) = store();
+        seed(
+            &store,
+            "kimi-code-plan-global",
+            "k3.2-flash",
+            vec![
+                ("model.canonical_id", json!("moonshotai/kimi-k3.2-flash")),
+                ("rate.input", json!({"state":"stated_zero"})),
+                ("rate.output", json!({"state":"stated_zero"})),
+            ],
+        );
+        (store, dir)
+    };
+    let (store, _dir) = plan_store();
+    let identity = "kimi-code-plan-global/k3.2-flash";
+    let named = request(
+        "kimi-code-plan-global",
+        Some("k3.2-flash"),
+        "apikey",
+        Some("rate."),
+    );
+    let bulk = request("kimi-code-plan-global", None, "apikey", Some("rate."));
+    let expected = |units: i64| {
+        json!({
+            "state":"priced", "units":units, "exponent":9, "currency":"USD",
+            "unit_provenance":{"kind":"stated"},
+            "inherited_from":{"provider_id":"moonshotai", "model_id":FLASH,
+                "family":"kimi-flash", "basis":"quota_proxy"},
+        })
+    };
+    let announced = json!({
+        "rate.input":expected(300_000_000), "rate.output":expected(1_200_000_000),
+        "rate.cache_read":expected(6_000_000), "rate.cache_write":expected(300_000_000),
+        "rate.reasoning":{"state":"billed_as", "key":"rate.output"},
+    });
+    for args in [&named, &bulk] {
+        let read = get(&store, args.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&read.models[identity]).unwrap(),
+            announced
+        );
+        let claim = &read.fact_overrides[0];
+        assert_eq!(
+            (claim.model.as_str(), claim.provider_id.as_str()),
+            (identity, "moonshotai")
+        );
+    }
+
+    // A held row isn't served, so its prices aren't lent either.
+    let mut held: Value =
+        serde_json::from_str(include_str!("../../data/curated-models.json")).unwrap();
+    held["held"] = json!([{"provider_id":"moonshotai", "model_id":FLASH,
+        "held_since_ms":1, "reason":"held by a test"}]);
+    {
+        let _held = crate::curated_models::plant(&held.to_string());
+        let (store, _dir) = plan_store();
+        let read = get(&store, named.clone()).unwrap();
+        assert_eq!(
+            read.models[identity]["rate.input"],
+            json!({"state":"unpriced", "reason":"no_api_card"})
+        );
+    }
+
+    // The maker's own models.dev row takes over whole, whatever it states.
+    seed(
+        &store,
+        "moonshotai",
+        FLASH,
+        vec![("rate.input", priced(350_000_000))],
+    );
+    let read = get(&store, named).unwrap();
+    let facts = &read.models[identity];
+    assert_eq!(facts["rate.input"]["units"], 350_000_000);
+    assert_eq!(
+        facts["rate.input"]["inherited_from"]["family"],
+        "real-family"
+    );
+    assert!(!facts.contains_key("rate.cache_read"), "{facts:?}");
+}
+
+#[test]
 fn kimi_highspeed_quota_proxy_uses_its_own_api_card() {
     let (store, _dir) = store();
     for (id, input, output) in [("kimi-k3.1-pro", 2, 10), ("kimi-k3.1-pro-highspeed", 4, 20)] {

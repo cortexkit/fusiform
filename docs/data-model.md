@@ -377,6 +377,11 @@ serve the compiled file. The rules:
    records when the row was curated or last re-read, not when a fact on it
    changed. A start whose clock is behind the key's newest boundary writes at
    that boundary instead, so a key's history never runs backwards.
+   A signed release dates every changed claim, first ones included, at its
+   publication. The exception is the first claim of an announced model
+   (`model.status: "announced"`): it is written at `established_at_ms`, the day
+   of the maker's announcement, and again at publication, so that a withdrawal
+   in between can't outlast it.
 4. A key stored but no longer served by the file, because the row was removed
    or is held, is tombstoned, once. A held row with no stored history is
    tombstoned too, so releasing it later dates its first claim at the release.

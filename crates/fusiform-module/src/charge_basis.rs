@@ -105,6 +105,10 @@ mod tests {
         ),
         ("inworld", "paid plans include monthly API credits"),
         (
+            "moonshotai",
+            "the only priced row is an announced model whose API isn't open yet",
+        ),
+        (
             "rime",
             "the Scale subscription includes monthly API credits",
         ),

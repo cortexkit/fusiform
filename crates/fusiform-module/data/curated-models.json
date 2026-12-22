@@ -1524,6 +1524,90 @@
       "established_by": "fusiform",
       "established_at_ms": 1793750400000,
       "review_by_ms": 1798934400000
+    },
+    {
+      "provider_id": "moonshotai",
+      "model_id": "kimi-k3.2-flash",
+      "auth_methods": [
+        "apikey"
+      ],
+      "facts": {
+        "existence": "present",
+        "model.name": "Kimi K3.2 Flash",
+        "model.type": "chat",
+        "model.status": "announced",
+        "model.canonical_id": "moonshotai/kimi-k3.2-flash",
+        "model.family": "kimi-flash",
+        "model.open_weights": false,
+        "model.release_date": "2026-12-22",
+        "limit.context": 1048576,
+        "limit.output": 1048576,
+        "capability.attachment": true,
+        "capability.input_modalities": [
+          "image",
+          "text",
+          "video"
+        ],
+        "capability.output_modalities": [
+          "text"
+        ],
+        "capability.reasoning": true,
+        "capability.reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "capability.structured_output": true,
+        "capability.temperature": false,
+        "capability.tool_call": true,
+        "rate.input": {
+          "state": "priced",
+          "units": 300000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {
+            "kind": "stated"
+          }
+        },
+        "rate.output": {
+          "state": "priced",
+          "units": 1200000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {
+            "kind": "stated"
+          }
+        },
+        "rate.cache_read": {
+          "state": "priced",
+          "units": 6000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {
+            "kind": "stated"
+          }
+        },
+        "rate.cache_write": {
+          "state": "priced",
+          "units": 300000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {
+            "kind": "stated"
+          }
+        }
+      },
+      "source_ref": "Read 2026-12-22. Announced, scheduled rates; the API isn't open yet, so the row has no endpoint. https://www.kimi.ai/resources/kimi-k3-2-flash-pricing (updated 2026-12-22): \"Kimi API access is expected to roll out on the Kimi API Platform in the coming weeks.\" \"The scheduled rates below are in USD per 1M tokens (1,000,000 tokens), excluding applicable taxes.\" Table row (Model, Input, Output, Cached Input, 5m writes, 1h writes): \"kimi-k3.2-flash | $0.30 / 1M tokens | $1.20 / 1M tokens | $0.006 / 1M tokens | $0.30 / 1M tokens | $0.60 / 1M tokens\". rate.cache_write is the 5-minute price: \"with a default 5-minute TTL and a 1-hour option\". https://www.kimi.ai/blog/kimi-k3-2-flash (published 2026-12-22): \"Today, we're introducing Kimi K3.2 Flash\"; \"We'll roll out API access and open the model weights in the coming weeks.\" https://platform.kimi.ai/docs/pricing/chat: \"All K3 series models support a 1,048,576-token context window. `kimi-k3.2-flash` isn't available on the Kimi API Platform yet.\" https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart: \"a 1M-token context window and native support for image and video inputs\"; \"K3.2 Flash always has thinking mode enabled\"; \"Reasoning effort supports five levels: `low`, `medium`, `high`, `xhigh`, and `max` (default `max`).\"; \"`max_completion_tokens` defaults to 131072 and can be set up to 1048576.\"; \"`temperature=1.0`, `top_p=0.95`, `n=1`, `presence_penalty=0`, and `frequency_penalty=0` are fixed; omit them from requests.\"; \"Use `json_schema` with `strict: true` to constrain the final `message.content`.\"; \"Use `tool_choice=\"required\"` on the first turn to require at least one tool call.\"",
+      "established_by": "fusiform",
+      "established_at_ms": 1797897600000,
+      "review_by_ms": 1803081600000
     }
   ],
   "held": []

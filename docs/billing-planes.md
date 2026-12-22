@@ -148,7 +148,14 @@ sentinel; it is not a stated family name. The canonical id establishes the targe
 independently of family, so missing family does not block borrowing
 (`billing_plane_tests::kimi_plan_borrows_only_exact_canonical_api_cards_without_changing_storage`).
 
-If the canonical id is absent, names another provider, or has no present API
+While models.dev has no present row for that id, the hand-kept row for exactly
+the same id lends its prices, under the same marker. That covers a model the
+maker has priced but not opened yet, such as `moonshotai/kimi-k3.2-flash` for
+the plan's `k3.2-flash`. A held row lends nothing, and models.dev's own row takes
+over whole once it exists
+(`billing_plane_tests::kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model`).
+
+If the canonical id is absent, names another provider, or has neither kind of
 row, the plan's rate keys and the five base token classes read
 `{"state":"unpriced","reason":"no_api_card"}` without a borrowed marker.
 No similar-name or family match, alias, inherited API price, or plan zero is a

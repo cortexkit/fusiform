@@ -235,7 +235,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `model.family` | advisory | upstream family string, or `null` |
 | `model.open_weights` | advisory | `true`, `false` or `null` |
 | `model.canonical_id` | advisory | upstream canonical model id, or `null` |
-| `model.status` | advisory | upstream lifecycle label verbatim, or `null`; on current reads, `"deprecated"` may come from a sourced override of the stored `null`, disclosed in `fact_overrides` (§5.8) when the vendor deprecates a model models.dev has not yet marked |
+| `model.status` | advisory | upstream lifecycle label verbatim, or `null`; on current reads, `"deprecated"` may come from a sourced override of the stored `null`, disclosed in `fact_overrides` (§5.8) when the vendor deprecates a model models.dev has not yet marked. A curated row may state `"announced"`: the maker has priced the model but not opened its API. Such a row has no `wire.*` fact; treat the model as not existing yet and read only its prices |
 | `model.release_date` | advisory | models.dev's release date verbatim, a valid `YYYY-MM-DD` or `YYYY-MM` string; absent means unknown. Dates retain their published precision and do not say when a provider began offering the model |
 | `model.type` | advisory | models.dev's own sparse type label, verbatim from its open-ended vocabulary; absent or null upstream means no fact: unlabelled, never chat or text; distinct from curated `model.kind` |
 | `model.kind` | advisory | `"decision"` or `"extraction"`, on curated rows only; otherwise no fact (§4.6) |
@@ -683,10 +683,11 @@ to find its curated creator, and skips inheritance if that family is missing.
 
 The Kimi coding plane (`kimi-code-plan-global`, `apikey`) replaces its own zeros
 with every published non-mode rate on the exact `moonshotai/<id>` canonical
-row, base and tiered alike. Mode rates are stripped on every quota-proxy plane.
+row, base and tiered alike, or on the hand-kept row for that id while models.dev
+has none. Mode rates are stripped on every quota-proxy plane.
 It marks each rate with that API row's provider, model and
-family under `quota_proxy`. No canonical id, another prefix, or an absent API
-row produces `unpriced` / `no_api_card`, never the plan's zero or a similar-name
+family under `quota_proxy`. No canonical id, another prefix, or an id with
+neither row produces `unpriced` / `no_api_card`, never the plan's zero or a similar-name
 price. A read without `auth_method`, other planes, and stored upstream claims
 are unchanged; `at_ms` plane reads remain refused
 (`billing_plane_tests::kimi_plan_borrows_only_exact_canonical_api_cards_without_changing_storage`

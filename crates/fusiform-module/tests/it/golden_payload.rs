@@ -405,6 +405,14 @@ fn render_planes() -> String {
         };
         doc.insert(label, payload);
     }
+    let (announced, _announced_dir) = announced_model_store();
+    doc.insert(
+        "kimi coding — k3.2-flash, announced API prices".into(),
+        render_named(
+            &announced,
+            json!({"provider_id":"kimi-code-plan-global", "model_id":"k3.2-flash", "auth_method":"apikey"}),
+        ),
+    );
     // The older excerpt predates Opus 5.5. Keep its status counts and plain
     // responses intact by rendering the gateway case from a separate seed store.
     let (gateway_store, _gateway_dir) = anthropic_gateway_store();
@@ -556,6 +564,10 @@ fn render_all() -> String {
         "catalog.get — curated search engines".into(),
         render_search_engines(),
     );
+    ordinary.as_object_mut().unwrap().insert(
+        "catalog.get — announced model without an endpoint".into(),
+        render_announced_model(),
+    );
     ordinary
         .as_object_mut()
         .unwrap()
@@ -604,6 +616,52 @@ fn render_all() -> String {
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
     text.push('\n');
     text
+}
+
+/// models.dev lists Kimi K3.2 Flash on the coding plan but not at its maker,
+/// whose own row is hand-kept with announced prices. The plan row is
+/// models.dev's of 2026-12-22, with its first request format only.
+fn announced_model_store() -> (CatalogStore, tempfile::TempDir) {
+    let mut upstream = serde_json::to_value(seed_cut(&[("moonshotai", "kimi-k3")])).unwrap();
+    upstream["kimi-code-plan-global"] = json!({
+        "id":"kimi-code-plan-global", "name":"Kimi For Coding (kimi.ai)",
+        "models":{"k3.2-flash":{
+            "id":"k3.2-flash", "canonical_id":"moonshotai/kimi-k3.2-flash",
+            "type":"chat", "name":"Kimi K3.2 Flash", "family":"kimi-flash",
+            "open_weights":false, "release_date":"2026-12-22",
+            "modalities":{"input":["text","image/jpeg","image/png","video/mp4"], "output":["text"]},
+            "capabilities":{
+                "tools":{"supported":true},
+                "reasoning":{"supported":true, "effort":["low","high","max"]},
+                "structured_output":true, "temperature":false,
+            },
+            "limit":{"context":1048576, "output":1048576},
+            "cost":{"text":{
+                "input":{"price":0, "cache":{"read":0, "write":0}}, "output":{"price":0},
+            }},
+            "api":{"chat-completions":{
+                "base_url":"https://api.kimi.ai/coding/v1",
+                "sdk":{"aisdk":"@ai-sdk/openai-compatible"},
+            }},
+        }},
+    });
+    super::temperature::store(upstream)
+}
+
+fn render_named(store: &CatalogStore, arguments: Value) -> Value {
+    let request = json!({"name":"catalog.get", "arguments":arguments});
+    let response = serve_tool_call(store, &serde_json::to_vec(&request).unwrap()).unwrap();
+    let mut response = serde_json::to_value(response).unwrap();
+    response["resolved_at_ms"] = NOW_PLACEHOLDER.into();
+    json!({"request":request, "response":response})
+}
+
+fn render_announced_model() -> Value {
+    let (store, _dir) = announced_model_store();
+    render_named(
+        &store,
+        json!({"provider_id":"moonshotai", "model_id":"kimi-k3.2-flash"}),
+    )
 }
 
 fn single_api_seed(rows: &[(&str, &str, &str)]) -> Value {
@@ -2932,7 +2990,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 18;
+    let individually_inserted_cases = 19;
     let trust_cases = [
         ("catalog.get — trust period", "catalog.get"),
         (TRUST_HISTORY_CASE, "catalog.history"),
@@ -2998,6 +3056,10 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         (serde_json::to_string(&charge_basis).unwrap(), 4),
         (
             serde_json::json!({"search_engines":render_search_engines()}).to_string(),
+            1,
+        ),
+        (
+            json!({"announced_model":render_announced_model()}).to_string(),
             1,
         ),
         (serde_json::to_string(&render_cache_lifetimes()).unwrap(), 6),

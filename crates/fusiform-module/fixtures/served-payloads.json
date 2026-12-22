@@ -6350,6 +6350,131 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — announced model without an endpoint": {
+    "request": {
+      "arguments": {
+        "model_id": "kimi-k3.2-flash",
+        "provider_id": "moonshotai"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "curated": [
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "moonshotai/kimi-k3.2-flash",
+          "review_by_ms": 1803081600000,
+          "source_ref": "Read 2026-12-22. Announced, scheduled rates; the API isn't open yet, so the row has no endpoint. https://www.kimi.ai/resources/kimi-k3-2-flash-pricing (updated 2026-12-22): \"Kimi API access is expected to roll out on the Kimi API Platform in the coming weeks.\" \"The scheduled rates below are in USD per 1M tokens (1,000,000 tokens), excluding applicable taxes.\" Table row (Model, Input, Output, Cached Input, 5m writes, 1h writes): \"kimi-k3.2-flash | $0.30 / 1M tokens | $1.20 / 1M tokens | $0.006 / 1M tokens | $0.30 / 1M tokens | $0.60 / 1M tokens\". rate.cache_write is the 5-minute price: \"with a default 5-minute TTL and a 1-hour option\". https://www.kimi.ai/blog/kimi-k3-2-flash (published 2026-12-22): \"Today, we're introducing Kimi K3.2 Flash\"; \"We'll roll out API access and open the model weights in the coming weeks.\" https://platform.kimi.ai/docs/pricing/chat: \"All K3 series models support a 1,048,576-token context window. `kimi-k3.2-flash` isn't available on the Kimi API Platform yet.\" https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart: \"a 1M-token context window and native support for image and video inputs\"; \"K3.2 Flash always has thinking mode enabled\"; \"Reasoning effort supports five levels: `low`, `medium`, `high`, `xhigh`, and `max` (default `max`).\"; \"`max_completion_tokens` defaults to 131072 and can be set up to 1048576.\"; \"`temperature=1.0`, `top_p=0.95`, `n=1`, `presence_penalty=0`, and `frequency_penalty=0` are fixed; omit them from requests.\"; \"Use `json_schema` with `strict: true` to constrain the final `message.content`.\"; \"Use `tool_choice=\"required\"` on the first turn to require at least one tool call.\""
+        }
+      ],
+      "fact_overrides": [
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "moonshotai/kimi-k3.2-flash",
+          "model_id": "*",
+          "notes": "The quoted text says ‘Output token count (including reasoning tokens)’ and ‘The model inference API bills both Input and Output by usage.’",
+          "provider_id": "moonshotai",
+          "quote": "Messages API: \"输出 Token 数（含推理 Token）\". Model pricing: \"模型推理接口对 Input 和 Output 均实行按量计费。\"",
+          "reason": "Kimi's API includes reasoning tokens in its output token count and bills output by usage.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://platform.kimi.com/docs/api/messages.md; https://platform.kimi.com/docs/pricing/chat.md (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "moonshotai/kimi-k3.2-flash": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text",
+            "video"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": false,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 1048576,
+          "model.canonical_id": "moonshotai/kimi-k3.2-flash",
+          "model.family": "kimi-flash",
+          "model.lineage": "kimi",
+          "model.name": "Kimi K3.2 Flash",
+          "model.open_weights": false,
+          "model.release_date": "2026-12-22",
+          "model.status": "announced",
+          "model.type": "chat",
+          "provider.name": "Moonshot AI",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 6000000
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1200000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — both attachment format lists": {
     "request": {
       "arguments": {
@@ -22449,6 +22574,160 @@
           "rate.reasoning": {
             "key": "rate.output",
             "state": "billed_as"
+          }
+        }
+      },
+      "plane": {
+        "auth_method": "apikey",
+        "kind": "quota_proxy",
+        "provider_id": "kimi-code-plan-global",
+        "review_by_ms": 1801699200000,
+        "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "kimi coding — k3.2-flash, announced API prices": {
+    "request": {
+      "arguments": {
+        "auth_method": "apikey",
+        "model_id": "k3.2-flash",
+        "provider_id": "kimi-code-plan-global"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1795564800000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "kimi-code-plan-global/k3.2-flash",
+          "model_id": "*",
+          "notes": "The quoted text says ‘Output token count (including reasoning tokens)’ and ‘The model inference API bills both Input and Output by usage.’",
+          "provider_id": "moonshotai",
+          "quote": "Messages API: \"输出 Token 数（含推理 Token）\". Model pricing: \"模型推理接口对 Input 和 Output 均实行按量计费。\"",
+          "reason": "Kimi's API includes reasoning tokens in its output token count and bills output by usage.",
+          "replaces": null,
+          "review_by_ms": 1800748800000,
+          "source_ref": "https://platform.kimi.com/docs/api/messages.md; https://platform.kimi.com/docs/pricing/chat.md (accessed 2026-11-25)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
+      "models": {
+        "kimi-code-plan-global/k3.2-flash": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text",
+            "video"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": false,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 1048576,
+          "model.canonical_id": "moonshotai/kimi-k3.2-flash",
+          "model.family": "kimi-flash",
+          "model.lineage": "kimi",
+          "model.name": "Kimi K3.2 Flash",
+          "model.open_weights": false,
+          "model.release_date": "2026-12-22",
+          "model.status": null,
+          "model.type": "chat",
+          "provider.name": "Kimi For Coding (kimi.ai)",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-flash",
+              "model_id": "kimi-k3.2-flash",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 6000000
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-flash",
+              "model_id": "kimi-k3.2-flash",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-flash",
+              "model_id": "kimi-k3.2-flash",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-flash",
+              "model_id": "kimi-k3.2-flash",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1200000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.api": {
+            "from": "model",
+            "value": "https://api.kimi.ai/coding/v1"
+          },
+          "wire.family": "openai.chat_completions",
+          "wire.npm": {
+            "from": "model",
+            "value": "@ai-sdk/openai-compatible"
           }
         }
       },
