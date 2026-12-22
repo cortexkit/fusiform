@@ -155,7 +155,7 @@ impl AppliedRecord {
 /// What a restarted module knows from its record.
 #[derive(Clone, Debug)]
 pub(super) enum StartRecord {
-    Known(AppliedRecord),
+    Known(Box<AppliedRecord>),
     /// The vault answered that this computer never recorded a catalog. A program
     /// that can write only the catalog folder cannot cause that answer.
     Never,
@@ -191,14 +191,15 @@ impl RecordKeeper {
         }
     }
 
-    /// The stored record, waiting a while for a vault that is still starting.
-    pub(super) async fn load(&mut self) -> Result<StartRecord, String> {
+    /// The stored record. With `wait`, a vault that is still starting gets a while.
+    pub(super) async fn load(&mut self, wait: bool) -> Result<StartRecord, String> {
+        let patience = if wait { self.patience } else { Duration::ZERO };
         let started = Instant::now();
         loop {
             match self.read().await {
                 Ok(()) => break,
                 Err(VaultFailure::Refused(why)) => return Err(why),
-                Err(VaultFailure::Unreachable(why)) if started.elapsed() >= self.patience => {
+                Err(VaultFailure::Unreachable(why)) if started.elapsed() >= patience => {
                     return Err(why)
                 }
                 Err(VaultFailure::Unreachable(_)) => tokio::time::sleep(RETRY).await,
@@ -214,7 +215,9 @@ impl RecordKeeper {
         Ok(serde_json::from_slice::<AppliedRecord>(bytes)
             .ok()
             .filter(|record| record.format == FORMAT)
-            .map_or(StartRecord::Unknown, StartRecord::Known))
+            .map_or(StartRecord::Unknown, |record| {
+                StartRecord::Known(Box::new(record))
+            }))
     }
 
     async fn read(&mut self) -> Result<(), VaultFailure> {

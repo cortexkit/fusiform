@@ -121,28 +121,36 @@ impl StorePoller {
         self.record = Some(RecordKeeper::new(vault, patience));
     }
 
-    /// The vault record that a restarted module finds, read once.
-    pub(super) async fn start_record(&mut self) -> StartRecord {
+    /// The vault record that a restarted module finds, read once. An installation
+    /// that holds nothing yet does not wait for the vault. It asks again later.
+    pub(super) async fn start_record(&mut self, stored: &StoredCatalog) -> StartRecord {
         if let Some(known) = &self.start_record {
             return known.clone();
         }
         let loaded = match &mut self.record {
-            Some(keeper) => keeper.load().await.unwrap_or_else(|why| {
-                eprintln!("fusiform: vault record not available ({why}); running the full check");
-                StartRecord::Unknown
-            }),
+            Some(keeper) => keeper
+                .load(stored.applied() > 0)
+                .await
+                .unwrap_or_else(|why| {
+                    eprintln!(
+                        "fusiform: vault record not available ({why}); running the full check"
+                    );
+                    StartRecord::Unknown
+                }),
             None => StartRecord::Unknown,
         };
-        self.start_record = Some(loaded.clone());
+        if stored.applied() > 0 || !matches!(loaded, StartRecord::Unknown) {
+            self.start_record = Some(loaded.clone());
+        }
         loaded
     }
 
     /// What this computer reported verified under this root, by the vault and by
     /// the trust record. One of them can be missing or restored.
-    pub(super) async fn floors(&mut self, link: &TrustLink) -> Vec<Floor> {
+    async fn floors(&mut self, stored: &StoredCatalog, link: &TrustLink) -> Vec<Floor> {
         let root = self.key_list.as_ref().map(|reader| reader.local());
         let root = root.map_or_else(String::new, |list| list.root_id().to_owned());
-        let record = self.start_record().await;
+        let record = self.start_record(stored).await;
         let vault = record.known().filter(|record| record.root_id == root);
         let vault = vault.map(|record| record.floor.clone());
         vault.into_iter().chain(link.floor()).collect()
@@ -155,7 +163,7 @@ impl StorePoller {
         stored: &StoredCatalog,
         link: &TrustLink,
     ) -> Option<Known> {
-        let floors = self.floors(link).await;
+        let floors = self.floors(stored, link).await;
         let policy = self.model_policy.as_ref()?;
         let known = self
             .local
@@ -191,7 +199,7 @@ impl StorePoller {
 
     /// Prove the stored rows with the vault record.
     pub(super) async fn prove_by_record(&mut self, keys: &Arc<ModelKeys>, stored: &StoredCatalog) {
-        let StartRecord::Known(record) = self.start_record().await else {
+        let StartRecord::Known(record) = self.start_record(stored).await else {
             return;
         };
         let Some(cursor) = stored.cursor.clone() else {
@@ -326,7 +334,7 @@ impl StorePoller {
                     signed_rows: proof.fingerprint.rows(),
                 };
                 let saved = keeper.save(&record).await;
-                self.start_record = Some(StartRecord::Known(record));
+                self.start_record = Some(StartRecord::Known(Box::new(record)));
                 saved
             }
             Err(error) => Err(error),

@@ -375,6 +375,58 @@ async fn fleet_every_write_of_a_conflict_can_fail() {
     every_write(Conflict, &["append applied-catalog.jsonl", "swap"]).await;
 }
 
+/// A stop between the local record and the swap: the record names the new chain,
+/// the rows are the old ones, and the vault describes those. That is no match. It
+/// ends in the comparison of the rows and in their replacement.
+#[tokio::test]
+async fn fleet_record_ahead_of_the_rows_is_compared_and_never_matched() {
+    for sequence in [Recover, Conflict] {
+        let writes = writes_of(sequence).await;
+        let swap = writes.iter().position(|write| write.starts_with("swap"));
+        let (case, mut module) = Case::new(sequence).await;
+        TestMachine::install(&mut module, u64::MAX);
+        module.vault.watch(module.dir.path());
+        let watch = Watch::new(module.dir.path(), Some((swap.unwrap(), Fault::Stop)));
+        for step in 0..2 {
+            case.publish(&mut module, step);
+            module.tick().await;
+        }
+        drop(watch);
+        let old = module.vault.record();
+        module.go_offline();
+        let mut module = module.restart(|_| ());
+        TestMachine::install(&mut module, u64::MAX);
+        assert!(case.unapproved(&module.store), "the rows are the old ones");
+        let record = recorded_releases(&module.store);
+        let rows = module.store.store_releases().unwrap();
+        let last = record.releases.last().unwrap();
+        assert!(!last.matches(rows.last().unwrap()));
+
+        assert!(!module.tick().await, "the poll itself has no network");
+        module.assert_serves().await;
+        assert!(!case.unapproved(&module.store), "{sequence:?}");
+        assert_eq!(on_disk(&module.store).state, CatalogTrustState::Verified);
+        assert_ne!(module.vault.record(), old);
+        let kept = module
+            .store
+            .path()
+            .with_file_name(fusiform_store::REPLACED_STORE_FILE);
+        assert!(kept.exists(), "the rows were replaced");
+    }
+}
+
+/// The writes of a sequence that nothing interrupts.
+async fn writes_of(sequence: Sequence) -> Vec<String> {
+    let (case, mut module) = Case::new(sequence).await;
+    module.vault.watch(module.dir.path());
+    let watch = Watch::new(module.dir.path(), None);
+    for step in 0..2 {
+        case.publish(&mut module, step);
+        module.tick().await;
+    }
+    watch.seen()
+}
+
 /// With a trust file that cannot be written, the withdrawal removes it. A stop
 /// between that and the saved list leaves the older list, which alone would call
 /// the catalog verified.

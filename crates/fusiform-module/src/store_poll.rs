@@ -1692,8 +1692,11 @@ impl StorePoller {
         match &result {
             Err(PollError::Restored(release)) => result = Ok(*release),
             Err(PollError::Recheck(_)) => self.proof = None,
-            // A proven catalog stays in use, and the next poll tries again.
-            Err(PollError::Waiting { reason, .. }) if self.proof.is_some() => {
+            // A proven catalog stays in use, and the next poll tries again. So
+            // does one that pinned keys verified.
+            Err(PollError::Waiting { reason, .. })
+                if self.proof.is_some() || self.key_list.is_none() =>
+            {
                 result = Err(PollError::Store(reason.clone()));
             }
             Err(error) => self.wait_for(error),
@@ -2345,7 +2348,7 @@ impl StorePoller {
         let (Some(known), Some(policy)) = (known, self.model_policy.clone()) else {
             return Err("no signing key list is in force".to_owned().into());
         };
-        let record = self.start_record().await;
+        let record = self.start_record(stored).await;
         let unapproved = known.refused || policy.approved(&known.releases).1.is_some();
         Ok(FullCheck {
             rules: rebuild::Rules::new(&record, unapproved, known.whole, self.machine.clone()),

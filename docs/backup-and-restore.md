@@ -40,9 +40,9 @@ Not declared, deliberately:
 - `store.before-rebuild.db` and `catalog-rebuilds.json` (§5): a damaged
   database kept for diagnosis, and a count.
 - With a signing-key list configured, the files that prove the store:
-  `applied-model-releases.json`, `catalog-store-id`, the `trust` and
-  `signed-archive` folders, and `catalog-trust.json`. A restored store must be
-  proven again, so none of them may come back with it. `signed-archive` holds
+  `applied-catalog.jsonl`, `signing-key-list.json`, `catalog-store-id`, the
+  `signed-archive` folder, and `catalog-trust.json` with its record. A restored
+  store must be proven again, so none of them may come back with it. `signed-archive` holds
   compressed copies of the signed files (about 13 MB in December 2026), and the
   module downloads what is missing.
 
@@ -186,16 +186,18 @@ The data folder needs up to 830 MB more while it runs.
 - The same holds when the vault answers that this computer never recorded a
   verified catalog, except that the old database is kept once. An older build
   most likely stored the rows differently.
-- If replacing fails, for example on a full disk, reads stay `unavailable` and
-  health names the reason. The module tries again after ten minutes and then
+- If the check or the replacement fails, for example on a full disk, reads stay
+  `unavailable` and health names the reason. The module tries again after ten minutes and then
   once an hour. If only disk space was missing, a due try waits until there is
   enough, and starts within a minute of that.
-- Nothing is replaced if the signed files cannot be verified, if they end before
-  the newest release this computer had applied, or if the key list is older than
-  one it had accepted. The module then downloads what is missing.
-  Releases that the current key list refuses do not count here, and neither does
-  anything built on them. Once a model release key is compromised, a release with an
-  unknown signer does not count either.
+- No check passes with a key list older than one this computer had accepted. Reads
+  answer `unavailable` until that list or a newer one arrives, and health names it.
+- No check passes below the release that was last reported verified. The vault and
+  the trust record keep its number, a digest of all its documents and the last
+  release of each signing key. If only `store.db` was restored, the local signed
+  files are enough to go forward again. Otherwise the module downloads the rest.
+  Releases that the current key list refuses do not count, and neither does
+  anything built on them.
 
 One case waits for the publisher instead: `release N has two signed versions`. The
 release applied here and the published one hold different signed documents, and
@@ -207,12 +209,21 @@ If it names the other one, the data used here was never approved: the catalog is
 withdrawn, its rows are rebuilt, and it is verified again with a new trust id.
 Stored rows that are the same in both versions are kept, without a withdrawal.
 
-The module remembers the last signed history it checked, in `approved-history.json`
+The module remembers the last signed history it checked, in `applied-catalog.jsonl`
 beside the store. If a later one names another version of the same release, neither
-decides, and only a cutoff in the signing key list can. Until a conflict ends, both
-signed versions stay in `two-signed-versions.json` beside the store, also across a
-restart. The history starts with release 2, so a conflict over release 1 does not
-end by itself.
+decides, and only the signing key list can. Until a conflict ends, both signed
+versions stay in the same file, also across a restart. The history starts with
+release 2, so a conflict over release 1 ends only when the key list refuses one of
+the two versions.
+
+`applied-catalog.jsonl` holds every applied release with its signature, one line for
+each update and about 700 bytes for each release. It is written before the database.
+If the module stops in between, the next start compares the rows and goes on.
+
+If the catalog is withdrawn and `catalog-trust.json` cannot be written, the module
+deletes it, so that programs ask the module instead of reading the old state. It
+tries again every minute. If the file is missing at a start and its record is there,
+everything answers `unavailable` until a key list was fetched.
 
 After a compromised key, the release numbers of the dropped releases stay missing.
 The module follows `parent` from the published head back to the release it has

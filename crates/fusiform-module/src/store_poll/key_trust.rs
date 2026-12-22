@@ -355,7 +355,7 @@ impl StorePoller {
         let mut floors: Vec<_> = link.floor().into_iter().collect();
         for with_vault in [false, true] {
             if with_vault {
-                let vault = self.start_record().await;
+                let vault = self.start_record(stored).await;
                 let vault = vault.known();
                 if let Some(vault) = vault.filter(|vault| vault.root_id == list.root().key_id) {
                     accepted = accepted.max(vault.list_seq);

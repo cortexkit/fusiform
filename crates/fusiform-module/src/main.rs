@@ -522,7 +522,7 @@ impl StoreStartup {
         let unusable = poller.as_ref().err().filter(|_| uses_key_list).cloned();
         match trust_file {
             Ok(_) if unusable.is_some() => {
-                let reason = format!("no signed catalog can be read: {}", unusable.unwrap());
+                let reason = unusable.unwrap_or_default();
                 self.signals
                     .catalog_trust
                     .record_result(Err(std::io::Error::other(reason)));
@@ -803,28 +803,28 @@ mod store_boot_tests {
         apply_first_release(&store);
         drop(store);
         let release: serde_json::Value = serde_json::from_slice(RELEASE).unwrap();
-        let signers = serde_json::json!([
-            {"envelope": release["envelope"], "signature": release["signatures"]}
-        ]);
+        let record = serde_json::json!({
+            "format": "cortexkit-applied-releases/v1",
+            "releases": [{"envelope": release["envelope"], "signature": release["signatures"]}],
+        });
         std::fs::write(
-            dir.path().join("applied-model-releases.json"),
-            signers.to_string(),
+            dir.path().join("applied-catalog.jsonl"),
+            format!("{record}\n"),
         )
         .unwrap();
 
         // The key that signed the stored release is closed without a cutoff.
         let root = fake_daemon::trust_root();
         let list = fake_daemon::sign_key_list(2, &[(fake_daemon::KEY_ID, "retired")]);
-        let saved = cortexkit_trust::FileStore::new(
-            dir.path(),
-            root.clone(),
-            std::time::Duration::from_secs(1),
-        )
-        .unwrap();
         let daemon = if from_daemon {
             Ok(list)
         } else {
-            cortexkit_trust::KeyListState::open(root.clone(), saved, &[&list]).unwrap();
+            let saved = serde_json::json!({
+                "root_id": root.key_id,
+                "list": String::from_utf8(list).unwrap(),
+            });
+            let file = dir.path().join("signing-key-list.json");
+            std::fs::write(file, saved.to_string()).unwrap();
             Err("busy")
         };
 
@@ -850,6 +850,46 @@ mod store_boot_tests {
             matches!(&read, HandlerOutcome::ErrorWithDetail { code, .. } if code == "catalog_withdrawn"),
             "{read:?}"
         );
+    }
+
+    /// Without its poller, nobody can say what the key list permits.
+    #[tokio::test]
+    async fn catalog_trust_startup_without_a_poller_for_the_key_list_serves_nothing() {
+        for with_root in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let descriptor = store_descriptor(dir.path());
+            let store = CatalogStore::open_for_store(&descriptor).unwrap();
+            apply_first_release(&store);
+            drop(store);
+            let file = dir.path().join("catalog-trust.json");
+            let source = if with_root {
+                Source::with_trust_root("no address".into(), fake_daemon::trust_root(), None)
+            } else {
+                Source::new("no address".into(), Source::default().keys)
+            };
+            let module = Fusiform::new(source, Instant::now());
+            module
+                .boot_after_hello(&hello_ack(descriptor.clone()))
+                .unwrap()
+                .await
+                .unwrap();
+            let read = module.handle_tool(Vec::new()).await;
+            if with_root {
+                let HandlerOutcome::Error { code, message } = read else {
+                    panic!("served without a key list: {read:?}");
+                };
+                assert_eq!(code, "unavailable");
+                assert!(message.contains("invalid store URL"), "{message}");
+                let health = module.health().await;
+                assert!(health.detail.unwrap().contains("invalid store URL"));
+                assert!(!file.exists(), "nothing was checked");
+            } else {
+                assert!(matches!(read, HandlerOutcome::Response(_)), "{read:?}");
+            }
+            assert!(module
+                .boot_after_hello(&hello_ack(descriptor.clone()))
+                .is_none());
+        }
     }
 
     #[tokio::test]

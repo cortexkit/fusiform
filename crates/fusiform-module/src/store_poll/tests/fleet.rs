@@ -443,6 +443,9 @@ async fn fleet_model_needs_an_active_signer_for_a_head_at_the_checkpoint() {
         .unwrap_err()
         .contains("not active"));
     assert!(store.latest_store_release().unwrap().is_none());
+    // Authoring reads the head with pinned keys, and this poller has none.
+    let error = poller.read_verified_head().await.err().unwrap();
+    assert!(error.contains("only with pinned keys"), "{error}");
     // The next key can confirm the end of the approved history as the head.
     fixture.head(2, NEW);
     assert_eq!(poller.poll(&store).await.unwrap(), 2);
