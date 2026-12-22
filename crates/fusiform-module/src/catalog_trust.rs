@@ -697,6 +697,12 @@ fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
     durable_replace(temp, path)
 }
 
+/// How long to wait for a moment with no reader. Windows refuses to replace a
+/// file that any program has open, and every CortexKit program reads this one
+/// before each model request. A withdrawal must not wait for the next recheck.
+#[cfg(windows)]
+const REPLACE_WAIT: Duration = Duration::from_secs(2);
+
 #[cfg(windows)]
 fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
     let start = std::time::Instant::now();
@@ -706,9 +712,9 @@ fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
             // attempts to replace it.
             Err(error)
                 if matches!(error.raw_os_error(), Some(5 | 32))
-                    && start.elapsed() < Duration::from_millis(100) =>
+                    && start.elapsed() < REPLACE_WAIT =>
             {
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
             result => return result,
         }

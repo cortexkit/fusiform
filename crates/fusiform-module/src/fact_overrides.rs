@@ -215,8 +215,8 @@ mod tests {
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
-        // The alias inherits this value, so the row cites the route's own
-        // declaration of it.
+        // The API model page does not document the earlier Antigravity route's
+        // limit, so the note keeps the pinned declaration for that route.
         assert!(row.notes.as_ref().unwrap().contains(
             "cortexkit/antigravity-auth/blob/48919aa7ae9378ea19af17e7d9da5b986395f00a/packages/core/src/model-registry.ts"
         ));
@@ -372,7 +372,11 @@ mod tests {
     fn server_side_fallback_is_served_as_anthropic_documents_it() {
         const PAGE: &str =
             "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback";
-        const EXCLUSION: &str = "Claude Haiku 5.5 has no server-side fallback: with `fallbacks: \"default\"`, a declined request stays declined";
+        const AVAILABILITY: &str = concat!(
+            "Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, ",
+            "Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Opus 5.6, ",
+            "Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5",
+        );
         for model in [
             "claude-fable-5",
             "claude-fable-5-1",
@@ -388,16 +392,24 @@ mod tests {
                 row.quote.contains("server-side-fallback-2026-07-01"),
                 "{model}"
             );
-            // Haiku 5.5 is the page's only exclusion, so every true row quotes it.
-            assert!(row.quote.contains(EXCLUSION), "{model}");
+            if model == "claude-fable-5-2" {
+                assert!(row.quote.contains(
+                    "Claude Fable 5.2 runs safety classifiers, and everything in Refusals and fallback applies."
+                ));
+            } else {
+                assert!(row
+                    .source_ref
+                    .contains("/server-side-fallback#feature-availability"));
+                assert!(row.quote.contains(AVAILABILITY), "{model}");
+            }
         }
         let haiku = fallback("claude-haiku-5-5").expect("Haiku 5.5 has a row");
         assert_eq!(haiku.value, json!(false));
         assert!(haiku.replaces.is_null());
-        assert!(haiku.quote.contains(EXCLUSION));
-        // Anthropic's page shows Sonnet 5.5 falling back only when a request
-        // names its own fallback models, never with `fallbacks: "default"`,
-        // and anthropic-auth marks it false, so no value is served for it.
+        assert!(haiku
+            .quote
+            .contains("Claude Haiku 5.5 has no server-side fallback and no fallback credit."));
+        // The catalog has no server-side fallback claim for Sonnet 5.5.
         assert!(fallback("claude-sonnet-5-5").is_none());
     }
 

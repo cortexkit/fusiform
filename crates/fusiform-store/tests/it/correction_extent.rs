@@ -221,6 +221,9 @@ fn every_served_fact_has_a_field_id() {
         FieldId::Model {
             attribute: ModelAttributeId::Type,
         },
+        FieldId::Model {
+            attribute: ModelAttributeId::ReleaseDate,
+        },
         FieldId::Wire {
             attribute: fusiform_core::WireAttributeId::Npm,
         },
@@ -411,6 +414,7 @@ fn canonical_id_status_and_type_have_exact_correctable_field_names() {
         (ModelAttributeId::CanonicalId, "canonical_id"),
         (ModelAttributeId::Status, "status"),
         (ModelAttributeId::Type, "type"),
+        (ModelAttributeId::ReleaseDate, "release_date"),
     ] {
         let field = FieldId::Model { attribute };
         assert_eq!(

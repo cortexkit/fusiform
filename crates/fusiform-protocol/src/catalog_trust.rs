@@ -1,7 +1,8 @@
 //! On-disk and wire vocabulary for the trust period of the served catalog.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read as _},
     path::{Path, PathBuf},
 };
 
@@ -75,15 +76,18 @@ impl CatalogTrust {
 }
 
 /// Read the trust file, retrying Windows sharing errors for about 100 ms.
-/// Missing files return `NotFound`; invalid JSON, format, state, or id returns
-/// `InvalidData`. Other I/O errors are returned unchanged.
+/// Missing files return `NotFound`; invalid JSON, format, state, or id, or a file
+/// over 64 KiB, returns `InvalidData`. Other I/O errors are returned unchanged.
+///
+/// This blocks on disk access, and on Windows also sleeps between retries. Call
+/// it from async code on a thread that may block.
 ///
 /// If the file is missing, ask `catalog.status`. A response without `trust`
 /// comes from an older Model Catalog. If status cannot answer, refuse because
 /// the check could not be made, not because trust was withdrawn.
 pub fn read_catalog_trust(path: &Path) -> io::Result<CatalogTrust> {
     #[cfg(not(windows))]
-    let bytes = fs::read(path)?;
+    let bytes = read_limited(path)?;
     #[cfg(windows)]
     let bytes = {
         use std::{
@@ -93,7 +97,7 @@ pub fn read_catalog_trust(path: &Path) -> io::Result<CatalogTrust> {
 
         let start = Instant::now();
         loop {
-            match fs::read(path) {
+            match read_limited(path) {
                 // Replacing a file can briefly return access denied or a
                 // sharing violation. Syntax errors are not transient.
                 Err(error)
@@ -108,6 +112,24 @@ pub fn read_catalog_trust(path: &Path) -> io::Result<CatalogTrust> {
     };
     serde_json::from_slice(&bytes)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// The file is under 1 KiB. The limit keeps a damaged or foreign file from being
+/// read into memory whole.
+const MAX_FILE_BYTES: u64 = 64 * 1024;
+
+fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "catalog trust file is larger than 64 KiB",
+        ));
+    }
+    Ok(bytes)
 }
 
 fn decode_id<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<String, D::Error> {
@@ -213,6 +235,17 @@ mod tests {
         });
         fs::write(&file, valid.to_string()).unwrap();
         assert_eq!(read_catalog_trust(&file).unwrap().id, ID);
+        // Trailing spaces are valid JSON, so only the size can refuse this file.
+        let mut padded = valid.to_string().into_bytes();
+        padded.resize(MAX_FILE_BYTES as usize, b' ');
+        fs::write(&file, &padded).unwrap();
+        assert_eq!(read_catalog_trust(&file).unwrap().id, ID);
+        padded.push(b' ');
+        fs::write(&file, &padded).unwrap();
+        assert_eq!(
+            read_catalog_trust(&file).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
         fs::write(&file, b"{").unwrap();
         assert_eq!(
             read_catalog_trust(&file).unwrap_err().kind(),

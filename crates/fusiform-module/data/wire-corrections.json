@@ -26,14 +26,14 @@
       "value": "https://api.openai.com/v1",
       "withheld": false,
       "source_ref": {
-        "repo": "https://platform.openai.com",
-        "commit": "accessed 2026-10-23",
-        "file": "https://platform.openai.com/docs/api-reference/responses/create?lang=csharp#example"
+        "repo": "https://developers.openai.com",
+        "commit": "accessed 2026-12-21",
+        "file": "https://developers.openai.com/api/docs/guides/text"
       },
-      "quote": "curl https://api.openai.com/v1/responses",
+      "quote": "curl \"https://api.openai.com/v1/responses\"",
       "established_by": "fusiform",
-      "established_at_ms": 1792713600000,
-      "review_by_ms": 1797897600000
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000
     },
     {
       "provider": "anthropic",
@@ -42,14 +42,14 @@
       "value": "https://api.anthropic.com/v1",
       "withheld": false,
       "source_ref": {
-        "repo": "https://docs.anthropic.com",
-        "commit": "accessed 2026-10-23",
-        "file": "https://docs.anthropic.com/claude/reference/getting-started-with-the-api; https://docs.anthropic.com/en/api/messages#messages-create"
+        "repo": "https://platform.claude.com",
+        "commit": "accessed 2026-12-21",
+        "file": "https://platform.claude.com/docs/en/get-started#call-the-api"
       },
-      "quote": "The Claude API is a RESTful API at https://api.anthropic.com; POST /v1/messages",
+      "quote": "curl https://api.anthropic.com/v1/messages",
       "established_by": "fusiform",
-      "established_at_ms": 1792713600000,
-      "review_by_ms": 1797897600000
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000
     },
     {
       "provider": "google",
@@ -59,13 +59,13 @@
       "withheld": false,
       "source_ref": {
         "repo": "https://ai.google.dev",
-        "commit": "accessed 2026-10-23",
+        "commit": "accessed 2026-12-21",
         "file": "https://ai.google.dev/gemini-api/docs/generate-content/text-generation#rest"
       },
-      "quote": "curl \"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent\"",
+      "quote": "curl \"https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent\"",
       "established_by": "fusiform",
-      "established_at_ms": 1792713600000,
-      "review_by_ms": 1797897600000
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000
     },
     {
       "provider": "xai",
@@ -74,14 +74,15 @@
       "value": "https://api.x.ai/v1",
       "withheld": false,
       "source_ref": {
-        "repo": "https://docs.x.ai",
-        "commit": "accessed 2026-10-23",
-        "file": "https://docs.x.ai/developers/quickstart#step-4-make-your-first-request"
+        "repo": "https://github.com/xai-org/xai-sdk-python",
+        "commit": "884ba42c74408c37eddcc8092e0299dbd8dd38ac",
+        "file": "https://github.com/xai-org/xai-sdk-python/blob/884ba42c74408c37eddcc8092e0299dbd8dd38ac/src/xai_sdk/client.py#L56-L65"
       },
-      "quote": "base_url=\"https://api.x.ai/v1\"",
+      "quote": "The API is hosted on api.x.ai, and we connect via port 443.",
+      "notes": "The current xAI quickstart (https://docs.x.ai/developers/quickstart#step-4-make-your-first-request) shows https://api.grok.com/v1. Both hosts returned 401 for unauthenticated GET /v1/models and 422 for POST /v1/responses on 2026-12-21. Keep the existing REST base until clients allow the new host for xAI credentials.",
       "established_by": "fusiform",
-      "established_at_ms": 1792713600000,
-      "review_by_ms": 1797897600000
+      "established_at_ms": 1797811200000,
+      "review_by_ms": 1802995200000
     },
     {
       "provider": "cerebras",

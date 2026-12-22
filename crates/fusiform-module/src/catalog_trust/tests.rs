@@ -569,6 +569,9 @@ fn catalog_trust_std_fs_readers_see_only_complete_atomic_replacements() {
                     if done.load(Ordering::Acquire) {
                         break;
                     }
+                    // Far more often than any program reads it, but without
+                    // keeping the file open the whole time.
+                    std::thread::sleep(Duration::from_millis(1));
                 }
             });
         }

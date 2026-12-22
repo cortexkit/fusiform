@@ -139,12 +139,16 @@ pub fn render_row<'a>(
     let mut facts = BTreeMap::new();
     for (key, raw) in stored {
         let mut value = fact_for_the_wire(raw);
-        // Withdrawn connection claims, display names and sparse model types
-        // stay in history as null eras, not advertised unknown values.
+        // A withdrawal stays in history with a null value. For sparse facts,
+        // the catalog expresses the missing claim by omitting the key.
         if key.starts_with("wire.") && value.is_null() {
             continue;
         }
-        if matches!(key, "model.name" | "provider.name" | "model.type") && value.is_null() {
+        if matches!(
+            key,
+            "model.name" | "provider.name" | "model.type" | "model.release_date"
+        ) && value.is_null()
+        {
             continue;
         }
         name_the_provenance_of_a_pre_0_11_row(&mut value);

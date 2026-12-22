@@ -56,6 +56,7 @@ impl FactKey {
                 crate::ModelAttributeId::CanonicalId => "canonical_id",
                 crate::ModelAttributeId::Status => "status",
                 crate::ModelAttributeId::Type => "type",
+                crate::ModelAttributeId::ReleaseDate => "release_date",
             }),
             FieldId::Wire { attribute } => FactKey::wire(match attribute {
                 crate::WireAttributeId::Npm => "npm",
@@ -373,6 +374,13 @@ pub fn facts_of(model: &NormalizedModel) -> ModelFacts {
     // The upstream's sparse label makes no claim when absent, not even chat.
     if let Some(model_type) = model.model_type.as_deref() {
         facts.push((FactKey::model("type"), json_opt_str(Some(model_type))));
+    }
+
+    if let Some(release_date) = model.release_date.as_deref() {
+        facts.push((
+            FactKey::model("release_date"),
+            json_opt_str(Some(release_date)),
+        ));
     }
 
     // Whether models.dev says the model supports structured output.
