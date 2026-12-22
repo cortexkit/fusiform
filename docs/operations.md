@@ -31,6 +31,8 @@ Read, in order:
    `transient`) and
    how many stored observations back it is; pass that number to `--polls` to see it.
 3. `history_begins_at_ms`: the earliest instant a point-in-time read accepts.
+4. `history_loading`: present only on a new computer whose price history is still
+   loading. See "The first start" below.
 
 The supervisor's health report for the module (see
 [`module-surface.md`](module-surface.md) §6) answers whether it is running and
@@ -50,6 +52,28 @@ If the signed store is unreachable, the module keeps serving its last verified
 release. Before the first release has applied, catalog reads and writes return
 `unavailable`; use status or health to check progress. Store status names the
 latest error; a successful check clears it.
+
+### The first start
+
+A new computer serves the current models and prices after a few seconds. The price
+history needs a minute or more, and longer on a slow computer. Until it is there:
+
+- `ck models status` says that the history is still loading, and so does `ck health`,
+  which stays `ok`. After four failed attempts it is `degraded` and names the reason.
+- Reads with `--at`, histories, the past grades and marks of one model, and all writes
+  answer `unavailable`. So does a model or provider that the current catalog doesn't
+  have, because only the history knows whether it was withdrawn.
+- `--include-retired` doesn't show withdrawn models yet. A withdrawn price is left out
+  instead of being `unpriced`. Subscription plans that were withdrawn are missing.
+- Aliases, and prices that a model takes over from its creator, are left out.
+- Grades and marks have the date of the newest snapshot.
+
+Then the catalog version rises, so other programs read everything again. If the history
+can't be loaded, the module tries again every minute and keeps the current catalog up
+to date. You can stop it at any time: it continues at the next start.
+
+With less than 1 GB of free disk space, nothing is served until the whole history is
+installed.
 
 An upgrade from direct models.dev polling archives a recognized old database
 and its SQLite sidecars together, then starts fresh. If an upgrade stops with

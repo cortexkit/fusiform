@@ -76,7 +76,7 @@ maps a code to what the consumer should do
 | --- | --- | --- | --- |
 | `bad_request` | `malformed` | the request could not be read: bad JSON, a missing field, an incomplete identity, an unknown tool, source or `auth_method` | no; fix the request |
 | `no_coverage` | `outside_coverage` | the request was well formed and fusiform has no catalog to answer it: unknown provider or model, an instant before the record begins, an undeclared billing plane, an unknown observation id | no; accept the answer |
-| `unavailable` | `retryable` | fusiform cannot answer now: no store is open, or a store read failed | yes |
+| `unavailable` | `retryable` | fusiform cannot answer now: no store is open, the price history is still loading (§7), or a store read failed | yes |
 | `refused` | `declined` | fusiform declines the operation, such as a correction the planner rejects or an operation other than `catalog.get` on a flow-scoped route | no; reconsider the request |
 | `catalog_changed` | `restart_from_first_page` | a paged read's continuation arrived after the catalog changed since its first page | no; restart the paged read from page one |
 | `catalog_withdrawn` | `retry_when_trusted` | no catalog data was served because trust was withdrawn; not an outage | yes, with caller-owned backoff and no retry time; watch the trust file, `catalog.status`, or `catalog_trust` |
@@ -1449,10 +1449,22 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | `model_count` | stored upstream models present now; curated rows and aliases are not counted |
 | `models_priced` | how many of those carry at least one rate (`route::status_reports_how_many_models_can_be_priced`) |
 | `served_facts` | the served vocabulary, whether or not any model carries a key; context-tier and mode rates are discovered on models under the listed base keys (§4.1) (`route::status_names_served_keys_no_model_in_this_store_carries`) |
-| `history_begins_at_ms` | the earliest instant a point-in-time read accepts; absent on an empty store |
+| `history_begins_at_ms` | the earliest instant a point-in-time read accepts; absent on an empty store and while `history_loading` is true |
+| `history_loading` | `true` while a new computer serves the current catalog before its price history is there; otherwise left out. See below |
 | `era_count` | total stored eras |
 | `failures` | absent when no `failed` observation is stored; otherwise `ever`, `last_at_ms`, `polls_back` and `last_class` from stored `failed` observations (imported publisher history, not local signed-store poll failures) (`served_corrections::a_failure_older_than_the_poll_window_is_still_reported`) |
 | `recent_polls` | newest stored `observation` rows, newest first: publisher observations imported with the base (which can include 304s and failures) plus `changed` observations written by release replay. Local head checks never write rows here (`route::status_reports_quiet_polls_and_failures`) |
+
+**While `history_loading` is true**, these calls answer `unavailable` with the message
+`Model Catalog is still loading its price history; try again shortly`: any call with
+`at_ms`, `catalog.history`, `quality.grades` and `quality.marks` with a `model`, every
+write including its preview, and a `catalog.get` that names a model or provider the
+current catalog doesn't have. Other current replies are complete, with these
+differences: `include_retired` shows no withdrawn models; a withdrawn rate is left out
+instead of `unpriced`, and any other withdrawn fact instead of `null`; `plan.prices` leaves out withdrawn plans; aliases and inherited
+rates are left out; and the `recorded_at_ms` and `reason` of grades and marks are the
+snapshot's. When the history arrives, `catalog_version` and `rates_version` both rise,
+one `catalog_changed` event is sent, and the trust `id` stays.
 
 `store.url` is the signed catalog store base URL (always
 `https://models.cortexkit.io/` in the daemon; a custom URL in tests). The

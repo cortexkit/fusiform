@@ -88,6 +88,9 @@ Moving or renaming `store.db` without updating the descriptor makes a
 refuses to write the descriptor beside a store not named `store.db`, and
 reports that as the same `Degraded` state.
 
+A backup from the first minutes of a new computer can hold only the current catalog,
+without its history. After a restore of that copy, the module loads the history again.
+
 ## 3. What a restore does
 
 A restore replaces the database file with an older copy. Each piece of state

@@ -3189,9 +3189,16 @@ pub struct StatusResponse {
     /// rather than caching it forever.
     ///
     /// `None` on an empty store, which has no record to bound anything with,
-    /// and from a module that predates this field.
+    /// while [`Self::history_loading`] is set, and from a module that predates
+    /// this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_begins_at_ms: Option<i64>,
+    /// A new computer serves the current catalog before its history is there.
+    /// Until then, dated reads, histories and writes are refused with
+    /// `unavailable`, and so is an id that the current catalog doesn't have.
+    /// Left out of the reply when the history is complete.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub history_loading: bool,
     pub era_count: i64,
     /// The most recent polls, newest first.
     ///

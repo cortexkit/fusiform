@@ -588,6 +588,10 @@ fn render_all() -> String {
         render_status_case(StatusCase::FirstReleasePending, None),
     );
     ordinary.as_object_mut().unwrap().insert(
+        "catalog.status — history still loading".into(),
+        render_status_case(StatusCase::HistoryLoading, None),
+    );
+    ordinary.as_object_mut().unwrap().insert(
         "catalog.status — previous models.dev database archived".into(),
         render_status_case(StatusCase::LegacyArchive, None),
     );
@@ -1786,6 +1790,7 @@ const TRUST_PLAN_CASE: &str = "plan.prices — trust period";
 enum StatusCase {
     AppliedRelease,
     FirstReleasePending,
+    HistoryLoading,
     LegacyArchive,
     CurationSkipped,
     CatalogRead(Value),
@@ -1812,7 +1817,26 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
         },
     };
     let store = CatalogStore::open_for_store(&descriptor).unwrap();
-    if !matches!(case, StatusCase::FirstReleasePending) {
+    let release = |release| ReleaseArrival {
+        published_at_ms: 1000,
+        release: StoreRelease {
+            release,
+            state_hash: "a".repeat(64),
+            curation_hash: "b".repeat(64),
+            applied_at_ms: 2000,
+        },
+        rows: ImportedTables::new(),
+        upstream: None,
+    };
+    let mut applied = 1;
+    if matches!(case, StatusCase::HistoryLoading) {
+        applied = 7;
+        let mut spool = Vec::new();
+        release(applied).spool(&mut spool, None).unwrap();
+        store
+            .apply_current_catalog(spool.as_slice(), applied, applied)
+            .unwrap();
+    } else if !matches!(case, StatusCase::FirstReleasePending) {
         let mut base = ImportedTables::new();
         if matches!(case, StatusCase::CatalogRead(_)) {
             let era = json!({
@@ -1822,25 +1846,12 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
             base.insert("era".into(), vec![era.as_object().unwrap().clone()]);
         }
         store
-            .apply_store_releases(
-                Some(&base),
-                &[ReleaseArrival {
-                    published_at_ms: 1000,
-                    release: StoreRelease {
-                        release: 1,
-                        state_hash: "a".repeat(64),
-                        curation_hash: "b".repeat(64),
-                        applied_at_ms: 2000,
-                    },
-                    rows: ImportedTables::new(),
-                    upstream: None,
-                }],
-            )
+            .apply_store_releases(Some(&base), &[release(applied)])
             .unwrap();
     }
     let signals = Arc::new(Signals::for_store(STORE_STATUS_URL.into()));
     if !matches!(case, StatusCase::FirstReleasePending) {
-        signals.record_store_applied_release(1);
+        signals.record_store_applied_release(applied);
     }
     signals
         .catalog_trust
@@ -2985,7 +2996,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 19;
+    let individually_inserted_cases = 20;
     let trust_cases = [
         ("catalog.get — trust period", "catalog.get"),
         (TRUST_HISTORY_CASE, "catalog.history"),
@@ -3129,6 +3140,11 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         ),
         (
             serde_json::json!({"first_release_pending_status":render_status_case(StatusCase::FirstReleasePending, None)})
+                .to_string(),
+            1,
+        ),
+        (
+            serde_json::json!({"history_loading_status":render_status_case(StatusCase::HistoryLoading, None)})
                 .to_string(),
             1,
         ),

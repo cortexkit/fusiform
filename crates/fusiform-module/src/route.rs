@@ -276,32 +276,81 @@ pub fn serve_tool_call(store: &CatalogStore, body: &[u8]) -> Result<ToolResponse
     }
 
     let args = encode_arguments(&call.arguments)?;
+    let name = call.name.as_str();
+    // Once the history is there, it stays.
+    if has_history(store)? {
+        return dispatch(store, name, &args);
+    }
+    if needs_history(name, &call.arguments) {
+        return Err(history_loading());
+    }
+    // The history can arrive now. Everything about this reply has to come from the
+    // same side of that.
+    store
+        .with_read_snapshot(|| dispatch(store, name, &args))
+        .map_err(|e| store_error(&e))?
+}
 
-    match call.name.as_str() {
-        TOOL_GET => serve_catalog_get(store, &args).map(ToolResponse::Catalog),
-        TOOL_HISTORY => serve_history(store, &args).map(ToolResponse::History),
-        TOOL_STATUS => serve_status(store, &args).map(ToolResponse::Status),
-        TOOL_CORRECT => serve_correct(store, &args).map(ToolResponse::Correct),
-        TOOL_MARK_ARTIFACT => serve_mark_artifact(store, &args).map(ToolResponse::MarkArtifact),
+pub(crate) const HISTORY_LOADING: &str =
+    "Model Catalog is still loading its price history; try again shortly";
+
+fn history_loading() -> RouteError {
+    RouteError::unavailable(HISTORY_LOADING)
+}
+
+fn has_history(store: &CatalogStore) -> Result<bool, RouteError> {
+    store.has_complete_history().map_err(|e| store_error(&e))
+}
+
+/// Whether the current catalog alone can't answer this call. Writes wait too: the
+/// history would replace what they are about.
+fn needs_history(tool: &str, arguments: &serde_json::Value) -> bool {
+    let has = |key| arguments.get(key).is_some_and(|value| !value.is_null());
+    match tool {
+        TOOL_GET | TOOL_PLAN_PRICES => has("at_ms"),
+        // With a model, these return every judgment there ever was.
+        TOOL_QUALITY_GRADES | TOOL_QUALITY_MARKS => has("model"),
+        TOOL_STATUS => false,
+        tool => TOOLS.contains(&tool),
+    }
+}
+
+/// An id that the current catalog doesn't have. Only the history tells whether it
+/// ever existed.
+fn unknown_id(store: &CatalogStore, refusal: RouteError) -> RouteError {
+    match has_history(store) {
+        Ok(true) => refusal,
+        Ok(false) => history_loading(),
+        Err(error) => error,
+    }
+}
+
+fn dispatch(store: &CatalogStore, name: &str, args: &[u8]) -> Result<ToolResponse, RouteError> {
+    match name {
+        TOOL_GET => serve_catalog_get(store, args).map(ToolResponse::Catalog),
+        TOOL_HISTORY => serve_history(store, args).map(ToolResponse::History),
+        TOOL_STATUS => serve_status(store, args).map(ToolResponse::Status),
+        TOOL_CORRECT => serve_correct(store, args).map(ToolResponse::Correct),
+        TOOL_MARK_ARTIFACT => serve_mark_artifact(store, args).map(ToolResponse::MarkArtifact),
         TOOL_RETRACT_ARTIFACT => {
-            serve_retract_artifact(store, &args).map(ToolResponse::RetractArtifact)
+            serve_retract_artifact(store, args).map(ToolResponse::RetractArtifact)
         }
         TOOL_PLAN_PRICES => store
-            .with_read_snapshot(|| serve_plan_prices(store, &args).map(ToolResponse::PlanPrices))
+            .with_read_snapshot(|| serve_plan_prices(store, args).map(ToolResponse::PlanPrices))
             .map_err(|e| store_error(&e))?,
-        TOOL_QUALITY_GRADE => quality::grade(store, &args).map(ToolResponse::QualityWrite),
+        TOOL_QUALITY_GRADE => quality::grade(store, args).map(ToolResponse::QualityWrite),
         fusiform_protocol::TOOL_QUALITY_WORKLOAD => {
-            quality_efforts::workload(store, &args).map(ToolResponse::WorkloadEffortWrite)
+            quality_efforts::workload(store, args).map(ToolResponse::WorkloadEffortWrite)
         }
-        TOOL_QUALITY_WITHDRAW => quality::withdraw(store, &args).map(ToolResponse::QualityWrite),
-        TOOL_QUALITY_GRADES => quality::grades(store, &args).map(ToolResponse::QualityGrades),
+        TOOL_QUALITY_WITHDRAW => quality::withdraw(store, args).map(ToolResponse::QualityWrite),
+        TOOL_QUALITY_GRADES => quality::grades(store, args).map(ToolResponse::QualityGrades),
         TOOL_QUALITY_DECOMMISSION => {
-            quality::mark(store, &args, true).map(ToolResponse::QualityMarkWrite)
+            quality::mark(store, args, true).map(ToolResponse::QualityMarkWrite)
         }
         TOOL_QUALITY_RESTORE => {
-            quality::mark(store, &args, false).map(ToolResponse::QualityMarkWrite)
+            quality::mark(store, args, false).map(ToolResponse::QualityMarkWrite)
         }
-        TOOL_QUALITY_MARKS => quality::marks(store, &args).map(ToolResponse::QualityMarks),
+        TOOL_QUALITY_MARKS => quality::marks(store, args).map(ToolResponse::QualityMarks),
         // Named explicitly rather than served anyway. A module that answers to
         // any tool name keeps answering after a consumer's typo, and the
         // consumer believes it called something else.
@@ -603,6 +652,7 @@ fn status_snapshot(
         polls_back: store.observations_since(source, at).ok(),
     });
 
+    let complete = has_history(store)?;
     Ok(StatusResponse {
         trust: None,
         source: source.as_str().to_string(),
@@ -636,7 +686,9 @@ fn status_snapshot(
         history_begins_at_ms: store
             .record_begins_at(source)
             .map_err(|e| store_error(&e))?
+            .filter(|_| complete)
             .map(|t| t.0),
+        history_loading: !complete,
         era_count: summary.era_count,
         recent_polls: polls
             .into_iter()
@@ -1466,12 +1518,15 @@ fn serve_catalog_get_snapshot(
                 // precisely because the two vocabularies differ. Telling that
                 // caller to check their spelling sends them hunting a typo they
                 // did not make — which I did to myself against that very field.
-                return Err(RouteError::no_coverage(format!(
-                    "unknown provider {provider:?}: fusiform has never recorded \
-                     a model under that id. Provider ids are models.dev's own — \
-                     a DIFFERENT NAMING for the same vendor will not resolve \
-                     here, and neither will a different case"
-                )));
+                return Err(unknown_id(
+                    store,
+                    RouteError::no_coverage(format!(
+                        "unknown provider {provider:?}: fusiform has never recorded \
+                         a model under that id. Provider ids are models.dev's own — \
+                         a DIFFERENT NAMING for the same vendor will not resolve \
+                         here, and neither will a different case"
+                    )),
+                ));
             }
         }
         // Empty on the bulk path by design, not by omission: the reasoning is
@@ -2661,10 +2716,13 @@ fn single_model_snapshot(
             Some(prepared) => prepared.provider_known(),
             None => provider_is_served(store, source, provider_id)?,
         } {
-            return Err(RouteError::no_coverage(format!(
-                "unknown provider {provider_id:?}: fusiform has never recorded \
-                 a model under that id"
-            )));
+            return Err(unknown_id(
+                store,
+                RouteError::no_coverage(format!(
+                    "unknown provider {provider_id:?}: fusiform has never recorded \
+                     a model under that id"
+                )),
+            ));
         }
         // A curated id at an instant with no curated claim in force: before
         // the row's first stored era, or after its tombstone. Asked before the
@@ -2689,7 +2747,7 @@ fn single_model_snapshot(
                 .model_is_known(source, provider_id, model_id)
                 .map_err(|e| store_error(&e))?,
         } {
-            return Err(unknown_model(provider_id, model_id));
+            return Err(unknown_id(store, unknown_model(provider_id, model_id)));
         }
         // Known, and absent at this instant: that is a real answer about a real
         // model, so it stays an empty result rather than becoming an error.
@@ -3583,6 +3641,11 @@ fn inherit_rate_for(
     else {
         return;
     };
+    // The history can show that the reseller withdrew its own prices. Another
+    // price must not stand in for those.
+    if !store.has_complete_history().unwrap_or(false) {
+        return;
+    }
     // Do not turn a missing or unreadable creator card into a refusal of the
     // reseller's own row; it still has established non-price facts to serve.
     let Ok((Some(origin), _)) = store.read_model(source, creator, model_id, None) else {
@@ -3616,6 +3679,10 @@ fn alias_in_effect<'a>(
     let Some(alias) = aliases.get(&(provider_id.to_string(), model_id.to_string())) else {
         return Ok(None);
     };
+    // Without the history, nobody can tell whether the id was a real row before.
+    if !has_history(store)? {
+        return Ok(None);
+    }
     let known = store
         .model_is_known(source, provider_id, model_id)
         .map_err(|e| store_error(&e))?;

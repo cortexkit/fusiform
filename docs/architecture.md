@@ -91,15 +91,34 @@ models.dev + curation → cloud publisher → signed catalog store
 If any step fails, the last applied release stays in force and the next check
 tries again. After a download the module therefore works offline.
 
-A computer with an empty database installs its first catalog from the signed
-files in the same store. Until a verified catalog is installed, catalog reads
-and writes return `unavailable`.
-
 The code also has a reader for a signed list of signing keys, which would let
 the catalog's key be replaced or revoked without a new build. It is switched
 off: the module trusts the one key built into it.
 
-### 3.2 A read
+### 3.2 The first start
+
+A new computer gets its catalog in two steps, so that it doesn't wait for the
+history (`store_poll/first_start.rs`):
+
+1. The empty store gets the newest signed snapshot and the releases after it. This
+   takes a few seconds, and then it serves current reads.
+2. The whole history is built in a second database beside the store, in a folder
+   named `catalog-install-*`. It then replaces the content of the store in one SQLite
+   transaction, in which `catalog_version` and `rates_version` rise. A read in progress
+   finishes on the content it began with, and a page token from before answers `catalog_changed`.
+
+A complete history contains release 1, and a store that began with a snapshot
+doesn't. `CatalogStore::has_complete_history` is the only test for it. So the store
+always holds one of two valid contents, and a stop at any point needs no repair: the
+next start serves what is there and loads the history if it's missing. The steps never
+run at once, because each needs about 250 MB of memory. While the history can't be
+loaded, new releases are still applied before each new attempt.
+
+The first step is skipped with less than 1 GB of free disk space, if the snapshot
+can't be used, and in a build that gets its release keys from a signed key list instead
+of its own code. Nothing is served then until the whole installation is done.
+
+### 3.3 A read
 
 A read uses one consistent view of the database. It takes the upstream facts in
 force, applies the curation from the applied releases, and then the local
@@ -161,7 +180,7 @@ value. Local judgments never leave the computer.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
 - One best-effort task announces changes on the CortexKit message bus. It starts
-  with the module, or after the first installation on an empty database. Store
+  with the module, or on an empty database once the first catalog is served. Store
   writes wake it only after their transaction commits, and never wait for the
   bus. It sends `catalog_changed` with the newest catalog version, so several
   quick changes can become one notice, and `catalog_trust` when the catalog's

@@ -5,6 +5,7 @@ mod bound;
 mod current;
 mod daemon_list;
 mod download;
+mod first_start;
 mod fleet;
 mod history_day;
 mod install;
@@ -44,6 +45,7 @@ pub use daemon_list::{DaemonKeyLists, KeyListError, KeyListReply, KeyListRoute, 
 use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
 use fleet::Fleet;
 pub use fusiform_release::validate_judgments;
+use install::{Machine, Scratch};
 use model_keys::{ApprovedEnd, ReleasePolicy, SnapshotFile};
 use retained::{Current, PackedSnapshot, Retained};
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
@@ -134,6 +136,8 @@ struct StoredCatalog {
     store: Arc<CatalogStore>,
     cursor: Option<StoreRelease>,
     skips: Option<CurationSkipState>,
+    /// See [`CatalogStore::has_complete_history`].
+    complete: bool,
 }
 
 impl StoredCatalog {
@@ -369,6 +373,7 @@ pub struct StorePoller {
     rules: ReaderRules,
     last_skips: Option<CurationSkippedWire>,
     worker: ApplyWorker,
+    machine: Machine,
 }
 
 fn step<T, E: std::fmt::Display>(name: &str, value: Result<T, E>) -> Result<T, String> {
@@ -387,7 +392,8 @@ fn check_head(envelope: &ReleaseEnvelope, head: &HeadBody) -> Result<(), String>
 
 /// Tell the rest of the module which release the store holds now.
 async fn adopt_release(store: &Arc<CatalogStore>, signals: &Arc<Signals>, release: u64) {
-    if signals.store_applied_release() == Some(release) {
+    // The history of the same release is new content too.
+    if signals.store_applied_release() == Some(release) && !signals.history_is_loading() {
         return;
     }
     signals.record_store_applied_release(release);
@@ -446,6 +452,7 @@ impl StorePoller {
             rules: ReaderRules::default(),
             last_skips: None,
             worker: ApplyWorker::default(),
+            machine: Machine::default(),
         })
     }
 
@@ -903,18 +910,20 @@ impl StorePoller {
 
     async fn read_stored(&self, store: &Arc<CatalogStore>) -> Result<StoredCatalog, String> {
         let reader = Arc::clone(store);
-        let (cursor, skips) = self
+        let (cursor, skips, complete) = self
             .worker
             .run("read store cursor", move || {
                 let cursor = step("read store cursor", reader.latest_store_release())?;
                 let skips = step("read curation skip markers", reader.curation_skip_state())?;
-                Ok::<_, String>((cursor, skips))
+                let complete = step("read the first release", reader.has_complete_history())?;
+                Ok::<_, String>((cursor, skips, complete))
             })
             .await?;
         Ok(StoredCatalog {
             store: Arc::clone(store),
             cursor,
             skips,
+            complete,
         })
     }
 
@@ -1088,6 +1097,9 @@ impl StorePoller {
         if applied > release {
             return Err(format!("{HEAD_PATH}: store head moved backwards"));
         }
+        if !stored.complete {
+            return self.install_history(store, &head, progress).await;
+        }
         if applied == release {
             if stored
                 .cursor
@@ -1150,6 +1162,8 @@ impl StorePoller {
         Ok(release)
     }
 
+    /// Keep the store at the published head. `installed` runs once, when the store has
+    /// a catalog to serve.
     pub async fn run(
         mut self,
         store: Arc<CatalogStore>,
@@ -1157,18 +1171,25 @@ impl StorePoller {
         installed: impl FnOnce(),
     ) {
         let mut ticks = tokio::time::interval(INTERVAL);
-        let mut install = Some(installed);
+        let mut installed = Some(installed);
+        let mut serves = move || {
+            if let Some(installed) = installed.take() {
+                installed();
+            }
+        };
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.use_signals(&signals);
+        Scratch::remove_leftovers(store.path());
         loop {
             tokio::select! {
                 _ = ticks.tick() => (),
                 () = self.wakes_early(&signals) => (),
             }
+            if self.serve_current_first(&store, &signals).await {
+                serves();
+            }
             if self.poll_tick(&store, &signals).await {
-                if let Some(installed) = install.take() {
-                    installed();
-                }
+                serves();
             }
         }
     }

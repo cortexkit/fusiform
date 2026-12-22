@@ -19,7 +19,7 @@
 //!   cannot answer a read is impaired. Collapsing the two either hides a real
 //!   outage or pages someone for a stale catalog.
 
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -89,6 +89,8 @@ pub struct Signals {
     /// Zero until a release is known. Adopted from the store at startup, so
     /// the metric describes the catalog rather than resetting per process.
     store_applied_release: AtomicU64,
+    /// The store holds only the current catalog so far.
+    history_loading: AtomicBool,
     curation_skipped: arc_swap::ArcSwapOption<fusiform_protocol::CurationSkippedWire>,
     /// Advances once per poll that committed to SQLite: a direct observation
     /// or failure, or a store release batch.
@@ -228,6 +230,7 @@ impl Signals {
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
+            history_loading: AtomicBool::new(false),
             curation_skipped: arc_swap::ArcSwapOption::empty(),
             polls_recorded: AtomicU64::new(0),
             consecutive_unpersisted_polls: AtomicU64::new(0),
@@ -386,6 +389,14 @@ impl Signals {
         let release = self.store_applied_release.load(Ordering::Relaxed);
         // Persisted release numbers start at one.
         (release != 0).then_some(release)
+    }
+
+    pub(crate) fn set_history_loading(&self, loading: bool) {
+        self.history_loading.store(loading, Ordering::Relaxed);
+    }
+
+    pub(crate) fn history_is_loading(&self) -> bool {
+        self.history_loading.load(Ordering::Relaxed)
     }
 
     pub fn record_curation_skipped(&self, report: fusiform_protocol::CurationSkippedWire) {
@@ -547,6 +558,13 @@ impl Signals {
                     self.adoption_failed();
                     eprintln!("fusiform: could not read curation skips from the store: {e}");
                 }
+            }
+        }
+        match store.has_complete_history() {
+            Ok(complete) => self.set_history_loading(!complete),
+            Err(error) => {
+                self.adoption_failed();
+                eprintln!("fusiform: could not read whether the history is complete: {error}");
             }
         }
         // A failed summary read must not stop adoption of the metrics that can

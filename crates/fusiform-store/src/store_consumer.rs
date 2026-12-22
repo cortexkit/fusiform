@@ -591,6 +591,17 @@ impl CatalogStore {
         })
     }
 
+    /// Whether the history is there from its beginning, which is release 1. A new
+    /// computer first gets the newest snapshot and what follows it, so its store
+    /// starts at a later release until the history replaces that content. A store
+    /// without releases misses nothing.
+    pub fn has_complete_history(&self) -> Result<bool, CatalogError> {
+        self.raw_conn(|conn| {
+            conn.prepare_cached("SELECT COALESCE(MIN(release), 1) = 1 FROM store_release")?
+                .query_row([], |row| row.get(0))
+        })
+    }
+
     pub fn curation_skip_state(&self) -> Result<Option<CurationSkipState>, CatalogError> {
         self.raw_conn(|conn| {
             let Some((first_release, first_hash, first)) = read_skip_marker(conn, false)? else {
@@ -663,6 +674,7 @@ impl CatalogStore {
             None,
             None,
             None,
+            None,
         )
         .map(drop)
     }
@@ -697,6 +709,7 @@ impl CatalogStore {
             None,
             None,
             None,
+            None,
         )
         .map(drop)
     }
@@ -715,10 +728,38 @@ impl CatalogStore {
             base.map(|input| move |writer: &mut RowWriter<'_>| write_streamed_base(input, writer)),
             spooled_arrivals(spool),
             Some(head_release),
+            None,
             rebuild,
             None,
         )?;
         Ok(base)
+    }
+
+    /// Fill an empty store with the state of a verified snapshot, which is the first
+    /// arrival in the spool, and the releases after it. The store has no history
+    /// then. It needs one more installation, which [`Self::replace_with`] puts in
+    /// the place of these rows.
+    pub fn apply_current_catalog(
+        &self,
+        spool: impl Read,
+        snapshot: u64,
+        head_release: u64,
+    ) -> Result<SignedRows, CatalogError> {
+        // A store that contains release 1 counts as complete.
+        if snapshot <= 1 {
+            return Err(CatalogError::Invariant(
+                "a snapshot at release 1 can't stand for a history".into(),
+            ));
+        }
+        let (rows, _) = self.apply_releases(
+            Some(|_: &mut RowWriter<'_>| Ok(())),
+            spooled_arrivals(spool),
+            Some(head_release),
+            Some(snapshot),
+            None,
+            None,
+        )?;
+        Ok(rows.expect("an empty store was filled"))
     }
 
     /// Append verified releases to rows whose digest is known, and return the
@@ -734,6 +775,7 @@ impl CatalogStore {
             None::<fn(&mut RowWriter<'_>) -> rusqlite::Result<()>>,
             spooled_arrivals(spool),
             Some(head_release),
+            None,
             None,
             Some(proven),
         )?;
@@ -782,6 +824,7 @@ impl CatalogStore {
             Item = rusqlite::Result<SpooledArrival<impl Borrow<ReleaseArrival>>>,
         >,
         head_release: Option<u64>,
+        snapshot: Option<u64>,
         rebuild: Option<CurationRebuild>,
         mut proven: Option<ProvenRows<'_>>,
     ) -> Result<(Option<SignedRows>, Option<SignedFingerprint>), CatalogError> {
@@ -855,7 +898,8 @@ impl CatalogStore {
             let base_end = imported.map(|base| base.era).or(proven_base_end);
             local_corrections.set(LocalCorrections::find(tx, base_end)?);
             let applied = current.as_ref().map_or(0, |r| r.release);
-            let mut previous = applied;
+            // A snapshot holds everything before it, so it follows no stored release.
+            let mut previous = snapshot.map_or(applied, |first| first - 1);
             let mut previous_curation = current.as_ref().map(|r| r.curation_hash.clone());
             let replaying = rebuild.is_some();
             if let Some(rebuild) = rebuild {
