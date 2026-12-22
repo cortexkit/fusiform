@@ -24634,6 +24634,29 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "assemblyai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $50 in trial credits. The Startup Program grants eligible companies $1,500 in credits per month for 12 months and 33% off pricing; those promotional credits are not part of a paid subscription.",
+            "quote": "AssemblyAI uses pay-as-you-go pricing with no contracts, minimums, or monthly subscriptions.",
+            "ref": "https://www.assemblyai.com/docs/billing-and-pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bfl",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "No subscriptions, no seat fees. Only pay for what you generate.",
+            "ref": "https://bfl.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "brave",
           "review_by_ms": 1802649600000,
@@ -24641,6 +24664,18 @@
             "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
             "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
             "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bria",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free trial includes 100 API calls or generations.",
+            "quote": "No generation cap, pay per use",
+            "ref": "https://bria.ai/pricing"
           }
         },
         {
@@ -24686,6 +24721,30 @@
             "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
             "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
             "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepgram",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $200 in free credit. Growth credits are purchased upfront and redeemed against actual usage.",
+            "quote": "Pay as you go has no commitment and bills against credits as you use them. Growth starts at $4,000 a year in pre-paid annual credits for up to 20% off and higher streaming concurrency.",
+            "ref": "https://deepgram.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepinfra",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "DeepStart offers eligible startups a one-time promotional credit that expires one year after approval (https://deepinfra.com/deepstart).",
+            "quote": "Pre-paid accounts draw down their balance as they go, and invoiced accounts are billed once at the beginning of the following month.",
+            "ref": "https://deepinfra.com/pricing"
           }
         },
         {
@@ -24804,6 +24863,30 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "klingai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The developer API uses purchased resource packs or a topped-up balance. Kling lists its consumer subscriptions separately from prepaid developer resource packs (https://kling.ai/llms.txt).",
+            "quote": "Kling API supports calls billed by unit and balance.",
+            "ref": "https://kling.ai/document-api/guides/get-started/quick-start.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "ltx",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "LTX Studio subscriptions do not fund API usage. Postpaid API accounts are billed for actual usage.",
+            "quote": "You pre-purchase credits and each API call deducts from your balance based on the duration of the video generated.",
+            "ref": "https://help.ltx.io/hc/en-us/articles/32478713737618-How-does-API-billing-work"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "meta",
           "review_by_ms": 1802736000000,
@@ -24822,6 +24905,18 @@
             "note": "Applies to the signed-in Muse Code subscription; additional Meta Model API keys are metered.",
             "quote": "With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.",
             "ref": "https://dev.meta.ai/docs/muse-code/subscriptions"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "murf",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
+            "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
+            "ref": "https://murf.ai/pricing#api-plans"
           }
         },
         {
@@ -24884,11 +24979,58 @@
           "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797292800000,
+          "provider_id": "recraft",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "There is no subscription: you buy API units in advance, each request deducts its cost, and the credits field of every response shows how many units it used.",
+            "ref": "https://www.recraft.ai/docs/api-reference/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
           "provider_id": "replicate",
           "review_by_ms": 1802476800000,
           "source": {
             "quote": "For accounts that are billed via prepaid credit, you’ll first purchase credit and any usage deducts from your credit balance. For accounts that are billed in arrears, at the beginning of the month we’ll charge you for your usage from the previous month.",
             "ref": "https://replicate.com/docs/topics/billing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "revai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The pay-as-you-go table lists transcription rates per hour or minute of audio. The signup trial grants the equivalent of five hours of Reverb ASR.",
+            "quote": "Pay As You Go",
+            "ref": "https://www.rev.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "runway",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "Runway Web App subscription credits do not carry over to Runway Dev.",
+            "quote": "You buy credits for a project and spend them on any model, Recipe or Workflow, each at its model's rate. One credit costs $0.01, and there is no subscription.",
+            "ref": "https://dev.runway.com/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "stepfun-ai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The Global Open Platform API at https://api.stepfun.ai/v1 is distinct from the Step Plan endpoint, cataloged as stepfun-ai-step-plan.",
+            "quote": "After you sign in, the model list includes two official providers: the Step Plan provider uses your subscription quota, and the API Key provider bills your Open Platform API key on a pay-as-you-go basis.",
+            "ref": "https://platform.stepfun.ai/docs/en/step-code/configuration/models#subscription-login"
           }
         },
         {
@@ -25979,6 +26121,29 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "assemblyai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $50 in trial credits. The Startup Program grants eligible companies $1,500 in credits per month for 12 months and 33% off pricing; those promotional credits are not part of a paid subscription.",
+            "quote": "AssemblyAI uses pay-as-you-go pricing with no contracts, minimums, or monthly subscriptions.",
+            "ref": "https://www.assemblyai.com/docs/billing-and-pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bfl",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "No subscriptions, no seat fees. Only pay for what you generate.",
+            "ref": "https://bfl.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "brave",
           "review_by_ms": 1802649600000,
@@ -25986,6 +26151,18 @@
             "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
             "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
             "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bria",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free trial includes 100 API calls or generations.",
+            "quote": "No generation cap, pay per use",
+            "ref": "https://bria.ai/pricing"
           }
         },
         {
@@ -26031,6 +26208,30 @@
             "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
             "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
             "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepgram",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $200 in free credit. Growth credits are purchased upfront and redeemed against actual usage.",
+            "quote": "Pay as you go has no commitment and bills against credits as you use them. Growth starts at $4,000 a year in pre-paid annual credits for up to 20% off and higher streaming concurrency.",
+            "ref": "https://deepgram.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepinfra",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "DeepStart offers eligible startups a one-time promotional credit that expires one year after approval (https://deepinfra.com/deepstart).",
+            "quote": "Pre-paid accounts draw down their balance as they go, and invoiced accounts are billed once at the beginning of the following month.",
+            "ref": "https://deepinfra.com/pricing"
           }
         },
         {
@@ -26149,6 +26350,30 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "klingai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The developer API uses purchased resource packs or a topped-up balance. Kling lists its consumer subscriptions separately from prepaid developer resource packs (https://kling.ai/llms.txt).",
+            "quote": "Kling API supports calls billed by unit and balance.",
+            "ref": "https://kling.ai/document-api/guides/get-started/quick-start.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "ltx",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "LTX Studio subscriptions do not fund API usage. Postpaid API accounts are billed for actual usage.",
+            "quote": "You pre-purchase credits and each API call deducts from your balance based on the duration of the video generated.",
+            "ref": "https://help.ltx.io/hc/en-us/articles/32478713737618-How-does-API-billing-work"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "meta",
           "review_by_ms": 1802736000000,
@@ -26167,6 +26392,18 @@
             "note": "Applies to the signed-in Muse Code subscription; additional Meta Model API keys are metered.",
             "quote": "With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.",
             "ref": "https://dev.meta.ai/docs/muse-code/subscriptions"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "murf",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
+            "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
+            "ref": "https://murf.ai/pricing#api-plans"
           }
         },
         {
@@ -26229,11 +26466,58 @@
           "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797292800000,
+          "provider_id": "recraft",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "There is no subscription: you buy API units in advance, each request deducts its cost, and the credits field of every response shows how many units it used.",
+            "ref": "https://www.recraft.ai/docs/api-reference/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
           "provider_id": "replicate",
           "review_by_ms": 1802476800000,
           "source": {
             "quote": "For accounts that are billed via prepaid credit, you’ll first purchase credit and any usage deducts from your credit balance. For accounts that are billed in arrears, at the beginning of the month we’ll charge you for your usage from the previous month.",
             "ref": "https://replicate.com/docs/topics/billing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "revai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The pay-as-you-go table lists transcription rates per hour or minute of audio. The signup trial grants the equivalent of five hours of Reverb ASR.",
+            "quote": "Pay As You Go",
+            "ref": "https://www.rev.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "runway",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "Runway Web App subscription credits do not carry over to Runway Dev.",
+            "quote": "You buy credits for a project and spend them on any model, Recipe or Workflow, each at its model's rate. One credit costs $0.01, and there is no subscription.",
+            "ref": "https://dev.runway.com/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "stepfun-ai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The Global Open Platform API at https://api.stepfun.ai/v1 is distinct from the Step Plan endpoint, cataloged as stepfun-ai-step-plan.",
+            "quote": "After you sign in, the model list includes two official providers: the Step Plan provider uses your subscription quota, and the API Key provider bills your Open Platform API key on a pay-as-you-go basis.",
+            "ref": "https://platform.stepfun.ai/docs/en/step-code/configuration/models#subscription-login"
           }
         },
         {
@@ -27001,6 +27285,29 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "assemblyai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $50 in trial credits. The Startup Program grants eligible companies $1,500 in credits per month for 12 months and 33% off pricing; those promotional credits are not part of a paid subscription.",
+            "quote": "AssemblyAI uses pay-as-you-go pricing with no contracts, minimums, or monthly subscriptions.",
+            "ref": "https://www.assemblyai.com/docs/billing-and-pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bfl",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "No subscriptions, no seat fees. Only pay for what you generate.",
+            "ref": "https://bfl.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "brave",
           "review_by_ms": 1802649600000,
@@ -27008,6 +27315,18 @@
             "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
             "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
             "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bria",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free trial includes 100 API calls or generations.",
+            "quote": "No generation cap, pay per use",
+            "ref": "https://bria.ai/pricing"
           }
         },
         {
@@ -27053,6 +27372,30 @@
             "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
             "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
             "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepgram",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $200 in free credit. Growth credits are purchased upfront and redeemed against actual usage.",
+            "quote": "Pay as you go has no commitment and bills against credits as you use them. Growth starts at $4,000 a year in pre-paid annual credits for up to 20% off and higher streaming concurrency.",
+            "ref": "https://deepgram.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepinfra",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "DeepStart offers eligible startups a one-time promotional credit that expires one year after approval (https://deepinfra.com/deepstart).",
+            "quote": "Pre-paid accounts draw down their balance as they go, and invoiced accounts are billed once at the beginning of the following month.",
+            "ref": "https://deepinfra.com/pricing"
           }
         },
         {
@@ -27171,6 +27514,30 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "klingai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The developer API uses purchased resource packs or a topped-up balance. Kling lists its consumer subscriptions separately from prepaid developer resource packs (https://kling.ai/llms.txt).",
+            "quote": "Kling API supports calls billed by unit and balance.",
+            "ref": "https://kling.ai/document-api/guides/get-started/quick-start.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "ltx",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "LTX Studio subscriptions do not fund API usage. Postpaid API accounts are billed for actual usage.",
+            "quote": "You pre-purchase credits and each API call deducts from your balance based on the duration of the video generated.",
+            "ref": "https://help.ltx.io/hc/en-us/articles/32478713737618-How-does-API-billing-work"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "meta",
           "review_by_ms": 1802736000000,
@@ -27189,6 +27556,18 @@
             "note": "Applies to the signed-in Muse Code subscription; additional Meta Model API keys are metered.",
             "quote": "With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.",
             "ref": "https://dev.meta.ai/docs/muse-code/subscriptions"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "murf",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
+            "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
+            "ref": "https://murf.ai/pricing#api-plans"
           }
         },
         {
@@ -27251,11 +27630,58 @@
           "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797292800000,
+          "provider_id": "recraft",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "There is no subscription: you buy API units in advance, each request deducts its cost, and the credits field of every response shows how many units it used.",
+            "ref": "https://www.recraft.ai/docs/api-reference/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
           "provider_id": "replicate",
           "review_by_ms": 1802476800000,
           "source": {
             "quote": "For accounts that are billed via prepaid credit, you’ll first purchase credit and any usage deducts from your credit balance. For accounts that are billed in arrears, at the beginning of the month we’ll charge you for your usage from the previous month.",
             "ref": "https://replicate.com/docs/topics/billing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "revai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The pay-as-you-go table lists transcription rates per hour or minute of audio. The signup trial grants the equivalent of five hours of Reverb ASR.",
+            "quote": "Pay As You Go",
+            "ref": "https://www.rev.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "runway",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "Runway Web App subscription credits do not carry over to Runway Dev.",
+            "quote": "You buy credits for a project and spend them on any model, Recipe or Workflow, each at its model's rate. One credit costs $0.01, and there is no subscription.",
+            "ref": "https://dev.runway.com/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "stepfun-ai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The Global Open Platform API at https://api.stepfun.ai/v1 is distinct from the Step Plan endpoint, cataloged as stepfun-ai-step-plan.",
+            "quote": "After you sign in, the model list includes two official providers: the Step Plan provider uses your subscription quota, and the API Key provider bills your Open Platform API key on a pay-as-you-go basis.",
+            "ref": "https://platform.stepfun.ai/docs/en/step-code/configuration/models#subscription-login"
           }
         },
         {
@@ -29396,6 +29822,29 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "assemblyai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $50 in trial credits. The Startup Program grants eligible companies $1,500 in credits per month for 12 months and 33% off pricing; those promotional credits are not part of a paid subscription.",
+            "quote": "AssemblyAI uses pay-as-you-go pricing with no contracts, minimums, or monthly subscriptions.",
+            "ref": "https://www.assemblyai.com/docs/billing-and-pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bfl",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "No subscriptions, no seat fees. Only pay for what you generate.",
+            "ref": "https://bfl.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797465600000,
           "provider_id": "brave",
           "review_by_ms": 1802649600000,
@@ -29403,6 +29852,18 @@
             "note": "Brave applies a free $5 credit to the account every month; its Search API page says it uses prepaid credits, not subscriptions.",
             "quote": "Prepaid — buy credits upfront and draw them down as you use the API.",
             "ref": "https://api-dashboard.search.brave.com/documentation/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "bria",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free trial includes 100 API calls or generations.",
+            "quote": "No generation cap, pay per use",
+            "ref": "https://bria.ai/pricing"
           }
         },
         {
@@ -29448,6 +29909,30 @@
             "note": "Cohere's free, rate-limited Trial API keys are not billed; this default prices calls at the pay-as-you-go rates of a Production key.",
             "quote": "API calls made from a Production key will be billed on a pay-as-you-go basis.",
             "ref": "https://cohere.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepgram",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "New accounts receive $200 in free credit. Growth credits are purchased upfront and redeemed against actual usage.",
+            "quote": "Pay as you go has no commitment and bills against credits as you use them. Growth starts at $4,000 a year in pre-paid annual credits for up to 20% off and higher streaming concurrency.",
+            "ref": "https://deepgram.com/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "deepinfra",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "DeepStart offers eligible startups a one-time promotional credit that expires one year after approval (https://deepinfra.com/deepstart).",
+            "quote": "Pre-paid accounts draw down their balance as they go, and invoiced accounts are billed once at the beginning of the following month.",
+            "ref": "https://deepinfra.com/pricing"
           }
         },
         {
@@ -29566,6 +30051,30 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "klingai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The developer API uses purchased resource packs or a topped-up balance. Kling lists its consumer subscriptions separately from prepaid developer resource packs (https://kling.ai/llms.txt).",
+            "quote": "Kling API supports calls billed by unit and balance.",
+            "ref": "https://kling.ai/document-api/guides/get-started/quick-start.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "ltx",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "LTX Studio subscriptions do not fund API usage. Postpaid API accounts are billed for actual usage.",
+            "quote": "You pre-purchase credits and each API call deducts from your balance based on the duration of the video generated.",
+            "ref": "https://help.ltx.io/hc/en-us/articles/32478713737618-How-does-API-billing-work"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "meta",
           "review_by_ms": 1802736000000,
@@ -29584,6 +30093,18 @@
             "note": "Applies to the signed-in Muse Code subscription; additional Meta Model API keys are metered.",
             "quote": "With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.",
             "ref": "https://dev.meta.ai/docs/muse-code/subscriptions"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "murf",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
+            "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
+            "ref": "https://murf.ai/pricing#api-plans"
           }
         },
         {
@@ -29646,11 +30167,58 @@
           "auth_method": "apikey",
           "basis": "metered_api",
           "established_at_ms": 1797292800000,
+          "provider_id": "recraft",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "quote": "There is no subscription: you buy API units in advance, each request deducts its cost, and the credits field of every response shows how many units it used.",
+            "ref": "https://www.recraft.ai/docs/api-reference/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
           "provider_id": "replicate",
           "review_by_ms": 1802476800000,
           "source": {
             "quote": "For accounts that are billed via prepaid credit, you’ll first purchase credit and any usage deducts from your credit balance. For accounts that are billed in arrears, at the beginning of the month we’ll charge you for your usage from the previous month.",
             "ref": "https://replicate.com/docs/topics/billing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "revai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The pay-as-you-go table lists transcription rates per hour or minute of audio. The signup trial grants the equivalent of five hours of Reverb ASR.",
+            "quote": "Pay As You Go",
+            "ref": "https://www.rev.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "runway",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "Runway Web App subscription credits do not carry over to Runway Dev.",
+            "quote": "You buy credits for a project and spend them on any model, Recipe or Workflow, each at its model's rate. One credit costs $0.01, and there is no subscription.",
+            "ref": "https://dev.runway.com/pricing.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797292800000,
+          "provider_id": "stepfun-ai",
+          "review_by_ms": 1802476800000,
+          "source": {
+            "note": "The Global Open Platform API at https://api.stepfun.ai/v1 is distinct from the Step Plan endpoint, cataloged as stepfun-ai-step-plan.",
+            "quote": "After you sign in, the model list includes two official providers: the Step Plan provider uses your subscription quota, and the API Key provider bills your Open Platform API key on a pay-as-you-go basis.",
+            "ref": "https://platform.stepfun.ai/docs/en/step-code/configuration/models#subscription-login"
           }
         },
         {
