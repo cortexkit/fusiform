@@ -90,15 +90,28 @@ pub(super) struct Retry {
 impl Retry {
     /// Returns how long the next try waits.
     pub(super) fn failed(&mut self, now: Instant, needs: Option<u64>) -> Duration {
-        let wait = if self.failures == 0 {
+        // A poll that fails with the local files and then with the published ones
+        // is one try.
+        if self.due.is_none() {
+            self.failures += 1;
+        }
+        let wait = if self.failures == 1 {
             FIRST_RETRY
         } else {
             LATER_RETRY
         };
-        self.failures += 1;
         self.due = Some(now + wait);
         self.needs = needs;
         wait
+    }
+
+    /// Whether a try that was put off is due now. That also ends the wait.
+    pub(super) fn take_due(&mut self, machine: &Machine, store: &Path) -> bool {
+        let due = self.due.is_some() && self.ready(machine, store);
+        if due {
+            self.due = None;
+        }
+        due
     }
 
     /// A due try with too little room stays due, so that it starts as soon as
@@ -152,7 +165,7 @@ impl Rules {
         machine: Machine,
     ) -> Self {
         let cause = match record {
-            _ if went_back => Cause::Fault,
+            _ if unapproved && went_back => Cause::Fault,
             _ if unapproved => Cause::Unapproved,
             StartRecord::Known(record) if record.storage_version != STORAGE_VERSION => {
                 Cause::Upgrade(record.storage_version)

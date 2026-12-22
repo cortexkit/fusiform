@@ -193,8 +193,8 @@ async fn fleet_two_versions_are_settled_while_the_module_runs() {
     let mut module = Module::new(fixture).await;
     // The history approves another version than the one applied here.
     version(&before, "Other", KID).approve(&mut module.fixture);
-    // A renewed key list makes the module read the whole history again.
-    module.fixture.list(2, false, None);
+    // Renewing the local copies shows which version the signed snapshot has.
+    module.poller.archive_limit = 0;
     drain_events(&module.signals);
     assert!(
         module.tick().await,

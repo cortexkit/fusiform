@@ -573,7 +573,9 @@ impl StorePoller {
             .run("verify checkpoint genesis", move || {
                 let current = Current::first(first, &first_keys, &first_rules, true)
                     .map_err(ReplayError::Verification)?;
-                keep_copy(archive.as_ref(), FIRST_RELEASE_PATH, first_bytes.as_slice());
+                if let Some(bytes) = first_bytes {
+                    keep_copy(archive.as_ref(), FIRST_RELEASE_PATH, bytes.as_slice());
+                }
                 Ok::<_, ReplayError>(current)
             })
             .await?;

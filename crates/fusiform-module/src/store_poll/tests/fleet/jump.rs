@@ -10,7 +10,7 @@ use CatalogTrustState::{Verified, Withdrawn};
 
 impl Fixture {
     /// Publish the next release under another number, as after dropped releases.
-    fn jump(&mut self, kid: &str, number: u64) {
+    pub(super) fn jump(&mut self, kid: &str, number: u64) {
         let mut release = next_named_release(&mut self.snapshot, &signer(kid));
         release.envelope.release = number;
         release.signatures = sign_envelope(&release.envelope, kid, &signer(kid)).unwrap();
@@ -172,17 +172,15 @@ async fn fleet_jump_past_a_permitted_release_is_an_ordinary_error() {
     module.fixture.snapshot = before;
     module.fixture.jump(NEW, 6);
     module.fixture.head(2, NEW);
-    for (restarted, reason) in [
-        (false, "v1/releases/4"),
-        (true, "published archive omits applied release 3"),
-    ] {
+    for restarted in [false, true] {
         if restarted {
             module = module.restart(|_| {});
         }
         assert!(!module.tick().await);
         let refused = issue(&module);
-        assert!(refused.contains(reason), "{refused}");
+        assert!(refused.contains("v1/releases/4"), "{refused}");
         assert_eq!(cursor(&module.store), 3);
+        module.assert(Verified, false, Reads::Served).await;
         assert_eq!(on_disk(&module.store).id, trust.id);
         assert!(drain_events(&module.signals).is_empty());
     }

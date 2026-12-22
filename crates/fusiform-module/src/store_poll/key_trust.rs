@@ -14,6 +14,7 @@ use super::{
     key_list,
     local_record::{last, LocalRecord, RecordFile},
     model_keys::{Checkpoint, ModelPolicy},
+    rebuild::Retry,
     step, Identity, ModelKeys, PollError, Progress, ReplayError, StorePoller, StoredCatalog,
     Target,
 };
@@ -332,6 +333,11 @@ impl StorePoller {
             return self.publish(stored, link).await;
         }
         let seq = list.seq();
+        if self.judged.replace(*list.document_digest()) != Some(*list.document_digest()) {
+            // What another list left waiting can be settled by this one.
+            self.waiting = None;
+            self.retry = Retry::default();
+        }
         let keys = Arc::new(ModelKeys::new(list.clone()).map_err(PollError::Trust)?);
         let record = match &self.proof {
             Some(proof) => LocalRecord {
@@ -449,11 +455,17 @@ impl StorePoller {
             self.model_policy = Some(Arc::new(known));
             return Ok(());
         }
-        let proven = self.prepare_model_policy(Arc::clone(keys), progress).await;
+        let mut proven = self.prepare_model_policy(Arc::clone(keys), progress).await;
         if self.archive_trusted && matches!(proven, Err(ReplayError::Verification(_))) {
             // Only the published files can show that a proof is invalid.
             self.archive_trusted = false;
-            return self.prepare_model_policy(Arc::clone(keys), progress).await;
+            proven = self.prepare_model_policy(Arc::clone(keys), progress).await;
+        }
+        if proven.is_ok() {
+            // Its files are verified copies now, and reach far enough for a check
+            // of the stored rows that failed before.
+            self.archive_trusted = true;
+            self.retry = Retry::default();
         }
         proven
     }

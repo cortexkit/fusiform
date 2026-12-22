@@ -11,7 +11,9 @@ use super::{
     *,
 };
 
+mod interrupted;
 mod rebuild;
+mod restored;
 
 /// Answers like the vault: one versioned item, compared before replacement.
 #[derive(Default)]
@@ -23,6 +25,8 @@ struct VaultState {
     /// A code to answer instead, or a failure to reach the vault at all.
     outage: Option<Outage>,
     calls: Vec<String>,
+    /// Writes count as writes below this folder of a test.
+    folder: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -39,6 +43,10 @@ impl VaultRoute for Vault {
         let mut state = self.0.lock().unwrap();
         let method = request["method"].as_str().unwrap().to_owned();
         state.calls.push(method.clone());
+        if let Some(folder) = state.folder.as_ref().filter(|_| method.ends_with("put")) {
+            crate::files::point(&folder.join("vault"), "put")
+                .map_err(|error| VaultFailure::Unreachable(error.to_string()))?;
+        }
         let refuse = |code: &str, class: &str| json!({"error": {"code": code, "class": class}});
         let params = request["params"].as_object().unwrap();
         assert_eq!(params["name"], "applied-catalog");
@@ -91,6 +99,10 @@ impl Vault {
 
     fn outage(&self, outage: Option<Outage>) {
         self.0.lock().unwrap().outage = outage;
+    }
+
+    fn watch(&self, folder: &std::path::Path) {
+        self.0.lock().unwrap().folder = Some(folder.to_owned());
     }
 
     fn take_calls(&self) -> Vec<String> {
@@ -351,13 +363,13 @@ async fn fleet_restart_finds_a_row_added_while_the_module_ran() {
         .unwrap();
         drop(db);
         if update {
-            // The digest of this update must not adopt the added row.
+            // The digest of this update must not adopt the added row. The same
+            // poll finds that the rows are not proven and compares all of them.
             module.fixture.next(KID, None);
             module.fixture.head(2, KID);
-            assert!(module.tick().await);
-            assert_eq!(module.vault.record()["floor"]["release"], 2);
+        } else {
+            module = module.restart(|_| {});
         }
-        let mut module = module.restart(|_| {});
         assert!(module.tick().await);
         module.assert_serves().await;
         let fault = module.fault().expect("a reported fault");

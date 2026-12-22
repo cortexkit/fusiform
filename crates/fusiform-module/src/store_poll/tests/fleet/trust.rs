@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::store_poll::local_record::{LocalRecord, RecordFile};
 
-const RECORD: &str = "catalog-trust-record.json";
+pub(super) const RECORD: &str = "catalog-trust-record.json";
 
 /// What a data read must return.
 #[derive(Clone, Copy)]
@@ -336,7 +336,7 @@ async fn fleet_trust_proof_after_a_withdrawal_recovers_with_a_new_id() {
 }
 
 #[tokio::test]
-async fn fleet_trust_recovery_leaves_reads_unavailable_until_the_restart_proof() {
+async fn fleet_trust_stays_withdrawn_after_a_restart_until_the_rows_are_proven() {
     let mut module = Module::new(fixture()).await;
     let (withdrawn, proof) = module.withdraw_as_compromised().await;
     let mut module = module.restart(|_| {});
@@ -347,19 +347,24 @@ async fn fleet_trust_recovery_leaves_reads_unavailable_until_the_restart_proof()
         withdrawn
     );
     module.fixture.object("/v1/snapshots/3", proof);
-    // The refused head keeps the stored rows from being compared.
+    // Known signers alone do not end the withdrawal. The rows were changed, and
+    // there is no room to put them right.
+    let db = rusqlite::Connection::open(module.store.path()).unwrap();
+    db.execute("DELETE FROM era WHERE id = (SELECT MAX(id) FROM era)", [])
+        .unwrap();
+    drop(db);
+    module.poller.machine.free_space = Arc::new(|_| Some(0));
+    assert!(!module.tick().await);
+    assert_eq!(on_disk(&module.store), withdrawn);
+    assert!(is_withdrawn(&module.signals));
+
+    // The head is still the refused one. The proven cutoff is enough.
+    module = module.restart(|_| {});
     assert!(!module.tick().await);
     let recovered = module
-        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
-        .await;
-    assert_ne!(recovered.id, withdrawn.id);
-
-    module.fixture.head(3, NEW);
-    assert!(module.tick().await);
-    let served = module
         .assert(CatalogTrustState::Verified, false, Reads::Served)
         .await;
-    assert_eq!(served, recovered);
+    assert_ne!(recovered.id, withdrawn.id);
 }
 
 #[tokio::test]
@@ -471,14 +476,20 @@ async fn fleet_trust_damaged_signer_record_is_not_a_withdrawal() {
 }
 
 /// Restart without a usable signer record, then learn list 2: either it is
-/// already on disk at the start, or the first poll downloads it.
+/// already on disk at the start, or the first poll downloads it. The snapshots
+/// that prove a cutoff come back only after that.
 async fn learn_list_two(
     module: Module,
     at_start: bool,
     list: &[u8],
     lose_signers: fn(&CatalogStore),
 ) -> Module {
-    let head = module.take("/v1/head");
+    let paths = ["/v1/head", "/v1/snapshots/2", "/v1/snapshots/3"];
+    let mut away = Vec::new();
+    for path in paths {
+        let reply = module.fixture.replies.lock().unwrap().remove(path);
+        away.extend(reply.map(|reply| (path, reply)));
+    }
     let mut module = module.restart(|store| {
         lose_signers(store);
         if at_start {
@@ -490,7 +501,9 @@ async fn learn_list_two(
         assert!(!module.tick().await);
         assert_eq!(saved_seq(&module.store), 2);
     }
-    module.fixture.object("/v1/head", head);
+    for (path, reply) in away {
+        module.fixture.object(path, reply.body);
+    }
     module
 }
 
@@ -510,18 +523,9 @@ async fn fleet_trust_unknown_signer_withdraws_for_a_compromised_key_until_the_re
             assert_ne!(withdrawn.id, before.id);
             assert!(withdrawn.reason.contains("unknown signer"), "{withdrawn:?}");
 
-            // The cutoff proof holds, but the refused head keeps the stored rows
-            // from being compared with it, so the signers are still unknown.
+            // The head is still the refused one. The proven cutoff is enough to
+            // compare the stored rows with the approved history.
             assert!(!module.tick().await);
-            assert_eq!(
-                module
-                    .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
-                    .await,
-                withdrawn
-            );
-
-            module.fixture.head(3, NEW);
-            assert!(module.tick().await);
             let recovered = module
                 .assert(CatalogTrustState::Verified, false, Reads::Served)
                 .await;
@@ -549,8 +553,13 @@ async fn fleet_trust_unknown_signer_withdraws_for_a_key_closed_without_a_cutoff(
             module.fixture.next(NEW, Some("2026-11-21")).unwrap();
             module.fixture.head(3, NEW);
             let mut module = learn_list_two(module, at_start, &list, forget_signers).await;
+            // The trust record still names the keys that signed the releases.
             let withdrawn = module
-                .assert(CatalogTrustState::Withdrawn, true, Reads::Withdrawn)
+                .assert(
+                    CatalogTrustState::Withdrawn,
+                    !signed_by_closed,
+                    Reads::Withdrawn,
+                )
                 .await;
             assert_ne!(withdrawn.id, before.id);
 
@@ -608,14 +617,17 @@ async fn fleet_trust_unknown_signer_stays_verified_for_a_key_retired_with_a_cuto
             };
             let list = module.fixture.list(2, true, Some(cutoff));
             let mut module = learn_list_two(module, at_start, &list, forget_signers).await;
-            let trust = module
-                .assert(CatalogTrustState::Verified, true, Reads::Unavailable)
-                .await;
-            assert_eq!(trust.id, before.id);
+            // The trust record still names the signer of the last release.
+            let (state, reads) = if past_cutoff {
+                (CatalogTrustState::Withdrawn, Reads::Withdrawn)
+            } else {
+                (CatalogTrustState::Verified, Reads::Unavailable)
+            };
+            let trust = module.assert(state, true, reads).await;
+            assert_eq!(trust.id == before.id, !past_cutoff);
 
             assert_eq!(module.tick().await, !past_cutoff);
             if past_cutoff {
-                // The archive named the refused signer of release 3.
                 let restored = module
                     .assert(CatalogTrustState::Verified, false, Reads::Served)
                     .await;
@@ -873,9 +885,12 @@ async fn fleet_trust_restart_after_a_recovery_does_not_withdraw_again() {
     let list = module.take(LIST);
     let mut module = module.restart(|_| {});
     // The proof is not in memory any more, but it was checked under this list.
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
     assert!(!module.tick().await);
     let restarted = module
-        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .assert(CatalogTrustState::Verified, false, Reads::Served)
         .await;
     assert_eq!(restarted, recovered);
     serve_list(&module.fixture.replies, &list);

@@ -22,6 +22,7 @@ use super::{
     model_keys::{Checkpoint, ModelKeys, ModelPolicy},
     PollError,
 };
+use crate::files;
 
 const LABEL: &str = "applied catalog proof";
 
@@ -366,12 +367,12 @@ fn other_chain(
     let release = floor.release;
     let conflict = format!("the releases up to {release} have two signed versions");
     if disputed {
-        return Err(PollError::waiting(format!(
+        return Err(PollError::Undecided(format!(
             "{conflict}, and two signed histories disagree; waiting for a key list that settles it"
         )));
     }
     if release > replayed.snapshot.max(cutoff) {
-        return Err(PollError::waiting(format!(
+        return Err(PollError::Undecided(format!(
             "{conflict}; waiting for a signed history that covers them"
         )));
     }
@@ -462,7 +463,9 @@ pub(super) fn compare_rows(
         .path()
         .parent()
         .ok_or_else(|| format!("{LABEL}: store has no data directory"))?;
-    let folder = scratch_folder(parent).map_err(|error| failed(&error))?;
+    let folder = files::point(store.path(), "scratch")
+        .and_then(|()| scratch_folder(parent))
+        .map_err(|error| failed(&error))?;
     let path = folder.path().join("replay.db");
     let rebuilt = CatalogStore::open_for_store(&StorageDescriptor {
         module_id: "fusiform".into(),

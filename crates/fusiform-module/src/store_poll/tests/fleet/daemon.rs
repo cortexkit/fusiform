@@ -264,7 +264,10 @@ async fn fleet_daemon_and_store_that_contradict_each_other_defer_new_releases() 
             assert!(problem.contains("conflicting"), "{problem}");
         }
         let saved = std::fs::read(trust::saved_list(&module.store)).unwrap();
-        assert_eq!(saved, kept);
+        let saved: Value = serde_json::from_slice(&saved).unwrap();
+        let text = |list: &[u8]| String::from_utf8(list.to_vec()).unwrap();
+        assert_eq!(saved["list"], text(&kept));
+        assert_eq!(saved["rival"], text(&other));
     }
 }
 

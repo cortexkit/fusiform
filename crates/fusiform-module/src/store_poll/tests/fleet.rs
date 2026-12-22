@@ -885,7 +885,12 @@ async fn fleet_model_withdrawal_survives_an_offline_restart() {
         crate::health::report(&signals, crate::route::now_ms()).status,
         HealthStatus::Degraded
     );
-    assert!(fixture.requests.lock().unwrap().is_empty());
+    // Only a newer list can change this, so every poll asks for one.
+    let requests = fixture.requests.lock().unwrap();
+    assert_eq!(
+        requests.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+        [LIST]
+    );
 }
 
 #[tokio::test]

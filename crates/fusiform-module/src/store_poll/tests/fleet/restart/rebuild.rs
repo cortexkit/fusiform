@@ -318,7 +318,7 @@ async fn fleet_rebuild_is_no_fault_only_when_the_vault_never_had_a_record() {
 
 impl Module {
     /// Like `restart`, for changes that need the database to be closed.
-    fn restart_closed(self, while_stopped: impl FnOnce(&std::path::Path)) -> Self {
+    pub(super) fn restart_closed(self, while_stopped: impl FnOnce(&std::path::Path)) -> Self {
         let Self {
             fixture,
             dir,
@@ -336,13 +336,13 @@ impl Module {
 
 /// A clock and a disk size that the test sets.
 #[derive(Clone)]
-struct TestMachine {
+pub(super) struct TestMachine {
     now: Arc<Mutex<std::time::Instant>>,
     free: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl TestMachine {
-    fn install(module: &mut Module, free: u64) -> Self {
+    pub(super) fn install(module: &mut Module, free: u64) -> Self {
         let machine = Self {
             now: Arc::new(Mutex::new(std::time::Instant::now())),
             free: Arc::new(free.into()),
@@ -355,7 +355,7 @@ impl TestMachine {
         machine
     }
 
-    fn pass(&self, minutes: u64) {
+    pub(super) fn pass(&self, minutes: u64) {
         *self.now.lock().unwrap() += Duration::from_secs(minutes * 60);
     }
 }
@@ -471,7 +471,8 @@ async fn closed_after_a_restore(compromised: bool, signers_known: bool) -> Modul
 
 #[tokio::test]
 async fn fleet_rebuild_ignores_recorded_releases_that_the_list_refuses() {
-    for (compromised, signers_known) in [(true, true), (false, true), (true, false)] {
+    for (compromised, signers_known) in [(true, true), (false, true), (true, false), (false, false)]
+    {
         let mut module = closed_after_a_restore(compromised, signers_known).await;
         assert!(
             module.tick().await,
@@ -483,12 +484,6 @@ async fn fleet_rebuild_ignores_recorded_releases_that_the_list_refuses() {
         assert_eq!(price(&module.store), 2000);
         assert_eq!(module.vault.record()["floor"]["release"], 3);
     }
-
-    // Nobody suspects a retired key, so an unknown signer still counts.
-    let mut module = closed_after_a_restore(false, false).await;
-    assert!(!module.tick().await);
-    module.assert_unavailable("had applied release 4").await;
-    assert_eq!(price(&module.store), 1, "nothing was replaced");
 }
 
 #[tokio::test]

@@ -253,18 +253,22 @@ impl StorePoller {
         if release == 0 {
             return Ok(());
         }
+        let policy = self.model_policy.as_ref();
+        let approved = policy.map_or(0, |policy| policy.approved_through());
         let archive = self.archive.clone();
-        let snapshot = self
-            .worker
-            .run("find local signed snapshot", move || {
-                Ok::<_, String>(archive.and_then(|archive| archive.newest_snapshot(release)))
-            })
-            .await?;
-        let checked = match snapshot {
-            Some(snapshot) => {
-                let target = Target::Stored { snapshot, release };
-                self.check_and_apply(target, stored, link, progress).await
-            }
+        let target = if approved >= release {
+            // The files that prove the cutoff are here, and they reach far enough.
+            Some(Target::Approved { snapshot: approved })
+        } else {
+            self.worker
+                .run("find local signed snapshot", move || {
+                    Ok::<_, String>(archive.and_then(|archive| archive.newest_snapshot(release)))
+                })
+                .await?
+                .map(|snapshot| Target::Stored { snapshot, release })
+        };
+        let checked = match target {
+            Some(target) => self.check_and_apply(target, stored, link, progress).await,
             None => Err("there is no complete local copy".to_owned().into()),
         };
         match checked {
@@ -275,6 +279,7 @@ impl StorePoller {
                 | PollError::TwoVersions(_)
                 | PollError::Recheck(_)
                 | PollError::Restored(_)
+                | PollError::Undecided(_)
                 | PollError::Waiting { .. }),
             ) => Err(error),
             Err(error) => {

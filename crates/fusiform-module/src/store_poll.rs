@@ -118,6 +118,9 @@ enum PollError {
         /// Free bytes that another try needs, if there was too little room.
         needs: Option<u64>,
     },
+    /// Only a digest is left of a second signed version, and the signed history
+    /// that was read does not decide between the two.
+    Undecided(String),
     /// The newest accepted key list is missing here.
     Unproven(String),
     /// What this poll started from no longer holds. Start it again.
@@ -149,6 +152,7 @@ impl From<PollError> for String {
             | PollError::Trust(detail)
             | PollError::Withdrawn(detail)
             | PollError::Waiting { reason: detail, .. }
+            | PollError::Undecided(detail)
             | PollError::Unproven(detail)
             | PollError::Recheck(detail) => detail,
             PollError::TwoVersions(found) => found.reason(),
@@ -256,6 +260,15 @@ impl Walk {
 
 type OtherVersion = Arc<Mutex<Option<Box<TwoVersions>>>>;
 
+/// The documents that a replay under a key list is compared with.
+#[derive(Default)]
+struct Expected {
+    /// The proven releases, or `None` if all of them are compared afterwards.
+    known: Option<Arc<Vec<Identity>>>,
+    /// Set to a release whose replayed document is another one.
+    other_version: OtherVersion,
+}
+
 struct ProofSpool {
     cursor: u64,
     live_observation: i64,
@@ -267,10 +280,7 @@ struct ProofSpool {
 
 struct Replay {
     cursor: Option<StoreRelease>,
-    /// The releases applied here, to compare with the ones replayed.
-    known: Option<Arc<Vec<Identity>>>,
-    /// Set to a release whose replayed document is another one.
-    other_version: OtherVersion,
+    documents: Expected,
     /// The replayed releases, if a key list needs to know them.
     identities: Option<Vec<Identity>>,
     proof_spool: Option<ProofSpool>,
@@ -292,18 +302,16 @@ impl Replay {
         rules: ReaderRules,
         head_release: u64,
         rebuild_from: Option<u64>,
+        documents: Option<Expected>,
     ) -> Result<Self, ReplayError> {
-        Self::check_cursor(cursor.as_ref(), current.envelope())
-            .map_err(ReplayError::Verification)?;
         // Snapshot replay may have to verify already applied releases before
         // reaching the cursor. Only a batch of new releases uses the cache.
         let applied = cursor.as_ref().map_or(0, |cursor| cursor.release);
         let cache_from = (head_release.saturating_sub(applied) > 1).then(|| applied + 1);
         let mut replay = Self {
             cursor,
-            known: None,
-            other_version: OtherVersion::default(),
-            identities: None,
+            identities: documents.is_some().then(Vec::new),
+            documents: documents.unwrap_or_default(),
             proof_spool: None,
             rebuild_from,
             cache_from,
@@ -317,6 +325,10 @@ impl Replay {
                     .map_err(ReplayError::Disk)?,
             ),
         };
+        // Another version explains a different state, so it is looked for first.
+        replay.note_document().map_err(ReplayError::Verification)?;
+        Self::check_cursor(replay.cursor.as_ref(), replay.current.envelope())
+            .map_err(ReplayError::Verification)?;
         if replay.cursor.is_none() || rebuild_from == Some(1) {
             let first = translate::arrival(
                 None,
@@ -332,21 +344,22 @@ impl Replay {
         Ok(replay)
     }
 
-    /// Collect the replayed documents, from the current one on.
-    fn note_documents(&mut self) -> Result<(), String> {
-        self.identities = Some(Vec::new());
-        self.note_document()
-    }
-
+    /// Collect the replayed document, unless it is another one than expected.
     fn note_document(&mut self) -> Result<(), String> {
         let Some(identities) = &mut self.identities else {
             return Ok(());
         };
         let published = Identity::new(self.current.envelope(), self.current.signatures());
         let release = published.envelope.release;
-        let known = self.known.as_ref().and_then(|known| at(known, release));
+        let applied = self.documents.known.as_deref();
+        let known = applied.and_then(|applied| at(applied, release));
+        if known.is_none() && applied.is_some_and(|applied| last(applied) >= release) {
+            return Err(format!(
+                "release {release} is not one of the applied releases"
+            ));
+        }
         if let Some(applied) = known.filter(|known| known.envelope != published.envelope) {
-            note_other_version(&self.other_version, applied, published);
+            note_other_version(&self.documents.other_version, applied, published);
             return Err(two_versions(release));
         }
         identities.push(published);
@@ -770,6 +783,8 @@ pub struct StorePoller {
     /// The digest of the list under which nothing about the applied releases is
     /// left to judge.
     settled: Option<[u8; 32]>,
+    /// The digest of the list that was judged last.
+    judged: Option<[u8; 32]>,
     verified: Option<Arc<Retained>>,
     /// Under a key list, nothing is served without it.
     proof: Option<Proof>,
@@ -929,6 +944,7 @@ impl StorePoller {
             daemon: None,
             model_policy: None,
             settled: None,
+            judged: None,
             verified: None,
             proof: None,
             local: SharedRecord::default(),
@@ -1121,6 +1137,13 @@ impl StorePoller {
             || ReleasePolicy::Pinned(Arc::clone(&self.keys)),
             |policy| ReleasePolicy::Fleet(Arc::clone(policy)),
         )
+    }
+
+    fn expected_documents(&self) -> Option<Expected> {
+        self.key_list.as_ref().map(|_| Expected {
+            known: self.proof.as_ref().map(|proof| Arc::clone(&proof.releases)),
+            other_version: Arc::clone(&self.other_version),
+        })
     }
 
     /// The rules for the releases of the current key list.
@@ -1321,7 +1344,9 @@ impl StorePoller {
             .run("verify release 1", move || {
                 let keys = policy.release(&first.envelope, &first.signatures, newest)?;
                 let first = Current::first(first, &keys, &first_rules, cache_genesis)?;
-                keep_copy(archive.as_ref(), FIRST_RELEASE_PATH, first_bytes.as_slice());
+                if let Some(bytes) = first_bytes {
+                    keep_copy(archive.as_ref(), FIRST_RELEASE_PATH, bytes.as_slice());
+                }
                 stamp(ProgressEvent::Verified);
                 Ok::<_, String>(first)
             })
@@ -1335,9 +1360,7 @@ impl StorePoller {
         } else {
             None
         };
-        let fleet = self.key_list.is_some();
-        let known = self.proof.as_ref().map(|proof| Arc::clone(&proof.releases));
-        let other_version = Arc::clone(&self.other_version);
+        let documents = self.expected_documents();
         let store = Arc::clone(store);
         let (mut replay, tables) = self
             .worker
@@ -1371,14 +1394,10 @@ impl StorePoller {
                     rules,
                     head_release,
                     if full { None } else { rebuild_from },
+                    documents,
                 )?;
                 replay.proof_spool = proof;
-                replay.known = known;
-                replay.other_version = other_version;
                 replay.capture_proof_boundary()?;
-                if fleet {
-                    replay.note_documents()?;
-                }
                 Ok::<_, ReplayError>((replay, tables))
             })
             .await?;
@@ -1559,12 +1578,14 @@ impl StorePoller {
             .await
     }
 
-    /// The first release, with its bytes so that a verified one can be kept.
+    /// The first release, with the bytes of a download, for the caller to keep once
+    /// it is verified.
     async fn first_release(
         &self,
         progress: &Progress,
-    ) -> Result<(SignedRelease, Vec<u8>), ReplayError> {
+    ) -> Result<(SignedRelease, Option<Vec<u8>>), ReplayError> {
         let local = self.local_copy(FIRST_RELEASE_PATH).await;
+        let downloaded = local.is_none();
         let bytes = match local {
             Some(local) => local,
             None => {
@@ -1583,7 +1604,7 @@ impl StorePoller {
                         "{FIRST_RELEASE_PATH}: wrong release number"
                     )));
                 }
-                Ok((first, bytes))
+                Ok((first, downloaded.then_some(bytes)))
             })
             .await
     }
@@ -1676,23 +1697,36 @@ impl StorePoller {
             Err(PollError::Waiting { reason, .. }) if self.proof.is_some() => {
                 result = Err(PollError::Store(reason.clone()));
             }
-            // An error from an earlier try only repeats until the next one is due.
-            Err(PollError::Waiting { reason, needs }) if self.waiting.is_none() => {
-                let wait = self.retry.failed((self.machine.now)(), *needs);
-                let next = crate::route::now_ms() + wait.as_millis() as i64;
-                self.fault = Some(format!(
-                    "{reason}; the next try is at {}{}",
-                    fusiform_store::utc_minute(next),
-                    needs.map_or(String::new(), |needs| format!(
-                        ", once {needs} bytes are free"
-                    ))
-                ));
-                self.waiting = result.as_ref().err().cloned();
-            }
-            _ => {}
+            Err(error) => self.wait_for(error),
+            Ok(_) => {}
         }
         self.report(signals, result.as_ref().err());
         result
+    }
+
+    /// Put off the next full check. An error from an earlier try only repeats
+    /// until then.
+    fn wait_for(&mut self, error: &PollError) {
+        let (reason, needs) = match error {
+            PollError::Waiting { reason, needs } => (reason, *needs),
+            PollError::Undecided(reason) => (reason, None),
+            _ => return,
+        };
+        if self.waiting.is_none() {
+            let wait = self.retry.failed((self.machine.now)(), needs);
+            let next = crate::route::now_ms() + wait.as_millis() as i64;
+            let room = needs.map_or(String::new(), |needs| {
+                format!(", once {needs} bytes are free")
+            });
+            self.fault = Some(format!(
+                "{reason}; the next try is at {}{room}",
+                fusiform_store::utc_minute(next),
+            ));
+            self.waiting = Some(PollError::Waiting {
+                reason: reason.clone(),
+                needs,
+            });
+        }
     }
 
     /// Open or close the catalog for reads, and say what is wrong with it. Under
@@ -1705,10 +1739,17 @@ impl StorePoller {
             Some(PollError::TwoVersions(found)) => Some(found.reason()),
             Some(
                 PollError::Waiting { reason, .. }
+                | PollError::Undecided(reason)
                 | PollError::Unproven(reason)
                 | PollError::Recheck(reason),
             ) => Some(reason.clone()),
-            _ => None,
+            // Without the network, a poll ends with another error. What the
+            // catalog waits for stays the same.
+            _ => match (&self.waiting, &self.conflict) {
+                (Some(PollError::Waiting { reason, .. }), _) => Some(reason.clone()),
+                (_, Some(found)) => Some(found.reason()),
+                _ => None,
+            },
         };
         if self.proof.is_some() {
             signals.set_catalog_read_refusal(None);
@@ -1718,8 +1759,8 @@ impl StorePoller {
             self.block_unproven_start(signals, release);
         }
         let current = match error {
-            Some(PollError::TwoVersions(_) | PollError::Unproven(_)) => reason,
-            _ => None,
+            Some(PollError::Unproven(_)) => reason,
+            _ => self.conflict.as_ref().map(|found| found.reason()),
         };
         let copies = self.archive.as_ref().and_then(Archive::failure);
         signals.set_catalog_fault(current.or_else(|| self.fault.clone()).or(copies));
@@ -1782,7 +1823,7 @@ impl StorePoller {
         let mut known = None;
         if self.key_list.is_some() {
             self.ensure_trust_started(&link, progress).await?;
-            if self.waiting.is_some() && self.retry.ready(&self.machine, store.path()) {
+            if self.retry.take_due(&self.machine, store.path()) {
                 self.waiting = None;
                 // The files on this computer are enough for another try.
                 self.archive_trusted = true;
@@ -1793,7 +1834,13 @@ impl StorePoller {
             match self.check_stored(&stored, &link, progress).await {
                 Ok(()) => (),
                 Err(error @ (PollError::Recheck(_) | PollError::Restored(_))) => return Err(error),
-                Err(error) => known = Some(error),
+                Err(error) => {
+                    // The published files can decide what the local ones cannot.
+                    if matches!(error, PollError::Waiting { .. }) {
+                        self.wait_for(&error);
+                    }
+                    known = Some(error);
+                }
             }
             // The check may have replaced the stored rows.
             stored = self.read_stored(store).await?;
@@ -2113,23 +2160,21 @@ impl StorePoller {
             let retained = Arc::clone(retained);
             let cursor = cursor.clone();
             let rules = rules.clone();
+            let documents = self.expected_documents();
             let replay = self
                 .worker
                 .run("start retained store replay", move || {
                     let last_observation = observation_watermark(&store)?;
                     let current = retained.start_replay().map_err(ReplayError::Verification)?;
-                    let mut replay = Replay::new(
+                    Replay::new(
                         Some(cursor),
                         current,
                         last_observation,
                         rules,
                         head_release,
                         None,
-                    )?;
-                    if fleet {
-                        replay.note_documents()?;
-                    }
-                    Ok(replay)
+                        documents,
+                    )
                 })
                 .await;
             let warm = match replay {
@@ -2165,11 +2210,10 @@ impl StorePoller {
                         .await?
                         .snapshot;
                     let policy = self.release_policy();
-                    let known = self.proof.as_ref().map(|proof| Arc::clone(&proof.releases));
+                    let documents = self.expected_documents();
                     let store = Arc::clone(store);
                     let cursor = cursor.clone();
                     let stamp = Arc::clone(progress);
-                    let other_version = Arc::clone(&self.other_version);
                     // Releases through the cursor rebuild the state and check
                     // its hashes; only newer releases enter the SQLite spool.
                     let replay = self
@@ -2178,32 +2222,19 @@ impl StorePoller {
                             let keys = policy
                                 .release(&snapshot.envelope, &snapshot.signatures, head_release)?
                                 .into_owned();
-                            let number = snapshot.envelope.release;
                             // Its signature is checked here. Without one, a
                             // different document would say nothing.
                             let current = Current::from_snapshot(snapshot, &keys, &rules)?;
-                            if known
-                                .as_ref()
-                                .is_some_and(|known| at(known, number).is_none())
-                            {
-                                return Err("snapshot release has an unknown signer"
-                                    .to_owned()
-                                    .into());
-                            }
                             let last_observation = observation_watermark(&store)?;
-                            let mut replay = Replay::new(
+                            let replay = Replay::new(
                                 Some(cursor),
                                 current,
                                 last_observation,
                                 rules,
                                 head_release,
                                 None,
+                                documents,
                             )?;
-                            replay.known = known;
-                            replay.other_version = other_version;
-                            if fleet {
-                                replay.note_documents()?;
-                            }
                             stamp(ProgressEvent::Verified);
                             Ok::<_, ReplayError>(replay)
                         })
@@ -2376,7 +2407,7 @@ impl StorePoller {
             }
             // `poll_with_progress` ends such a poll itself.
             Err(PollError::Restored(_)) => false,
-            Err(PollError::Waiting { .. }) => {
+            Err(PollError::Waiting { .. } | PollError::Undecided(_)) => {
                 // Health already names the reason, as a fault of the catalog.
                 signals.store_trust_poll_failure(
                     "waiting for another try to check the stored catalog".into(),

@@ -434,12 +434,18 @@ async fn catalog_trust_withdrawal_refuses_reads_even_if_the_file_write_fails() {
     f.boot();
     let manager = &f.signals.catalog_trust;
     *manager.denied_write.lock().unwrap() = Some(f.file.clone());
+    let mut list_saved = false;
     manager
         .withdraw(&f.store, 1, "fixture signer withdrawn", false, || {
-            panic!("a key list must not be committed before the withdrawal file is written");
+            // Programs that read only the file must not find the old state.
+            assert!(!f.file.exists());
+            list_saved = true;
+            Ok(())
         })
         .unwrap_err();
-    assert_eq!(f.public().state, Verified);
+    assert!(list_saved, "the next start needs the list");
+    assert!(!f.file.exists());
+    assert_eq!(f.durable().trust.state, Withdrawn);
     let reply = f.call("catalog.get", json!({})).await;
     assert!(
         matches!(reply, HandlerOutcome::ErrorWithDetail { code, .. } if code == CODE_CATALOG_WITHDRAWN)
@@ -447,6 +453,12 @@ async fn catalog_trust_withdrawal_refuses_reads_even_if_the_file_write_fails() {
     let status: Value =
         serde_json::from_slice(&success(f.call("catalog.status", json!({})).await)).unwrap();
     assert_eq!(status["trust"]["state"], "withdrawn");
+    // The minute check tries again until the file can be written.
+    manager.recheck(&f.store).unwrap_err();
+    *manager.denied_write.lock().unwrap() = None;
+    manager.recheck(&f.store).unwrap();
+    assert_eq!(f.public(), f.durable().trust);
+    assert_eq!(f.public().state, Withdrawn);
 }
 
 #[tokio::test]

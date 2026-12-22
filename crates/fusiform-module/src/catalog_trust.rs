@@ -336,6 +336,11 @@ impl TrustManager {
         unjudged.map_or(Ok(()), |reason| Err(io::Error::other(reason)))
     }
 
+    #[cfg(test)]
+    pub(crate) fn deny_write(&self, path: Option<PathBuf>) {
+        *self.denied_write.lock().unwrap() = path;
+    }
+
     fn write(&self, path: &Path, body: &impl Serialize) -> io::Result<()> {
         #[cfg(test)]
         if self.denied_write.lock().unwrap().as_deref() == Some(path) {
