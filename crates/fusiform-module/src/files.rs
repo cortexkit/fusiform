@@ -3,7 +3,7 @@
 
 use std::{
     fs::{self, File},
-    io::{self, Seek, SeekFrom, Write},
+    io::{self, Write},
     path::Path,
 };
 
@@ -33,7 +33,7 @@ pub(crate) fn replace(
         if result.is_err() {
             let _ = fs::remove_file(&temp);
         }
-        result
+        result.and_then(|()| answered(path))
     })();
     named(path, result)
 }
@@ -47,33 +47,11 @@ pub(crate) fn replace_json(path: &Path, body: &impl Serialize) -> io::Result<()>
     })
 }
 
-/// Write `bytes` at `end`, the length of the file's intact part. Whatever an
-/// interrupted write left after it is cut off first.
-pub(crate) fn append(path: &Path, end: u64, bytes: &[u8]) -> io::Result<()> {
-    let write = |bytes: &[u8]| {
-        let mut file = while_shared(|| File::options().write(true).open(path))?;
-        if file.metadata()?.len() < end {
-            return Err(io::Error::other("the file became shorter"));
-        }
-        file.set_len(end)?;
-        file.seek(SeekFrom::End(0))?;
-        file.write_all(bytes)?;
-        file.sync_all()
-    };
-    let result = point(path, "append").and_then(|()| write(bytes));
-    #[cfg(test)]
-    if result.is_err() {
-        // A stopped computer can leave a part of the bytes.
-        let _ = write(&bytes[..bytes.len() / 2]);
-    }
-    named(path, result)
-}
-
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
     let result = point(path, "remove").and_then(|()| while_shared(|| fs::remove_file(path)));
     match result {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => named(path, result),
+        result => named(path, result.and_then(|()| answered(path))),
     }
 }
 
@@ -110,8 +88,14 @@ pub(crate) fn point(_: &Path, _: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// A write that worked can still report an error.
+#[cfg(not(test))]
+pub(crate) fn answered(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
-pub(crate) use faults::point;
+pub(crate) use faults::{answered, point};
 
 /// Lets a test fail one write below a folder, or every one from there on.
 #[cfg(test)]
@@ -126,6 +110,8 @@ pub(crate) mod faults {
     pub(crate) enum Fault {
         /// Only this write fails, as with a lock that another program holds.
         Once,
+        /// This write works, but an error is returned.
+        Unanswered,
         /// This write and all later ones fail, as if the process had stopped.
         Stop,
     }
@@ -134,6 +120,7 @@ pub(crate) mod faults {
         folder: PathBuf,
         plan: Option<(usize, Fault)>,
         seen: Vec<String>,
+        unanswered: bool,
     }
 
     static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
@@ -151,12 +138,23 @@ pub(crate) mod faults {
         let name = path.strip_prefix(&found.folder).unwrap();
         let name = name.to_string_lossy().replace('\\', "/");
         found.seen.push(format!("{what} {name}"));
+        found.unanswered = found.plan == Some((number, Fault::Unanswered));
         match found.plan {
+            Some((_, Fault::Unanswered)) => Ok(()),
             Some((at, fault)) if number == at || (number > at && fault == Fault::Stop) => {
                 Err(io::Error::other("injected write failure"))
             }
             _ => Ok(()),
         }
+    }
+
+    pub(crate) fn answered(path: &Path) -> io::Result<()> {
+        let mut watched = watched();
+        let found = watched.iter_mut().find(|w| path.starts_with(&w.folder));
+        if found.is_some_and(|found| std::mem::take(&mut found.unanswered)) {
+            return Err(io::Error::other("injected error after the write"));
+        }
+        Ok(())
     }
 
     /// Counts the writes below a folder until it is dropped.
@@ -169,6 +167,7 @@ pub(crate) mod faults {
                 folder: folder.to_owned(),
                 plan,
                 seen: Vec::new(),
+                unanswered: false,
             });
             Self(folder.to_owned())
         }

@@ -9,11 +9,10 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::fingerprint::checked_fingerprint;
 use crate::history_base::{self, Tables};
 use crate::ingest::{plan_release_ingest, TouchedModels};
 use crate::{
-    advance_catalog_version_in, is_rate_relevant_fact, CatalogError, CatalogStore, DigestFrom,
+    advance_catalog_version_in, is_rate_relevant_fact, CatalogError, CatalogStore, ProvenRows,
     SignedFingerprint, SignedRows,
 };
 
@@ -51,56 +50,12 @@ pub(crate) const LOCAL_TABLES: &[&str] = &[
     "override_workload_effort_era",
 ];
 
-fn replayed_tables() -> impl Iterator<Item = &'static str> {
-    STORE_HISTORY_TABLES.iter().copied().chain([DOCUMENT_TABLE])
-}
-
-/// Row-ID bounds from a scratch replay, used to identify the origin of a mismatch.
-#[derive(Default)]
-pub struct HistoryRows(BTreeMap<&'static str, Vec<(i64, u64)>>);
-
-impl HistoryRows {
-    fn record(&mut self, tx: &Connection, release: u64) -> rusqlite::Result<()> {
-        for table in replayed_tables() {
-            let id: i64 = tx
-                .prepare_cached(&format!("SELECT COALESCE(MAX(id), 0) FROM {table}"))?
-                .query_row([], |row| row.get(0))?;
-            let bounds = self.0.entry(table).or_default();
-            if bounds.last().is_none_or(|(last, _)| id > *last) {
-                bounds.push((id, release));
-            }
-        }
-        Ok(())
-    }
-
-    fn release(&self, table: &str, id: i64, cursor: u64) -> u64 {
-        let bounds = &self.0[table];
-        bounds
-            .get(bounds.partition_point(|(last, _)| *last < id))
-            .map_or(cursor, |(_, release)| *release)
-    }
-
-    fn base_end(&self, table: &str) -> i64 {
-        self.0[table][0].0
-    }
-
-    /// Where the base ends in the tables that also hold local rows.
-    pub(crate) fn signed_rows(&self) -> SignedRows {
-        SignedRows {
-            era: self.base_end("era"),
-            observation: self.base_end("observation"),
-            observation_artifact_event: self.base_end("observation_artifact_event"),
-        }
-    }
-}
-
-/// Rows this computer added to a table that also holds signed history may only
-/// be of kinds that cannot change what the catalog says. `era_base` and
-/// `observations` are the last ids of the signed base and the signed prefix.
+/// Corrections made on this computer may not change what the catalog says.
+/// `era_base` is the last id of the signed base. An observed change that no
+/// release made is part of the digest, so it needs no check of its own.
 pub(crate) fn unsafe_local_row(
     conn: &Connection,
     era_base: i64,
-    observations: i64,
 ) -> rusqlite::Result<Option<String>> {
     // A correction marks a window and repeats the claim in force. Readers take
     // the newest row's value, so one with any other value would replace a fact.
@@ -117,20 +72,9 @@ pub(crate) fn unsafe_local_row(
             |row| row.get(0),
         )
         .optional()?;
-    if let Some(id) = correction {
-        return Ok(Some(format!(
-            "local correction (era row {id}) does not repeat the signed value in force"
-        )));
-    }
-    let observation: Option<i64> = conn
-        .query_row(
-            "SELECT id FROM observation WHERE id > ?1 \
-             AND outcome NOT IN ('unchanged', 'not_modified', 'failed') ORDER BY id LIMIT 1",
-            [observations],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(observation.map(|id| format!("unsigned observation {id} claims to have changed facts")))
+    Ok(correction.map(|id| {
+        format!("local correction (era row {id}) does not repeat the signed value in force")
+    }))
 }
 
 /// Tells corrections made on this computer from those in the signed base, which
@@ -169,59 +113,6 @@ impl LocalCorrections {
             since,
             newest,
         }))
-    }
-}
-
-fn first_history_difference(
-    actual: &Connection,
-    expected: &Connection,
-    table: &str,
-    provenance: &HistoryRows,
-) -> rusqlite::Result<Option<i64>> {
-    let columns = if table == "observation" {
-        "id, source, observed_at_ms, outcome, normalized_hash"
-    } else {
-        "*"
-    };
-    let base_end = provenance.base_end(table);
-    let local_rows = match table {
-        // The base can include signed corrections. Later corrections are local
-        // and can shift the generated era IDs without changing their order.
-        "era" => format!("WHERE id <= {base_end} OR boundary_kind <> 'corrected'"),
-        // Local artifact events append after the signed base, and observation
-        // telemetry beyond the signed prefix is not part of the proof.
-        "observation" | "observation_artifact_event" => {
-            let end = provenance.0[table].last().expect("base recorded").0;
-            format!("WHERE id <= {end}")
-        }
-        _ => String::new(),
-    };
-    let mut have = actual.prepare(&format!(
-        "SELECT {columns} FROM {table} {local_rows} ORDER BY id"
-    ))?;
-    // A rebuilt store also has local rows by the time it is compared again.
-    let mut want = expected.prepare(&format!(
-        "SELECT {columns} FROM {table} {local_rows} ORDER BY id"
-    ))?;
-    let width = want.column_count();
-    let mut actual_rows = have.query([])?;
-    let mut expected_rows = want.query([])?;
-    loop {
-        let actual = actual_rows.next()?;
-        let expected = expected_rows.next()?;
-        match (actual, expected) {
-            (None, None) => return Ok(None),
-            (Some(row), None) | (None, Some(row)) => return row.get(0).map(Some),
-            (Some(actual), Some(expected)) => {
-                let id = expected.get(0)?;
-                let first = usize::from(table == "era" && id > base_end);
-                for column in first..width {
-                    if actual.get_ref(column)? != expected.get_ref(column)? {
-                        return Ok(Some(id));
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -772,7 +663,6 @@ impl CatalogStore {
             None,
             None,
             None,
-            DigestFrom::Unused,
         )
         .map(drop)
     }
@@ -807,91 +697,47 @@ impl CatalogStore {
             None,
             None,
             None,
-            DigestFrom::Unused,
         )
         .map(drop)
     }
 
     /// Apply a verified spool one arrival at a time. Any read/decode error or
     /// a spool that ends before the verified head rolls back the entire batch.
-    /// Returns the digest of all signed rows after this batch. It is missing if
-    /// the rows were not the ones `digest` was taken of.
+    /// If this fills an empty store, returns where the signed base ends.
     pub fn apply_spooled_store_releases(
         &self,
         base: Option<impl Read + Seek>,
         spool: impl Read,
         head_release: u64,
         rebuild: Option<CurationRebuild>,
-        digest: DigestFrom,
-    ) -> Result<Option<SignedFingerprint>, CatalogError> {
-        self.apply_releases(
+    ) -> Result<Option<SignedRows>, CatalogError> {
+        let (base, _) = self.apply_releases(
             base.map(|input| move |writer: &mut RowWriter<'_>| write_streamed_base(input, writer)),
             spooled_arrivals(spool),
             Some(head_release),
             rebuild,
             None,
-            digest,
-        )
-    }
-
-    /// Materialize a verified prefix in an empty scratch store for comparison.
-    pub fn replay_history_for_comparison(
-        &self,
-        base: impl Read + Seek,
-        spool: impl Read,
-        head_release: u64,
-    ) -> Result<HistoryRows, CatalogError> {
-        let mut rows = HistoryRows::default();
-        self.apply_releases(
-            Some(move |writer: &mut RowWriter<'_>| write_streamed_base(base, writer)),
-            spooled_arrivals(spool),
-            Some(head_release),
-            None,
-            Some(&mut rows),
-            DigestFrom::Unused,
         )?;
-        Ok(rows)
+        Ok(base)
     }
 
-    /// Continue a replay that was compared up to an earlier release.
-    pub fn extend_replay(
+    /// Append verified releases to rows whose digest is known, and return the
+    /// digest of all of them. Nothing is stored if the rows are not the proven ones
+    /// any more, or if the caller does not confirm the new digest.
+    pub fn append_to_proven_releases(
         &self,
         spool: impl Read,
         head_release: u64,
-        rows: &mut HistoryRows,
-    ) -> Result<(), CatalogError> {
-        self.apply_releases(
+        proven: ProvenRows<'_>,
+    ) -> Result<SignedFingerprint, CatalogError> {
+        let (_, digest) = self.apply_releases(
             None::<fn(&mut RowWriter<'_>) -> rusqlite::Result<()>>,
             spooled_arrivals(spool),
             Some(head_release),
             None,
-            Some(rows),
-            DigestFrom::Unused,
-        )
-        .map(drop)
-    }
-
-    /// Compare the signed history against an independently replayed store, without
-    /// loading the history tables into memory. Returns the digest of exactly the
-    /// rows that were compared, or what differs.
-    pub fn compare_signed_history(
-        &self,
-        replayed: &CatalogStore,
-        provenance: &HistoryRows,
-        cursor: u64,
-    ) -> Result<Result<SignedFingerprint, String>, CatalogError> {
-        self.with_read_snapshot(|| self.raw_conn(|actual| {
-            replayed.readers.with_conn(|expected| {
-                for table in replayed_tables() {
-                    if let Some(id) = first_history_difference(actual, expected, table, provenance)? {
-                        let release = provenance.release(table, id, cursor);
-                        return Ok(Err(format!("release {release}: stored {table} (row {id}) differs from signed replay")));
-                    }
-                }
-                let last_observation = provenance.0["observation"].last().expect("base recorded").0;
-                checked_fingerprint(actual, provenance.signed_rows(), last_observation)
-            }).map_err(|error| invalid(error.to_string()))
-        }))?
+            Some(proven),
+        )?;
+        Ok(digest.expect("proven rows have a digest"))
     }
 
     /// Load curation fixtures into a store without a release cursor.
@@ -937,10 +783,9 @@ impl CatalogStore {
         >,
         head_release: Option<u64>,
         rebuild: Option<CurationRebuild>,
-        mut provenance: Option<&mut HistoryRows>,
-        digest: DigestFrom,
-    ) -> Result<Option<SignedFingerprint>, CatalogError> {
-        let (rates_version, digest) = self.inner.with_conn_fenced(|tx| {
+        mut proven: Option<ProvenRows<'_>>,
+    ) -> Result<(Option<SignedRows>, Option<SignedFingerprint>), CatalogError> {
+        let (rates_version, imported, digest) = self.inner.with_conn_fenced(|tx| {
             // Local corrections, once the base is in place. None before that:
             // corrections inside the base are signed history.
             let local_corrections = std::cell::Cell::new(None::<LocalCorrections>);
@@ -986,8 +831,10 @@ impl CatalogStore {
             };
             let mut writer = RowWriter::new(tx, &insert);
             let current = cursor(tx)?;
-            let digest = digest.before_commit(tx, rebuild.is_some())?;
-            let proven_base_end = digest.base_end();
+            if let Some(proven) = &proven {
+                proven.check_unchanged(tx)?;
+            }
+            let proven_base_end = proven.as_ref().map(|proven| proven.rows().era);
             let mut imported = None;
             let mut arrivals = arrivals.into_iter().peekable();
             if current.is_none() != write_base.is_some() || arrivals.peek().is_none() {
@@ -1087,9 +934,6 @@ impl CatalogStore {
                         rates_version = Some(issued);
                     }
                 }
-                if let Some(provenance) = &mut provenance {
-                    provenance.record(tx, release.release)?;
-                }
                 previous = release.release;
                 previous_curation = Some(release.curation_hash.clone());
             }
@@ -1104,13 +948,14 @@ impl CatalogStore {
                 // may still finish, but their measurements cannot cross it.
                 self.curation_replay_version.fetch_max(version, std::sync::atomic::Ordering::Release);
             }
-            Ok((rates_version, digest.after_commit(tx, imported, replaying)?))
+            let digest = proven.take().map(|proven| proven.confirm(tx)).transpose()?;
+            Ok((rates_version, imported, digest))
         })?;
         if let Some(issued) = rates_version {
             self.record_rates_version(issued);
         }
         self.signal_catalog_changed();
-        Ok(digest)
+        Ok((imported, digest))
     }
 
     pub fn store_document_at(
@@ -1234,7 +1079,6 @@ mod tests {
                 spool.as_slice(),
                 7,
                 rebuild,
-                DigestFrom::Unused,
             )
         };
         for parent in [None, Some(1), Some(5), Some(6), Some(0)] {
@@ -1401,13 +1245,7 @@ mod tests {
         let mut spool = Vec::new();
         arrival(1).spool(&mut spool, None).unwrap();
         let error = store
-            .apply_spooled_store_releases(
-                Some(input(&base)),
-                spool.as_slice(),
-                2,
-                None,
-                DigestFrom::Unused,
-            )
+            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2, None)
             .unwrap_err();
         assert!(error
             .to_string()
@@ -1415,13 +1253,7 @@ mod tests {
         assert_empty();
         spool.extend_from_slice(b"{");
         let error = store
-            .apply_spooled_store_releases(
-                Some(input(&base)),
-                spool.as_slice(),
-                2,
-                None,
-                DigestFrom::Unused,
-            )
+            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2, None)
             .unwrap_err();
         assert!(error.to_string().contains("read replay spool"));
         assert_empty();

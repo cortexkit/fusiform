@@ -1,4 +1,8 @@
-//! Model Catalog owns the durable record and its reader-facing projection.
+//! Model Catalog owns the durable trust record and its reader-facing projection.
+//!
+//! With pinned keys, a small record beside the public file is enough. Under a
+//! signing key list, the record also holds the list itself, so that both are always
+//! replaced together.
 
 use std::{
     collections::VecDeque,
@@ -18,121 +22,97 @@ use fusiform_store::CatalogStore;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::{
-    files,
-    store_poll::{Approval, Floor, StartCheck},
-};
+use crate::{files, store_poll::Conflict};
 
 use CatalogTrustState::{FirstReleasePending, Verified, Withdrawn};
 
 const RECORD_NAME: &str = "catalog-trust-record.json";
+/// The record under a signing key list.
+const STATE_NAME: &str = "catalog-state.json";
 const RECHECK: Duration = Duration::from_secs(60);
 
 pub fn installed_path() -> Result<PathBuf, cortexkit_paths::PathsError> {
     cortexkit_paths::cortexkit_data_dir().map(|dir| catalog_trust_path(&dir))
 }
 
-/// What a signing-key list says about the catalog in use.
-#[derive(Debug)]
-pub(crate) struct KeyListJudgment {
-    pub(crate) key_list_seq: u64,
-    /// Whether this list was saved by an earlier run, not just bundled.
-    pub(crate) list_saved: bool,
-    /// The daemon or the model store gave this list to this process.
-    pub(crate) list_fetched: bool,
-    /// Why the catalog may not be used, if the list withdraws it.
-    pub(crate) withdrawal: Option<String>,
-    /// A retired or compromised key has a cutoff whose snapshot has not been
-    /// checked yet.
-    pub(crate) proof_pending: bool,
+/// The signing key lists in force. Sequences start again at 1 under a new root.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct KeyState {
+    pub(crate) root_id: String,
+    pub(crate) list_seq: u64,
+    /// The signed text.
+    pub(crate) list: Option<String>,
+    /// Another signed list with the same sequence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) rival: Option<String>,
 }
 
-#[derive(Debug, Default)]
-pub struct TrustManager {
-    start: OnceLock<(PathBuf, StartCheck)>,
-    active: Mutex<Option<Active>>,
-    // Readers see the last published status even while a writer commits a catalog.
-    current: arc_swap::ArcSwapOption<Record>,
-    events: Mutex<VecDeque<CatalogTrustEvent>>,
-    changed: Notify,
-    error: arc_swap::ArcSwapOption<String>,
-    #[cfg(test)]
-    denied_write: Mutex<Option<PathBuf>>,
-}
-
-/// The durable record. Key list sequences start again at 1 under a new root, so
-/// the sequence in the status means nothing without the root it belongs to.
+/// The durable record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Record {
     #[serde(flatten)]
     status: CatalogTrustStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    key_list_root: Option<String>,
-    /// The releases last reported verified under that root.
+    keys: Option<KeyState>,
+    /// A sequence that the public file named although its list was never saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    floor: Option<Floor>,
+    missing_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conflict: Option<Box<Conflict>>,
+    /// The trust period that was announced to other programs. Without a key list,
+    /// periods change only in this process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    announced: Option<String>,
+}
+
+impl Record {
+    fn new(status: CatalogTrustStatus) -> Self {
+        Self {
+            status,
+            keys: None,
+            missing_seq: None,
+            conflict: None,
+            announced: None,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct TrustManager {
+    start: OnceLock<(PathBuf, Option<String>)>,
+    active: Mutex<Option<Active>>,
+    // Readers see the last published status even while a writer commits a catalog.
+    current: arc_swap::ArcSwapOption<CatalogTrustStatus>,
+    events: Mutex<VecDeque<CatalogTrustEvent>>,
+    /// The last period that the bus has taken.
+    delivered: Mutex<Option<String>>,
+    changed: Notify,
+    error: arc_swap::ArcSwapOption<String>,
+    /// Why there is no trust state now, although the files can be read.
+    unknown: arc_swap::ArcSwapOption<String>,
+    #[cfg(test)]
+    denied_write: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Debug)]
 struct Active {
     file: PathBuf,
-    record: PathBuf,
-    status: CatalogTrustStatus,
-    key_list_root: Option<String>,
-    floor: Option<Floor>,
+    path: PathBuf,
+    record: Record,
+    /// Why nobody can say whether the catalog may be used. The public file is gone
+    /// meanwhile, so that other programs ask the module.
+    unknown: Option<String>,
+    /// Only a list that arrives now can tell what an interrupted write was about.
+    needs_fetch: bool,
     // Retry from the first unfinished write without changing the trust id.
     file_pending: bool,
     record_pending: bool,
-    // The public file already says withdrawn, but the key list that caused it is
-    // not saved. The record and the event must wait for it.
-    commit_pending: bool,
     notify_pending: Option<Timestamp>,
-}
-
-impl Active {
-    fn durable(&self) -> Record {
-        Record {
-            status: self.status.clone(),
-            key_list_root: self.key_list_root.clone(),
-            floor: self.floor.clone(),
-        }
-    }
+    /// The public file names this period.
+    public_id: Option<String>,
 }
 
 impl TrustManager {
-    /// The root of this build. It cannot change while the module runs.
-    fn root(&self) -> Option<String> {
-        let (_, check) = self.start.get()?;
-        check.root_id().map(str::to_owned)
-    }
-
-    /// The last sequence accepted under this build's root, or zero.
-    fn accepted_seq(&self, active: &Active) -> u64 {
-        if active.key_list_root == self.root() {
-            active.status.trust.key_list_seq
-        } else {
-            0
-        }
-    }
-
-    /// The newest key list sequence accepted here, or zero if none is known.
-    pub(crate) fn newest_accepted_seq(&self) -> u64 {
-        let current = self.current.load();
-        current
-            .as_ref()
-            .filter(|current| current.key_list_root == self.root())
-            .map_or(0, |current| current.status.trust.key_list_seq)
-    }
-
-    /// The releases last reported verified under this build's root.
-    pub(crate) fn floor(&self) -> Option<Floor> {
-        let current = self.current.load();
-        let current = current.as_ref()?;
-        (current.key_list_root == self.root())
-            .then(|| current.floor.clone())
-            .flatten()
-    }
-
     pub fn record_result(&self, result: io::Result<()>) {
         self.error.store(result.err().map(|error| {
             let detail = format!("catalog trust file: {error}");
@@ -142,23 +122,23 @@ impl TrustManager {
     }
 
     pub(crate) fn error(&self) -> Option<Arc<String>> {
-        self.error.load_full()
+        self.unknown.load_full().or_else(|| self.error.load_full())
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Active>> {
         self.active.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Compare the stored catalog with the key list on disk, then publish its
-    /// trust state. A failed start is retried with the same check.
+    /// Publish the trust state found on disk. `root` signs the key lists, if this
+    /// build uses them. A failed start is retried with the same values.
     pub fn start(
         &self,
         file: PathBuf,
-        check: StartCheck,
+        root: Option<String>,
         store: &CatalogStore,
         at_ms: i64,
     ) -> io::Result<()> {
-        let _ = self.start.set((file, check));
+        let _ = self.start.set((file, root));
         self.ensure_started(store, at_ms)
     }
 
@@ -167,96 +147,42 @@ impl TrustManager {
         if active.is_some() {
             return Ok(());
         }
-        let (file, check) = self
+        let (file, root) = self
             .start
             .get()
             .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        let result = self.initialize_locked(
-            &mut active,
-            file.clone(),
-            |floor| check.judge_stored(store, floor),
-            store,
-            at_ms,
-        );
-        self.record_result(
-            result
-                .as_ref()
-                .copied()
-                .map_err(|error| io::Error::new(error.kind(), error.to_string())),
-        );
+        let result = match root {
+            Some(root) => self.initialize_fleet(&mut active, file.clone(), root, store, at_ms),
+            None => self.initialize(&mut active, file.clone(), store, at_ms),
+        };
+        self.record_result(match &result {
+            Ok(()) => Ok(()),
+            Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+        });
         result
     }
 
-    fn initialize_locked(
+    pub(crate) fn is_started(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    fn initialize(
         &self,
         active: &mut Option<Active>,
         file: PathBuf,
-        judge: impl FnOnce(Option<&Floor>) -> Result<Option<KeyListJudgment>, String>,
         store: &CatalogStore,
         at_ms: i64,
     ) -> io::Result<()> {
-        let dir = file
-            .parent()
-            .ok_or_else(|| io::Error::other("trust path has no parent"))?;
-        let record = dir.join(RECORD_NAME);
+        let path = beside(&file, RECORD_NAME)?;
         let public = classify_read(read_catalog_trust(&file))?;
-        let saved: Disk<Record> = classify_read(read_json(&record))?;
-        let recorded = saved.value.filter(|_| verify_private(&record).is_ok());
-        let root = self.root();
-        // Without a record, assume that the file's sequence belongs to this root.
-        // That can only keep a withdrawal, never end one.
-        let previous_root = recorded
-            .as_ref()
-            .map_or_else(|| root.clone(), |saved| saved.key_list_root.clone());
-        let same_root = previous_root == root;
-        let previous = recorded.as_ref().map(|saved| saved.status.clone());
-        let floor = recorded
-            .as_ref()
-            .filter(|_| same_root)
-            .and_then(|saved| saved.floor.clone());
-        let judgment = judge(floor.as_ref());
-        // The highest sequence that either file names under this root.
-        let accepted = [previous.as_ref().map(|s| &s.trust), public.value.as_ref()]
-            .into_iter()
-            .flatten()
-            .filter(|_| same_root)
-            .map(|trust| trust.key_list_seq)
-            .max()
-            .unwrap_or(0);
-        // A withdrawal that could not be written removes the public file and then
-        // saves its key list. If it stopped between the two, only a list fetched
-        // now can tell what it was about.
-        let fetched = matches!(&judgment, Ok(Some(list))
-            if list.list_fetched && list.key_list_seq >= accepted);
-        if root.is_some()
-            && !public.present
-            && !fetched
-            && previous
-                .as_ref()
-                .is_some_and(|saved| saved.trust.state != Withdrawn)
-        {
-            return Err(io::Error::other(
-                "the catalog trust file is missing; waiting for a signing key list from the daemon or the model store",
-            ));
-        }
-        let has_catalog = store
-            .latest_store_release()
-            .map_err(io::Error::other)?
-            .is_some();
-        // The trust file exists before a key list is saved. If one was saved,
-        // missing trust files were deleted, and this is not an upgrade.
-        let known_list = match &judgment {
-            Ok(judgment) => judgment.as_ref().is_some_and(|list| list.list_saved),
-            Err(_) => true,
-        };
-        let rollout = !saved.present && !public.present && has_catalog && !known_list;
+        let saved: Disk<CatalogTrustStatus> = classify_read(read_json(&path))?;
+        let previous = saved.value.filter(|_| verify_private(&path).is_ok());
+        let has_catalog = has_catalog(store)?;
+        let rollout = !saved.present && !public.present && has_catalog;
         let mut status = if let Some(previous) = &previous {
             previous.clone()
         } else if let Some(trust) = &public.value {
-            CatalogTrustStatus {
-                trust: trust.clone(),
-                proof_pending: false,
-            }
+            status_of(trust)
         } else {
             let state = if has_catalog {
                 Verified
@@ -270,75 +196,125 @@ impl TrustManager {
             initial
         };
 
-        // A withdrawal reaches the public file before the record. An interrupted
-        // withdrawal or restored record must not re-enable a catalog readers have
-        // already been told to stop using. Only recovery can make it verified.
+        // A withdrawal by a build with a key list must not be undone here.
         if let Some(withdrawn) = public.value.as_ref().filter(|trust| {
-            trust.state == Withdrawn
-                && previous.as_ref().is_none_or(|s| {
-                    s.trust.state != Withdrawn || s.trust.key_list_seq < trust.key_list_seq
-                })
+            trust.state == Withdrawn && previous.as_ref().is_none_or(|s| s.trust.state != Withdrawn)
         }) {
-            status.trust = withdrawn.clone();
-            status.proof_pending = false;
-        } else if status.trust.state == FirstReleasePending && has_catalog && root.is_none() {
+            status = status_of(withdrawn);
+        } else if status.trust.state == FirstReleasePending && has_catalog {
             status = next_status(Verified, at_ms, status.trust.key_list_seq, "")?;
         } else if previous.as_ref().map(|s| &s.trust) != public.value.as_ref() {
             status.trust.id = random_id()?;
             status.trust.since_ms = at_ms.max(1);
         }
 
-        let mut key_list_root = previous_root;
-        let unjudged = match judgment {
-            Ok(None) => None,
-            Ok(Some(judgment)) => {
-                // An older list than the one accepted says nothing new. The poller
-                // waits for the missing one.
-                if judgment.key_list_seq >= accepted {
-                    judge_start(&mut status, same_root, judgment, at_ms)?;
-                    key_list_root = root;
-                }
-                None
-            }
-            // Without the comparison, only an intact file can be repeated.
-            Err(reason) if public.value.as_ref() == Some(&status.trust) => Some(reason),
-            Err(reason) => return Err(io::Error::other(reason)),
-        };
-
         let changed_at_boot = [previous.as_ref().map(|s| &s.trust), public.value.as_ref()]
             .into_iter()
             .flatten()
             .any(|old| old.id != status.trust.id || old.state != status.trust.state)
-            || (previous.is_none()
-                && public.value.is_none()
-                && (saved.present || public.present || (known_list && has_catalog)));
-        // A computed trust state can be served even when disk space or permissions
-        // prevent the projection from being written. Status is the fallback.
-        let durable = Record {
-            status: status.clone(),
-            key_list_root: key_list_root.clone(),
-            floor: floor.clone(),
-        };
-        self.current.store(Some(Arc::new(durable.clone())));
+            || (previous.is_none() && public.value.is_none() && (saved.present || public.present));
         let active = active.insert(Active {
             file_pending: public.value.as_ref() != Some(&status.trust)
                 || verify_private(&file).is_err(),
-            record_pending: recorded.as_ref() != Some(&durable),
-            commit_pending: false,
+            record_pending: previous.as_ref() != Some(&status),
             notify_pending: changed_at_boot.then_some(Timestamp(at_ms)),
+            public_id: public.value.map(|trust| trust.id),
             file,
-            record,
-            status,
-            key_list_root,
-            floor,
+            path,
+            record: Record::new(status),
+            unknown: None,
+            needs_fetch: false,
         });
-        self.synchronize(active, store)?;
-        unjudged.map_or(Ok(()), |reason| Err(io::Error::other(reason)))
+        // A computed trust state can be served even when disk space or permissions
+        // prevent the projection from being written. Status is the fallback.
+        self.publish_status(active);
+        self.synchronize(active, store)
     }
 
-    #[cfg(test)]
-    pub(crate) fn deny_write(&self, path: Option<PathBuf>) {
-        *self.denied_write.lock().unwrap() = path;
+    /// Under a key list, a start never says `verified` anew. It repeats what was
+    /// said before, or nothing.
+    fn initialize_fleet(
+        &self,
+        active: &mut Option<Active>,
+        file: PathBuf,
+        root: &str,
+        store: &CatalogStore,
+        at_ms: i64,
+    ) -> io::Result<()> {
+        let path = beside(&file, STATE_NAME)?;
+        let public = classify_read(read_catalog_trust(&file))?;
+        let saved: Disk<Record> = classify_read(read_json(&path))?;
+        let saved = saved.value.filter(|_| verify_private(&path).is_ok());
+        let known = saved.is_some();
+        let mut unknown = None;
+        let mut needs_fetch = false;
+        let mut record = match (saved, &public.value) {
+            (Some(saved), _) => saved,
+            (None, Some(trust)) => Record {
+                announced: Some(trust.id.clone()),
+                ..Record::new(status_of(trust))
+            },
+            (None, None) => {
+                if has_catalog(store)? {
+                    unknown = Some("the stored catalog was not checked yet".to_owned());
+                }
+                Record::new(next_status(FirstReleasePending, at_ms, 0, "")?)
+            }
+        };
+        let saved_seq = match &record.keys {
+            Some(keys) if keys.root_id == root => keys.list_seq,
+            _ => {
+                record.missing_seq = None;
+                0
+            }
+        };
+        let trust = &record.status.trust;
+        match public.value.as_ref().filter(|_| known) {
+            // The public file is written before the record. What it says about a
+            // newer list, or about a withdrawal, was not finished.
+            Some(public) if public.key_list_seq > saved_seq && saved_seq > 0 => {
+                record.missing_seq = Some(public.key_list_seq);
+                needs_fetch = true;
+                if public.state == Withdrawn {
+                    record.status = status_of(public);
+                } else {
+                    unknown = Some(format!(
+                        "waiting for signing key list {}, which this computer already used",
+                        public.key_list_seq
+                    ));
+                }
+            }
+            Some(public) if public.state == Withdrawn && trust.state != Withdrawn => {
+                needs_fetch = true;
+                record.status = status_of(public);
+            }
+            None if known && trust.state == Verified => {
+                needs_fetch = true;
+                unknown = Some(
+                    "the catalog trust file is missing; waiting for a signing key list".to_owned(),
+                );
+            }
+            _ => {}
+        }
+        // A stop can have come between the files and the announcement.
+        let trust = &record.status.trust;
+        let announced = record.announced.as_ref() == Some(&trust.id);
+        let active = active.insert(Active {
+            file_pending: public.value.as_ref() != Some(&record.status.trust)
+                || verify_private(&file).is_err(),
+            // The proof decides later whether there is anything to save.
+            record_pending: known,
+            notify_pending: (known && !announced && trust.state != FirstReleasePending)
+                .then_some(Timestamp(at_ms)),
+            public_id: public.value.map(|trust| trust.id),
+            file,
+            path,
+            record,
+            unknown,
+            needs_fetch,
+        });
+        self.publish_status(active);
+        self.synchronize(active, store)
     }
 
     fn write(&self, path: &Path, body: &impl Serialize) -> io::Result<()> {
@@ -350,14 +326,14 @@ impl TrustManager {
     }
 
     pub(crate) fn snapshot(&self) -> Option<CatalogTrustStatus> {
-        self.current
-            .load()
-            .as_ref()
-            .map(|current| current.status.clone())
+        self.current.load().as_deref().cloned()
     }
 
     fn publish_status(&self, active: &Active) {
-        self.current.store(Some(Arc::new(active.durable())));
+        let known = active.unknown.is_none();
+        self.current
+            .store(known.then(|| Arc::new(active.record.status.clone())));
+        self.unknown.store(active.unknown.clone().map(Arc::new));
     }
 
     fn enqueue(&self, trust: &CatalogTrust) {
@@ -380,41 +356,48 @@ impl TrustManager {
     }
 
     pub(crate) fn event_published(&self) {
-        self.events
+        let sent = self
+            .events
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .pop_front();
+        // The next write of the record includes it.
+        *self.delivered.lock().unwrap_or_else(|p| p.into_inner()) = sent.map(|event| event.id);
     }
 
     pub(crate) async fn changed(&self) {
         self.changed.notified().await;
     }
 
-    fn finish_transition(&self, active: &mut Active, store: &CatalogStore) -> io::Result<()> {
-        active.record_pending = true;
-        active.notify_pending = Some(Timestamp(crate::route::now_ms()));
-        self.synchronize(active, store)
-    }
-
-    fn write_public(&self, active: &Active) -> io::Result<()> {
-        let dir = active
-            .file
-            .parent()
-            .expect("initialized trust path has a parent");
-        if !dir.is_dir() {
-            create_private_dir(dir)?;
-        }
-        self.write(&active.file, &active.status.trust)
-    }
-
+    /// Bring both files and the announcement up to date.
     fn synchronize(&self, active: &mut Active, store: &CatalogStore) -> io::Result<()> {
+        if active.record.keys.is_some() {
+            let delivered = self.delivered.lock().unwrap_or_else(|p| p.into_inner());
+            if delivered.is_some() && active.record.announced != *delivered {
+                active.record.announced = delivered.clone();
+                active.record_pending = true;
+            }
+        }
+        // The public file goes first when it says something new, so that a stop in
+        // between never leaves it with the state from before. A new sequence alone
+        // goes the other way: a sequence in the public file has to be explained.
+        let same_period = active.public_id.as_ref() == Some(&active.record.status.trust.id);
+        if same_period && active.record_pending && active.record.keys.is_some() {
+            self.write_record(active)?;
+        }
         let mut unwritten = Ok(());
-        if active.file_pending {
+        if active.unknown.is_some() {
+            files::remove(&active.file)?;
+            active.public_id = None;
+        } else if active.file_pending {
             match self.write_public(active) {
-                Ok(()) => active.file_pending = false,
+                Ok(()) => {
+                    active.file_pending = false;
+                    active.public_id = Some(active.record.status.trust.id.clone());
+                }
                 // Programs that read only this file must not go on with the state
                 // before the withdrawal. Without the file they ask the module.
-                Err(error) if active.status.trust.state == Withdrawn => {
+                Err(error) if active.record.status.trust.state == Withdrawn => {
                     unwritten = Err(match files::remove(&active.file) {
                         Ok(()) => error,
                         Err(kept) => io::Error::new(
@@ -426,184 +409,179 @@ impl TrustManager {
                 Err(error) => return Err(error),
             }
         }
-        if active.commit_pending {
-            return unwritten;
-        }
         if active.record_pending {
-            self.write(&active.record, &active.durable())?;
-            active.record_pending = false;
+            self.write_record(active)?;
         }
         if let Some(at) = active.notify_pending {
+            files::point(store.path(), "catalog version")?;
             store
                 .advance_catalog_version_for_trust(at)
                 .map_err(io::Error::other)?;
             active.notify_pending = None;
-            self.enqueue(&active.status.trust);
+            self.enqueue(&active.record.status.trust);
         }
         unwritten
     }
 
-    /// A pinned key verified the first release. Under a key list, only
-    /// [`Self::catalog_verified`] may say so.
-    pub fn first_release_committed(&self, store: &CatalogStore) -> io::Result<()> {
-        if self.root().is_some() {
-            return Ok(());
+    fn write_public(&self, active: &Active) -> io::Result<()> {
+        let dir = active
+            .file
+            .parent()
+            .expect("initialized trust path has a parent");
+        if !dir.is_dir() {
+            create_private_dir(dir)?;
         }
+        self.write(&active.file, &active.record.status.trust)
+    }
+
+    fn write_record(&self, active: &mut Active) -> io::Result<()> {
+        self.write(&active.path, &active.record)?;
+        active.record_pending = false;
+        Ok(())
+    }
+
+    /// A pinned key verified the first release. Under a key list, only
+    /// [`Self::verified`] may say so.
+    pub fn first_release_committed(&self, store: &CatalogStore) -> io::Result<()> {
         let mut active = self.lock();
-        if let Some(active) = active
-            .as_mut()
-            .filter(|a| a.status.trust.state == FirstReleasePending)
-        {
-            let status = next_status(
-                Verified,
-                crate::route::now_ms(),
-                active.status.trust.key_list_seq,
-                "",
-            )?;
-            self.publish_verified(active, store, status)?;
+        if let Some(active) = active.as_mut().filter(|active| {
+            active.record.keys.is_none()
+                && self.start.get().is_none_or(|(_, root)| root.is_none())
+                && active.record.status.trust.state == FirstReleasePending
+        }) {
+            let seq = active.record.status.trust.key_list_seq;
+            let status = next_status(Verified, crate::route::now_ms(), seq, "")?;
+            self.write(&active.file, &status.trust)?;
+            active.record.status = status;
+            active.file_pending = false;
+            active.record_pending = true;
+            active.notify_pending = Some(Timestamp(crate::route::now_ms()));
+            self.publish_status(active);
+            self.synchronize(active, store)?;
         }
         Ok(())
     }
 
-    fn publish_verified(
+    fn change(
         &self,
-        active: &mut Active,
         store: &CatalogStore,
-        status: CatalogTrustStatus,
+        change: impl FnOnce(&mut Active) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.write(&active.file, &status.trust)?;
-        active.status = status;
-        active.file_pending = false;
-        active.commit_pending = false;
+        let mut active = self.lock();
+        let active = active
+            .as_mut()
+            .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
+        let before = (active.record.clone(), active.unknown.clone());
+        change(active)?;
+        let trust = &active.record.status.trust;
+        active.record_pending |= active.record != before.0;
+        active.file_pending |= *trust != before.0.status.trust || before.1.is_some();
+        if trust.id != before.0.status.trust.id {
+            active.notify_pending = Some(Timestamp(crate::route::now_ms()));
+        }
         self.publish_status(active);
-        self.finish_transition(active, store)
+        self.synchronize(active, store)
     }
 
-    /// Publish the withdrawal, save the key list that caused it, then notify. If
-    /// the public file cannot be written, the list is saved all the same, so that
-    /// the next start derives the withdrawal from it.
-    ///
-    /// Repeating this for a withdrawal that did not finish completes it under
-    /// the same id, so `commit_key_list` must be safe to repeat.
+    /// The saved key lists.
+    pub(crate) fn keys(&self) -> KeyState {
+        let active = self.lock();
+        let keys = active
+            .as_ref()
+            .and_then(|active| active.record.keys.clone());
+        keys.unwrap_or_default()
+    }
+
+    /// What a key list has to reach before it counts, and whether only one that
+    /// arrives now does. `None` if there is no such limit from here.
+    pub(crate) fn needed_list(&self) -> (u64, bool) {
+        let active = self.lock();
+        active.as_ref().map_or((0, false), |active| {
+            (active.record.missing_seq.unwrap_or(0), active.needs_fetch)
+        })
+    }
+
+    pub(crate) fn conflict(&self) -> Option<Box<Conflict>> {
+        let active = self.lock();
+        active
+            .as_ref()
+            .and_then(|active| active.record.conflict.clone())
+    }
+
+    /// Save the key lists in force. This says nothing about the catalog.
+    pub(crate) fn save_keys(&self, store: &CatalogStore, keys: KeyState) -> io::Result<()> {
+        self.change(store, |active| {
+            accept_keys(active, keys);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn save_conflict(
+        &self,
+        store: &CatalogStore,
+        conflict: Option<Box<Conflict>>,
+    ) -> io::Result<()> {
+        self.change(store, |active| {
+            active.record.conflict = conflict;
+            Ok(())
+        })
+    }
+
+    /// Say that nobody can tell now whether the catalog may be used.
+    pub(crate) fn unknown(&self, store: &CatalogStore, why: String) -> io::Result<()> {
+        self.change(store, |active| {
+            // A withdrawal stays one until a proof ends it.
+            if active.record.status.trust.state == Verified {
+                active.unknown = Some(why);
+            }
+            Ok(())
+        })
+    }
+
+    /// The list in force refuses the stored catalog. `proof_pending` means that
+    /// another installation can end it.
     pub(crate) fn withdraw(
         &self,
         store: &CatalogStore,
-        key_list_seq: u64,
+        keys: KeyState,
         reason: &str,
         proof_pending: bool,
-        commit_key_list: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
-        let mut active = self.lock();
-        let active = active
-            .as_mut()
-            .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        if active.status.trust.state != Withdrawn {
-            let at_ms = crate::route::now_ms();
-            // An older list can still show that an applied release is refused for
-            // good. Only a list at or above the accepted one may end that.
-            let seq = key_list_seq.max(self.accepted_seq(active));
-            active.status = next_status(Withdrawn, at_ms, seq, reason)?;
-            active.status.proof_pending = proof_pending;
-            active.file_pending = true;
-            active.record_pending = true;
-            active.notify_pending = Some(Timestamp(at_ms));
-            active.key_list_root = self.root();
-        } else {
-            let accepted = self.accepted_seq(active);
-            if revise_withdrawal(
-                &mut active.status,
-                accepted,
-                key_list_seq,
-                reason,
-                proof_pending,
-            ) {
-                active.file_pending = true;
-                active.record_pending = true;
-                active.key_list_root = self.root();
+        self.change(store, |active| {
+            let seq = keys.list_seq;
+            accept_keys(active, keys);
+            active.unknown = None;
+            let status = &mut active.record.status;
+            if status.trust.state != Withdrawn {
+                *status = next_status(Withdrawn, crate::route::now_ms(), seq, reason)?;
             }
-        }
-        // A flush failure can occur after the name has changed. Refuse reads
-        // as soon as the write is attempted.
-        active.commit_pending = true;
-        self.publish_status(active);
-        // Tried again, and reported, once the list is saved.
-        let _ = self.synchronize(active, store);
-        commit_key_list()?;
-        active.commit_pending = false;
-        self.synchronize(active, store)
-    }
-
-    /// The stored catalog holds exactly the approved releases. This is the only
-    /// way to `verified` under a key list, and the only one out of a withdrawal.
-    /// A list older than the one that withdrew the catalog cannot approve it.
-    pub(crate) fn catalog_verified(
-        &self,
-        store: &CatalogStore,
-        approval: Approval,
-    ) -> io::Result<()> {
-        let (key_list_seq, floor) = approval.into_parts();
-        let mut active = self.lock();
-        let active = active
-            .as_mut()
-            .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        if key_list_seq < self.accepted_seq(active) {
-            return Err(io::Error::other(
-                "a newer signing key list than the approving one was accepted",
-            ));
-        }
-        if active.status.trust.state == Verified {
-            return self.update(active, store, key_list_seq, false, Some(floor));
-        }
-        active.floor = Some(floor);
-        active.key_list_root = self.root();
-        let status = next_status(Verified, crate::route::now_ms(), key_list_seq, "")?;
-        self.publish_verified(active, store, status)
-    }
-
-    /// Record a saved key list that does not change whether the catalog may be
-    /// used. The id stays, because readers' copies are as valid as before.
-    pub(crate) fn key_list_accepted(
-        &self,
-        store: &CatalogStore,
-        key_list_seq: u64,
-        proof_pending: bool,
-    ) -> io::Result<()> {
-        let mut active = self.lock();
-        let active = active
-            .as_mut()
-            .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        if active.commit_pending || key_list_seq < self.accepted_seq(active) {
-            return Ok(());
-        }
-        let floor = active.floor.clone();
-        self.update(active, store, key_list_seq, proof_pending, floor)
-    }
-
-    /// Change what does not concern readers' copies. The id stays, and the public
-    /// file is written only if its content differs.
-    fn update(
-        &self,
-        active: &mut Active,
-        store: &CatalogStore,
-        key_list_seq: u64,
-        proof_pending: bool,
-        floor: Option<Floor>,
-    ) -> io::Result<()> {
-        let root = self.root();
-        let mut status = active.status.clone();
-        status.trust.key_list_seq = key_list_seq;
-        if status.trust.state != FirstReleasePending {
+            status.trust.key_list_seq = seq;
+            status.trust.reason = reason.into();
             status.proof_pending = proof_pending;
-        }
-        if status != active.status || root != active.key_list_root || floor != active.floor {
-            active.record_pending = true;
-        }
-        active.file_pending |= status.trust != active.status.trust;
-        active.status = status;
-        active.key_list_root = root;
-        active.floor = floor;
-        self.publish_status(active);
-        self.synchronize(active, store)
+            Ok(())
+        })
+    }
+
+    /// The stored rows are proven, and the list `seq` permits them. This is the only
+    /// way to `verified` under a key list. `proof_pending` means that a retired
+    /// key's cutoff has to be checked yet.
+    pub(crate) fn verified(
+        &self,
+        store: &CatalogStore,
+        seq: u64,
+        proof_pending: bool,
+    ) -> io::Result<()> {
+        self.change(store, |active| {
+            active.unknown = None;
+            active.record.conflict = None;
+            let status = &mut active.record.status;
+            if status.trust.state != Verified {
+                *status = next_status(Verified, crate::route::now_ms(), seq, "")?;
+            }
+            status.trust.key_list_seq = seq;
+            status.proof_pending = proof_pending;
+            Ok(())
+        })
     }
 
     fn recheck(&self, store: &CatalogStore) -> io::Result<()> {
@@ -611,8 +589,36 @@ impl TrustManager {
         let active = active
             .as_mut()
             .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        active.file_pending |= read_public(&active.file).as_ref() != Some(&active.status.trust);
+        if active.unknown.is_none() {
+            active.file_pending |=
+                read_public(&active.file).as_ref() != Some(&active.record.status.trust);
+        }
         self.synchronize(active, store)
+    }
+}
+
+fn accept_keys(active: &mut Active, keys: KeyState) {
+    active.record.missing_seq = None;
+    active.needs_fetch = false;
+    active.record.keys = Some(keys);
+}
+
+fn beside(file: &Path, name: &str) -> io::Result<PathBuf> {
+    let dir = file
+        .parent()
+        .ok_or_else(|| io::Error::other("trust path has no parent"))?;
+    Ok(dir.join(name))
+}
+
+fn has_catalog(store: &CatalogStore) -> io::Result<bool> {
+    let cursor = store.latest_store_release().map_err(io::Error::other)?;
+    Ok(cursor.is_some())
+}
+
+fn status_of(trust: &CatalogTrust) -> CatalogTrustStatus {
+    CatalogTrustStatus {
+        trust: trust.clone(),
+        proof_pending: false,
     }
 }
 
@@ -624,7 +630,7 @@ pub async fn run_recheck(store: Arc<CatalogStore>, signals: Arc<crate::signals::
         let (store, signals) = (Arc::clone(&store), Arc::clone(&signals));
         if let Err(error) = tokio::task::spawn_blocking(move || {
             let manager = &signals.catalog_trust;
-            if manager.snapshot().is_none() {
+            if !manager.is_started() {
                 let _ = manager.ensure_started(&store, crate::route::now_ms());
                 return;
             }
@@ -640,70 +646,6 @@ pub async fn run_recheck(store: Arc<CatalogStore>, signals: Arc<crate::signals::
             eprintln!("fusiform: trust file check task did not complete: {error}");
         }
     }
-}
-
-/// Update why the catalog is withdrawn within the same withdrawal.
-fn revise_withdrawal(
-    status: &mut CatalogTrustStatus,
-    accepted_seq: u64,
-    key_list_seq: u64,
-    reason: &str,
-    proof_pending: bool,
-) -> bool {
-    let known = (accepted_seq, status.proof_pending);
-    if key_list_seq < known.0 || known == (key_list_seq, proof_pending) {
-        return false;
-    }
-    // Under one list, a proven refusal is not reopened by a later start that no
-    // longer knows the signers. Only the same finding may add the proof flag,
-    // which an interrupted withdrawal did not get to record.
-    if key_list_seq == known.0 && proof_pending && status.trust.reason != reason {
-        return false;
-    }
-    status.trust.key_list_seq = key_list_seq;
-    status.trust.reason = reason.into();
-    status.proof_pending = proof_pending;
-    true
-}
-
-fn judge_start(
-    status: &mut CatalogTrustStatus,
-    same_root: bool,
-    judgment: KeyListJudgment,
-    at_ms: i64,
-) -> io::Result<()> {
-    let KeyListJudgment {
-        key_list_seq,
-        withdrawal,
-        proof_pending,
-        ..
-    } = judgment;
-    let accepted = if same_root {
-        status.trust.key_list_seq
-    } else {
-        0
-    };
-    match (status.trust.state, withdrawal) {
-        (Withdrawn, Some(reason)) => {
-            revise_withdrawal(status, accepted, key_list_seq, &reason, proof_pending);
-        }
-        (Verified, Some(reason)) => {
-            *status = next_status(Withdrawn, at_ms, key_list_seq, &reason)?;
-            status.proof_pending = proof_pending;
-        }
-        // Only a verified proof can end a withdrawal. Under a new root, the
-        // sequence it must reach is the new list's.
-        (Withdrawn, None) => {
-            if !same_root {
-                status.trust.key_list_seq = key_list_seq;
-            }
-        }
-        (Verified | FirstReleasePending, _) => {
-            status.trust.key_list_seq = accepted.max(key_list_seq);
-            status.proof_pending = proof_pending && status.trust.state == Verified;
-        }
-    }
-    Ok(())
 }
 
 fn next_status(
@@ -725,7 +667,7 @@ fn next_status(
     })
 }
 
-pub(crate) fn random_id() -> io::Result<String> {
+fn random_id() -> io::Result<String> {
     let mut bytes = [0; 16];
     rustls::crypto::aws_lc_rs::default_provider()
         .secure_random

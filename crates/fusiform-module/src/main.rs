@@ -52,9 +52,7 @@ use fusiform_store::CatalogStore;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
-use fusiform_module::store_poll::{
-    DaemonKeyLists, DaemonVault, EarlyList, KeyListRoute, StartCheck, StorePoller,
-};
+use fusiform_module::store_poll::{DaemonKeyLists, DaemonVault, KeyListRoute, StorePoller};
 use fusiform_module::{catalog_trust, enrollment};
 use fusiform_module::{route, serve_request};
 
@@ -398,9 +396,6 @@ impl StoreStartup {
         };
 
         let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
-        // The store takes a moment to open, so the answer is usually there when
-        // the start check runs.
-        let early = key_lists.clone().map(EarlyList::request);
 
         let descriptor: cortexkit_store_types::StorageDescriptor =
             match serde_json::from_value(descriptor_json) {
@@ -461,14 +456,11 @@ impl StoreStartup {
         enrollment::write_beside_store(store.path(), &self.signals);
 
         let uses_key_list = source.uses_key_list();
-        let mut poller = source.into_poller(store.path());
+        let mut poller = source.into_poller();
         if let Ok(poller) = &mut poller {
             poller.use_vault(Arc::new(DaemonVault::default()));
             if let Some(route) = key_lists {
                 poller.use_daemon_lists(route);
-            }
-            if let Some(early) = early {
-                poller.take_early_list(early).await;
             }
         }
         let bootstrap = match store.latest_store_release() {
@@ -528,15 +520,13 @@ impl StoreStartup {
                     .record_result(Err(std::io::Error::other(reason)));
             }
             Ok(file) => {
-                let check = poller
-                    .as_ref()
-                    .map_or_else(|_| StartCheck::default(), StorePoller::start_check);
+                let root = poller.as_ref().ok().and_then(StorePoller::trust_root);
                 let (check_store, signals) = (Arc::clone(&store), Arc::clone(&self.signals));
                 if let Err(error) = tokio::task::spawn_blocking(move || {
                     // The manager keeps the result for health and status.
                     let _ = signals
                         .catalog_trust
-                        .start(file, check, &check_store, startup_at);
+                        .start(file, root, &check_store, startup_at);
                 })
                 .await
                 {

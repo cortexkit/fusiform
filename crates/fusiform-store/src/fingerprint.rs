@@ -7,7 +7,7 @@
 use rusqlite::{params, types::ValueRef, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::store_consumer::unsafe_local_row;
+use crate::store_consumer::{invalid, unsafe_local_row};
 use crate::{CatalogError, CatalogStore};
 
 /// Names how releases become stored rows. Raise it with every change that makes
@@ -238,72 +238,36 @@ fn schema_digest(conn: &Connection) -> rusqlite::Result<blake3::Hash> {
     Ok(hasher.finalize())
 }
 
-/// What a commit of releases starts its digest from.
-pub enum DigestFrom {
-    /// Nothing reads the digest.
-    Unused,
-    /// The empty store that this commit fills.
-    Empty,
-    /// The digest of the rows already proven.
-    Proven(Box<SignedFingerprint>),
+/// Rows that were proven before a commit adds to them.
+pub struct ProvenRows<'a> {
+    pub fingerprint: SignedFingerprint,
+    /// Called right before the commit with the digest that the store will have.
+    /// An error rolls back.
+    pub confirm: &'a mut dyn FnMut(&SignedFingerprint) -> Result<(), String>,
 }
 
-impl DigestFrom {
-    /// The last era row of the signed base, if the digest knows it.
-    pub(crate) fn base_end(&self) -> Option<i64> {
-        match self {
-            Self::Proven(proven) => Some(proven.rows.era),
-            Self::Unused | Self::Empty => None,
+impl ProvenRows<'_> {
+    pub(crate) fn rows(&self) -> SignedRows {
+        self.fingerprint.rows
+    }
+
+    /// A row that another program added must not be taken for one of this commit.
+    /// Changes to earlier rows are left to the check at the next start.
+    pub(crate) fn check_unchanged(&self, conn: &Connection) -> rusqlite::Result<()> {
+        let mut now = self.fingerprint.clone();
+        now.add_new_rows(conn)?;
+        if now.hex() == self.fingerprint.hex() {
+            Ok(())
+        } else {
+            Err(invalid("another program changed the stored catalog"))
         }
     }
 
-    /// Check inside the commit's transaction, before it writes, that the store
-    /// still holds what was proven. A row that another program added since then
-    /// must not be taken for a row of this commit. `None` when it does not.
-    pub(crate) fn before_commit(
-        self,
-        conn: &Connection,
-        rewrites_rows: bool,
-    ) -> rusqlite::Result<Self> {
-        let Self::Proven(proven) = self else {
-            return Ok(self);
-        };
-        // A commit that only adds rows leaves the earlier ones to the check at
-        // the next start. One that rewrites rows digests all of them again.
-        let now = if rewrites_rows {
-            SignedFingerprint::new(conn, proven.rows)?
-        } else {
-            let mut now = (*proven).clone();
-            now.add_new_rows(conn)?;
-            now
-        };
-        Ok(if now.hex() == proven.hex() {
-            Self::Proven(proven)
-        } else {
-            Self::Unused
-        })
-    }
-
-    /// Digest what the same transaction wrote.
-    pub(crate) fn after_commit(
-        self,
-        conn: &Connection,
-        base: Option<SignedRows>,
-        rewrote_rows: bool,
-    ) -> rusqlite::Result<Option<SignedFingerprint>> {
-        Ok(match self {
-            Self::Unused => None,
-            Self::Empty => base
-                .map(|base| SignedFingerprint::new(conn, base))
-                .transpose()?,
-            Self::Proven(proven) if rewrote_rows => {
-                Some(SignedFingerprint::new(conn, proven.rows)?)
-            }
-            Self::Proven(mut proven) => {
-                proven.add_new_rows(conn)?;
-                Some(*proven)
-            }
-        })
+    pub(crate) fn confirm(self, conn: &Connection) -> rusqlite::Result<SignedFingerprint> {
+        let mut fingerprint = self.fingerprint;
+        fingerprint.add_new_rows(conn)?;
+        (self.confirm)(&fingerprint).map_err(invalid)?;
+        Ok(fingerprint)
     }
 }
 
@@ -311,14 +275,11 @@ impl DigestFrom {
 pub(crate) fn checked_fingerprint(
     conn: &Connection,
     rows: SignedRows,
-    last_signed_observation: i64,
 ) -> rusqlite::Result<Result<SignedFingerprint, String>> {
-    Ok(
-        match unsafe_local_row(conn, rows.era, last_signed_observation)? {
-            Some(reason) => Err(reason),
-            None => Ok(SignedFingerprint::new(conn, rows)?),
-        },
-    )
+    Ok(match unsafe_local_row(conn, rows.era)? {
+        Some(reason) => Err(reason),
+        None => Ok(SignedFingerprint::new(conn, rows)?),
+    })
 }
 
 impl CatalogStore {
@@ -328,8 +289,6 @@ impl CatalogStore {
         &self,
         rows: SignedRows,
     ) -> Result<Result<SignedFingerprint, String>, CatalogError> {
-        // An observed change that no release made is part of the digest, so it
-        // needs no check of its own here.
-        self.with_read_snapshot(|| self.raw_conn(|conn| checked_fingerprint(conn, rows, i64::MAX)))?
+        self.with_read_snapshot(|| self.raw_conn(|conn| checked_fingerprint(conn, rows)))?
     }
 }

@@ -10,9 +10,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 pub use subc_client_rs::TrustKeysRefresh as Refresh;
 use subc_client_rs::{ModuleHandle, TrustKeysError, TrustKeysResult};
-use tokio::{sync::SetOnce, task::JoinHandle};
-
-use super::{key_list::Offer, StorePoller};
+use tokio::sync::SetOnce;
 
 /// A local read. The poll goes on with the model store's list if it takes longer.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -86,59 +84,26 @@ impl KeyListRoute for DaemonKeyLists {
     }
 }
 
-/// A request sent as soon as the module starts.
-pub struct EarlyList(JoinHandle<Result<KeyListReply, KeyListError>>);
-
-impl EarlyList {
-    pub fn request(route: Arc<dyn KeyListRoute>) -> Self {
-        Self(tokio::spawn(async move { route.get(false).await }))
-    }
-}
-
 pub(super) struct DaemonLists {
     route: Arc<dyn KeyListRoute>,
     /// The last problem that was logged, so that each is logged once.
     logged: Option<String>,
 }
 
-impl StorePoller {
-    /// Also read the key list from the daemon. Without a key list configured
-    /// the daemon is never asked.
-    pub fn use_daemon_lists(&mut self, route: Arc<dyn KeyListRoute>) {
-        if self.key_list.is_some() {
-            self.daemon = Some(DaemonLists {
-                route,
-                logged: None,
-            });
+impl DaemonLists {
+    pub(super) fn new(route: Arc<dyn KeyListRoute>) -> Self {
+        Self {
+            route,
+            logged: None,
         }
     }
 
-    /// Let the start check see the daemon's list if it has arrived. A start never
-    /// waits for the daemon; the first poll asks again.
-    pub async fn take_early_list(&mut self, early: EarlyList) {
-        if early.0.is_finished() {
-            if let Ok(answer) = early.0.await {
-                self.take_answer(false, answer).await;
-            }
-        }
-    }
-
-    pub(super) async fn ask_daemon(&mut self, refresh: bool) -> Offer {
-        let Some(daemon) = &self.daemon else {
-            return Offer::Nothing;
-        };
+    /// The daemon's signed list, if it has one and answers in time.
+    pub(super) async fn ask(&mut self, refresh: bool) -> Option<String> {
         let patience = if refresh { REFRESH_PATIENCE } else { PATIENCE };
-        let answer = tokio::time::timeout(patience, daemon.route.get(refresh))
+        let answer = tokio::time::timeout(patience, self.route.get(refresh))
             .await
             .unwrap_or_else(|_| Err(KeyListError("no answer in time".into())));
-        self.take_answer(refresh, answer).await
-    }
-
-    async fn take_answer(
-        &mut self,
-        refresh: bool,
-        answer: Result<KeyListReply, KeyListError>,
-    ) -> Offer {
         let envelope = match answer {
             Err(error) if error == KeyListError::not_available() => Ok(None),
             Err(KeyListError(code)) => Err(code),
@@ -150,32 +115,12 @@ impl StorePoller {
             }
             Ok(reply) => Ok(reply.envelope),
         };
-        let offer = match (envelope, &self.key_list) {
-            (Ok(envelope), Some(reader)) => {
-                let local = reader.local();
-                self.worker
-                    .run("daemon's signing key list", move || {
-                        local.offer(envelope.as_deref().map(str::as_bytes))
-                    })
-                    .await
-            }
-            (Err(why), Some(reader)) => {
-                reader.local().withdraw_offer();
-                Err(why)
-            }
-            (_, None) => Ok(Offer::Nothing),
-        };
-        let (offer, problem) = match offer {
-            Ok(offer) => (offer, None),
-            Err(why) => (Offer::Nothing, Some(why)),
-        };
-        if let Some(daemon) = &mut self.daemon {
-            if let Some(why) = problem.as_ref().filter(|_| daemon.logged != problem) {
-                eprintln!("fusiform: no signing key list from the daemon: {why}");
-            }
-            daemon.logged = problem;
+        let problem = envelope.as_ref().err();
+        if let Some(why) = problem.filter(|_| self.logged.as_ref() != problem) {
+            eprintln!("fusiform: no signing key list from the daemon: {why}");
         }
-        offer
+        self.logged = problem.cloned();
+        envelope.ok().flatten()
     }
 }
 

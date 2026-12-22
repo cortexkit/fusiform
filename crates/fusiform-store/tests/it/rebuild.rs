@@ -8,8 +8,9 @@ use std::{
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_store::{
-    CatalogError, CatalogStore, DigestFrom, HistoryRows, ImportedTables, ReleaseArrival,
-    ReplaceOptions, ReplaceStep, Replaced, StoreRelease, REPLACED_STORE_FILE, STORE_HISTORY_TABLES,
+    CatalogError, CatalogStore, ImportedTables, ProvenRows, ReleaseArrival, ReplaceOptions,
+    ReplaceStep, Replaced, SignedFingerprint, SignedRows, StoreRelease, REPLACED_STORE_FILE,
+    STORE_HISTORY_TABLES,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -117,13 +118,7 @@ fn damaged(dir: &Path, filler: usize) -> PathBuf {
     let path = dir.join("store.db");
     let store = open(&path, "default");
     store
-        .apply_spooled_store_releases(
-            Some(base(filler)),
-            spool().as_slice(),
-            2,
-            None,
-            DigestFrom::Unused,
-        )
+        .apply_spooled_store_releases(Some(base(filler)), spool().as_slice(), 2, None)
         .unwrap();
     drop(store);
     Connection::open(&path)
@@ -133,14 +128,15 @@ fn damaged(dir: &Path, filler: usize) -> PathBuf {
     path
 }
 
-fn replay(dir: &Path, filler: usize) -> (CatalogStore, HistoryRows) {
+fn replay(dir: &Path, filler: usize) -> (CatalogStore, SignedRows) {
     let folder = dir.join("replay");
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir(&folder).unwrap();
     let scratch = open(&folder.join("replay.db"), "catalog-proof");
     let rows = scratch
-        .replay_history_for_comparison(base(filler), spool().as_slice(), 2)
-        .unwrap();
+        .apply_spooled_store_releases(Some(base(filler)), spool().as_slice(), 2, None)
+        .unwrap()
+        .expect("the base was imported");
     (scratch, rows)
 }
 
@@ -151,17 +147,23 @@ fn replace(
     progress: &dyn Fn(ReplaceStep),
 ) -> Result<Replaced, CatalogError> {
     let (scratch, rows) = replay(store.path().parent().unwrap(), filler);
-    let result = store.replace_with(
+    let mut confirmed = String::new();
+    let (result, digest) = store.replace_with(
         &scratch,
-        &rows,
+        rows,
         &ReplaceOptions {
             keep_old: true,
             free_space,
             progress,
         },
+        &mut |digest| {
+            confirmed = digest.hex();
+            Ok(())
+        },
     )?;
-    let digest = store.compare_signed_history(&scratch, &rows, 2)?;
-    assert!(digest.is_ok(), "{:?}", digest.err());
+    // The digest given before the swap is the one of the store after it.
+    assert_eq!(digest.hex(), confirmed);
+    assert_eq!(store.signed_fingerprint(rows)?.unwrap().hex(), confirmed);
     Ok(result)
 }
 
@@ -321,6 +323,66 @@ fn a_full_disk_costs_the_kept_copy_before_the_repair() {
 }
 
 #[test]
+fn an_unconfirmed_digest_leaves_the_store_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let store = open(&path, "default");
+    let (scratch, rows) = replay(dir.path(), 0);
+    let options = ReplaceOptions {
+        keep_old: false,
+        free_space: None,
+        progress: &|_| (),
+    };
+    let refuse = &mut |_: &SignedFingerprint| Err("not recorded".to_owned());
+    let error = store.replace_with(&scratch, rows, &options, refuse);
+    assert!(error.unwrap_err().to_string().contains("not recorded"));
+    assert!(one::<bool>(&path, TAMPERED), "nothing was replaced");
+
+    // The same for releases that are added to proven rows.
+    drop(scratch);
+    let (scratch, rows) = replay(dir.path(), 0);
+    let mut added = Vec::new();
+    ReleaseArrival {
+        published_at_ms: 4_000,
+        release: StoreRelease {
+            release: 3,
+            state_hash: "c".repeat(64),
+            curation_hash: "b".repeat(64),
+            applied_at_ms: 4_000,
+        },
+        rows: ImportedTables::new(),
+        upstream: None,
+    }
+    .spool(&mut added, None)
+    .unwrap();
+    let release = || scratch.latest_store_release().unwrap().unwrap().release;
+    let proven = scratch.signed_fingerprint(rows).unwrap().unwrap();
+    let append = |confirm: &mut dyn FnMut(&SignedFingerprint) -> Result<(), String>| {
+        let proven = ProvenRows {
+            fingerprint: proven.clone(),
+            confirm,
+        };
+        scratch.append_to_proven_releases(added.as_slice(), 3, proven)
+    };
+    append(&mut |_| Err("not recorded".into())).unwrap_err();
+    assert_eq!(release(), 2);
+    let mut confirmed = String::new();
+    let digest = append(&mut |digest| {
+        confirmed = digest.hex();
+        Ok(())
+    });
+    assert_eq!(digest.unwrap().hex(), confirmed);
+    assert_eq!(
+        scratch.signed_fingerprint(rows).unwrap().unwrap().hex(),
+        confirmed
+    );
+    assert_eq!(release(), 3);
+    // The rows are not the proven ones any more.
+    let error = append(&mut |_| Ok(())).unwrap_err().to_string();
+    assert!(error.contains("another program"), "{error}");
+}
+
+#[test]
 fn a_store_with_another_page_size_is_not_replaced() {
     let dir = tempfile::tempdir().unwrap();
     let db = Connection::open(dir.path().join("store.db")).unwrap();
@@ -349,7 +411,9 @@ fn an_open_read_keeps_its_snapshot_during_the_swap() {
                 free_space: None,
                 progress: &|_| (),
             };
-            store.replace_with(&scratch, &rows, &options).unwrap();
+            store
+                .replace_with(&scratch, rows, &options, &mut |_| Ok(()))
+                .unwrap();
             assert_eq!(store.catalog_version().unwrap(), before);
         })
         .unwrap();
@@ -406,10 +470,8 @@ fn a_crash_at_any_step_leaves_one_complete_store() {
         // The next start rebuilds again, or finds everything in place.
         if swapped {
             let (scratch, rows) = replay(dir.path(), FILLER);
-            assert!(store
-                .compare_signed_history(&scratch, &rows, 2)
-                .unwrap()
-                .is_ok());
+            let digest = |store: &CatalogStore| store.signed_fingerprint(rows).unwrap().unwrap();
+            assert_eq!(digest(&store).hex(), digest(&scratch).hex());
         } else {
             replace(&store, FILLER, None, &|_| ()).unwrap();
         }

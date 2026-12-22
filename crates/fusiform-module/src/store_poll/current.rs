@@ -46,7 +46,7 @@ impl StorePoller {
     /// database. This is for authoring with pinned keys. It neither knows the keys
     /// of a signed key list nor the gaps that one permits.
     pub async fn read_verified_head(&self) -> Result<VerifiedStoreHead, String> {
-        if self.key_list.is_some() {
+        if self.fleet.is_some() {
             return Err("the signed head can be read for authoring only with pinned keys".into());
         }
         let progress: Progress = Arc::new(|_| {});
