@@ -81,6 +81,45 @@ impl HistoryRows {
     }
 }
 
+/// Rows this computer added to a table that also holds signed history may only
+/// be of kinds that cannot change what the catalog says. `era_base` and
+/// `observations` are the last ids of the signed base and the signed prefix.
+fn unsafe_local_row(
+    conn: &Connection,
+    era_base: i64,
+    observations: i64,
+) -> rusqlite::Result<Option<String>> {
+    // A correction marks a window and repeats the claim in force. Readers take
+    // the newest row's value, so one with any other value would replace a fact.
+    let correction: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM era c WHERE boundary_kind = 'corrected' AND id > ?1 \
+             AND value_json IS NOT (SELECT value_json FROM era p WHERE p.source = c.source \
+                 AND p.provider_id = c.provider_id AND p.model_id = c.model_id \
+                 AND p.fact_key = c.fact_key AND p.boundary_kind <> 'corrected' \
+                 AND p.boundary_at_ms < c.boundary_at_ms \
+                 ORDER BY p.boundary_at_ms DESC LIMIT 1) \
+             ORDER BY id LIMIT 1",
+            [era_base],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = correction {
+        return Ok(Some(format!(
+            "local correction (era row {id}) does not repeat the signed value in force"
+        )));
+    }
+    let observation: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM observation WHERE id > ?1 \
+             AND outcome NOT IN ('unchanged', 'not_modified', 'failed') ORDER BY id LIMIT 1",
+            [observations],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(observation.map(|id| format!("unsigned observation {id} claims to have changed facts")))
+}
+
 fn first_history_difference(
     actual: &Connection,
     expected: &Connection,
@@ -745,7 +784,8 @@ impl CatalogStore {
                         return Ok(Some(format!("release {release}: stored {table} (row {id}) differs from signed replay")));
                     }
                 }
-                Ok(None)
+                let observations = provenance.0["observation"].last().expect("base recorded").0;
+                unsafe_local_row(actual, provenance.base_end("era"), observations)
             }).map_err(|error| invalid(error.to_string()))
         }))?
     }
@@ -796,6 +836,9 @@ impl CatalogStore {
         mut provenance: Option<&mut HistoryRows>,
     ) -> Result<(), CatalogError> {
         let rates_version = self.inner.with_conn_fenced(|tx| {
+            // The newest local correction once the base is in place. Corrections
+            // inside the base are signed history and are imported unchanged.
+            let newest_correction = std::cell::Cell::new(i64::MIN);
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
                 // The row writer validates table and column names; row values
                 // are passed as SQL parameters, never interpolated.
@@ -805,6 +848,32 @@ impl CatalogStore {
                     vec!["?"; columns.len()].join(",")
                 );
                 tx.prepare_cached(&sql)?.execute(params_from_iter(values.iter()))?;
+                if table != "era" {
+                    return Ok(());
+                }
+                let value = |name: &str| {
+                    let index = columns.iter().position(|&column| column == name);
+                    index.map_or(&rusqlite::types::Value::Null, |index| &values[index])
+                };
+                let boundary = value("boundary_at_ms");
+                if matches!(boundary, rusqlite::types::Value::Integer(at) if *at < newest_correction.get()) {
+                    // This change was observed before a correction was written
+                    // here, but arrived after it. The correction must repeat the
+                    // new claim, or its old one would hide the signed change.
+                    tx.prepare_cached(
+                        "UPDATE era SET value_json = ?1 WHERE boundary_kind = 'corrected' \
+                         AND source = ?2 AND provider_id = ?3 AND model_id = ?4 AND fact_key = ?5 \
+                         AND boundary_at_ms > ?6 AND NOT EXISTS (SELECT 1 FROM era later \
+                             WHERE later.source = era.source AND later.provider_id = era.provider_id \
+                             AND later.model_id = era.model_id AND later.fact_key = era.fact_key \
+                             AND later.boundary_kind <> 'corrected' AND later.boundary_at_ms > ?6 \
+                             AND later.boundary_at_ms < era.boundary_at_ms)",
+                    )?
+                    .execute(params![
+                        value("value_json"), value("source"), value("provider_id"),
+                        value("model_id"), value("fact_key"), boundary
+                    ])?;
+                }
                 Ok(())
             };
             let mut writer = RowWriter::new(tx, &insert);
@@ -817,6 +886,11 @@ impl CatalogStore {
                 require_empty_history(tx)?;
                 write_base(&mut writer)?;
             }
+            newest_correction.set(tx.query_row(
+                "SELECT COALESCE(MAX(boundary_at_ms), ?1) FROM era WHERE boundary_kind = 'corrected'",
+                [i64::MIN],
+                |row| row.get(0),
+            )?);
             let applied = current.as_ref().map_or(0, |r| r.release);
             let mut previous = applied;
             let mut previous_curation = current.as_ref().map(|r| r.curation_hash.clone());

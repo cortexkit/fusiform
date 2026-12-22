@@ -896,6 +896,78 @@ async fn fleet_model_restart_refuses_tampered_price_history() {
     .await;
 }
 
+/// Mark the value before the change at `changed_at` as misread.
+fn correct_model_name(store: &CatalogStore, changed_at: i64) -> i64 {
+    let version = store.catalog_version().unwrap();
+    let request = json!({"provider_id":"zeta","model_id":"mini","fields":[{"field":"model","attribute":"name"}],
+        "affected_from_ms":changed_at - 2,"affected_until_ms":changed_at - 1,"reason":"fixture defect","dry_run":false});
+    crate::route::serve_correct(store, request.to_string().as_bytes())
+        .unwrap_or_else(|error| panic!("{}: {}", error.code, error.message));
+    assert!(store.catalog_version().unwrap() > version);
+    crate::route::now_ms()
+}
+
+#[tokio::test]
+async fn fleet_model_restart_accepts_a_correction_that_repeats_the_value_in_force() {
+    let mut fixture = Fixture::new(KID, KID);
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    fixture.list(1, false, None);
+    fixture.next(KID, None);
+    fixture.head(2, KID);
+    let (mut poller, signals) = fixture.start(&store);
+    assert!(poller.poll_tick(&store, &signals).await);
+    let changed_at = fixture.snapshot.envelope.upstream_observed_at_ms;
+    let corrected_at = correct_model_name(&store, changed_at);
+
+    // The next release was observed before the correction was written, but
+    // arrives after it. The correction must not hide the signed change.
+    fixture.next(KID, None);
+    assert!(fixture.snapshot.envelope.upstream_observed_at_ms < corrected_at);
+    fixture.head(2, KID);
+    assert!(poller.poll_tick(&store, &signals).await);
+    assert_eq!(model_name_at(&store, corrected_at), "Mini 4");
+    drop((poller, signals, store));
+
+    let store = fixture.store(&dir);
+    let (mut restarted, signals) = fixture.start(&store);
+    assert!(restarted.poll_tick(&store, &signals).await);
+    assert_catalog_serves(&store, &signals).await;
+}
+
+#[tokio::test]
+async fn fleet_model_restart_refuses_a_correction_that_changes_a_value() {
+    let fixture = Fixture::new(KID, KID);
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    fixture.list(1, false, None);
+    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    let at = crate::route::now_ms();
+    assert_eq!(
+        db.execute(
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, correction_reason) \
+             VALUES ('models.dev', 'zeta', 'mini', 'model.name', '\"Forged\"', ?1, 'corrected', '[]', 1, 2, 'x')",
+            [at],
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    assert_eq!(model_name_at(&store, at), "Forged", "readers use the row");
+
+    let (mut restarted, signals) = fixture.start(&store);
+    assert!(!restarted.poll_tick(&store, &signals).await);
+    assert_refused(
+        &store,
+        &signals,
+        b"",
+        "does not repeat the signed value in force",
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn fleet_model_restart_of_single_key_store_requires_archive_proof() {
     let fixture = Fixture::new(KID, KID).with_base_plan_price();

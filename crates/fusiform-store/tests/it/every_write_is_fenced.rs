@@ -476,8 +476,8 @@ fn no_write_escapes_the_fence() {
     // list that quietly became wrong, which is worse than no list — a reader
     // checking the guard against three sites concludes it is complete.
     assert_eq!(
-        writes_seen, 19,
-        "the write detector found {writes_seen} write sites; nineteen are enumerated \
+        writes_seen, 20,
+        "the write detector found {writes_seen} write sites; twenty are enumerated \
          above. If you ADDED a write, add it to that list and update this number \
          — the list is how the next reader checks this guard, and a stale list \
          is worse than none. If you added nothing, either WRITE_KEYWORDS has \
