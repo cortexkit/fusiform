@@ -20,6 +20,7 @@ mod journal_mode;
 mod mode_rates;
 mod quality_kind_migration;
 mod quick_check;
+mod rebuild;
 mod schema_doc;
 mod seed_boundary;
 mod serve;

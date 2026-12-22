@@ -145,11 +145,25 @@ impl TrustLink {
             .is_some_and(|signals| signals.catalog_trust.holds_under(key_list_seq))
     }
 
-    /// The stored rows passed the full check.
-    pub(super) fn clear_fault(&self) {
-        if let Some(signals) = &self.signals {
-            signals.set_catalog_fault(None);
+    /// The full check ended with the right rows in the store. `fault` says what
+    /// was wrong before, if they had to be rebuilt.
+    pub(super) fn full_check_done(&self, fault: Option<String>) {
+        let Some(signals) = &self.signals else {
+            return;
+        };
+        if fault.is_some() {
+            let (at, started) = (crate::route::now_ms(), std::time::Instant::now());
+            let result = self.store.quick_check();
+            let took = started.elapsed().as_millis() as u64;
+            signals.replace_store_quick_check(result, at, took);
         }
+        signals.set_catalog_fault(fault);
+    }
+
+    pub(super) fn accepted_seq(&self) -> u64 {
+        self.signals
+            .as_ref()
+            .map_or(0, |signals| signals.catalog_trust.newest_accepted_seq())
     }
 
     fn ensure_started(&self) -> io::Result<()> {

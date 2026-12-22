@@ -44,7 +44,7 @@ const CURATION_TABLES: &[&str] = &[
     "workload_effort_era",
     DOCUMENT_TABLE,
 ];
-const LOCAL_TABLES: &[&str] = &[
+pub(crate) const LOCAL_TABLES: &[&str] = &[
     "override_grade_era",
     "override_mark_era",
     "override_effort_grade_era",
@@ -85,7 +85,7 @@ impl HistoryRows {
     }
 
     /// Where the base ends in the tables that also hold local rows.
-    fn signed_rows(&self) -> SignedRows {
+    pub(crate) fn signed_rows(&self) -> SignedRows {
         SignedRows {
             era: self.base_end("era"),
             observation: self.base_end("observation"),
@@ -199,7 +199,10 @@ fn first_history_difference(
     let mut have = actual.prepare(&format!(
         "SELECT {columns} FROM {table} {local_rows} ORDER BY id"
     ))?;
-    let mut want = expected.prepare(&format!("SELECT {columns} FROM {table} ORDER BY id"))?;
+    // A rebuilt store also has local rows by the time it is compared again.
+    let mut want = expected.prepare(&format!(
+        "SELECT {columns} FROM {table} {local_rows} ORDER BY id"
+    ))?;
     let width = want.column_count();
     let mut actual_rows = have.query([])?;
     let mut expected_rows = want.query([])?;
@@ -347,7 +350,7 @@ mod spooled_models {
 
 pub type PlanMetadata = (Option<String>, Option<String>, Option<String>);
 
-fn invalid(reason: impl Into<String>) -> rusqlite::Error {
+pub(crate) fn invalid(reason: impl Into<String>) -> rusqlite::Error {
     rusqlite::Error::SqliteFailure(
         rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT),
         Some(reason.into()),
@@ -828,6 +831,24 @@ impl CatalogStore {
             DigestFrom::Unused,
         )?;
         Ok(rows)
+    }
+
+    /// Continue a replay that was compared up to an earlier release.
+    pub fn extend_replay(
+        &self,
+        spool: impl Read,
+        head_release: u64,
+        rows: &mut HistoryRows,
+    ) -> Result<(), CatalogError> {
+        self.apply_releases(
+            None::<fn(&mut RowWriter<'_>) -> rusqlite::Result<()>>,
+            spooled_arrivals(spool),
+            Some(head_release),
+            None,
+            Some(rows),
+            DigestFrom::Unused,
+        )
+        .map(drop)
     }
 
     /// Compare the signed history against an independently replayed store, without

@@ -1576,8 +1576,10 @@ rows match the record that this module keeps in the vault (`module_secret`,
 name `applied-catalog`), under a second. Without a vault, or when the record
 is missing or about another store, release or storage version, the module checks
 the whole signed history from its local copies, about 40 seconds, and needs no
-network for it. If the record names exactly these releases and the rows still
-differ, health also reports the fault until a full check passes.
+network for it. If rows differ from the verified releases, the module rebuilds them
+from the signed files, raises `catalog_version` and reports the fault in health
+([`backup-and-restore.md`](backup-and-restore.md) §5). The trust id stays, because
+no trust was withdrawn.
 
 At startup the applied releases are first compared with the newest key list on this
 computer, saved or carried by the build, so missing trust files cannot turn a withdrawn catalog into a verified

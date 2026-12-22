@@ -106,6 +106,15 @@ impl TrustManager {
         }
     }
 
+    /// The newest key list sequence accepted here, or zero if none is known.
+    pub(crate) fn newest_accepted_seq(&self) -> u64 {
+        let current = self.current.load();
+        current
+            .as_ref()
+            .filter(|current| current.key_list_root == self.root())
+            .map_or(0, |current| current.status.trust.key_list_seq)
+    }
+
     /// Whether the catalog was already found valid under this exact list, with
     /// any cutoff proof checked.
     pub(crate) fn holds_under(&self, key_list_seq: u64) -> bool {

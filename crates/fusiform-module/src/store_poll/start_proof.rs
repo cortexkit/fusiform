@@ -114,22 +114,31 @@ impl StorePoller {
         Ok(())
     }
 
+    /// The vault record that a restarted module finds, read once.
+    pub(super) async fn start_record(&mut self) -> Option<AppliedRecord> {
+        if self.start_record.is_none() {
+            let loaded = match &mut self.record {
+                Some(keeper) => keeper.load().await.unwrap_or_else(|why| {
+                    eprintln!(
+                        "fusiform: vault record not available ({why}); running the full check"
+                    );
+                    None
+                }),
+                None => None,
+            };
+            self.start_record = Some(loaded);
+        }
+        self.start_record.clone().flatten()
+    }
+
     async fn matches_record(
         &mut self,
         list: &VerifiedKeyList,
         stored: &StoredCatalog,
         signals: Option<&Arc<Signals>>,
     ) -> bool {
-        let Some(keeper) = &mut self.record else {
+        let Some(record) = self.start_record().await else {
             return false;
-        };
-        let record = match keeper.load().await {
-            Ok(Some(record)) => record,
-            Ok(None) => return false,
-            Err(why) => {
-                eprintln!("fusiform: vault record not available ({why}); running the full check");
-                return false;
-            }
         };
         let Ok(keys) = ModelKeys::new(list.clone()) else {
             return false;
@@ -249,20 +258,21 @@ impl StorePoller {
             .await;
         let saved = match described {
             Ok((store_id, cursor)) => {
-                keeper
-                    .save(&AppliedRecord {
-                        format: AppliedRecord::format(),
-                        store_id,
-                        root_id: list.root().key_id.clone(),
-                        list_seq: list.seq(),
-                        list_sha256: list.document_digest_hex().into(),
-                        release: cursor.release,
-                        state_hash: cursor.state_hash,
-                        storage_version: STORAGE_VERSION,
-                        fingerprint,
-                        signed_rows: rows,
-                    })
-                    .await
+                let record = AppliedRecord {
+                    format: AppliedRecord::format(),
+                    store_id,
+                    root_id: list.root().key_id.clone(),
+                    list_seq: list.seq(),
+                    list_sha256: list.document_digest_hex().into(),
+                    release: cursor.release,
+                    state_hash: cursor.state_hash,
+                    storage_version: STORAGE_VERSION,
+                    fingerprint,
+                    signed_rows: rows,
+                };
+                let saved = keeper.save(&record).await;
+                self.start_record = Some(Some(record));
+                saved
             }
             Err(error) => Err(error),
         };

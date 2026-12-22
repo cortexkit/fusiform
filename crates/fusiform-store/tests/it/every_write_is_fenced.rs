@@ -295,6 +295,7 @@ fn version_helper_callers_are_all_named_and_fenced() {
             "lib.rs:advance_catalog_version_at_start".into(),
             "lib.rs:advance_catalog_version_for_trust".into(),
             "store_consumer.rs:apply_releases".into(),
+            "rebuild.rs:adopt".into(),
             "local_overrides.rs:append_override_grade".into(),
             "local_overrides.rs:append_override_mark".into(),
             "local_overrides.rs:append_override_effort".into(),
@@ -454,6 +455,11 @@ fn no_write_escapes_the_fence() {
     //   INSERT INTO override_workload_effort_era (local_overrides.rs: workload or withdrawal)
     //   INSERT INTO fact_override_era          (fact_overrides.rs: claim or tombstone)
     //   INSERT INTO cache_lifetime_era         (cache_lifetimes.rs: rule or tombstone)
+    //   UPDATE era                             (store_consumer.rs: a late change behind a local correction)
+    //   INSERT INTO {table}                    (rebuild.rs: this computer's rows, into a rebuilt scratch store)
+    //   UPDATE store_release                   (rebuild.rs: when each release was first applied here)
+    //   UPDATE cortexkit_owner                 (rebuild.rs: the scratch store takes the live store's owner)
+    //   UPDATE cortexkit_fence                 (rebuild.rs: and the epoch of the lease that is held)
     //
     // ingest.rs, serve.rs and correct.rs issue none: they build plans and read,
     // and every write they cause goes through `append_eras` in lib.rs.
@@ -476,8 +482,8 @@ fn no_write_escapes_the_fence() {
     // list that quietly became wrong, which is worse than no list — a reader
     // checking the guard against three sites concludes it is complete.
     assert_eq!(
-        writes_seen, 20,
-        "the write detector found {writes_seen} write sites; twenty are enumerated \
+        writes_seen, 24,
+        "the write detector found {writes_seen} write sites; twenty-four are enumerated \
          above. If you ADDED a write, add it to that list and update this number \
          — the list is how the next reader checks this guard, and a stale list \
          is worse than none. If you added nothing, either WRITE_KEYWORDS has \

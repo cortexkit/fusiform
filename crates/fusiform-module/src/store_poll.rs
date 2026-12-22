@@ -9,6 +9,7 @@ mod history_day;
 mod key_list;
 mod key_trust;
 mod model_keys;
+mod rebuild;
 mod retained;
 mod start_proof;
 mod state;
@@ -38,7 +39,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
-use applied_proof::{Identity, SignerProbe};
+use applied_proof::{Checked, Identity, SignerProbe};
 use applied_record::RecordKeeper;
 pub use applied_record::{DaemonVault, VaultFailure, VaultRoute};
 use apply_worker::ApplyWorker;
@@ -177,7 +178,8 @@ struct Applied {
     skips: Option<CurationSkipState>,
     known_signature: Option<fusiform_release::Signatures>,
     require_archive: bool,
-    restart_proof: bool,
+    /// Set after a restart, when the stored rows still have to be proven.
+    restart_proof: Option<rebuild::Rules>,
     identities: Arc<Vec<Identity>>,
 }
 
@@ -424,6 +426,11 @@ pub struct StorePoller {
     published_snapshot: u64,
     record: Option<RecordKeeper>,
     fingerprint: Option<SignedFingerprint>,
+    /// The vault record this process started from, or saved since. The outer
+    /// `None` means that it was not read yet.
+    start_record: Option<Option<applied_record::AppliedRecord>>,
+    /// What the last full check had to repair.
+    repaired: Option<String>,
     /// The checks that need no network ran once in this process.
     start_checked: bool,
     recovery: Option<PollError>,
@@ -534,6 +541,8 @@ impl StorePoller {
             published_snapshot: 0,
             record: None,
             fingerprint: None,
+            start_record: None,
+            repaired: None,
             start_checked: false,
             recovery: None,
             rules: ReaderRules::default(),
@@ -1314,6 +1323,18 @@ impl StorePoller {
                         .verified_prefix
                         .is_some_and(|prefix| policy.matches_prefix(applied, prefix)))
         });
+        let rules = if restart_proof {
+            let record = self.start_record().await;
+            let list = self.model_policy.as_ref().map(|policy| policy.list());
+            Some(rebuild::Rules::new(
+                record.as_ref(),
+                applied,
+                list.map(|list| (list.root().key_id.as_str(), list.seq())),
+                trust.accepted_seq(),
+            ))
+        } else {
+            None
+        };
         let applied_head = self
             .apply_head(
                 &stored.store,
@@ -1324,7 +1345,7 @@ impl StorePoller {
                     skips: stored.skips.clone(),
                     known_signature,
                     require_archive,
-                    restart_proof,
+                    restart_proof: rules,
                     identities,
                 },
             )
@@ -1335,7 +1356,13 @@ impl StorePoller {
         let release = applied_head?;
         if let Some(seq) = seq {
             if restart_proof {
-                trust.clear_fault();
+                let (trust, fault) = (trust.clone(), self.repaired.take());
+                self.worker
+                    .run("report the full check", move || {
+                        trust.full_check_done(fault);
+                        Ok::<_, String>(())
+                    })
+                    .await?;
             }
             self.stored_catalog_holds(trust, seq).await?;
             self.save_record(&stored.store).await;
@@ -1360,16 +1387,21 @@ impl StorePoller {
             skips,
             known_signature,
             require_archive,
-            restart_proof,
+            restart_proof: rebuild_rules,
             identities,
         } = applied;
+        let restart_proof = rebuild_rules.is_some();
         let applied = cursor.as_ref().map_or(0, |cursor| cursor.release);
         let head = match (target, &cursor) {
             (Target::Stored { snapshot }, Some(cursor)) => HeadBody {
                 release: std::num::NonZeroU64::new(cursor.release)
                     .ok_or_else(|| "stored release has no number".to_owned())?,
                 latest_snapshot: snapshot,
-                state_hash: step("stored state hash", cursor.state_hash.parse())?,
+                // Not compared for a stored release, whose own row may be damaged.
+                state_hash: cursor
+                    .state_hash
+                    .parse()
+                    .unwrap_or_else(|_| Hash::from_bytes([0; 32])),
                 published_at_ms: 0,
             },
             _ => {
@@ -1552,106 +1584,135 @@ impl StorePoller {
         let store = Arc::clone(store);
         let release = head.release.get();
         let mut fingerprint = self.fingerprint.clone();
+        let stamp = Arc::clone(&progress);
         // All network and verification work finishes before the store's
         // single-writer lock is taken, so no download waits under it. SQLite
         // then imports the verified spool in one transaction.
-        let (retained, skip_warnings, last_skips, signed_prefix, applied_identities, fingerprint) =
-            self.worker
-                .run("commit verified store history", move || {
-                    let Replay {
-                        current,
-                        arrivals,
-                        skip_warnings,
-                        last_skips,
-                        signed_prefix,
-                        identities: replay_identities,
-                        proof_spool,
-                        ..
-                    } = replay;
-                    let retained = current.into_retained()?;
-                    let mut arrivals = step("flush release replay spool", arrivals.into_inner())?;
-                    step("rewind release replay spool", arrivals.rewind())?;
-                    let mut base = base;
-                    if let Some(proof) = proof_spool {
-                        let bytes = proof.bytes.ok_or_else(|| {
-                            format!("published archive omits applied release {}", proof.cursor)
-                        })?;
-                        fingerprint = Some(applied_proof::verify_store(
-                            &store,
-                            &identities,
-                            &replay_identities,
-                            proof.cursor,
-                            base.take().expect("restart proof has a signed base"),
-                            BufReader::new((&mut arrivals).take(bytes)),
-                        )?);
-                        step(
-                            "seek to unapplied releases",
-                            arrivals.seek(SeekFrom::Start(bytes)),
-                        )?;
-                    }
-                    let rebuilt = rebuild.is_some() && !restart_proof;
-                    if release > applied || rebuilt {
-                        let digest = match fingerprint {
-                            Some(proven) => DigestFrom::Proven(Box::new(proven)),
-                            None if signed_prefix.is_some() && applied == 0 => DigestFrom::Empty,
-                            None => DigestFrom::Unused,
-                        };
-                        let unproven = matches!(digest, DigestFrom::Unused);
-                        fingerprint = step(
-                            "commit verified store history",
-                            store.apply_spooled_store_releases(
-                                base,
-                                BufReader::new(arrivals),
-                                release,
-                                if restart_proof { None } else { rebuild },
-                                digest,
-                            ),
-                        )?;
-                        if fingerprint.is_none() && !unproven {
-                            eprintln!(
-                                "WARN fusiform: another program changed the stored catalog; \
-                             the next start checks all of it"
-                            );
+        let (
+            retained,
+            skip_warnings,
+            last_skips,
+            signed_prefix,
+            applied_identities,
+            fingerprint,
+            repaired,
+        ) = self
+            .worker
+            .run("commit verified store history", move || {
+                let Replay {
+                    current,
+                    arrivals,
+                    skip_warnings,
+                    last_skips,
+                    signed_prefix,
+                    identities: replay_identities,
+                    proof_spool,
+                    ..
+                } = replay;
+                let retained = current.into_retained()?;
+                let mut arrivals = step("flush release replay spool", arrivals.into_inner())?;
+                step("rewind release replay spool", arrivals.rewind())?;
+                let mut base = base;
+                let mut applied = applied;
+                let mut repaired = None;
+                if let Some(proof) = proof_spool {
+                    let bytes = proof.bytes.ok_or_else(|| {
+                        format!("published archive omits applied release {}", proof.cursor)
+                    })?;
+                    let checked = applied_proof::verify_store(
+                        &store,
+                        &identities,
+                        &replay_identities,
+                        proof.cursor,
+                        base.take().expect("restart proof has a signed base"),
+                        BufReader::new((&mut arrivals).take(bytes)),
+                    )?;
+                    step(
+                        "seek to unapplied releases",
+                        arrivals.seek(SeekFrom::Start(bytes)),
+                    )?;
+                    match checked {
+                        Checked::Same(proven) => fingerprint = Some(proven),
+                        Checked::Different(difference) => {
+                            let rebuilt = rebuild::rebuild(
+                                &store,
+                                *difference,
+                                BufReader::new(&mut arrivals),
+                                (proof.cursor, release),
+                                rebuild_rules.as_ref().expect("a restart has rebuild rules"),
+                                &stamp,
+                            )?;
+                            fingerprint = Some(rebuilt.fingerprint);
+                            repaired = rebuilt.fault;
+                            applied = release;
                         }
                     }
-                    let applied_identities = if signed_prefix.is_some() {
-                        let mut proof = if replay_identities
-                            .first()
-                            .is_some_and(|identity| identity.envelope.release == 1)
-                        {
-                            Vec::new()
-                        } else {
-                            (*identities).clone()
-                        };
-                        // A replay from a snapshot repeats releases already known.
-                        let known = proof.len() as u64;
-                        proof.extend(
-                            replay_identities
-                                .into_iter()
-                                .filter(|identity| identity.envelope.release > known),
-                        );
-                        applied_proof::save(&store, &proof).map_err(|error| {
-                            PollError::Unproven(format!("applied release {release}: {error}"))
-                        })?;
-                        Some(Arc::new(proof))
-                    } else {
-                        None
+                }
+                let rebuilt = rebuild.is_some() && !restart_proof;
+                if release > applied || rebuilt {
+                    let digest = match fingerprint {
+                        Some(proven) => DigestFrom::Proven(Box::new(proven)),
+                        None if signed_prefix.is_some() && applied == 0 => DigestFrom::Empty,
+                        None => DigestFrom::Unused,
                     };
-                    crate::allocator::trim();
-                    Ok::<_, PollError>((
-                        retained,
-                        skip_warnings,
-                        last_skips,
-                        signed_prefix,
-                        applied_identities,
-                        fingerprint,
-                    ))
-                })
-                .await?;
+                    let unproven = matches!(digest, DigestFrom::Unused);
+                    fingerprint = step(
+                        "commit verified store history",
+                        store.apply_spooled_store_releases(
+                            base,
+                            BufReader::new(arrivals),
+                            release,
+                            if restart_proof { None } else { rebuild },
+                            digest,
+                        ),
+                    )?;
+                    if fingerprint.is_none() && !unproven {
+                        eprintln!(
+                            "WARN fusiform: another program changed the stored catalog; \
+                             the next start checks all of it"
+                        );
+                    }
+                }
+                let applied_identities = if signed_prefix.is_some() {
+                    let mut proof = if replay_identities
+                        .first()
+                        .is_some_and(|identity| identity.envelope.release == 1)
+                    {
+                        Vec::new()
+                    } else {
+                        (*identities).clone()
+                    };
+                    // A replay from a snapshot repeats releases already known.
+                    let known = proof.len() as u64;
+                    proof.extend(
+                        replay_identities
+                            .into_iter()
+                            .filter(|identity| identity.envelope.release > known),
+                    );
+                    applied_proof::save(&store, &proof).map_err(|error| {
+                        PollError::Unproven(format!("applied release {release}: {error}"))
+                    })?;
+                    Some(Arc::new(proof))
+                } else {
+                    None
+                };
+                crate::allocator::trim();
+                Ok::<_, PollError>((
+                    retained,
+                    skip_warnings,
+                    last_skips,
+                    signed_prefix,
+                    applied_identities,
+                    fingerprint,
+                    repaired,
+                ))
+            })
+            .await?;
         self.verified = Some(Arc::new(retained));
         self.verified_prefix = signed_prefix;
         self.applied_identities = applied_identities;
         self.fingerprint = fingerprint;
+        self.repaired = repaired;
         if let (Some(days), Some(archive)) = (days, self.archive.clone()) {
             // The files of this replay are now verified local copies.
             self.archive_trusted = true;

@@ -7,7 +7,7 @@ use std::{
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_release::{verify_envelope, ReleaseEnvelope, Signatures};
-use fusiform_store::{CatalogStore, SignedFingerprint, StoreRelease};
+use fusiform_store::{CatalogStore, HistoryRows, SignedFingerprint, StoreRelease};
 use serde::{Deserialize, Serialize};
 
 use super::{step, ModelKeys, PollError};
@@ -145,6 +145,44 @@ pub(super) fn save(store: &CatalogStore, proof: &[Identity]) -> Result<(), Strin
     Ok(())
 }
 
+const SCRATCH_PREFIX: &str = "catalog-proof-";
+
+/// A folder for the replay. A process that stopped during a check left its own
+/// behind, and the store lease shows that nobody uses it any more.
+fn scratch_folder(parent: &Path) -> Result<tempfile::TempDir, String> {
+    for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(SCRATCH_PREFIX))
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    step(
+        LABEL,
+        tempfile::Builder::new()
+            .prefix(SCRATCH_PREFIX)
+            .tempdir_in(parent),
+    )
+}
+
+pub(super) enum Checked {
+    /// The stored rows are exactly those of the signed releases.
+    Same(SignedFingerprint),
+    Different(Box<Difference>),
+}
+
+/// Stored rows that are not those of the verified releases, with the scratch
+/// store that holds the right ones.
+pub(super) struct Difference {
+    pub(super) reason: String,
+    pub(super) provenance: HistoryRows,
+    // Dropped in this order: Windows can't remove the folder of an open file.
+    pub(super) rebuilt: CatalogStore,
+    _folder: tempfile::TempDir,
+}
+
 pub(super) fn verify_store(
     store: &CatalogStore,
     recorded: &[Identity],
@@ -152,36 +190,40 @@ pub(super) fn verify_store(
     cursor: u64,
     base: impl Read + Seek,
     spool: impl Read,
-) -> Result<SignedFingerprint, PollError> {
-    let rows = step(LABEL, store.store_releases())?;
-    let mut stored = rows.iter();
-    let mut prior = recorded.iter();
-    let mut archive = replayed.iter();
-    for release in 1..=cursor {
-        let row = stored.next().filter(|row| row.release == release);
-        let identity = archive
-            .next()
-            .filter(|entry| entry.envelope.release == release);
-        if !identity
-            .zip(row)
-            .is_some_and(|(entry, row)| entry.matches(row))
-        {
-            return Err(mismatch(format!(
-                "release {release}: stored release identity differs from signed replay"
-            )));
-        }
-        if prior.next().is_some_and(|entry| Some(entry) != identity) {
+) -> Result<Checked, PollError> {
+    // Two signed versions of one release are no damage to the stored rows, and
+    // nothing here can tell which one is right.
+    for (release, (prior, archived)) in (1..).zip(recorded.iter().zip(replayed)) {
+        if release <= cursor && prior != archived {
             return Err(mismatch(format!("release {release}: signed replay differs from the previously applied envelope or signature")));
         }
     }
-    if stored.next().is_some() {
-        return Err(
-            format!("{LABEL}: store advanced during the replay of release {cursor}").into(),
-        );
-    }
-    let dir = step(LABEL, tempfile::tempdir_in(directory(store)?))?;
-    let path = dir.path().join("replay.db");
-    let scratch = step(
+    let difference = match store.store_releases() {
+        Ok(rows) => {
+            if rows.last().is_some_and(|row| row.release > cursor) {
+                return Err(format!(
+                    "{LABEL}: store advanced during the replay of release {cursor}"
+                )
+                .into());
+            }
+            let mut rows = rows.iter().peekable();
+            let mut replayed = replayed.iter();
+            (1..=cursor).find_map(|release| {
+                let row = rows.next_if(|row| row.release == release);
+                let signed = replayed.next();
+                (!signed
+                    .zip(row)
+                    .is_some_and(|(signed, row)| signed.matches(row)))
+                .then(|| {
+                    format!("release {release}: stored release identity differs from signed replay")
+                })
+            })
+        }
+        Err(error) => Some(format!("stored releases are not readable: {error}")),
+    };
+    let folder = scratch_folder(directory(store)?)?;
+    let path = folder.path().join("replay.db");
+    let rebuilt = step(
         LABEL,
         CatalogStore::open_for_store(&StorageDescriptor {
             module_id: "fusiform".into(),
@@ -197,13 +239,22 @@ pub(super) fn verify_store(
     )?;
     let provenance = step(
         LABEL,
-        scratch.replay_history_for_comparison(base, spool, cursor),
+        rebuilt.replay_history_for_comparison(base, spool, cursor),
     )?;
-    step(
-        LABEL,
-        store.compare_signed_history(&scratch, &provenance, cursor),
-    )?
-    .map_err(mismatch)
+    let reason = match difference {
+        Some(reason) => reason,
+        None => match store.compare_signed_history(&rebuilt, &provenance, cursor) {
+            Ok(Ok(fingerprint)) => return Ok(Checked::Same(fingerprint)),
+            Ok(Err(reason)) => reason,
+            Err(error) => format!("stored history is not readable: {error}"),
+        },
+    };
+    Ok(Checked::Different(Box::new(Difference {
+        reason,
+        provenance,
+        rebuilt,
+        _folder: folder,
+    })))
 }
 
 fn mismatch(reason: String) -> PollError {

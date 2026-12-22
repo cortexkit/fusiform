@@ -11,6 +11,8 @@ use super::{
     *,
 };
 
+mod rebuild;
+
 /// Answers like the vault: one versioned item, compared before replacement.
 #[derive(Default)]
 struct Vault(Mutex<VaultState>);
@@ -271,21 +273,6 @@ async fn fleet_restart_with_another_record_runs_the_full_check_without_a_fault()
 }
 
 #[tokio::test]
-async fn fleet_restart_reports_changed_rows_and_never_serves_them() {
-    let module = Module::new().await;
-    let mut module = module.restart(change_price);
-    for _ in 0..2 {
-        assert!(!module.tick().await);
-        module.assert_unavailable("stored plan_price_era").await;
-        let fault = module.fault().expect("a reported fault");
-        assert!(fault.contains("signed rows changed"), "{fault}");
-        let health = crate::health::report(&module.signals, crate::route::now_ms());
-        assert_eq!(health.status, HealthStatus::Degraded);
-        assert!(health.detail.unwrap().contains("signed rows changed"));
-    }
-}
-
-#[tokio::test]
 async fn fleet_restart_clears_the_fault_when_the_full_check_passes() {
     let module = Module::new().await;
     let proven = module.vault.record();
@@ -369,8 +356,19 @@ async fn fleet_restart_finds_a_row_added_while_the_module_ran() {
             assert_eq!(module.vault.record()["release"], 2);
         }
         let mut module = module.restart(|_| {});
-        assert!(!module.tick().await);
-        module.assert_unavailable("stored era").await;
+        assert!(module.tick().await);
+        module.assert_serves().await;
+        let fault = module.fault().expect("a reported fault");
+        assert!(fault.contains("stored era"), "{fault}");
+        let db = rusqlite::Connection::open(module.store.path()).unwrap();
+        let forged: i64 = db
+            .query_row(
+                "SELECT count(*) FROM era WHERE boundary_kind = 'asserted' AND boundary_at_ms = 5",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(forged, 0);
     }
 }
 

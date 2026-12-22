@@ -871,7 +871,7 @@ async fn fleet_model_ineligible_new_head_keeps_serving_the_applied_release() {
 }
 
 #[tokio::test]
-async fn fleet_model_restart_refuses_tampered_price_history() {
+async fn fleet_model_restart_rebuilds_tampered_price_history() {
     let mut fixture = Fixture::new(KID, KID).with_base_plan_price();
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
@@ -890,17 +890,23 @@ async fn fleet_model_restart_refuses_tampered_price_history() {
 
     let store = fixture.store(&dir);
     let (mut restarted, signals) = fixture.start(&store);
+    assert!(restarted.poll_tick(&store, &signals).await);
+    assert_catalog_serves(&store, &signals).await;
+    assert_eq!(signals.store_applied_release(), Some(3));
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    let price: i64 = db
+        .query_row(
+            "SELECT minor_units FROM plan_price_era WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(price, 2000, "restart served tampered price history");
+    let fault = signals.catalog_fault().unwrap();
     assert!(
-        !restarted.poll_tick(&store, &signals).await,
-        "restart accepted tampered price history"
+        fault.contains("release 1: stored plan_price_era"),
+        "{fault}"
     );
-    assert_refused(
-        &store,
-        &signals,
-        br#"{"name":"plan.prices"}"#,
-        "release 1: stored plan_price_era",
-    )
-    .await;
 }
 
 /// Mark the value before the change at `changed_at` as misread.
@@ -943,7 +949,7 @@ async fn fleet_model_restart_accepts_a_correction_that_repeats_the_value_in_forc
 }
 
 #[tokio::test]
-async fn fleet_model_restart_refuses_a_correction_that_changes_a_value() {
+async fn fleet_model_restart_drops_a_correction_that_changes_a_value() {
     let fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
@@ -965,14 +971,15 @@ async fn fleet_model_restart_refuses_a_correction_that_changes_a_value() {
     assert_eq!(model_name_at(&store, at), "Forged", "readers use the row");
 
     let (mut restarted, signals) = fixture.start(&store);
-    assert!(!restarted.poll_tick(&store, &signals).await);
-    assert_refused(
-        &store,
-        &signals,
-        b"",
-        "does not repeat the signed value in force",
-    )
-    .await;
+    assert!(restarted.poll_tick(&store, &signals).await);
+    assert_catalog_serves(&store, &signals).await;
+    assert_eq!(model_name_at(&store, at), "Mini 2");
+    let fault = signals.catalog_fault().unwrap();
+    assert!(
+        fault.contains("does not repeat the signed value in force"),
+        "{fault}"
+    );
+    assert!(fault.contains("local rows dropped: 1"), "{fault}");
 }
 
 #[tokio::test]
@@ -1031,14 +1038,15 @@ async fn fleet_model_restart_compares_store_release_rows_before_the_cursor() {
     drop(db);
 
     let (mut restarted, signals) = fixture.start(&store);
-    assert!(!restarted.poll_tick(&store, &signals).await);
-    assert_refused(
-        &store,
-        &signals,
-        b"",
-        "release 1: stored release identity differs from signed replay",
-    )
-    .await;
+    assert!(restarted.poll_tick(&store, &signals).await);
+    assert_catalog_serves(&store, &signals).await;
+    let first = &store.store_releases().unwrap()[0];
+    assert_ne!(first.state_hash, "0".repeat(64));
+    let fault = signals.catalog_fault().unwrap();
+    assert!(
+        fault.contains("release 1: stored release identity differs from signed replay"),
+        "{fault}"
+    );
 }
 
 #[tokio::test]

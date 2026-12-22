@@ -954,6 +954,7 @@ dependencies = [
  "cortexkit-trust",
  "ed25519-dalek",
  "flate2",
+ "fs2",
  "fusiform-core",
  "fusiform-curate",
  "fusiform-protocol",

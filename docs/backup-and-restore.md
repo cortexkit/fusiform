@@ -37,6 +37,8 @@ Not declared, deliberately:
   into the snapshot; copying the files separately could capture a torn pair.
 - The lease file. It names a writer on this machine; a restored store takes a
   fresh lease when the module opens it.
+- `store.before-rebuild.db` and `catalog-rebuilds.json` (§5): a damaged
+  database kept for diagnosis, and a count.
 - With a signing-key list configured, the files that prove the store:
   `applied-model-releases.json`, `catalog-store-id`, the `trust` and
   `signed-archive` folders, and `catalog-trust.json`. A restored store must be
@@ -155,3 +157,33 @@ confirmed, stop the module and restore a known-good whole-database backup via
 engram rather than replacing a live database file. Restart and read the new
 check result and timestamp. Section 3 describes the history and catalog changes
 to expect after restoring an older copy.
+
+## 5. When the stored rows do not match the signed releases
+
+This applies only with a signing-key list configured. After a restart whose
+quick check does not pass, the module verifies the whole signed history and
+compares every stored row with it. If a row was changed, added or removed, or
+pages are damaged, it replaces the database content with the rows of the
+verified releases. Data reads answer `unavailable` until that is done: about 40
+seconds with the catalog of December 2026, which is the time of the check itself.
+The data folder needs up to 830 MB more while it runs.
+
+- Rows made on this computer are carried over: operator grades and marks,
+  corrections, artifact marks and failed polls. A correction that does not repeat
+  the value in force is dropped. If a damaged table cannot be read, health names
+  the rows that were lost.
+- Health is `Degraded` until the next restart and says what differed and how
+  often this has happened (`rebuilt 3 times, last ...`). A growing number means
+  that some program keeps changing the database.
+- The replaced content stays beside the store as `store.before-rebuild.db`, one
+  file at most. It is skipped when the disk has no room for it. It is for
+  diagnosis only and can be deleted.
+- A build that stores releases differently rebuilds the rows the same way on its
+  first start. That is no fault, so there is no copy and no count.
+- Nothing is replaced if the signed files cannot be verified, if they end before
+  the newest release this computer had applied, or if the key list is older than
+  one it had accepted. The module then downloads what is missing.
+
+Known limit: a `store.db` that SQLite cannot open, or that has lost its release
+cursor, still stops the module at start. Restore it from a backup, or move it
+aside and start again.

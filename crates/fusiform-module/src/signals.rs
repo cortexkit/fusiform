@@ -178,7 +178,7 @@ pub struct Signals {
     /// reports Degraded rather than Failing.
     catalog_write_failed: AtomicU64,
     /// Published once after the startup page check; health never waits for it.
-    store_quick_check: OnceLock<StoreQuickCheck>,
+    store_quick_check: arc_swap::ArcSwapOption<StoreQuickCheck>,
     legacy_store_moved_to: OnceLock<String>,
     bus_published_version: AtomicI64,
     bus_publish_failures: AtomicU64,
@@ -242,7 +242,7 @@ impl Signals {
             store_open: AtomicU64::new(0),
             adoption_failed: AtomicU64::new(0),
             catalog_write_failed: AtomicU64::new(0),
-            store_quick_check: OnceLock::new(),
+            store_quick_check: arc_swap::ArcSwapOption::empty(),
             legacy_store_moved_to: OnceLock::new(),
             bus_published_version: AtomicI64::new(NEVER),
             bus_publish_failures: AtomicU64::new(0),
@@ -760,16 +760,29 @@ impl Signals {
 
     /// Retain the first startup page check, even if startup is invoked again.
     pub fn record_store_quick_check(&self, result: String, checked_at_ms: i64, duration_ms: u64) {
-        let _ = self.store_quick_check.set(StoreQuickCheck {
-            result,
-            checked_at_ms,
-            duration_ms,
-        });
+        if self.store_quick_check().is_none() {
+            self.replace_store_quick_check(result, checked_at_ms, duration_ms);
+        }
+    }
+
+    /// The database was replaced, so the startup check says nothing about it.
+    pub(crate) fn replace_store_quick_check(
+        &self,
+        result: String,
+        checked_at_ms: i64,
+        duration_ms: u64,
+    ) {
+        self.store_quick_check
+            .store(Some(std::sync::Arc::new(StoreQuickCheck {
+                result,
+                checked_at_ms,
+                duration_ms,
+            })));
     }
 
     /// Read without waiting for an in-progress check or touching the store.
-    pub fn store_quick_check(&self) -> Option<&StoreQuickCheck> {
-        self.store_quick_check.get()
+    pub fn store_quick_check(&self) -> Option<std::sync::Arc<StoreQuickCheck>> {
+        self.store_quick_check.load_full()
     }
 
     /// How many polls reached a verdict, successful or failed.

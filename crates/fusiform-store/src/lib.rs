@@ -30,13 +30,15 @@ mod local_overrides;
 pub use local_overrides::{LocalMark, LocalOverrides};
 mod quality;
 mod quality_efforts;
+mod rebuild;
 pub use quality_efforts::{EffortGradeEra, WorkloadEffortEra};
+pub use rebuild::{utc_minute, ReplaceOptions, ReplaceStep, Replaced, REPLACED_STORE_FILE};
 mod readers;
 pub mod schema;
 pub mod serve;
 mod store_consumer;
 pub use store_consumer::{
-    CurationRebuild, CurationSkip, CurationSkipState, ImportedTables, ReleaseArrival,
+    CurationRebuild, CurationSkip, CurationSkipState, HistoryRows, ImportedTables, ReleaseArrival,
     ReleaseObservation, StoreRelease, STORE_HISTORY_TABLES,
 };
 
@@ -72,6 +74,8 @@ pub struct CatalogStore {
     /// enrollment descriptor) are placed by the path actually opened, not by a
     /// path re-derived from the environment that could disagree with it.
     path: std::path::PathBuf,
+    /// The module and namespace that own this database.
+    owner: (String, String),
     instance_id: u64,
     catalog_changes: tokio::sync::Notify,
     rates_version: AtomicU64,
@@ -335,6 +339,10 @@ impl CatalogStore {
             inner,
             readers,
             path: std::path::PathBuf::from(path),
+            owner: (
+                descriptor.module_id.clone(),
+                descriptor.storage_namespace.clone(),
+            ),
             instance_id: NEXT_STORE_INSTANCE.fetch_add(1, Ordering::Relaxed),
             catalog_changes: tokio::sync::Notify::new(),
             rates_version: AtomicU64::new(0),

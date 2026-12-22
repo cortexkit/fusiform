@@ -1,0 +1,425 @@
+//! Replacing a store's content with one rebuilt from the signed releases.
+
+use std::{
+    io::Cursor,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use fusiform_store::{
+    CatalogError, CatalogStore, DigestFrom, HistoryRows, ImportedTables, ReleaseArrival,
+    ReplaceOptions, ReplaceStep, Replaced, StoreRelease, REPLACED_STORE_FILE, STORE_HISTORY_TABLES,
+};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+const DIR: &str = "FUSIFORM_REBUILD_DIR";
+const STEP: &str = "FUSIFORM_REBUILD_STEP";
+const TAMPERED: &str = "SELECT value_json = 'true' FROM era WHERE id = 1";
+
+fn open(path: &Path, namespace: &str) -> CatalogStore {
+    CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: namespace.into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: path.to_string_lossy().into_owned(),
+        },
+    })
+    .unwrap()
+}
+
+fn era(fact: &str, value: &str, at: i64) -> Value {
+    json!({"source":"models.dev","provider_id":"p","model_id":"m","fact_key":fact,
+        "value_json":value,"boundary_at_ms":at})
+}
+
+/// `filler` rows of 2 KB each make the database large enough to be copied in
+/// several steps.
+fn base(filler: usize) -> Cursor<Vec<u8>> {
+    let mut tables: serde_json::Map<String, Value> = STORE_HISTORY_TABLES
+        .iter()
+        .map(|table| ((*table).to_owned(), json!([])))
+        .collect();
+    tables["observation"] =
+        json!([{"id":1,"source":"models.dev","observed_at_ms":1_000,"outcome":"changed"}]);
+    let large = format!("\"{}\"", "x".repeat(2_000));
+    let eras: Vec<_> = (0..=filler)
+        .map(|row| {
+            let (fact, value) = match row {
+                0 => ("limit.context".to_owned(), "1"),
+                row => (format!("filler.{row}"), large.as_str()),
+            };
+            let mut era = era(&fact, value, 1_000);
+            era["id"] = json!(row + 1);
+            era["boundary_kind"] = json!("seed");
+            era
+        })
+        .collect();
+    tables["era"] = json!(eras);
+    let base = json!({"format":"ck-models-history-base/v1","release":1,"tables":tables});
+    Cursor::new(serde_json::to_vec(&base).unwrap())
+}
+
+/// Release 2 changes the context limit to 2.
+fn spool() -> Vec<u8> {
+    let mut spool = Vec::new();
+    for release in [1, 2] {
+        let mut rows = ImportedTables::new();
+        if release == 2 {
+            let mut change = era("limit.context", "2", 2_000);
+            change["boundary_kind"] = json!("observed");
+            change["prior_observation_at_ms"] = json!(1_000);
+            change["observation_id"] = json!(2);
+            let observation =
+                json!({"id":2,"source":"models.dev","observed_at_ms":2_000,"outcome":"changed"});
+            for (table, row) in [("observation", observation), ("era", change)] {
+                rows.insert(table.into(), vec![row.as_object().unwrap().clone()]);
+            }
+        }
+        ReleaseArrival {
+            published_at_ms: 2_000,
+            release: StoreRelease {
+                release,
+                state_hash: "a".repeat(64),
+                curation_hash: "b".repeat(64),
+                applied_at_ms: 3_000,
+            },
+            rows,
+            upstream: None,
+        }
+        .spool(&mut spool, None)
+        .unwrap();
+    }
+    spool
+}
+
+/// This computer's own rows, a signed row with another value, and a trigger.
+const TAMPER: &str = "
+    INSERT INTO override_grade_era (model, elo, eq, withdrawn, graded_by, reason, recorded_at_ms)
+        VALUES ('p/m', '1', '1', 0, 'user', 'mine', 5);
+    INSERT INTO override_mark_era (model, decommissioned, marked_by, reason, recorded_at_ms)
+        VALUES ('p/m', 1, 'user', 'mine', 5);
+    INSERT INTO observation (source, observed_at_ms, outcome) VALUES ('models.dev', 4000, 'failed');
+    INSERT INTO observation_artifact_event (observation_id, action, reason, recorded_at_ms)
+        VALUES (2, 'marked', 'signed poll', 5), (3, 'marked', 'failed poll', 5);
+    INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms,
+        boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, correction_reason)
+        VALUES ('models.dev','p','m','limit.context','2',5000,'corrected','[]',1,2,'honest'),
+               ('models.dev','p','m','limit.context','9',6000,'corrected','[]',1,2,'forged');
+    UPDATE store_release SET applied_at_ms = 2500 WHERE release = 1;
+    UPDATE catalog_version SET version = 9000000000000 WHERE id = 1;
+    UPDATE era SET value_json = 'true' WHERE id = 1;
+    CREATE TRIGGER planted AFTER INSERT ON era BEGIN SELECT 1; END;";
+
+fn damaged(dir: &Path, filler: usize) -> PathBuf {
+    let path = dir.join("store.db");
+    let store = open(&path, "default");
+    store
+        .apply_spooled_store_releases(
+            Some(base(filler)),
+            spool().as_slice(),
+            2,
+            None,
+            DigestFrom::Unused,
+        )
+        .unwrap();
+    drop(store);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(TAMPER)
+        .unwrap();
+    path
+}
+
+fn replay(dir: &Path, filler: usize) -> (CatalogStore, HistoryRows) {
+    let folder = dir.join("replay");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir(&folder).unwrap();
+    let scratch = open(&folder.join("replay.db"), "catalog-proof");
+    let rows = scratch
+        .replay_history_for_comparison(base(filler), spool().as_slice(), 2)
+        .unwrap();
+    (scratch, rows)
+}
+
+fn replace(
+    store: &CatalogStore,
+    filler: usize,
+    free_space: Option<u64>,
+    progress: &dyn Fn(ReplaceStep),
+) -> Result<Replaced, CatalogError> {
+    let (scratch, rows) = replay(store.path().parent().unwrap(), filler);
+    let result = store.replace_with(
+        &scratch,
+        &rows,
+        &ReplaceOptions {
+            keep_old: true,
+            free_space,
+            progress,
+        },
+    )?;
+    let digest = store.compare_signed_history(&scratch, &rows, 2)?;
+    assert!(digest.is_ok(), "{:?}", digest.err());
+    Ok(result)
+}
+
+fn one<T: rusqlite::types::FromSql>(path: &Path, sql: &str) -> T {
+    Connection::open(path)
+        .unwrap()
+        .query_row(sql, [], |row| row.get(0))
+        .unwrap_or_else(|error| panic!("{sql}: {error}"))
+}
+
+#[test]
+fn a_rebuilt_store_keeps_only_this_computers_own_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let store = open(&path, "default");
+    let epoch: i64 = one(&path, "SELECT epoch FROM cortexkit_fence");
+    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    assert!(result.lost.is_empty(), "{:?}", result.lost);
+    assert_eq!(result.copy_error, None);
+    assert_eq!(result.dropped.len(), 1, "{:?}", result.dropped);
+    assert!(result.dropped[0].contains("does not repeat the value in force"));
+
+    assert!(!one::<bool>(&path, TAMPERED));
+    for (sql, expected) in [
+        (
+            "SELECT count(*) FROM override_grade_era WHERE reason = 'mine'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM override_mark_era WHERE reason = 'mine'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM era WHERE correction_reason = 'honest' AND value_json = '2'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM era WHERE boundary_kind = 'corrected'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM observation WHERE outcome = 'failed'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM observation_artifact_event e JOIN observation o \
+          ON o.id = e.observation_id WHERE (e.reason = 'signed poll' AND o.id = 2) \
+          OR (e.reason = 'failed poll' AND o.outcome = 'failed')",
+            2,
+        ),
+        (
+            "SELECT applied_at_ms FROM store_release WHERE release = 1",
+            2_500,
+        ),
+        (
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger'",
+            0,
+        ),
+        (
+            "SELECT count(*) FROM cortexkit_owner WHERE storage_namespace = 'default'",
+            1,
+        ),
+    ] {
+        assert_eq!(one::<i64>(&path, sql), expected, "{sql}");
+    }
+    assert!(store.catalog_version().unwrap() > 9_000_000_000_000);
+    assert_eq!(store.quick_check(), "ok");
+    assert!(one::<i64>(&path, "SELECT epoch FROM cortexkit_fence") >= epoch);
+    // The write-ahead log held the whole database during the swap.
+    let log = path.with_file_name("store.db-wal");
+    assert!(std::fs::metadata(log).map_or(0, |log| log.len()) < 100_000);
+
+    // The old content is there for diagnosis, and the open handle still writes.
+    let kept = path.with_file_name(REPLACED_STORE_FILE);
+    assert!(one::<bool>(&kept, TAMPERED));
+    store
+        .append_override_mark("p/m", Some(false), "after the swap", 7)
+        .unwrap();
+    drop(store);
+    let store = open(&path, "default");
+    store
+        .append_override_mark("p/m", None, "after a restart", 8)
+        .unwrap();
+    assert_eq!(
+        one::<i64>(&path, "SELECT count(*) FROM override_mark_era"),
+        3
+    );
+}
+
+/// Another build may have written the same value in another form.
+#[test]
+fn an_honest_correction_survives_a_change_of_the_stored_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("UPDATE era SET value_json = '2.0' WHERE value_json = '2'")
+        .unwrap();
+    let store = open(&path, "default");
+    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    assert_eq!(result.dropped.len(), 1, "{:?}", result.dropped);
+    let kept = "SELECT value_json FROM era WHERE correction_reason = 'honest'";
+    assert_eq!(one::<String>(&path, kept), "2");
+}
+
+#[test]
+fn damaged_pages_never_stop_a_rebuild_and_losses_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    let page = |table: &str| -> u64 {
+        let sql = format!("SELECT rootpage FROM sqlite_schema WHERE name = '{table}'");
+        db.query_row(&sql, [], |row| row.get::<_, i64>(0)).unwrap() as u64
+    };
+    let (grades, prices) = (page("override_grade_era"), page("plan_price_era"));
+    drop(db);
+    let mut bytes = std::fs::read(&path).unwrap();
+    for page in [grades, prices] {
+        let start = (page as usize - 1) * 4096;
+        bytes[start..start + 4096].fill(0xff);
+    }
+    std::fs::write(&path, bytes).unwrap();
+
+    let store = open(&path, "default");
+    assert_ne!(store.quick_check(), "ok");
+    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    assert_eq!(result.lost.len(), 1, "{:?}", result.lost);
+    assert!(result.lost[0].starts_with("override_grade_era"));
+    assert_eq!(store.quick_check(), "ok");
+    assert_eq!(
+        one::<i64>(&path, "SELECT count(*) FROM override_mark_era"),
+        1
+    );
+}
+
+#[test]
+fn a_full_disk_costs_the_kept_copy_before_the_repair() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let store = open(&path, "default");
+    let error = replace(&store, 0, Some(4_096), &|_| ()).unwrap_err();
+    assert!(error.to_string().contains("free disk space"), "{error}");
+    assert!(one::<bool>(&path, TAMPERED), "nothing was replaced");
+
+    let (scratch, _) = replay(dir.path(), 0);
+    let pages: i64 = one(scratch.path(), "PRAGMA page_count");
+    drop(scratch);
+    let room = (pages as u64 + 10) * (4_096 + 24);
+    let result = replace(&store, 0, Some(room), &|_| ()).unwrap();
+    assert_eq!(
+        result.copy_error.as_deref(),
+        Some("not enough free disk space")
+    );
+    assert!(!path.with_file_name(REPLACED_STORE_FILE).exists());
+    assert!(!one::<bool>(&path, TAMPERED));
+}
+
+#[test]
+fn a_store_with_another_page_size_is_not_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Connection::open(dir.path().join("store.db")).unwrap();
+    db.execute_batch("PRAGMA page_size = 8192; VACUUM;")
+        .unwrap();
+    drop(db);
+    let path = damaged(dir.path(), 0);
+    assert_eq!(one::<i64>(&path, "PRAGMA page_size"), 8_192);
+    let store = open(&path, "default");
+    let error = replace(&store, 0, None, &|_| ()).unwrap_err();
+    assert!(error.to_string().contains("page size is 8192"), "{error}");
+    assert!(one::<bool>(&path, TAMPERED), "nothing was replaced");
+}
+
+#[test]
+fn an_open_read_keeps_its_snapshot_during_the_swap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let store = open(&path, "default");
+    store
+        .with_read_snapshot(|| {
+            let before = store.catalog_version().unwrap();
+            let (scratch, rows) = replay(dir.path(), 0);
+            let options = ReplaceOptions {
+                keep_old: false,
+                free_space: None,
+                progress: &|_| (),
+            };
+            store.replace_with(&scratch, &rows, &options).unwrap();
+            assert_eq!(store.catalog_version().unwrap(), before);
+        })
+        .unwrap();
+    assert!(store.catalog_version().unwrap() > 9_000_000_000_000);
+}
+
+const FILLER: usize = 3_000;
+
+/// The process that a crash test stops. It does nothing in an ordinary run.
+#[test]
+fn a_rebuild_that_stops_at_the_requested_step() {
+    let (Some(dir), Ok(stop)) = (std::env::var_os(DIR), std::env::var(STEP)) else {
+        return;
+    };
+    let store = open(&Path::new(&dir).join("store.db"), "default");
+    let _ = replace(&store, FILLER, None, &|step| {
+        if format!("{step:?}") == stop {
+            std::process::abort();
+        }
+    });
+    panic!("the rebuild never reached {stop}");
+}
+
+#[test]
+fn a_crash_at_any_step_leaves_one_complete_store() {
+    for step in [
+        ReplaceStep::LocalRowsCarried,
+        ReplaceStep::KeepingOld,
+        ReplaceStep::BeforeSwap,
+        ReplaceStep::Swapping,
+        ReplaceStep::Swapped,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = damaged(dir.path(), FILLER);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "rebuild::a_rebuild_that_stops_at_the_requested_step",
+            ])
+            .env(DIR, dir.path())
+            .env(STEP, format!("{step:?}"))
+            .output()
+            .unwrap();
+        let output = String::from_utf8_lossy(&child.stdout);
+        assert!(!child.status.success(), "{step:?}: {output}");
+        assert!(!output.contains("never reached"), "{output}");
+
+        let store = open(&path, "default");
+        assert_eq!(store.quick_check(), "ok", "{step:?}");
+        let swapped = step == ReplaceStep::Swapped;
+        assert_eq!(one::<bool>(&path, TAMPERED), !swapped, "{step:?}");
+        let mine = "SELECT count(*) FROM override_grade_era WHERE reason = 'mine'";
+        assert_eq!(one::<i64>(&path, mine), 1, "{step:?}");
+        // The next start rebuilds again, or finds everything in place.
+        if swapped {
+            let (scratch, rows) = replay(dir.path(), FILLER);
+            assert!(store
+                .compare_signed_history(&scratch, &rows, 2)
+                .unwrap()
+                .is_ok());
+        } else {
+            replace(&store, FILLER, None, &|_| ()).unwrap();
+        }
+        assert!(!one::<bool>(&path, TAMPERED), "{step:?}");
+        assert_eq!(one::<i64>(&path, mine), 1, "{step:?}");
+        let kept: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.contains("before-rebuild"))
+            .collect();
+        assert_eq!(kept, [REPLACED_STORE_FILE], "{step:?}");
+    }
+}

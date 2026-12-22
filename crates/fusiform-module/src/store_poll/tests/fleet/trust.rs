@@ -410,14 +410,17 @@ async fn fleet_trust_damaged_rows_leave_the_file_untouched_until_the_list_withdr
             .unwrap();
         assert_eq!(changed, 1);
     });
+    module
+        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+        .await;
+    // Rebuilding the rows is no change of trust.
     for _ in 0..2 {
-        assert!(!module.tick().await);
+        assert!(module.tick().await);
         module
-            .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
+            .assert(CatalogTrustState::Verified, false, Reads::Served)
             .await;
         assert_eq!(bytes_on_disk(&module.store), before);
     }
-    // A damaged store must still learn that its signer was withdrawn.
     module.fixture.list(2, true, None);
     assert!(!module.tick().await);
     module
