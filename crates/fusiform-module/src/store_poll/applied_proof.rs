@@ -48,7 +48,13 @@ impl Identity {
         keys.bounded(&self.signature.kid, release)
             .and_then(|eligible| verify_envelope(&self.envelope, &self.signature, &eligible).map_err(|error| error.to_string()))
             .err().map(|_| {
-            format!("applied release {release}: its signer is no longer authorized at that release under key-list sequence {}; separately approved recovery is needed", keys.sequence())
+            let seq = keys.sequence();
+            let next = if keys.has_cutoff(&self.signature.kid) {
+                "it is replaced from the approved history"
+            } else {
+                "separately approved recovery is needed"
+            };
+            format!("applied release {release}: its signer is no longer authorized at that release under key-list sequence {seq}; {next}")
         })
     }
 }
@@ -87,7 +93,14 @@ pub(super) fn known_signers(
 /// when the local record could not name the signers.
 pub(super) struct SignerProbe {
     rows: Vec<StoreRelease>,
-    refused: OnceLock<String>,
+    refused: OnceLock<Refusal>,
+}
+
+#[derive(Clone)]
+pub(super) struct Refusal {
+    pub(super) reason: String,
+    /// The signer has a cutoff, so there is an approved history to return to.
+    pub(super) recoverable: bool,
 }
 
 impl SignerProbe {
@@ -109,12 +122,16 @@ impl SignerProbe {
         let identity = Identity::new(envelope, signature);
         if self.rows.iter().any(|row| identity.matches(row)) && identity.genuine(keys) {
             if let Some(reason) = identity.unauthorized(keys) {
-                let _ = self.refused.set(reason);
+                let recoverable = keys.has_cutoff(&signature.kid);
+                let _ = self.refused.set(Refusal {
+                    reason,
+                    recoverable,
+                });
             }
         }
     }
 
-    pub(super) fn refused(&self) -> Option<&String> {
+    pub(super) fn refused(&self) -> Option<&Refusal> {
         self.refused.get()
     }
 }
@@ -356,7 +373,8 @@ pub(super) fn verify_store(
     let mut conflicts = recorded
         .iter()
         .zip(replayed)
-        .take_while(|(applied, _)| applied.envelope.release <= cursor)
+        // A release that the list refuses is no second version of an approved one.
+        .take_while(|(applied, _)| applied.envelope.release <= cursor && policy.permits(applied))
         .filter(|(applied, published)| applied.envelope != published.envelope)
         .peekable();
     let approved_here = conflicts.peek().map_or(0, |_| {

@@ -127,6 +127,17 @@ impl Archive {
         numbers.filter(|&number| number > snapshot).count()
     }
 
+    /// Forget the releases after the approved history, because later downloads can
+    /// have the same numbers.
+    pub(super) fn forget_releases_after(&self, release: u64) {
+        for name in self.names(RELEASES) {
+            let number = name.strip_suffix(OTHER).unwrap_or(&name).parse::<u64>();
+            if number.is_ok_and(|number| number > release) {
+                let _ = fs::remove_file(self.file(&format!("{RELEASES}/{name}")));
+            }
+        }
+    }
+
     /// Keep what a full check from `snapshot` reads: that snapshot, the ones
     /// that prove a closed key's cutoff, the history files they list, the first
     /// release and the releases after the snapshot.

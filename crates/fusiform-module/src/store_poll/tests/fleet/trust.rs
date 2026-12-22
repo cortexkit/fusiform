@@ -210,24 +210,21 @@ fn damage_saved_list(store: &CatalogStore) -> Vec<u8> {
 
 #[tokio::test]
 async fn fleet_trust_unauthorized_signer_withdraws_without_a_pending_proof() {
-    for past_cutoff in [false, true] {
-        let mut module = Module::new(fixture_past_the_cutoff()).await;
-        let before = on_disk(&module.store);
-        let cutoff = past_cutoff.then(|| module.fixture.cutoff_two());
-        module.fixture.list(2, true, cutoff);
-        assert!(!module.tick().await);
-        let trust = module
-            .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
-            .await;
-        assert_ne!(trust.id, before.id);
-        assert_eq!(trust.key_list_seq, 2);
-        assert!(trust.reason.contains("no longer authorized"), "{trust:?}");
-        assert_eq!(saved_seq(&module.store), 2);
-        assert_eq!(
-            drain_events(&module.signals),
-            [CatalogTrustState::Withdrawn]
-        );
-    }
+    let mut module = Module::new(fixture()).await;
+    let before = on_disk(&module.store);
+    module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    let trust = module
+        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+        .await;
+    assert_ne!(trust.id, before.id);
+    assert_eq!(trust.key_list_seq, 2);
+    assert!(trust.reason.contains("no longer authorized"), "{trust:?}");
+    assert_eq!(saved_seq(&module.store), 2);
+    assert_eq!(
+        drain_events(&module.signals),
+        [CatalogTrustState::Withdrawn]
+    );
 }
 
 #[tokio::test]
@@ -605,11 +602,12 @@ async fn fleet_trust_unknown_signer_stays_verified_for_a_key_retired_with_a_cuto
 
             assert_eq!(module.tick().await, !past_cutoff);
             if past_cutoff {
-                let refused = module
-                    .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
+                // The archive named the refused signer of release 3.
+                let restored = module
+                    .assert(CatalogTrustState::Verified, false, Reads::Served)
                     .await;
-                assert_ne!(refused.id, before.id);
-                assert!(refused.reason.contains("applied release 3"), "{refused:?}");
+                assert_ne!(restored.id, before.id);
+                assert_eq!(module.signals.store_applied_release(), Some(2));
             } else {
                 let proven = module
                     .assert(CatalogTrustState::Verified, false, Reads::Served)
@@ -833,10 +831,8 @@ async fn fleet_trust_deleted_files_follow_the_stored_key_list() {
 
 #[tokio::test]
 async fn fleet_trust_withdrawal_survives_an_offline_restart() {
-    let mut module = Module::new(fixture_past_the_cutoff()).await;
-    module
-        .fixture
-        .list(2, true, Some(module.fixture.cutoff_two()));
+    let mut module = Module::new(fixture()).await;
+    module.fixture.list(2, true, None);
     assert!(!module.tick().await);
     let withdrawn = bytes_on_disk(&module.store);
     module.fixture.replies.lock().unwrap().clear();

@@ -178,6 +178,9 @@ The data folder needs up to 830 MB more while it runs.
 - The replaced content stays beside the store as `store.before-rebuild.db`, one
   file at most. It is skipped when the disk has no room for it. It is for
   diagnosis only and can be deleted.
+- Rows are also replaced when the key list does not approve the releases they came
+  from. The catalog is withdrawn meanwhile. That is no fault either and is not
+  counted, but the old database is kept.
 - A build that stores releases differently rebuilds the rows the same way on its
   first start. That is no fault, so there is no copy and no count.
 - The same holds when the vault answers that this computer never recorded a

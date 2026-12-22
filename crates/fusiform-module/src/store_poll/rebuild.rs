@@ -150,6 +150,8 @@ enum Cause {
     Fault,
     /// The build that wrote them stored releases in this other version.
     Upgrade(u32),
+    /// The key list does not approve all of the stored releases.
+    Unapproved,
     /// This computer never recorded a proven catalog, so most likely a build
     /// from before the record wrote them in an older form.
     FirstCheck,
@@ -161,9 +163,11 @@ impl Rules {
         known_release: u64,
         list: Option<(&str, u64)>,
         accepted_seq: u64,
+        unapproved: bool,
         machine: Machine,
     ) -> Self {
         let cause = match record {
+            _ if unapproved => Cause::Unapproved,
             StartRecord::Known(record) if record.storage_version != STORAGE_VERSION => {
                 Cause::Upgrade(record.storage_version)
             }
@@ -300,6 +304,9 @@ pub(super) fn rebuild(
         Cause::Upgrade(version) => eprintln!(
             "fusiform: rebuilt the stored catalog for storage version {STORAGE_VERSION} (was {version})"
         ),
+        Cause::Unapproved => {
+            eprintln!("fusiform: replaced the stored catalog with the approved history ({reason})");
+        }
         Cause::FirstCheck => eprintln!(
             "fusiform: rebuilt the stored catalog at its first check on this computer ({reason})"
         ),

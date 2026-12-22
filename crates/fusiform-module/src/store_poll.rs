@@ -119,6 +119,9 @@ enum PollError {
     Unproven(String),
     /// What this poll started from no longer holds. Start it again.
     Recheck(String),
+    /// The store now holds the approved history up to this release, and the poll
+    /// has to start again from there.
+    Restored(u64),
 }
 
 impl From<String> for PollError {
@@ -138,6 +141,7 @@ impl From<PollError> for String {
             | PollError::Unproven(detail)
             | PollError::Recheck(detail) => detail,
             PollError::TwoVersions(found) => found.reason(),
+            PollError::Restored(release) => format!("restored approved release {release}"),
         }
     }
 }
@@ -200,6 +204,9 @@ enum Target {
     /// The applied release, from local copies of the signed files. This checks
     /// what is stored and authorizes nothing new, so it needs no signed head.
     Stored { snapshot: u64 },
+    /// The end of the history that the key list approves. The cutoff in the list
+    /// names it, so it needs no signed head either.
+    Approved { snapshot: u64 },
 }
 
 /// The history files that a replay read, and the signed list that names them.
@@ -481,6 +488,11 @@ pub struct StorePoller {
     /// A release has two signed versions, and the stored rows were not compared
     /// with the approved one yet.
     conflict: bool,
+    /// The key list does not approve all of the applied releases.
+    unapproved: bool,
+    /// Why a stored release is refused, when its signer was not known here and
+    /// only the signed archive could name it.
+    refused_rows: Option<String>,
     archive: Option<Archive>,
     /// Cleared when a check from the local files failed, until a download
     /// replaced them.
@@ -515,7 +527,7 @@ impl Target {
     fn newest(self, head: &HeadBody) -> u64 {
         match self {
             Self::Published => head.release.get(),
-            Self::Stored { .. } => 0,
+            Self::Stored { .. } | Self::Approved { .. } => 0,
         }
     }
 }
@@ -557,6 +569,27 @@ fn check_head(envelope: &ReleaseEnvelope, head: &HeadBody) -> Result<(), String>
         return Err(format!("verified release does not match {HEAD_PATH}"));
     }
     Ok(())
+}
+
+/// Tell the rest of the module which release the store holds now.
+async fn adopt_release(store: &Arc<CatalogStore>, signals: &Arc<Signals>, release: u64) {
+    if signals.store_applied_release() == Some(release) {
+        return;
+    }
+    signals.record_store_applied_release(release);
+    signals.poll_recorded();
+    let (store, adopted) = (Arc::clone(store), Arc::clone(signals));
+    if let Err(error) = tokio::task::spawn_blocking(move || {
+        if let Err(error) = adopted.catalog_trust.first_release_committed(&store) {
+            adopted.catalog_trust.record_result(Err(error));
+        }
+        adopted.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
+    })
+    .await
+    {
+        eprintln!("fusiform: could not adopt store health after poll: {error}");
+        signals.adoption_failed();
+    }
 }
 
 fn observation_watermark(store: &CatalogStore) -> Result<i64, String> {
@@ -606,6 +639,8 @@ impl StorePoller {
             signer_probe: None,
             other_version: Arc::default(),
             conflict: false,
+            unapproved: false,
+            refused_rows: None,
             archive: None,
             archive_trusted: true,
             archive_limit: 100,
@@ -1163,13 +1198,29 @@ impl StorePoller {
     ) -> Result<u64, PollError> {
         let progress: Progress = Arc::new(progress);
         let mut result = self.poll_once(store, signals, &progress).await;
-        if let Err(PollError::Recheck(reason)) = &result {
-            // Nothing is read meanwhile: the stored rows may not be approved.
-            self.applied_identities = None;
-            if let Some(signals) = signals {
-                signals.set_catalog_read_refusal(Some(reason.clone()));
+        // Learning of a refused release, returning to the approved history and
+        // going on from there are one poll.
+        for _ in 0..3 {
+            match &result {
+                Err(PollError::Recheck(reason)) => {
+                    // Nothing is read meanwhile: the rows may not be approved.
+                    self.applied_identities = None;
+                    if let Some(signals) = signals {
+                        signals.set_catalog_read_refusal(Some(reason.clone()));
+                    }
+                }
+                Err(PollError::Restored(release)) => {
+                    if let Some(signals) = signals {
+                        signals.set_catalog_read_refusal(None);
+                        adopt_release(store, signals, *release).await;
+                    }
+                }
+                _ => break,
             }
             result = self.poll_once(store, signals, &progress).await;
+        }
+        if let Err(PollError::Restored(release)) = result {
+            result = Ok(release);
         }
         match &result {
             Err(error @ PollError::Withdrawn(_)) => {
@@ -1329,7 +1380,12 @@ impl StorePoller {
                 let result = self
                     .settle_key_list((**list).clone(), &stored, &trust, progress)
                     .await;
-                if let Err(error @ PollError::Withdrawn(_)) = result {
+                if let Err(
+                    error @ (PollError::Withdrawn(_)
+                    | PollError::Recheck(_)
+                    | PollError::Restored(_)),
+                ) = result
+                {
                     return Err(error);
                 }
                 judged = Some((*list.document_digest(), result));
@@ -1453,17 +1509,20 @@ impl StorePoller {
         } else {
             self.save_judged_key_list(&list).await?;
         }
-        if let Some(mismatch) = self
+        let unapproved = self
             .model_policy
             .as_ref()
-            .and_then(|policy| policy.applied_mismatch(&identities, applied))
-        {
+            .and_then(|policy| policy.unapproved(&identities, applied))
+            .or_else(|| self.refused_rows.clone());
+        self.unapproved = unapproved.is_some();
+        if let Some(reason) = unapproved {
             if known_valid {
-                return Err(PollError::Damaged(mismatch));
+                return Err(PollError::Damaged(reason));
             }
-            self.withdraw(trust, seq, mismatch.clone(), false, None)
-                .await?;
-            return Err(PollError::Withdrawn(mismatch));
+            let settled = SettledKeys { seq, identities };
+            return self
+                .return_to_approved(settled, reason, stored, trust, progress)
+                .await;
         }
         // This precedes the head check, so a refused new release cannot keep
         // a proven catalog withdrawn. After a restart, reads still wait for
@@ -1476,6 +1535,53 @@ impl StorePoller {
             Some(error) => return Err(error.clone()),
         }
         Ok(SettledKeys { seq, identities })
+    }
+
+    /// Withdraw the applied releases, and replace them with the end of the
+    /// history that the list approves. If permitted releases follow that, only the
+    /// published history can lead back to them.
+    async fn return_to_approved(
+        &mut self,
+        settled: SettledKeys,
+        reason: String,
+        stored: &StoredCatalog,
+        trust: &TrustLink,
+        progress: &Progress,
+    ) -> Result<SettledKeys, PollError> {
+        self.withdraw(trust, settled.seq, reason, false, None)
+            .await?;
+        match &self.recovery {
+            None | Some(PollError::TwoVersions(_)) => self.recovery = None,
+            // A failed rebuild is tried again on its own schedule.
+            Some(error) => return Err(error.clone()),
+        }
+        self.applied_identities = None;
+        let approved = self
+            .model_policy
+            .as_ref()
+            .map_or(0, |policy| policy.approved_through());
+        if self.known_release(stored).await > approved {
+            self.archive_trusted = false;
+            return Ok(settled);
+        }
+        let target = Target::Approved { snapshot: approved };
+        let release = self
+            .check_and_apply(target, stored, Some(settled), trust, progress)
+            .await?;
+        Err(PollError::Restored(release))
+    }
+
+    /// The highest release that a rebuild must reach.
+    async fn known_release(&mut self, stored: &StoredCatalog) -> u64 {
+        let record = self.start_record().await;
+        let releases = [
+            stored.applied(),
+            record.known().map_or(0, |record| record.release),
+        ];
+        let refused = self.refused_rows.is_some();
+        self.model_policy.as_ref().map_or(releases[0], |policy| {
+            policy.known_release(&stored.identities, refused, releases)
+        })
     }
 
     /// Prove the stored releases if this process has not, then apply the ones
@@ -1515,16 +1621,14 @@ impl StorePoller {
         });
         let rules = if restart_proof {
             let record = self.start_record().await;
+            let known_release = self.known_release(stored).await;
             let list = self.model_policy.as_ref().map(|policy| policy.list());
-            let releases = [applied, record.known().map_or(0, |record| record.release)];
-            let known_release = self.model_policy.as_ref().map_or(applied, |policy| {
-                policy.known_release(&stored.identities, releases)
-            });
             Some(rebuild::Rules::new(
                 &record,
                 known_release,
                 list.map(|list| (list.root().key_id.as_str(), list.seq())),
                 trust.accepted_seq(),
+                self.unapproved,
                 self.machine.clone(),
             ))
         } else {
@@ -1547,7 +1651,10 @@ impl StorePoller {
             )
             .await;
         if let (Err(_), Some(seq)) = (&applied_head, seq) {
-            self.withdraw_refused_signer(trust, seq).await?;
+            if self.withdraw_refused_signer(trust, seq).await? {
+                let reason = self.refused_rows.clone().unwrap_or_default();
+                return Err(PollError::Recheck(reason));
+            }
         }
         let other = self.other_version.swap(0, Ordering::Relaxed);
         if applied_head.is_err() && other != 0 {
@@ -1564,6 +1671,8 @@ impl StorePoller {
             if restart_proof {
                 self.retry = rebuild::Retry::default();
                 self.conflict = false;
+                self.unapproved = false;
+                self.refused_rows = None;
                 let (trust, rebuilt) = (trust.clone(), self.repaired.take());
                 let store = Arc::clone(&stored.store);
                 self.worker
@@ -1613,6 +1722,13 @@ impl StorePoller {
                     .state_hash
                     .parse()
                     .unwrap_or_else(|_| Hash::from_bytes([0; 32])),
+                published_at_ms: 0,
+            },
+            (Target::Approved { snapshot }, _) => HeadBody {
+                release: std::num::NonZeroU64::new(snapshot)
+                    .ok_or_else(|| "the key list approves no release".to_owned())?,
+                latest_snapshot: snapshot,
+                state_hash: Hash::from_bytes([0; 32]),
                 published_at_ms: 0,
             },
             _ => {
@@ -1964,6 +2080,9 @@ impl StorePoller {
         if let (Some(files), Some(archive)) = (files, self.archive.clone()) {
             // The files of this replay are now verified local copies.
             self.archive_trusted = true;
+            if matches!(target, Target::Approved { .. }) {
+                archive.forget_releases_after(release);
+            }
             self.prune_archive(archive, head.latest_snapshot, files)
                 .await?;
         }
@@ -2026,22 +2145,7 @@ impl StorePoller {
         {
             Ok(release) => {
                 signals.set_curation_skipped(self.last_skips.clone());
-                if signals.store_applied_release() != Some(release) {
-                    signals.record_store_applied_release(release);
-                    signals.poll_recorded();
-                    let (store, adopted) = (Arc::clone(store), Arc::clone(signals));
-                    if let Err(error) = tokio::task::spawn_blocking(move || {
-                        if let Err(error) = adopted.catalog_trust.first_release_committed(&store) {
-                            adopted.catalog_trust.record_result(Err(error));
-                        }
-                        adopted.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
-                    })
-                    .await
-                    {
-                        eprintln!("fusiform: could not adopt store health after poll: {error}");
-                        signals.adoption_failed();
-                    }
-                }
+                adopt_release(store, signals, release).await;
                 signals.store_head_checked(crate::route::now_ms());
                 signals.store_poll_result(None);
                 signals.set_catalog_read_refusal(None);
@@ -2058,6 +2162,8 @@ impl StorePoller {
                 ));
                 false
             }
+            // `poll_with_progress` ends such a poll itself.
+            Err(PollError::Restored(_)) => false,
             Err(PollError::NotRebuilt { .. }) => {
                 // Health already names the reason, as a fault of the catalog.
                 signals.store_trust_poll_failure(

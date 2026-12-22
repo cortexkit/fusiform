@@ -10,7 +10,10 @@ use cortexkit_trust::VerifiedKeyList;
 use fusiform_protocol::{CatalogTrustState, CatalogTrustStatus};
 use fusiform_store::CatalogStore;
 
-use super::{applied_proof, key_list, step, Identity, ModelKeys, PollError, StorePoller};
+use super::{
+    applied_proof::{self, Refusal},
+    key_list, step, Identity, ModelKeys, PollError, StorePoller,
+};
 use crate::{catalog_trust::KeyListJudgment, signals::Signals};
 
 /// The offline comparison of the applied releases with the key list on disk.
@@ -72,14 +75,20 @@ fn signers_known(identities: &[Identity], applied: u64) -> bool {
 /// Judge the applied releases from the list alone, without its cutoff proofs.
 /// `identities` holds only the releases whose signers are known.
 fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudgment {
-    let unauthorized = in_use(identities, applied).find_map(|identity| identity.unauthorized(keys));
+    let refused = |recoverable: bool| {
+        in_use(identities, applied)
+            .filter(move |identity| keys.has_cutoff(&identity.signature.kid) == recoverable)
+            .find_map(|identity| identity.unauthorized(keys))
+    };
+    // Without a cutoff there is no approved history to return to.
+    let lost = refused(false);
     let suspect = keys
         .suspect()
         .filter(|_| !signers_known(identities, applied));
-    let proof_pending = unauthorized.is_none() && (keys.has_cutoffs() || suspect.is_some());
+    let proof_pending = lost.is_none() && (keys.has_cutoffs() || suspect.is_some());
     // A valid signature from a compromised key does not identify which version
     // of a release the cutoff authorizes, so even a release below it must wait.
-    let withdrawal = unauthorized.or_else(|| {
+    let withdrawal = lost.or_else(|| refused(true)).or_else(|| {
         in_use(identities, applied)
             .find(|identity| {
                 keys.has_cutoff(&identity.signature.kid)
@@ -368,21 +377,33 @@ impl StorePoller {
     }
 
     /// Withdraw if the signed archive just showed that a stored release with an
-    /// unknown signer comes from a key the list refuses.
+    /// unknown signer comes from a key the list refuses. Returns whether the
+    /// approved history can replace it.
     pub(super) async fn withdraw_refused_signer(
         &mut self,
         link: &TrustLink,
         key_list_seq: u64,
-    ) -> Result<(), PollError> {
+    ) -> Result<bool, PollError> {
         let refused = self
             .signer_probe
             .take()
             .and_then(|probe| probe.refused().cloned());
-        let Some(reason) = refused else {
-            return Ok(());
+        let Some(Refusal {
+            reason,
+            recoverable,
+        }) = refused
+        else {
+            return Ok(false);
         };
-        self.withdraw(link, key_list_seq, reason.clone(), false, None)
+        let policy = self.model_policy.as_ref();
+        let proven = policy.is_some_and(|policy| policy.list().seq() == key_list_seq);
+        let proof_pending = recoverable && !proven;
+        self.withdraw(link, key_list_seq, reason.clone(), proof_pending, None)
             .await?;
-        Err(PollError::Withdrawn(reason))
+        if !recoverable {
+            return Err(PollError::Withdrawn(reason));
+        }
+        self.refused_rows = Some(reason);
+        Ok(true)
     }
 }

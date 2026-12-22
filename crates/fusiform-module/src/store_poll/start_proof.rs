@@ -147,7 +147,12 @@ impl StorePoller {
         };
         let applied = cursor.release;
         let known = super::applied_proof::known_signers(&stored.identities, &keys, applied);
-        if (known.len() as u64) < applied {
+        // Refused releases are replaced, so there is nothing to compare.
+        if (known.len() as u64) < applied
+            || known
+                .iter()
+                .any(|known| known.unauthorized(&keys).is_some())
+        {
             return false;
         }
         let known = Arc::new(known);
@@ -233,6 +238,7 @@ impl StorePoller {
                 | PollError::Damaged(_)
                 | PollError::TwoVersions(_)
                 | PollError::Recheck(_)
+                | PollError::Restored(_)
                 | PollError::NotRebuilt { .. }),
             ) => Err(error),
             Err(error) => {
