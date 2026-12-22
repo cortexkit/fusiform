@@ -150,8 +150,30 @@ mod tests {
     fn shipped_classifications_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.families.len(), 198);
+        assert_eq!(rows.families.len(), 199);
         assert_eq!(rows.providers.len(), 12);
+    }
+
+    #[test]
+    fn kimi_flash_plan_rows_are_grouped_with_kimi() {
+        // An unmapped family has no lineage even when the canonical id names a
+        // known lab, so these rows need the family entry itself.
+        let rows = load_reporting_rejects(DOCUMENT).0;
+        for model in [
+            "kimi-code-plan-global/k3.2-flash",
+            "kimi-code-plan-cn/k3.2-flash",
+        ] {
+            assert_eq!(
+                rows.lookup(
+                    model,
+                    Some("kimi-flash"),
+                    Some("moonshotai/kimi-k3.2-flash"),
+                    false
+                ),
+                Some("kimi"),
+                "{model}"
+            );
+        }
     }
 
     #[test]

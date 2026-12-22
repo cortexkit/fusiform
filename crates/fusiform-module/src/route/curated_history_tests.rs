@@ -704,3 +704,163 @@ fn a_historical_read_where_upstream_had_the_model_serves_the_upstream_row() {
         }
     }
 }
+
+/// Record what models.dev lists for Moonshot at `at`: always Kimi K3, and Kimi
+/// K3.2 Flash once it has an input price.
+fn ingest_moonshot(store: &CatalogStore, at: i64, flash_input: Option<f64>) {
+    let model = |id: &str, input: f64| {
+        json!({"id":id, "type":"chat", "name":id, "family":"upstream-kimi",
+            "capabilities":{}, "api":{}, "limit":{"context":1000, "output":500},
+            "cost":{"text":{"input":{"price":input}, "output":{"price":2}}}})
+    };
+    let mut doc = json!({"moonshotai":{"id":"moonshotai", "name":"Moonshot AI",
+        "models":{"kimi-k3":model("kimi-k3", 3.0)}}});
+    if let Some(input) = flash_input {
+        doc["moonshotai"]["models"]["kimi-k3.2-flash"] = model("kimi-k3.2-flash", input);
+    }
+    let seed = at == RECORD_BEGINS_AT;
+    let observation = store
+        .record_observation(&NewObservation {
+            source: SourceId::ModelsDev,
+            observed_at: Timestamp(at),
+            outcome: if seed {
+                ObservationOutcome::Seeded
+            } else {
+                ObservationOutcome::Changed { snapshot_seq: 0 }
+            },
+            normalized_hash: Some(format!("h{at}")),
+            raw_hash: Some(format!("r{at}")),
+            etag: None,
+            duration_ms: Some(10),
+            detail: None,
+        })
+        .unwrap();
+    let (kind, era_observation) = if seed {
+        (BoundaryKind::Seed, None)
+    } else {
+        (BoundaryKind::Observed, Some(observation))
+    };
+    let catalog =
+        fusiform_core::normalize::normalize_models_dev(&serde_json::to_vec(&doc).unwrap())
+            .unwrap()
+            .catalog;
+    let plan = plan_ingest(store, &catalog, Timestamp(at), kind, era_observation).unwrap();
+    store.append_eras(&plan.eras).unwrap();
+    store
+        .advance_catalog_version(observation, Timestamp(at))
+        .unwrap();
+}
+
+/// Spend on a plan is valued at the target's price at the time of each call, so
+/// an announced price must keep answering for the calls made before models.dev
+/// published the maker's card, also after the hand-kept row is gone.
+#[test]
+fn an_announced_price_answers_dated_reads_until_models_dev_publishes_the_model() {
+    const PROVIDER: &str = "moonshotai";
+    const MODEL: &str = "kimi-k3.2-flash";
+    const ID: &str = "moonshotai/kimi-k3.2-flash";
+    // 2026-12-22T00:00:00Z, the day on Moonshot's announcement.
+    const ANNOUNCED: i64 = 1_797_897_600_000;
+    let (store, _dir) = empty_store();
+    ingest_moonshot(&store, RECORD_BEGINS_AT, None);
+    apply_to_store(&store, &shipped(), ANNOUNCED + DAY_MS).unwrap();
+    let overrides = crate::fact_overrides::overrides();
+    crate::fact_overrides::apply_to_store(&store, overrides, ANNOUNCED + DAY_MS).unwrap();
+    let rules = crate::cache_lifetimes::stored_rules(crate::cache_lifetimes::rules());
+    store
+        .append_cache_lifetimes(&rules, ANNOUNCED + DAY_MS)
+        .unwrap();
+
+    let units =
+        |at: i64, key: &str| named_at(&store, PROVIDER, MODEL, at).models[ID][key]["units"].clone();
+    let segments = || -> Vec<(i64, Option<i64>, Value, Value)> {
+        let body = json!({"name":"catalog.history", "arguments":{"provider_id":PROVIDER,
+            "model_id":MODEL, "fact_key":"rate.input", "served":true}});
+        let reply = serde_json::to_value(
+            serve_tool_call(&store, &serde_json::to_vec(&body).unwrap()).unwrap(),
+        )
+        .unwrap();
+        reply["served"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|segment| segment["state"] == "value")
+            .map(|segment| {
+                (
+                    segment["from_ms"].as_i64().unwrap(),
+                    segment["until_ms"].as_i64(),
+                    segment["value"]["units"].clone(),
+                    segment["source"].clone(),
+                )
+            })
+            .collect()
+    };
+    let refused = refused_at(&store, PROVIDER, MODEL, ANNOUNCED - 1);
+    assert!(refused.message.contains("begins at 1797897600000"));
+    let first = named_at(&store, PROVIDER, MODEL, ANNOUNCED);
+    let facts = &first.models[ID];
+    assert_eq!(facts["model.status"], "announced");
+    assert!(
+        !facts.keys().any(|key| key.starts_with("wire.")),
+        "{facts:?}"
+    );
+    for (key, amount) in [
+        ("rate.input", 300_000_000),
+        ("rate.output", 1_200_000_000),
+        ("rate.cache_read", 6_000_000),
+        ("rate.cache_write", 300_000_000),
+        ("rate.cache_write.ttl.5m", 300_000_000),
+        ("rate.cache_write.ttl.1h", 600_000_000),
+    ] {
+        assert_eq!(units(ANNOUNCED, key), amount, "{key}");
+    }
+    assert_eq!(facts["capability.cache_lifetimes"], json!(["5m", "1h"]));
+    assert_eq!(
+        facts["rate.reasoning"],
+        json!({"state":"billed_as", "key":"rate.output"})
+    );
+    assert_eq!(
+        segments(),
+        [(ANNOUNCED, None, json!(300_000_000), json!("curated"))]
+    );
+
+    // Current reads list it once, with or without withdrawn models.
+    for args in [
+        json!({}),
+        json!({"include_retired":true}),
+        json!({"provider_id":PROVIDER, "model_id":MODEL, "include_retired":true}),
+    ] {
+        let read = get(&store, args.clone());
+        assert_eq!(read.models[ID]["existence"], "present", "{args}");
+        assert!(!read.models[ID].keys().any(|key| key.starts_with("wire.")));
+        assert_eq!(read.curated.iter().filter(|row| row.model == ID).count(), 1);
+        assert!(!read.retired.iter().any(|row| row.model == ID), "{args}");
+    }
+
+    let listed = ANNOUNCED + 20 * DAY_MS;
+    ingest_moonshot(&store, listed, Some(0.35));
+    let both = [
+        (
+            ANNOUNCED,
+            Some(listed),
+            json!(300_000_000),
+            json!("curated"),
+        ),
+        (listed, None, json!(350_000_000), json!("upstream")),
+    ];
+    assert_eq!(segments(), both);
+    // The hand-kept row must leave the file once models.dev has the model.
+    apply_to_store(&store, &table(without(PROVIDER, MODEL)), listed + DAY_MS).unwrap();
+    assert_eq!(segments(), both);
+    for (at, amount) in [
+        (ANNOUNCED, 300_000_000),
+        (listed - 1, 300_000_000),
+        (listed, 350_000_000),
+        (listed + 2 * DAY_MS, 350_000_000),
+    ] {
+        assert_eq!(units(at, "rate.input"), amount, "{at}");
+    }
+    let upstream = named_at(&store, PROVIDER, MODEL, listed);
+    assert_eq!(upstream.models[ID]["model.status"], Value::Null);
+    assert!(upstream.curated.is_empty());
+}

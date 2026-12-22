@@ -63,9 +63,13 @@ mod tests {
     fn cache_lifetime_shipped_rules_are_valid_reviewed_and_in_seed() {
         let (rules, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rules.len(), 36);
+        assert_eq!(rules.len(), 40);
         let seed = serde_json::from_str(include_str!("../data/models-dev-seed.json")).unwrap();
-        assert!(missing_seed_rows(&rules, &seed).is_empty());
+        // A hand-kept row stands in until models.dev lists the model.
+        let mut listed = rules.clone();
+        listed.retain(|id, _| !crate::curated_models::models().contains_key(id));
+        assert_eq!(listed.len(), 39);
+        assert!(missing_seed_rows(&listed, &seed).is_empty());
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -88,7 +92,14 @@ mod tests {
             .any(|(_, model)| model.starts_with("gpt-daybreak-")));
         for rule in rules.values().filter(|rule| !rule.multipliers.is_empty()) {
             let short = &rule.multipliers[&rule.lifetimes[0]];
-            assert_eq!((short.numerator, short.denominator), (5, 4));
+            assert_eq!(
+                (short.numerator, short.denominator),
+                if rule.provider_id == "moonshotai" {
+                    (1, 1)
+                } else {
+                    (5, 4)
+                }
+            );
             let long = &rule.multipliers[&rule.lifetimes[1]];
             assert_eq!(
                 (long.numerator, long.denominator),

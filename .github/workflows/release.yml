@@ -159,6 +159,12 @@ jobs:
           tar -xJf "$zigbuild.tar.xz"
           printf '%s\n' "$RUNNER_TEMP/$zig" "$RUNNER_TEMP/$zigbuild" >> "$GITHUB_PATH"
 
+      # C sources in crates put their own path into the program, in the short form
+      # of the user's folder name, which no compiler flag rewrites reliably.
+      - name: Keep crate sources outside the user folder
+        if: runner.os == 'Windows'
+        run: echo 'CARGO_HOME=C:\cargo' >> "$GITHUB_ENV"
+
       - name: Build and stamp both binaries
         id: build
         run: |

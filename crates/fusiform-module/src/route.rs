@@ -2319,41 +2319,66 @@ fn finish_plane_view(
                             Some(Timestamp(response.resolved_at_ms)),
                         )
                         .map_err(|e| store_error(&e))?;
-                    if let Some(origin) = origin.filter(|model| model.is_present()) {
-                        let reasoning_override = if !origin.facts.contains_key(&reasoning)
-                            && !withheld.iter().any(|row| row.fact_key == reasoning)
-                        {
-                            let mut eligibility = origin
-                                .facts
-                                .get(&reasoning_capability)
-                                .map(|raw| {
-                                    (
-                                        reasoning_capability.as_str().to_string(),
-                                        fact_for_the_wire(raw),
-                                    )
-                                })
-                                .into_iter()
-                                .collect();
-                            curate::fact_overrides::apply_rows(
-                                tables.fact_overrides,
-                                provider,
-                                id,
-                                &mut eligibility,
-                                Some(&reasoning_prefixes),
-                                &[],
+                    // A model that models.dev doesn't offer can still have a
+                    // hand-kept row, for example one that the maker has priced
+                    // but not opened yet. It stands in for that exact id only.
+                    let donor = if let Some(origin) = origin.filter(|model| model.is_present()) {
+                        let reasoning_withheld =
+                            withheld.iter().any(|row| row.fact_key == reasoning);
+                        let facts: curate::RawFacts = origin
+                            .facts
+                            .into_iter()
+                            .map(|(key, raw)| (key.as_str().to_string(), raw))
+                            .collect();
+                        Some((facts, reasoning_withheld))
+                    } else {
+                        curated_in_effect(store, source, provider, id, tables.curated_models)?.map(
+                            |row| {
+                                let facts = row
+                                    .facts
+                                    .iter()
+                                    .map(|(key, value)| (key.clone(), value.to_string()))
+                                    .collect();
+                                (facts, false)
+                            },
+                        )
+                    };
+                    if let Some((mut facts, reasoning_withheld)) = donor {
+                        facts.extend(
+                            curate::cache_lifetimes::derived_write_prices(
+                                lifetimes, provider, id, &facts,
                             )
-                            .pop()
-                        } else {
-                            None
-                        };
+                            .into_iter()
+                            .map(|(key, value)| (key, value.to_string())),
+                        );
+                        let reasoning_override =
+                            if !facts.contains_key(reasoning.as_str()) && !reasoning_withheld {
+                                let mut eligibility = facts
+                                    .get(reasoning_capability.as_str())
+                                    .map(|raw| {
+                                        (
+                                            reasoning_capability.as_str().to_string(),
+                                            fact_for_the_wire(raw),
+                                        )
+                                    })
+                                    .into_iter()
+                                    .collect();
+                                curate::fact_overrides::apply_rows(
+                                    tables.fact_overrides,
+                                    provider,
+                                    id,
+                                    &mut eligibility,
+                                    Some(&reasoning_prefixes),
+                                    &[],
+                                )
+                                .pop()
+                            } else {
+                                None
+                            };
                         cards.insert(
                             id.to_string(),
                             curate::PlaneRateCard {
-                                facts: origin
-                                    .facts
-                                    .into_iter()
-                                    .map(|(k, v)| (k.as_str().to_string(), v))
-                                    .collect(),
+                                facts,
                                 reasoning_override,
                             },
                         );

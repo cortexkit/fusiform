@@ -20,7 +20,7 @@ that keep them honest.
 | `wire-families.json` | verified package-and-shape request protocols | at read time, current reads only (§13) |
 | `fact-overrides.json` | guarded sourced replacements or additions to upstream facts | current claims, with unscoped claims in `fact_override_era` on point-in-time reads (§10) |
 | `billing-planes.json` | how a provider bills a login method | at read time, current reads only |
-| `cache-lifetimes.json` | first-party OpenAI and Anthropic prompt-cache lifetimes and exact write-price multipliers | compiled file on current reads; stored `cache_lifetime_era` rules on point-in-time reads |
+| `cache-lifetimes.json` | first-party OpenAI, Anthropic and Moonshot prompt-cache lifetimes and exact write-price multipliers | compiled file on current reads; stored `cache_lifetime_era` rules on point-in-time reads |
 | `temperature-ranges.json` | documented provider-level sampling temperature bounds | current reads of the provider's own rows only, never aliases or rows with `capability.temperature: false` |
 | `input-audio-per-token.json` | providers with sourced per-token audio pricing, less excluded models, and optional documented audio tokens per second | at ingest: lets an eligible upstream `cost.input_audio` with no conditional audio price be stored as `rate.input_audio`; at read time: joins `limit.audio_tokens_per_second` onto current rows serving that rate (§8) |
 | `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
@@ -35,7 +35,7 @@ that keep them honest.
 Billing planes and plan prices have their own documents,
 [`billing-planes.md`](billing-planes.md) and [`plan-prices.md`](plan-prices.md).
 
-`cache-lifetimes.json` explicitly lists first-party OpenAI and Anthropic models,
+`cache-lifetimes.json` explicitly lists first-party OpenAI, Anthropic and Moonshot models,
 their shortest-first lifetimes, quoted sources and a 60-day review deadline.
 Write multipliers are exact numerator/denominator pairs relative to input;
 retention-only OpenAI rows have no multipliers. At read time the table adds
@@ -50,9 +50,21 @@ lifetime list before its cache-write-as-input rule, alongside the existing
 quota-plane mode stripping. Historical reads apply the stored rule in force at
 their instant to the upstream prices in force at that same instant. Rules are
 dated from first serving, not source review: 2026-11-07T22:15:13Z for the initial
-models and 2026-11-10T20:15:26Z for Claude Fable 5.2. Earlier reads carry neither
+models and 2026-11-10T20:15:26Z for Claude Fable 5.2. A rule may instead name
+an `effective_at_ms`, a date on which the vendor's documents show both prices in
+force; it can't be later than `established_at_ms`. The rule then starts there,
+also when a later release brings it. Moonshot's rule starts on 2026-12-22, the
+day its pages were read: they give no earlier date. Earlier reads carry neither
 lifetimes nor TTL prices. Every start records changed rules and tombstones
 removed rules; unchanged restarts write nothing. Billing planes remain current-only.
+
+Moonshot's rule covers `kimi-k3`, `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` and
+`kimi-k3.2-flash`: 5 minutes at the input price and 1 hour at twice the input
+price. Its K2 models publish no write price and have no rule. The Kimi plan
+borrows these prices as quota weights without `capability.cache_lifetimes`,
+because the plan's documents don't say that its endpoint lets a caller choose a
+lifetime. A speed twin's lifetime prices are served on the twin's own row only,
+never as a mode of its base row.
 
 The optional `service_tiers` field on a plan-price cell curates plan-wide `fast`
 and `ultrafast` entitlements and their exact included-usage and purchased-credit
@@ -366,6 +378,22 @@ Other providers, excluded models and conditional audio prices remain
 unattributed. Both source documents use the same 60-day review validation;
 output tokenization is model-specific rather than a provider-wide conversion.
 
+### Announced rows
+
+A row with `model.status: "announced"` describes a model that its maker has
+priced and introduced but not opened on its API. It carries the announced
+prices and no `wire.*` fact, so there is no address to call it at. Consumers
+must treat it as a model that doesn't exist yet and may only read its prices.
+`moonshotai/kimi-k3.2-flash` is the one such row: Moonshot sells the model in
+its Kimi plan, whose usage is valued at the maker's API prices
+([`billing-planes.md`](billing-planes.md)). It serves the 5-minute cache-write
+price as `rate.cache_write`. Like every curated row, it gives way as soon as
+models.dev lists the model, and must then leave the file.
+
+The row's `established_at_ms` is the day on the maker's announcement, and its
+prices answer dated reads from that day, also when a later release brings the
+row ("Point-in-time reads" below).
+
 ### Held rows
 
 The file's top-level `held` array names rows fusiform keeps in `models` but
@@ -524,7 +552,11 @@ curated row needs a history: the price in force when the call was made, not
 today's. Every start records the file in the store's `curated_model_era` table
 (rules and schema in [`data-model.md`](data-model.md) §7a):
 
-- a row's first recorded claim is dated at its `established_at_ms`;
+- a row's first recorded claim is dated at its `established_at_ms`. When a
+  signed release brings the row, its first claim is dated at the release
+  instead, unless the row is announced (`model.status: "announced"`): plan usage
+  before the release still needs the announced price, so that claim starts at
+  `established_at_ms`;
 - a later change to its facts or `auth_methods` is dated at the start of the
   build that carries it, the instant fusiform began serving the new value.
   Re-reading a page and re-dating `established_at_ms`, `review_by_ms` or

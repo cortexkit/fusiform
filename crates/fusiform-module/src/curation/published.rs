@@ -448,13 +448,20 @@ pub(crate) fn document_rows(
                 if old.is_none() {
                     continue;
                 }
-                row["boundary_at_ms"] = json!(at);
+                let rows = out.entry(table.to_owned()).or_default();
                 if table == "cache_lifetime_era" {
                     row["recorded_at_ms"] = json!(at);
                 }
-                out.entry(table.to_owned())
-                    .or_default()
-                    .push(row.as_object().unwrap().clone());
+                if let Some(start) = next
+                    .filter(|_| previous.is_none())
+                    .and_then(documented_start)
+                    .filter(|start| *start < at)
+                {
+                    row["boundary_at_ms"] = json!(start);
+                    rows.push(row.as_object().unwrap().clone());
+                }
+                row["boundary_at_ms"] = json!(at);
+                rows.push(row.as_object().unwrap().clone());
             }
         } else {
             let row = json!({"document":name,"document_json":next.map(Value::to_string),"recorded_at_ms":at});
@@ -467,6 +474,21 @@ pub(crate) fn document_rows(
 }
 
 type Claims = BTreeMap<(String, String, String), Value>;
+
+/// The vendor's own start date for a claim that a release brings for the first
+/// time, where the claim has one: the announcement of a model that isn't open
+/// yet, or a cache-lifetime rule's `effective_at_ms`. Usage before the release
+/// needs these prices too. Every other claim starts at its release. The claim
+/// is repeated at the release, so that an earlier withdrawal can't outlast it.
+fn documented_start(row: &Value) -> Option<i64> {
+    let parse = |column: &str| serde_json::from_str::<Value>(row[column].as_str()?).ok();
+    if let Some(rule) = parse("rule_json") {
+        return rule["effective_at_ms"].as_i64();
+    }
+    (parse("facts_json")?["model.status"] == "announced")
+        .then(|| row["established_at_ms"].as_i64())
+        .flatten()
+}
 
 fn override_document(doc: Option<&Value>, scoped: bool) -> Option<Value> {
     let doc = doc?;
@@ -749,6 +771,128 @@ mod tests {
                 .is_empty());
             before = Some(current);
         }
+    }
+
+    #[test]
+    fn a_published_announced_row_answers_from_its_announcement() {
+        const DAY: i64 = 86_400_000;
+        const ANNOUNCED: i64 = 1_797_897_600_000;
+        let bundled = crate::curated_models::document_with_retired_test_models();
+        let flash = bundled["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["model_id"] == "kimi-k3.2-flash")
+            .unwrap();
+        let mut open = flash.clone();
+        open["model_id"] = json!("open-model");
+        open["facts"]
+            .as_object_mut()
+            .unwrap()
+            .remove("model.status");
+        let docs = |rows: &[&Value]| {
+            Documents::from([(
+                "curated-models".into(),
+                json!({"schema":"curated-models/v1", "models":rows}),
+            )])
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        // Listed, withdrawn, and listed again, as while models.dev has it.
+        let releases = [
+            (1, ANNOUNCED - DAY, docs(&[])),
+            (2, ANNOUNCED + DAY, docs(&[flash, &open])),
+            (3, ANNOUNCED + 2 * DAY, docs(&[&open])),
+            (4, ANNOUNCED + 3 * DAY, docs(&[flash, &open])),
+        ];
+        let mut before = None;
+        for (release, at, docs) in &releases {
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, before, docs, *at).unwrap();
+            store
+                .apply_store_releases(
+                    (*release == 1).then_some(&ImportedTables::new()),
+                    &[ReleaseArrival {
+                        published_at_ms: *at,
+                        release: StoreRelease {
+                            release: *release,
+                            state_hash: "a".repeat(64),
+                            curation_hash: "b".repeat(64),
+                            applied_at_ms: *at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+            before = Some(docs);
+        }
+        let served = |model: &str, at: i64| {
+            store
+                .curated_models_at(at, Some("moonshotai"))
+                .unwrap()
+                .into_iter()
+                .any(|era| era.model_id == model && era.claim.is_some())
+        };
+        for (at, announced, open) in [
+            (ANNOUNCED - 1, false, false),
+            (ANNOUNCED, true, false),
+            (ANNOUNCED + DAY - 1, true, false),
+            (ANNOUNCED + DAY, true, true),
+            (ANNOUNCED + 2 * DAY, false, true),
+            (ANNOUNCED + 3 * DAY, true, true),
+        ] {
+            assert_eq!(served("kimi-k3.2-flash", at), announced, "announced, {at}");
+            assert_eq!(served("open-model", at), open, "open, {at}");
+        }
+    }
+
+    #[test]
+    fn a_published_cache_rule_answers_from_its_documented_start() {
+        const START: i64 = 1_797_897_600_000;
+        let bundled: Value =
+            serde_json::from_str(include_str!("../../data/cache-lifetimes.json")).unwrap();
+        let dated = bundled["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rule| rule["provider_id"] == "moonshotai")
+            .unwrap();
+        assert_eq!(dated["effective_at_ms"], START);
+        let mut undated = dated.clone();
+        undated.as_object_mut().unwrap().remove("effective_at_ms");
+        undated["model_ids"] = json!(["undated"]);
+        let docs = |rules: &[&Value]| {
+            Documents::from([(
+                "cache-lifetimes".into(),
+                json!({"schema":"cache-lifetimes/v1", "rules":rules}),
+            )])
+        };
+        let at = START + 5000;
+        let mut rows = ImportedTables::new();
+        document_rows(&mut rows, Some(&docs(&[])), &docs(&[dated, &undated]), at).unwrap();
+        let starts = |model: &str| -> Vec<(i64, i64)> {
+            rows["cache_lifetime_era"]
+                .iter()
+                .filter(|row| row["model_id"] == model)
+                .map(|row| {
+                    (
+                        row["boundary_at_ms"].as_i64().unwrap(),
+                        row["recorded_at_ms"].as_i64().unwrap(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(starts("kimi-k3.1-pro"), [(START, at), (at, at)]);
+        assert_eq!(starts("undated"), [(at, at)]);
     }
 
     #[test]

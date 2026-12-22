@@ -99,6 +99,20 @@
       "quote": "An entry has a 5-minute lifetime unless you set the 1-hour duration. […] | 5-minute cache write | 1.25x base input price | Cache valid for 5 minutes | […] | 1-hour cache write | 2x base input price | Cache valid for 1 hour |. In the model pricing table (input, 5m write, 1h write, cache hit, output): \"| Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok | $20 / MTok |\" and \"| Claude Sonnet 5.6 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok |\".",
       "established_at_ms": 1797811200000,
       "review_by_ms": 1802995200000
+    },
+    {
+      "provider_id": "moonshotai",
+      "model_ids": ["kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3.2-flash"],
+      "lifetimes": ["5m", "1h"],
+      "multipliers": {
+        "5m": { "numerator": 1, "denominator": 1 },
+        "1h": { "numerator": 2, "denominator": 1 }
+      },
+      "source_ref": "https://platform.kimi.ai/docs/pricing/chat; https://platform.kimi.ai/docs/guide/context-caching; https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart (read 2026-12-22)",
+      "quote": "Model pricing, K3 series (Input, Output, Cached Input, 5m writes, 1h writes): \"kimi-k3.2-flash | $0.30 / MTok | $1.20 / MTok | $0.006 / MTok | $0.30 / MTok | $0.60 / MTok\"; \"kimi-k3.1-pro | $2.00 / MTok | $10.00 / MTok | $0.20 / MTok | $2.00 / MTok | $4.00 / MTok\"; \"kimi-k3.1-pro-highspeed | $4.00 / MTok | $20.00 / MTok | $0.20 / MTok | $4.00 / MTok | $8.00 / MTok\"; \"kimi-k3 | $3.00 / MTok | $15.00 / MTok | $0.30 / MTok | $3.00 / MTok | $6.00 / MTok\". \"For K3 series models, cache writes are billed separately by TTL (5min / 1h)\". Context caching: \"Cache Write supports two TTLs: `5m` and `1h`. When `prompt_cache_options` is omitted, the system uses the `5m` TTL by default\". K3.2 Flash quickstart: \"TTL supports two values, `5m` (default) and `1h`\". The K2 series table has no cache-write columns, so those models have no rule. The pages give no date on which the two write prices began; they start here on the day the pages were read, which is also the day K3.2 Flash was announced.",
+      "effective_at_ms": 1797897600000,
+      "established_at_ms": 1797897600000,
+      "review_by_ms": 1803081600000
     }
   ]
 }

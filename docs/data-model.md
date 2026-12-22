@@ -377,6 +377,11 @@ serve the compiled file. The rules:
    records when the row was curated or last re-read, not when a fact on it
    changed. A start whose clock is behind the key's newest boundary writes at
    that boundary instead, so a key's history never runs backwards.
+   A signed release dates every changed claim, first ones included, at its
+   publication. The exception is the first claim of an announced model
+   (`model.status: "announced"`): it is written at `established_at_ms`, the day
+   of the maker's announcement, and again at publication, so that a withdrawal
+   in between can't outlast it.
 4. A key stored but no longer served by the file, because the row was removed
    or is held, is tombstoned, once. A held row with no stored history is
    tombstoned too, so releasing it later dates its first claim at the release.
@@ -575,7 +580,9 @@ same guarded price calculation. Derived TTL rates are never stored as upstream
   the lifetimes and multipliers for each model. Group membership and provenance
   edits keep the existing era and its original provenance. Additions, claim
   changes, reappearances and tombstones begin at boot, clamped to the key's
-  newest boundary if the clock moved backwards. An unchanged restart writes
+  newest boundary if the clock moved backwards. A key's first rule with an
+  `effective_at_ms` begins there instead; a signed release writes such a rule at
+  that date and again at its publication. An unchanged restart writes
   nothing, and a removed rule is tombstoned only once.
 - The rule in force is the greatest boundary not exceeding `at_ms`, with
   newest `id` breaking ties. Before a key's first era, or after a tombstone,

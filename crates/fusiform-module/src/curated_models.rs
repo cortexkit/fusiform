@@ -196,6 +196,7 @@ mod tests {
         ("kimi-for-coding", "search"),
         ("ltx", "ltx-2-5-pro"),
         ("meta", "muse-wonder-full-1.0"),
+        ("moonshotai", "kimi-k3.2-flash"),
         ("murf", "falcon-2.1"),
         ("ollama-cloud", "web-search"),
         ("openai", "gpt-6-luna-decisions"),

@@ -16,7 +16,8 @@ pub(super) type SignedSnapshot = Snapshot<Value>;
 // whose skipped entries were recorded under an older revision replays curation
 // from the first skip, so the rows an older build skipped get applied.
 // Revision 3 reads the time-windows document, which older builds skip whole.
-const CURATION_READER_REVISION: u32 = 3;
+// Revision 4 reads Moonshot's cache lifetimes, whose rows older builds skip.
+const CURATION_READER_REVISION: u32 = 4;
 
 /// The fact-override keys this reader revision understands. When the curate
 /// crate learns a key, the test below fails until the revision is bumped and
@@ -424,7 +425,7 @@ mod tests {
              an older build skipped"
         );
         assert_eq!(
-            CURATION_READER_REVISION, 3,
+            CURATION_READER_REVISION, 4,
             "update the pinned list with the revision"
         );
     }
