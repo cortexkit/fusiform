@@ -10,15 +10,15 @@ use std::{
 use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
     check_release_signer_bound, history_day_name, sha256, validate_history_files,
-    verify_checkpoint_state, verify_history_attestation, Hash, ReleaseEnvelope, Signatures,
-    VerifyingKey,
+    verify_checkpoint_state, verify_history_attestation, Hash, HistoryAttestation, ReleaseEnvelope,
+    Signatures, VerifyingKey,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    applied_proof::{Identity, SignerProbe},
+    applied_proof::{known_signers, Identity, SignerProbe},
     history_day, state, step, Current, FileKind, PackedSnapshot, Progress, ProgressEvent,
     ReleaseKeys, ReplayError, SignedRelease, StorePoller, HISTORY_BASE_PATH,
 };
@@ -150,6 +150,10 @@ impl ModelKeys {
             .is_err_and(|refusal| refusal.kind == RefusalKind::Compromised)
     }
 
+    fn has_compromised(&self) -> bool {
+        self.listed.keys().any(|kid| self.is_compromised(kid))
+    }
+
     pub(super) fn bounded(&self, kid: &str, release: u64) -> Result<ReleaseKeys, String> {
         if let Ok(active) = self.active(kid) {
             return Ok(active);
@@ -274,6 +278,61 @@ impl ModelPolicy {
         self.keys.unknown_signer.swap(false, Ordering::Relaxed)
     }
 
+    /// The last release of the history that the cutoffs in the list approve.
+    pub(super) fn approved_through(&self) -> u64 {
+        self.prefix.len() as u64
+    }
+
+    /// Whether the list allows an applied release: it is in the approved history,
+    /// or an active key signed it after that.
+    pub(super) fn permits(&self, applied: &Identity) -> bool {
+        let (release, kid) = (applied.envelope.release, &applied.signature.kid);
+        match self.proven(release) {
+            // No history file names the first release, so its document cannot be
+            // compared with an approved one.
+            Some(_) if release == 1 => self.keys.bounded(kid, release).is_ok(),
+            Some((approved, _)) => approved.envelope == applied.envelope,
+            None => self.keys.active(kid).is_ok(),
+        }
+    }
+
+    /// The highest of these releases that a rebuild must not fall behind.
+    /// `recorded` names the signers that this computer knows. What follows a
+    /// refused release builds on it, so it does not count either, and neither
+    /// does a release of an unknown signer once a key is compromised, or once the
+    /// signed archive showed a refused one among the stored rows.
+    pub(super) fn known_release(
+        &self,
+        recorded: &[Identity],
+        rows_refused: bool,
+        releases: [u64; 2],
+    ) -> u64 {
+        let recorded = known_signers(recorded, &self.keys, u64::MAX);
+        let permitted = recorded.iter().take_while(|known| self.permits(known));
+        let permitted = permitted.count() as u64;
+        let doubtful =
+            rows_refused || permitted < recorded.len() as u64 || self.keys.has_compromised();
+        let [first, second] = releases.map(|release| {
+            if release > permitted && doubtful {
+                permitted
+            } else {
+                release
+            }
+        });
+        first.max(second)
+    }
+
+    /// Whether an active key signed this list of history files for `release`.
+    pub(super) fn permits_history(
+        &self,
+        attestation: &HistoryAttestation,
+        release: &ReleaseEnvelope,
+    ) -> bool {
+        self.keys
+            .active(&attestation.signatures.kid)
+            .is_ok_and(|keys| verify_history_attestation(attestation, release, &keys).is_ok())
+    }
+
     fn proven(&self, release: u64) -> Option<&(Identity, Hash)> {
         self.prefix
             .get(usize::try_from(release.checked_sub(1)?).ok()?)
@@ -284,15 +343,16 @@ impl ModelPolicy {
             .is_some_and(|(_, digest)| *digest == applied)
     }
 
-    pub(super) fn applied_mismatch(&self, identities: &[Identity], applied: u64) -> Option<String> {
-        let (identity, _) = identities
+    /// Why the applied releases are not the approved ones, if they are not.
+    pub(super) fn unapproved(&self, applied: &[Identity], last: u64) -> Option<String> {
+        let refused = applied
             .iter()
-            .take_while(|identity| identity.envelope.release <= applied)
-            .zip(&self.prefix)
-            .find(|(identity, (proven, _))| identity.envelope != proven.envelope)?;
-        let release = identity.envelope.release;
-        let seq = self.list().seq();
-        Some(format!("key-list sequence {seq} does not preserve the applied signed prefix at release {release}; separately approved recovery is needed"))
+            .take_while(|identity| identity.envelope.release <= last)
+            .find(|identity| !self.permits(identity))?;
+        let (release, seq) = (refused.envelope.release, self.list().seq());
+        Some(refused.unauthorized(&self.keys).unwrap_or_else(|| {
+            format!("applied release {release} is not the one that key-list sequence {seq} approves; it is replaced from the approved history")
+        }))
     }
 
     pub(super) fn release(

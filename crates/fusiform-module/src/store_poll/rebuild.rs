@@ -134,8 +134,9 @@ fn folder_size(folder: &Path) -> u64 {
 /// What a rebuild has to reach, so that a cut or restored set of signed files
 /// can't quietly bring back an older catalog.
 pub(super) struct Rules {
-    /// The highest release this computer is known to have applied.
-    known_release: u64,
+    /// The highest release this computer is known to have applied, as far as the
+    /// key list allows it.
+    pub(super) known_release: u64,
     /// Why the key list in use is not the newest one accepted here.
     older_list: Option<String>,
     cause: Cause,
@@ -149,6 +150,8 @@ enum Cause {
     Fault,
     /// The build that wrote them stored releases in this other version.
     Upgrade(u32),
+    /// The key list does not approve all of the stored releases.
+    Unapproved,
     /// This computer never recorded a proven catalog, so most likely a build
     /// from before the record wrote them in an older form.
     FirstCheck,
@@ -157,12 +160,14 @@ enum Cause {
 impl Rules {
     pub(super) fn new(
         record: &StartRecord,
-        applied: u64,
+        known_release: u64,
         list: Option<(&str, u64)>,
         accepted_seq: u64,
+        unapproved: bool,
         machine: Machine,
     ) -> Self {
         let cause = match record {
+            _ if unapproved => Cause::Unapproved,
             StartRecord::Known(record) if record.storage_version != STORAGE_VERSION => {
                 Cause::Upgrade(record.storage_version)
             }
@@ -177,7 +182,7 @@ impl Rules {
             (seq, recorded.max(accepted_seq))
         });
         Self {
-            known_release: record.map_or(0, |record| record.release).max(applied),
+            known_release,
             older_list: newest
                 .filter(|(seq, newest)| seq < newest)
                 .map(|(seq, newest)| {
@@ -299,6 +304,9 @@ pub(super) fn rebuild(
         Cause::Upgrade(version) => eprintln!(
             "fusiform: rebuilt the stored catalog for storage version {STORAGE_VERSION} (was {version})"
         ),
+        Cause::Unapproved => {
+            eprintln!("fusiform: replaced the stored catalog with the approved history ({reason})");
+        }
         Cause::FirstCheck => eprintln!(
             "fusiform: rebuilt the stored catalog at its first check on this computer ({reason})"
         ),

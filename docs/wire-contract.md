@@ -1536,7 +1536,7 @@ not be treated as verified. `catalog.status` carries that same object under
 `verified` while waiting to check the snapshot named at its last authorized
 release. A compromised key waiting on that proof is `withdrawn` with
 `proof_pending: true`; recovery after the proof holds issues a new verified id.
-A retired key with no authorized cutoff is withdrawn with no proof pending.
+A closed key with no authorized cutoff is withdrawn with no proof pending.
 Changing only the proof flag does not change the id or the file. A newer key list
 that changes nothing for the catalog updates `key_list_seq` in the file and keeps
 the id and `since_ms`. Sequences belong to one root: a build with a new root starts
@@ -1559,6 +1559,16 @@ the daemon's. If the two lists contradict each other, the one known first stays 
 force, new releases wait, and health reports it. An error from the daemon only
 means that it is no source at that moment. The module asks it for a refresh only
 when a release has a signer that no known list names.
+
+An applied release past the cutoff of its key, or another document than the
+approved history holds, withdraws the catalog too. `proof_pending` is true until the
+cutoff proof is verified. The module then replaces its rows with the approved
+history and reports `verified` with a new id, without a person. This can move the
+applied release back to the cutoff. Permitted releases before the first refused one
+are never dropped: if the cutoff is older than they are, the catalog stays withdrawn
+until the published history reaches them. The same withdrawal and new id follow
+when a signed history shows that another version of an applied release was approved
+([`backup-and-restore.md`](backup-and-restore.md) §5).
 
 A withdrawal is written to the file before the key list that caused it is saved,
 and the event follows both. A recovery is written only after the verified catalog

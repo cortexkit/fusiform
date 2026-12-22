@@ -15,6 +15,7 @@ use super::{
     *,
 };
 
+mod approved;
 mod daemon;
 mod restart;
 mod trust;
@@ -26,7 +27,7 @@ const ROOT: &str = "model-fixture-root";
 const LIST: &str = "/.well-known/cortexkit-keys.json";
 const DAY_TWO: &str = "/v1/history/days/2026-11-19.json";
 
-const WITHDRAWN: &str = "applied release 3: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed";
+const WITHDRAWN: &str = "applied release 1: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed";
 const PROOF_PENDING: &str = "waiting for cutoff proof";
 const PROOF_FAILED: &str = "cutoff proof failed";
 
@@ -810,7 +811,8 @@ async fn fleet_model_closing_the_applied_signer_forces_recovery_without_writes()
 
     fixture.next(NEW, None);
     fixture.head(2, NEW);
-    fixture.list(2, true, Some(fixture.cutoff_two()));
+    // Without a cutoff there is no approved history to return to.
+    fixture.list(2, true, None);
     fixture.requests.lock().unwrap().clear();
     assert!(!poller.poll_tick(&store, &signals).await);
     let health = crate::health::report(&signals, crate::route::now_ms());
@@ -850,7 +852,8 @@ async fn fleet_model_withdrawal_survives_an_offline_restart() {
     fixture.head(2, KID);
     fixture.list(1, false, None);
     assert_eq!(poller.poll(&store).await.unwrap(), 3);
-    fixture.list(2, true, Some(fixture.cutoff_two()));
+    // Without a cutoff there is no approved history to return to.
+    fixture.list(2, true, None);
     assert!(poller.poll(&store).await.is_err());
     drop(poller);
     drop(store);

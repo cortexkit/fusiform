@@ -178,6 +178,9 @@ The data folder needs up to 830 MB more while it runs.
 - The replaced content stays beside the store as `store.before-rebuild.db`, one
   file at most. It is skipped when the disk has no room for it. It is for
   diagnosis only and can be deleted.
+- Rows are also replaced when the key list does not approve the releases they came
+  from. The catalog is withdrawn meanwhile. That is no fault either and is not
+  counted, but the old database is kept.
 - A build that stores releases differently rebuilds the rows the same way on its
   first start. That is no fault, so there is no copy and no count.
 - The same holds when the vault answers that this computer never recorded a
@@ -190,16 +193,26 @@ The data folder needs up to 830 MB more while it runs.
 - Nothing is replaced if the signed files cannot be verified, if they end before
   the newest release this computer had applied, or if the key list is older than
   one it had accepted. The module then downloads what is missing.
+  Releases that the current key list refuses do not count here, and neither does
+  anything built on them. Once a model release key is compromised, a release with an
+  unknown signer does not count either.
 
 One case waits for the publisher instead: `release N has two signed versions`. The
 release applied here and the published one hold different signed documents, and
 both signatures are valid. The same document signed twice is no conflict. Only a
 signed history that covers release N names the approved document, so data reads
 answer `unavailable` until a snapshot with that history is published. The module
-looks for it at each poll. It then keeps the applied version, or rebuilds the rows
-if the history names the other one. Until then both signed versions stay in
-`two-signed-versions.json` beside the store, also across a restart. The history
-starts with release 2, so a conflict over release 1 does not end by itself.
+looks for it at each poll. If it names the applied version, nothing else changes.
+If it names the other one, the data used here was never approved: the catalog is
+withdrawn, its rows are rebuilt, and it is verified again with a new trust id.
+Stored rows that are the same in both versions are kept, without a withdrawal.
+
+The module remembers the last signed history it checked, in `approved-history.json`
+beside the store. If a later one names another version of the same release, neither
+decides, and only a cutoff in the signing key list can. Until a conflict ends, both
+signed versions stay in `two-signed-versions.json` beside the store, also across a
+restart. The history starts with release 2, so a conflict over release 1 does not
+end by itself.
 
 Known limit: a `store.db` that SQLite cannot open, or that has lost its release
 cursor, still stops the module at start. Restore it from a backup, or move it
