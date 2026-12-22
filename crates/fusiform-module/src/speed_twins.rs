@@ -54,9 +54,7 @@ pub(crate) fn fireworks_at(
             .filter(|withheld| withheld.provider_id == FIREWORKS_PROVIDER)
             .map(|withheld| (withheld.model_id.as_str(), withheld.fact_key.as_str())),
     );
-    for notice in resolution.notices.drain(..) {
-        report(&notice);
-    }
+    resolution.report_notices();
     Ok(resolution)
 }
 
@@ -127,12 +125,12 @@ mod tests {
         assert!(!variants.contains_key("accounts/fireworks/routers/one-spot"));
         assert!(!variants.contains_key("accounts/fireworks/routers/one-fast-latest"));
         assert_eq!(variants.len(), 5);
-        assert_eq!(notices.len(), 5, "{notices:?}");
+        for id in ["one-flex-spot", "one-us", "one-us-spot"] {
+            assert!(variants.contains_key(&format!("accounts/fireworks/routers/{id}")));
+        }
+        assert_eq!(notices.len(), 2, "{notices:?}");
         for (id, reason) in [
             ("one-flex", "no matching model.canonical_id"),
-            ("one-flex-spot", "stays separate"),
-            ("one-us", "stays separate"),
-            ("one-us-spot", "stays separate"),
             ("missing-spot", "no base row"),
         ] {
             assert!(

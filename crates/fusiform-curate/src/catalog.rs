@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use fusiform_core::SourceId;
 use fusiform_protocol::{UncertainFactWire, WithheldFactWire};
 
-use crate::speed_twins::{self, FireworksVariants, SpeedTwins, FIREWORKS_PROVIDER};
+use crate::speed_twins::{FireworksVariants, SpeedTwins, FIREWORKS_PROVIDER};
 use crate::{
     alias_applies, annotate_fireworks_variants, annotate_speed_twin, apply_curated_row,
     apply_login_methods, apply_speed_twin, curated_applies, derive_row_facts, finish_view,
@@ -141,7 +141,7 @@ fn speed_variants(
     else {
         return (pairs, FireworksVariants::new());
     };
-    let resolution = rule.resolve_upstream(
+    let mut resolution = rule.resolve_upstream(
         models
             .iter()
             .filter(|(_, row)| is_present(row))
@@ -156,9 +156,7 @@ fn speed_variants(
             (provider == FIREWORKS_PROVIDER).then_some((model, row.fact_key.as_str()))
         }),
     );
-    for notice in resolution.notices {
-        speed_twins::report(&notice);
-    }
+    resolution.report_notices();
     for (key, pair) in resolution.pairs {
         pairs.entry(key).or_insert(pair);
     }

@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use crate::billing_planes::{self, Plane, PlaneKind};
+use crate::request_log::RequestLabel;
 use fusiform_core::{FieldId, SourceId, Timestamp};
 use fusiform_curate::curated_disclosure;
 use fusiform_curate::{
@@ -184,16 +185,22 @@ pub(crate) enum CatalogWork {
     WholeCatalogRead,
 }
 
-pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
+pub(crate) fn classify_request(body: &[u8]) -> (CatalogWork, RequestLabel) {
     if body.is_empty() {
-        return CatalogWork::WholeCatalogRead;
+        return (
+            CatalogWork::WholeCatalogRead,
+            RequestLabel(TOOL_GET, Some("unpaged")),
+        );
     }
     let Ok(call) = serde_json::from_slice::<ToolCall>(body) else {
-        return CatalogWork::OffReader;
+        return (CatalogWork::OffReader, RequestLabel("unknown tool", None));
     };
+    if call.name == TOOL_GET {
+        let (scope, shape) = catalog_get_work(&call.arguments);
+        return (scope, RequestLabel(TOOL_GET, Some(shape)));
+    }
     let argument = |key| call.arguments.get(key).and_then(serde_json::Value::as_str);
-    match call.name.as_str() {
-        TOOL_GET => catalog_get_work(&call.arguments),
+    let scope = match call.name.as_str() {
         // A grade or mark on a catalog model scans the catalog to count or
         // validate the rows it affects, even on a dry run, so it takes the
         // catalog permit. A `local:` engine key matches no catalog row.
@@ -207,17 +214,26 @@ pub(crate) fn catalog_work(body: &[u8]) -> CatalogWork {
             CatalogWork::Limited
         }
         _ => CatalogWork::OffReader,
-    }
+    };
+    // Unknown names come from the request body and must not reach stderr.
+    let tool = TOOLS
+        .iter()
+        .copied()
+        .find(|tool| *tool == call.name)
+        .unwrap_or("unknown tool");
+    (scope, RequestLabel(tool, None))
 }
 
-fn catalog_get_work(arguments: &serde_json::Value) -> CatalogWork {
+fn catalog_get_work(arguments: &serde_json::Value) -> (CatalogWork, &'static str) {
     let has_string = |key| arguments.get(key).is_some_and(serde_json::Value::is_string);
     if has_string("model_id") {
-        CatalogWork::OffReader
+        (CatalogWork::OffReader, "model")
     } else if has_string("provider_id") {
-        CatalogWork::Limited
+        (CatalogWork::Limited, "provider")
+    } else if arguments.get("paged").and_then(serde_json::Value::as_bool) == Some(true) {
+        (CatalogWork::WholeCatalogRead, "paged")
     } else {
-        CatalogWork::WholeCatalogRead
+        (CatalogWork::WholeCatalogRead, "unpaged")
     }
 }
 
