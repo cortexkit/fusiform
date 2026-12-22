@@ -1635,16 +1635,17 @@ other programs are good, so the installed catalog gets a new id.
 | a newer key list was used here and is missing now, a write was interrupted, or the file is `verified` under another id than the module's own state | deleted, and `catalog.status` answers `unavailable` |
 
 With a key list, only a proof writes `verified`. A start leaves the file as it is, or
-writes that the catalog is withdrawn, and `catalog.status` says the same as the file. A
-withdrawn file wins over any older record. If the file is missing, or the module's own
-state is older than the file or the vault record, `verified` returns with a new id. When a
-build brings another root, the module first sets `key_list_seq` in the file to 0, with the
-same id and state, because the old number says nothing under the new root. With pinned keys only, the
-file is checked against the durable record at a start, and a missing or mismatched file is
-repaired with a new id. A withdrawn file ahead of a not-yet-withdrawn record wins there
-too, with its id and reason. An undecodable or non-private record is repaired from a
-readable public file. A write failure degrades health without suppressing a trust state
-the producer could determine. If an I/O error prevents determining trust, status itself is
+writes that the catalog is withdrawn, and `catalog.status` says the same as the file.
+A withdrawn file wins over any older record. If the file is missing or names another
+period, or the module's own state has another id than the vault record, `verified`
+returns with a new id. When a build brings another root, the module first sets
+`key_list_seq` in the file to 0, with the same id and state, because the old number
+says nothing under the new root. With pinned keys only, the file is checked against
+the durable record at a start, and a missing or mismatched file is repaired with a new
+id. A withdrawn file ahead of a not-yet-withdrawn record wins there too, with its id
+and reason. An undecodable or non-private record is repaired from a readable public
+file. A write failure degrades health without suppressing a trust state the producer
+could determine. If an I/O error prevents determining trust, status itself is
 unavailable rather than omitting the trust object. A minute-by-minute check retries
 unfinished writes with the same id.
 

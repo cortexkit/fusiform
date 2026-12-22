@@ -527,43 +527,35 @@ impl TrustManager {
         self.synchronize(active, store)
     }
 
+    fn read<T>(&self, read: impl FnOnce(&Active) -> T) -> Option<T> {
+        self.lock().as_ref().map(read)
+    }
+
     /// The saved key lists.
     pub(crate) fn keys(&self) -> KeyState {
-        let active = self.lock();
-        let keys = active
-            .as_ref()
-            .and_then(|active| active.record.keys.clone());
-        keys.unwrap_or_default()
+        let keys = self.read(|active| active.record.keys.clone());
+        keys.flatten().unwrap_or_default()
     }
 
     pub(crate) fn id(&self) -> String {
-        let active = self.lock();
-        active
-            .as_ref()
-            .map_or_else(String::new, |active| active.record.status.trust.id.clone())
+        let id = self.read(|active| active.record.status.trust.id.clone());
+        id.unwrap_or_default()
     }
 
     /// The durable record holds everything that was decided.
     pub(crate) fn is_saved(&self) -> bool {
-        self.lock()
-            .as_ref()
-            .is_some_and(|active| !active.record_pending)
+        self.read(|active| !active.record_pending) == Some(true)
     }
 
     /// What a key list has to reach before it counts, and whether only one that
-    /// arrives now does. `None` if there is no such limit from here.
+    /// arrives now does.
     pub(crate) fn needed_list(&self) -> (u64, bool) {
-        let active = self.lock();
-        active.as_ref().map_or((0, false), |active| {
-            (active.record.missing_seq.unwrap_or(0), active.needs_fetch)
-        })
+        let needed = |active: &Active| (active.record.missing_seq.unwrap_or(0), active.needs_fetch);
+        self.read(needed).unwrap_or_default()
     }
 
     pub(crate) fn conflict(&self) -> Option<Box<Conflict>> {
-        let active = self.lock();
-        active
-            .as_ref()
-            .and_then(|active| active.record.conflict.clone())
+        self.read(|active| active.record.conflict.clone()).flatten()
     }
 
     /// Save the key lists in force. This says nothing about the catalog.
@@ -614,9 +606,9 @@ impl TrustManager {
 
     /// Whether other programs may have copies of a catalog from here.
     pub(crate) fn is_used(&self) -> bool {
-        self.lock().as_ref().is_some_and(|active| {
-            active.unknown.is_some() || active.record.status.trust.state != FirstReleasePending
-        })
+        let state = |active: &Active| (active.unknown.is_none(), active.record.status.trust.state);
+        self.read(state)
+            .is_some_and(|state| state != (true, FirstReleasePending))
     }
 
     /// Nobody can show that the next proven catalog contains the copies that other

@@ -244,12 +244,10 @@ impl Chain {
 
     /// A version in this chain that was refuted before.
     pub(super) fn refuted(&self, refuted: &[Version]) -> Option<u64> {
-        let cutoffs = self
-            .summary
-            .as_ref()
-            .map_or(&[][..], |chain| &chain.cutoffs);
+        let chain = self.summary.as_ref()?;
         let mut found = refuted.iter().filter(|version| {
-            self.agrees_at(version.release, version.documents) && !version.is_overruled(cutoffs)
+            self.agrees_at(version.release, version.documents)
+                && !version.is_overruled(&chain.cutoffs)
         });
         found.next().map(|version| version.release)
     }
@@ -445,6 +443,10 @@ impl Conflict {
     /// A version that the list refuses is no second one.
     pub(super) fn counts(&self, keys: &ModelKeys) -> bool {
         self.applied.permitted(keys) && self.published.permitted(keys)
+    }
+
+    pub(super) fn is_about(&self, chain: &Summary) -> bool {
+        self.applied.envelope == chain.last.envelope
     }
 
     /// Whether the signed history of a snapshot can say which one is right. It

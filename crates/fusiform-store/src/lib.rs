@@ -183,25 +183,16 @@ impl CatalogError {
     /// Whether a write failed for want of disk space. SQLite's own errors and those
     /// from beside the database arrive only as text.
     pub fn is_disk_full(&self) -> bool {
-        match self {
-            Self::NoSpace { .. } => true,
-            Self::Store(error) => match &**error {
-                StoreError::Io(error) => error.kind() == std::io::ErrorKind::StorageFull,
-                error => names_full_disk(&error.to_string()),
-            },
-            error => names_full_disk(&error.to_string()),
-        }
+        let text = self.to_string();
+        let texts = [
+            "database or disk is full",
+            "No space left on device",
+            "not enough space on the disk",
+        ];
+        let io = matches!(self, Self::Store(error) if matches!(&**error,
+            StoreError::Io(error) if error.kind() == std::io::ErrorKind::StorageFull));
+        io || matches!(self, Self::NoSpace { .. }) || texts.iter().any(|full| text.contains(full))
     }
-}
-
-fn names_full_disk(text: &str) -> bool {
-    [
-        "database or disk is full",
-        "No space left on device",
-        "not enough space on the disk",
-    ]
-    .iter()
-    .any(|full| text.contains(full))
 }
 
 impl From<StoreError> for CatalogError {

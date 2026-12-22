@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 
 use cortexkit_trust::{TrustRoot, VerifiedKeyList};
 use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures};
-use fusiform_store::{utc_minute, CatalogStore, SignedFingerprint, STORAGE_VERSION};
+use fusiform_store::{utc_minute, CatalogError, CatalogStore, SignedFingerprint, STORAGE_VERSION};
 use reqwest::Url;
 use tokio::{runtime::Handle, sync::Mutex};
 
@@ -131,6 +131,7 @@ impl Fleet {
         self.record.as_ref()?.as_ref()
     }
 
+    /// What was refuted counts only under the root that it was refuted under.
     fn learn(&mut self, root: &str, refuted: &[Version]) {
         for version in refuted.iter().filter(|_| root == self.lists.root_id()) {
             if !self.refuted.contains(version) {
@@ -267,8 +268,7 @@ enum Failure {
     /// The key list changed meanwhile.
     List,
     Versions(Box<Conflict>),
-    /// The disk of the store is full.
-    Full(String),
+    Store(CatalogError),
     Other(String),
 }
 
@@ -627,6 +627,7 @@ impl StorePoller {
         newest
     }
 
+    /// Enforce the newest list. `fresh` says that its source had it from the publisher now.
     async fn took(&mut self, store: &Arc<CatalogStore>, fresh: bool) {
         let fleet = self.fleet();
         if let Some(list) = fleet.lists.newest().filter(|_| fresh) {
@@ -668,17 +669,11 @@ impl StorePoller {
         let verdict = fleet.judge(&keys, signals.catalog_trust.is_used());
         fleet.verdict = verdict.clone();
         // A conflict is about a version that is still in use, and that the list permits.
-        let held = |version: &Identity| {
-            let mut entries = fleet.record().into_iter().flat_map(Record::entries);
-            entries.any(|entry| entry.chain.last.envelope == version.envelope)
+        let entries = || fleet.record.iter().flatten().flat_map(Record::entries);
+        let open = |found: &mut Box<Conflict>| {
+            found.counts(&keys) && entries().any(|entry| found.is_about(&entry.chain))
         };
-        let settled = fleet
-            .conflict
-            .as_ref()
-            .is_some_and(|found| !found.counts(&keys) || !held(&found.applied));
-        if settled {
-            fleet.conflict = None;
-        }
+        let settled = fleet.conflict.take_if(|found| !open(found)).is_some();
         let saved = KeyState {
             refuted: fleet.refuted.clone(),
             ..fleet.lists.state()
@@ -1008,11 +1003,12 @@ impl StorePoller {
                 self.set_conflict(store, conflict).await;
                 reason
             }
-            Failure::Full(reason) => {
-                // So much was free, and it was not enough.
-                let room = free.unwrap_or(0).saturating_add(free.unwrap_or(0) / 4);
-                self.fleet().schedule.room = room;
-                format!("{reason}; it waits for {room} bytes of free disk space")
+            Failure::Store(error) => {
+                if let Some(free) = free.filter(|_| error.is_disk_full()) {
+                    // So much was free, and it was not enough.
+                    self.fleet().schedule.room = free.saturating_add(free / 4);
+                }
+                error.to_string()
             }
             Failure::Other(reason) => reason,
         };
@@ -1067,16 +1063,11 @@ impl StorePoller {
             self.change_trust(store, |trust, store| trust.renew(store))
                 .await;
         }
-        let fleet = self.fleet();
-        let root = fleet.lists.root_id().to_owned();
-        fleet.learn(&root, &refuted);
+        self.fleet().learn(&keys.list().root().key_id, &refuted);
         self.enforce(store).await;
         if !self.is_saved().await {
-            return Err(
-                "what this computer found out about its catalog could not be saved"
-                    .to_owned()
-                    .into(),
-            );
+            let why = "what this computer found out about its catalog could not be saved";
+            return Err(why.to_owned().into());
         }
         let machine = self.machine.clone();
         let fault = self.fleet_ref().misfit.as_ref();
@@ -1094,14 +1085,7 @@ impl StorePoller {
         let committed = committed.await?;
         let written = committed.result.as_ref().ok();
         self.committed(store, committed.record, written).await;
-        let (_, replaced) = committed.result.map_err(|error| {
-            let why = error.to_string();
-            if error.is_disk_full() {
-                Failure::Full(why)
-            } else {
-                Failure::Other(why)
-            }
-        })?;
+        let (_, replaced) = committed.result.map_err(Failure::Store)?;
         self.adopt_replay(done.retained, done.skip_warnings, done.last_skips, None);
         for row in &replaced.dropped {
             eprintln!("WARN fusiform: dropped a local row during the installation: {row}");
