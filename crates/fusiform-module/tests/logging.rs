@@ -106,9 +106,10 @@ fn module_lines_use_the_shared_format_and_known_templates() {
             "duration_ms",
             "elapsed_ms",
             "kind",
-            "label_ref",
             "phase_code",
             "ran_ms",
+            "shape_code",
+            "tool_code",
             "waited_ms",
         ]),
         "only these non-sensitive fields may be published"
@@ -130,11 +131,11 @@ fn module_lines_use_the_shared_format_and_known_templates() {
     assert_eq!(fields_of("normalization"), ["count", "kind"]);
     assert_eq!(
         fields_of("slow request"),
-        ["label_ref", "ran_ms", "waited_ms"]
+        ["ran_ms", "shape_code", "tool_code", "waited_ms"]
     );
     assert_eq!(
         fields_of("slow request abandoned"),
-        ["elapsed_ms", "label_ref", "phase_code"]
+        ["elapsed_ms", "phase_code", "shape_code", "tool_code"]
     );
     assert_eq!(
         fields_of("the write-ahead log of the rebuilt store shrinks later"),

@@ -69,15 +69,16 @@ impl PendingRequest {
             RUNNING => "running",
             _ => return,
         };
-        // label is a &'static str chosen by classify_request from fixed tool and
-        // shape names (never caller input), and phase is one of two fixed words,
-        // so both and the elapsed milliseconds are publishable. The generator
-        // only lists fields with a kinded name: label_ref has kind `ref` (doctor
-        // publishes it as a per-report alias and accepts spaces, which `code`
-        // rejects) and phase_code has kind `code`.
+        // label.0 and label.1 are &'static str parts chosen by classify_request
+        // from fixed tool and shape names (never caller input) that all pass the
+        // `code` value rule; phase is "waiting" or "running". Naming the fields
+        // tool_code and shape_code gives them `code` kind, so doctor publishes
+        // their values as plain text, and tracing records no shape_code field
+        // at all when label.1 is None.
         let elapsed_ms = now().duration_since(self.0.arrived).as_millis() as u64;
         tracing::warn!(
-            label_ref = %self.0.label,
+            tool_code = self.0.label.0,
+            shape_code = self.0.label.1,
             elapsed_ms,
             phase_code = phase,
             "slow request abandoned"
@@ -113,15 +114,22 @@ fn report_slow(label: RequestLabel, waited: Duration, ran: Duration) {
     if waited + ran >= SLOW_REQUEST {
         let waited_ms = waited.as_millis() as u64;
         let ran_ms = ran.as_millis() as u64;
-        tracing::warn!(label_ref = %label, waited_ms, ran_ms, "slow request");
+        tracing::warn!(
+            tool_code = label.0,
+            shape_code = label.1,
+            waited_ms,
+            ran_ms,
+            "slow request"
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cortexkit_doctor::{EvidenceKind, Manifest};
+    use cortexkit_doctor::{field_kind, EvidenceKind, Manifest};
     use cortexkit_log::ParsedLevel;
+    use std::collections::BTreeSet;
     use tracing_subscriber::layer::SubscriberExt;
 
     fn captured(run: impl FnOnce()) -> Vec<(ParsedLevel, String)> {
@@ -168,13 +176,30 @@ mod tests {
         assert_eq!(lines[0].0, ParsedLevel::Warn);
         assert_eq!(
             lines[0].1,
-            "slow request label_ref=\"catalog.get paged\" waited_ms=1200 ran_ms=800"
+            "slow request tool_code=catalog.get shape_code=paged waited_ms=1200 ran_ms=800"
+        );
+        // With no shape the shape_code field is omitted from the line, while
+        // the template still lists it (doctor emits only fields present).
+        let no_shape = captured(|| {
+            report_slow(
+                RequestLabel("catalog.get", None),
+                waited,
+                Duration::from_millis(800),
+            )
+        });
+        assert_eq!(
+            no_shape,
+            [(
+                ParsedLevel::Warn,
+                "slow request tool_code=catalog.get waited_ms=1200 ran_ms=800".to_owned()
+            )]
         );
         assert_template(
             "slow request",
             &[
-                ("label_ref", EvidenceKind::Ref),
                 ("ran_ms", EvidenceKind::DurationMs),
+                ("shape_code", EvidenceKind::Code),
+                ("tool_code", EvidenceKind::Code),
                 ("waited_ms", EvidenceKind::DurationMs),
             ],
         );
@@ -189,22 +214,83 @@ mod tests {
             (br#"{"name":"catalog.get","arguments":{"provider_id":"private-provider"}}"#, "catalog.get provider"),
             (br#"{"name":"catalog.get","arguments":{"provider_id":"private-provider","model_id":"private-model"}}"#, "catalog.get model"),
             (br#"{"name":"catalog.history","arguments":{"model_id":"private-model"}}"#, "catalog.history"),
-            (br#"{"name":"private-unknown-tool"}"#, "unknown tool"),
-            (b"private-malformed-body", "unknown tool"),
+            (br#"{"name":"private-unknown-tool"}"#, "unknown_tool"),
+            (b"private-malformed-body", "unknown_tool"),
         ] {
             let (_, label) = crate::route::classify_request(body);
             assert_eq!(label.to_string(), expected);
-            // Fits the `ref` field-kind length bound (1..=256) so none is dropped.
-            assert!((1..=256).contains(&label.to_string().len()));
         }
     }
 
     #[test]
+    fn slow_request_labels_fit_the_code_rule() {
+        // Mirrors cortexkit-doctor's valid_code rule for `code` kind fields.
+        fn is_code(value: &str) -> bool {
+            (1..=64).contains(&value.len())
+                && value.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-')
+                })
+        }
+
+        assert_eq!(field_kind("tool_code"), Some(EvidenceKind::Code));
+        assert_eq!(field_kind("shape_code"), Some(EvidenceKind::Code));
+
+        let mut tools_seen = BTreeSet::new();
+        let mut shapes_seen = BTreeSet::new();
+        let mut saw_unknown_tool = false;
+        let mut bodies = vec![
+            b"".to_vec(),
+            b"not json".to_vec(),
+            br#"{"name":"private-unknown-tool"}"#.to_vec(),
+            br#"{"name":"catalog.get","arguments":{}}"#.to_vec(),
+            br#"{"name":"catalog.get","arguments":{"paged":true}}"#.to_vec(),
+            br#"{"name":"catalog.get","arguments":{"provider_id":"private-provider"}}"#.to_vec(),
+            br#"{"name":"catalog.get","arguments":{"model_id":"private-model"}}"#.to_vec(),
+        ];
+        for tool in crate::route::TOOLS {
+            bodies.push(serde_json::json!({ "name": tool }).to_string().into_bytes());
+            bodies.push(
+                serde_json::json!({ "name": tool, "arguments": {} })
+                    .to_string()
+                    .into_bytes(),
+            );
+        }
+
+        for body in bodies {
+            let (_, label) = crate::route::classify_request(&body);
+            assert!(is_code(label.0), "tool {:?} is not code-shaped", label.0);
+            if let Some(shape) = label.1 {
+                assert!(is_code(shape), "shape {shape:?} is not code-shaped");
+                shapes_seen.insert(shape);
+            }
+            if label.0 == "unknown_tool" {
+                saw_unknown_tool = true;
+            } else if label.1.is_none() {
+                tools_seen.insert(label.0);
+            }
+        }
+
+        // Prove the bodies above covered every branch of classify_request's
+        // label output space: every known non-TOOL_GET tool name without a
+        // shape, all four catalog.get shapes, and the unknown-tool fallback.
+        let expected_tools: BTreeSet<&'static str> = crate::route::TOOLS
+            .iter()
+            .copied()
+            .filter(|tool| *tool != crate::route::TOOL_GET)
+            .collect();
+        assert_eq!(tools_seen, expected_tools);
+        assert_eq!(
+            shapes_seen,
+            BTreeSet::from(["model", "paged", "provider", "unpaged"])
+        );
+        assert!(saw_unknown_tool);
+    }
+
+    #[test]
     fn slow_request_abandonment_reports_the_current_phase_once() {
-        fn run_case(phase: &str) -> Vec<(ParsedLevel, String)> {
+        fn run_case(label: RequestLabel, running: bool) -> Vec<(ParsedLevel, String)> {
             captured(|| {
-                let label = RequestLabel("catalog.get", Some("paged"));
-                if phase == "waiting" {
+                if !running {
                     let pending = PendingRequest::new(label);
                     let now = || pending.0.arrived + Duration::from_millis(150);
                     pending.abandon(now);
@@ -221,23 +307,36 @@ mod tests {
             })
         }
 
-        for phase in ["waiting", "running"] {
-            let lines = run_case(phase);
+        for (phase, running) in [("waiting", false), ("running", true)] {
+            let label = RequestLabel("catalog.get", Some("paged"));
+            let lines = run_case(label, running);
             assert_eq!(lines.len(), 1, "{phase}: {lines:?}");
             assert_eq!(lines[0].0, ParsedLevel::Warn);
             assert_eq!(
                 lines[0].1,
                 format!(
-                    "slow request abandoned label_ref=\"catalog.get paged\" elapsed_ms=150 phase_code={phase}"
+                    "slow request abandoned tool_code=catalog.get shape_code=paged elapsed_ms=150 phase_code={phase}"
                 )
             );
         }
+
+        let unknown = run_case(RequestLabel("unknown_tool", None), false);
+        assert_eq!(
+            unknown,
+            [(
+                ParsedLevel::Warn,
+                "slow request abandoned tool_code=unknown_tool elapsed_ms=150 phase_code=waiting"
+                    .to_owned()
+            )]
+        );
+
         assert_template(
             "slow request abandoned",
             &[
                 ("elapsed_ms", EvidenceKind::DurationMs),
-                ("label_ref", EvidenceKind::Ref),
                 ("phase_code", EvidenceKind::Code),
+                ("shape_code", EvidenceKind::Code),
+                ("tool_code", EvidenceKind::Code),
             ],
         );
     }

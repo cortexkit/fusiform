@@ -193,7 +193,7 @@ pub(crate) fn classify_request(body: &[u8]) -> (CatalogWork, RequestLabel) {
         );
     }
     let Ok(call) = serde_json::from_slice::<ToolCall>(body) else {
-        return (CatalogWork::OffReader, RequestLabel("unknown tool", None));
+        return (CatalogWork::OffReader, RequestLabel("unknown_tool", None));
     };
     if call.name == TOOL_GET {
         let (scope, shape) = catalog_get_work(&call.arguments);
@@ -215,12 +215,12 @@ pub(crate) fn classify_request(body: &[u8]) -> (CatalogWork, RequestLabel) {
         }
         _ => CatalogWork::OffReader,
     };
-    // Unknown names come from the request body and must not reach stderr.
+    // Unknown names come from the request body and must not be logged.
     let tool = TOOLS
         .iter()
         .copied()
         .find(|tool| *tool == call.name)
-        .unwrap_or("unknown tool");
+        .unwrap_or("unknown_tool");
     (scope, RequestLabel(tool, None))
 }
 
