@@ -44,7 +44,7 @@ enum Sequence {
     Skipped,
     /// The same on a computer that has dropped another version before.
     SkippedAgain,
-    /// The same, and then a replica of the store still has the old state.
+    /// The same, and then a replica of the store still continues the dropped release.
     Lagging,
     /// The cutoff of a retired key names another version of a release that a
     /// permitted key signed, and whose history that key signed too.
@@ -125,8 +125,9 @@ struct Case {
     before: Snapshot,
     applied: Option<Version>,
     other: Option<Version>,
-    /// What the store served before the sequence.
+    /// What the store served before the sequence, and its newest release.
     lagging: BTreeMap<String, Response>,
+    newest: Snapshot,
 }
 
 async fn ticks(module: &mut Module) {
@@ -218,6 +219,7 @@ impl Case {
             applied,
             other,
             lagging,
+            newest: module.fixture.snapshot.clone(),
         };
         (case, module)
     }
@@ -273,7 +275,12 @@ impl Case {
                 fixture.next(NEW, None);
                 fixture.head(2, NEW);
             }
-            (Lagging, 1) => *fixture.replies.lock().unwrap() = self.lagging.clone(),
+            (Lagging, 1) => {
+                *fixture.replies.lock().unwrap() = self.lagging.clone();
+                fixture.snapshot = self.newest.clone();
+                fixture.next(NEW, None);
+                fixture.head(2, NEW);
+            }
             (SecondWithdrawal | Conflict | Overtaken | BothDropped, 1)
             | (Returned, 2)
             | (
@@ -537,6 +544,13 @@ async fn run(sequence: Sequence, trouble: Trouble<'_>, usual: Option<&Outcome>) 
     }
     let at = format!("{sequence:?}, {trouble:?} ({:?})", writes.get(number));
     drop(watch);
+    // What this computer found out has to be in both places before anything is built.
+    let state = "replace catalog-state.json";
+    if writes.get(number).is_some_and(|write| write == state) {
+        let mut later = writes[number + 1..].iter();
+        let next = later.find(|write| [state, "scratch store.db"].contains(&write.as_str()));
+        assert!(next.is_none_or(|write| write == state), "{at}: {writes:?}");
+    }
 
     // A restored database can hold refused rows although all the rest is about the
     // approved ones.

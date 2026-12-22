@@ -73,7 +73,7 @@ struct Attested {
 }
 
 /// One version of the releases up to a number. A signed history or the key list can
-/// refute it. That is final under one root, and is saved in two places.
+/// refute it, which is final under one root.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Version {
     release: u64,

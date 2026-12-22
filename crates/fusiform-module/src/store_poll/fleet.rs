@@ -151,8 +151,8 @@ impl Fleet {
         self.misfit = None;
     }
 
-    /// Which entries of the record `new` replaces because it contradicts them. It
-    /// contains all the others.
+    /// Which entries of the record `new` replaces because it contradicts them. The
+    /// releases of all other entries are part of `new`.
     fn contradicted(&self, new: &Chain, keys: &ModelKeys) -> Result<Vec<Version>, Blocked> {
         if let Some(release) = new.refuted(&self.refuted) {
             return Err(Blocked::Older(format!(

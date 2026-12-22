@@ -29,7 +29,7 @@ use crate::files;
 /// of the stored database. In December 2026 it was 790 MB beside a database of 150 MB,
 /// because the new one is written through its own log first.
 const ROOM_FACTOR: u64 = 6;
-/// The same for a database that is too small to hold a catalog.
+/// Free space that an installation needs if the database is too small to hold a catalog.
 const FIRST_ROOM: u64 = 900_000_000;
 const SMALLEST_CATALOG: u64 = 10_000_000;
 
