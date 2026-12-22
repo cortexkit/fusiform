@@ -669,7 +669,7 @@ impl StorePoller {
         let answered = std::mem::replace(&mut fleet.answered, head.is_ok());
         let head = head?;
         if !answered {
-            // Nothing that failed without a network says anything now.
+            // Earlier failures were about a store that did not answer. Try again now.
             fleet.schedule = Schedule::default();
         }
         self.compare_head(store, &head, progress).await?;
@@ -764,7 +764,7 @@ impl StorePoller {
             Err(ReplayError::OtherVersion(published)) => {
                 let applied = proof.entry.chain.last;
                 if published.envelope.release != applied.envelope.release {
-                    // They leave out the applied release.
+                    // The published chain leaves out the applied release.
                     return Ok(false);
                 }
                 let conflict = Box::new(Conflict::new(applied, *published));

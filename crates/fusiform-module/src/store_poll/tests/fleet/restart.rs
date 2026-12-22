@@ -491,6 +491,36 @@ async fn fleet_list_below_the_recorded_one_is_never_used() {
     module.assert_served(2).await;
 }
 
+/// A withdrawal that cannot write the trust file deletes it. After a stop right then,
+/// everything else on this computer still says that the catalog is good.
+#[tokio::test]
+async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list() {
+    for withdrawn in [false, true] {
+        let mut module = module().await;
+        let id = module.public().id;
+        let online = module.go_offline();
+        module = module.restart(|dir| remove(dir, TRUST));
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            module.assert_reads(Reads::Unavailable).await;
+            assert!(module.status().await.is_none());
+            assert!(!module.trust_file().exists());
+            module = module.restart(|_| {});
+        }
+        module.go_online(online);
+        if withdrawn {
+            module.fixture.list(2, true, None);
+            assert!(!module.tick().await);
+            module.assert(Withdrawn, false, Reads::Withdrawn).await;
+        } else {
+            assert!(module.tick().await, "{}", module.issue());
+            module.assert_served(2).await;
+            assert_eq!(module.public().id, id);
+        }
+        assert_eq!(module.installations(), 0);
+    }
+}
+
 #[tokio::test]
 async fn pinned_key_poller_never_calls_the_vault_or_writes_a_state_file() {
     let fixture = Fixture::new(KID, KID);
