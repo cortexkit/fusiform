@@ -70,34 +70,35 @@ async fn fleet_jump_is_followed_from_the_head_with_the_fewest_requests() {
 #[tokio::test]
 async fn fleet_jump_is_found_in_the_signed_history_of_an_installation() {
     let mut module = at_the_cutoff(true).await;
-    module.fixture.jump(NEW, 6);
-    // The release falls on the day that a signed file already covers.
+    module.set_update_limit(0);
     let replies = Arc::clone(&module.fixture.replies);
     let body = |path: &str| -> Value {
         serde_json::from_slice(&replies.lock().unwrap()[path].body).unwrap()
     };
+    // The publisher closes a day file for good. One that was written again, with the
+    // new release at its end, is not what the cutoff approves.
+    let before = module.fixture.snapshot.clone();
     let mut day = body(DAY_TWO);
+    module.fixture.jump(NEW, 6);
     let releases = day["releases"].as_array_mut().unwrap();
     releases.push(body("/v1/releases/6"));
-    let first_of_new_day = serde_json::to_vec(&json!({
-        "day": "2026-11-20", "releases": [body("/v1/releases/6")]
-    }));
     let day = serde_json::to_vec(&day).unwrap();
-    let before = module.fixture.snapshot.clone();
     let closed_day = module.take(DAY_TWO);
     module.fixture.put_snapshot(DAY_TWO, day, NEW, true);
     module.fixture.head(6, NEW);
-    module.set_update_limit(0);
-    // The publisher closes a day file for good, so the cutoff's own stays.
     assert!(!module.tick().await);
     let issue = module.issue();
     assert!(issue.contains("does not keep the files that the cutoff at release 2 approves"));
     module.assert_served(2).await;
 
-    module.fixture.snapshot = before;
     module.fixture.object(DAY_TWO, closed_day);
+    module.fixture.snapshot = before;
+    module.fixture.snapshot.envelope.published_at_ms += 86_400_000;
+    module.fixture.snapshot.envelope.upstream_observed_at_ms += 86_400_000;
+    module.fixture.jump(NEW, 6);
+    let day = json!({"day": "2026-11-20", "releases": [body("/v1/releases/6")]});
+    let day = serde_json::to_vec(&day).unwrap();
     let path = "/v1/history/days/2026-11-20.json";
-    let day = first_of_new_day.unwrap();
     module.fixture.put_snapshot(path, day, NEW, false);
     for _ in 0..3 {
         module.fixture.next(NEW, None);

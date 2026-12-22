@@ -1543,12 +1543,7 @@ the id and `since_ms`. Sequences belong to one root: a build with a new root sta
 again at a lower number, judged from the list it carries, and the id stays if the
 catalog still verifies. A status response without `trust` is from an older producer.
 
-When this computer has no usable record of who signed the applied releases, a key
-list with a compromised model release key, or one closed without a cutoff,
-withdraws the catalog with `proof_pending: true`. The comparison with the signed
-archive then names the signers. It either recovers the catalog, or leaves it
-withdrawn with `proof_pending: false`. A key retired with a cutoff does not
-withdraw it before that comparison, and keys of other purposes never affect it.
+Keys of other purposes in the list never affect the catalog.
 
 The key list has two sources: the model store at each poll, and the daemon's
 `trust.keys_get`. The module verifies both itself and uses the higher sequence
@@ -1562,13 +1557,10 @@ when a release has a signer that no known list names.
 
 An applied release past the cutoff of its key, or another document than the
 approved history holds, withdraws the catalog too. `proof_pending` is true until the
-cutoff proof is verified. The module then replaces its rows with the approved
-history and reports `verified` with a new id, without a person. This can move the
-applied release back to the cutoff. Permitted releases before the first refused one
-are never dropped: if the cutoff is older than they are, the catalog stays withdrawn
-until the published history reaches them. The same withdrawal and new id follow
-when a signed history shows that another version of an applied release was approved
-([`backup-and-restore.md`](backup-and-restore.md) §5).
+module has installed the approved history. It then reports `verified` with a new id,
+without a person. This can move the applied release back to the cutoff. The same
+withdrawal and new id follow when a signed history shows that another version of an
+applied release was approved ([`backup-and-restore.md`](backup-and-restore.md) §5).
 
 After such a withdrawal the replacement key continues from the cutoff with a higher
 release number, so the number of the applied release can go from 1060 to 1052 and
@@ -1582,9 +1574,8 @@ A withdrawal is written to the file before the key list that caused it is saved,
 and the event follows both. A recovery is written only after the verified catalog
 is saved. An interruption between two steps therefore leaves requests blocked, and
 a retry completes the same withdrawal under the same id. Data tools return
-`unavailable`, not `catalog_withdrawn`, while stored rows are still being compared
-with the signed archive after a restart, or when that comparison finds local
-damage. Neither changes the trust file.
+`unavailable`, not `catalog_withdrawn`, while nobody can say yet whether the stored
+rows are the proven ones, or when they are not. Neither changes the trust file.
 
 `catalog.get` (each page included), `catalog.history`, `plan.prices`,
 `quality.grades`, and `quality.marks` put `trust_id` in the reply envelope. Compare
@@ -1599,31 +1590,29 @@ with no proof field or retry time. `catalog.status` still answers. Readers must
 not fall back to built-in tables during withdrawal.
 
 After a restart with a signing-key list, data reads answer `unavailable` until the
-stored rows are proven, and `catalog-trust.json` stays as it is. The proof is quick when the
-rows match the record that this module keeps in the vault (`module_secret`,
-name `applied-catalog`), under a second. Without a vault, or when the record
-is missing or about another store, release or storage version, the module checks
-the whole signed history from its local copies, about 40 seconds, and needs no
-network for it. If rows differ from the verified releases, the module rebuilds them
-from the signed files, raises `catalog_version` and reports the fault in health
-([`backup-and-restore.md`](backup-and-restore.md) §5). The trust id stays, because
-no trust was withdrawn.
+stored rows match the record that this module keeps in the vault, which takes under a
+second and needs no network. If they do not match, or there is no record, the module
+installs the published catalog again, raises `catalog_version`, and reports changed rows
+in health ([`backup-and-restore.md`](backup-and-restore.md) §5). The trust id stays,
+because no trust was withdrawn.
 
-At startup the applied releases are first compared with the newest key list on this
-computer: the saved one, the one carried by the build, or the daemon's if its answer
-has arrived. Missing trust files therefore cannot turn a withdrawn catalog into a
-verified one. With a saved key list, missing files were deleted rather than never written,
-so `since_ms` is not zero. If the comparison cannot be made, the file is not
-written. The file is then checked against the durable record. A missing or
-mismatched file is repaired with a new id. The exception is a withdrawn file ahead of a
-not-yet-withdrawn record: it wins, preserving its id and reason, so an interrupted
-withdrawal or a restore cannot re-enable the catalog. Only a verified recovery
-can move a withdrawn catalog back to verified. An undecodable or non-private
-record is repaired from a readable public file; a write failure degrades health
-without suppressing a trust state the producer could determine. If an I/O error
-prevents determining trust, status itself is unavailable rather than omitting
-the trust object. A minute-by-minute check retries unfinished writes with the
-same id.
+`catalog-trust.json` says the following while data reads answer `unavailable`:
+
+| Reason | File |
+| --- | --- |
+| the rows do not match, the store sent an old copy, a new storage version, or the vault has not answered yet | unchanged |
+| a newer key list was used here and is missing now, or a write was interrupted | deleted, and `catalog.status` answers `unavailable` |
+
+With a key list, a start never writes `verified` anew. It repeats what was said before,
+and a withdrawn file wins over any older record. If the module's own state turns out to be
+older than its vault record, `verified` returns with a new id. With pinned keys only, the
+file is checked against the durable record at a start, and a missing or mismatched file is
+repaired with a new id. A withdrawn file ahead of a not-yet-withdrawn record wins there
+too, with its id and reason. An undecodable or non-private record is repaired from a
+readable public file. A write failure degrades health without suppressing a trust state
+the producer could determine. If an I/O error prevents determining trust, status itself is
+unavailable rather than omitting the trust object. A minute-by-minute check retries
+unfinished writes with the same id.
 
 Rust readers can call `fusiform_protocol::read_catalog_trust` to read the file.
 It retries Windows sharing errors for about 100 ms and distinguishes `NotFound`,

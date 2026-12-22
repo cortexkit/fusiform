@@ -103,7 +103,7 @@ fn decode_reply(bytes: &[u8]) -> Result<VaultReply, String> {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
-    format: String,
+    pub(super) format: String,
     pub(super) root_id: String,
     pub(super) list_seq: u64,
     pub(super) list_sha256: String,

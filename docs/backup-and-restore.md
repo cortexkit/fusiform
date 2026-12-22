@@ -37,14 +37,9 @@ Not declared, deliberately:
   into the snapshot; copying the files separately could capture a torn pair.
 - The lease file. It names a writer on this machine; a restored store takes a
   fresh lease when the module opens it.
-- `store.before-rebuild.db` and `catalog-rebuilds.json` (§5): a damaged
-  database kept for diagnosis, and a count.
-- With a signing-key list configured, the files that prove the store:
-  `applied-catalog.jsonl`, `signing-key-list.json`, `catalog-store-id`, the
-  `signed-archive` folder, and `catalog-trust.json` with its record. A restored
-  store must be proven again, so none of them may come back with it. `signed-archive` holds
-  compressed copies of the signed files (about 13 MB in December 2026), and the
-  module downloads what is missing.
+- `store.before-rebuild.db` (§5): a changed database kept for diagnosis.
+- With a signing-key list configured, `catalog-state.json` and `catalog-trust.json`.
+  A restored store must be checked again, so neither may come back with it.
 
 Engram reads the descriptor from the module's data directory, not from the
 repository. A data directory without one is not captured.
@@ -158,79 +153,77 @@ engram rather than replacing a live database file. Restart and read the new
 check result and timestamp. Section 3 describes the history and catalog changes
 to expect after restoring an older copy.
 
-## 5. When the stored rows do not match the signed releases
+## 5. When the stored rows are not the proven ones
 
-This applies only with a signing-key list configured. After a restart whose
-quick check does not pass, the module verifies the whole signed history and
-compares every stored row with it. If a row was changed, added or removed, or
-pages are damaged, it replaces the database content with the rows of the
-verified releases. Data reads answer `unavailable` until that is done: about 40
-seconds with the catalog of December 2026, which is the time of the check itself.
-The data folder needs up to 830 MB more while it runs.
+This applies only with a signing-key list configured. The module keeps a record of
+the catalog it last proved in the vault (`module_secret`, name `applied-catalog`): a
+fingerprint of the stored rows, a digest of the signed releases they came from, the
+last release of each signing key, and the newest key list it has used. Beside the
+store, `catalog-state.json` holds the key list itself, the trust state and an open
+conflict.
+
+At a start the module compares the rows with that record, and the releases with the
+newest key list it knows. If all of it fits, the catalog is served, without a network
+and in under a second. **In every other case the module installs the published catalog
+again, like a new computer.** It repairs nothing from local files, so data reads answer
+`unavailable` until there is a network. Installing takes about a minute with the
+catalog of December 2026. The data folder needs up to 830 MB more meanwhile.
+
+| What the module finds at a start | Data reads until the installation ends |
+| --- | --- |
+| no record, or one of another storage version (an update of the module) | `unavailable` |
+| rows that are not the recorded ones (changed, damaged, from a backup) | `unavailable`, and health reports it until the next restart |
+| the vault does not answer | `unavailable` until it does; nothing is installed for that |
+| a key list older than the recorded one | `unavailable` until that list or a newer one arrives |
+| the key list refuses the stored releases | `catalog_withdrawn` |
+| the store has a newer daily snapshot | served as before, and the installation runs beside it |
 
 - Rows made on this computer are carried over: operator grades and marks,
   corrections, artifact marks and failed polls. A correction that does not repeat
   the value in force is dropped. If a damaged table cannot be read, health names
   the rows that were lost.
-- Health is `Degraded` until the next restart and says what differed and how
-  often this has happened (`rebuilt 3 times, last ...`). A growing number means
-  that some program keeps changing the database.
-- The replaced content stays beside the store as `store.before-rebuild.db`, one
-  file at most. It is skipped when the disk has no room for it. It is for
-  diagnosis only and can be deleted.
-- Rows are also replaced when the key list does not approve the releases they came
-  from. The catalog is withdrawn meanwhile. That is no fault either and is not
-  counted, but the old database is kept.
-- A build that stores releases differently rebuilds the rows the same way on its
-  first start. That is no fault, so there is no copy and no count.
-- The same holds when the vault answers that this computer never recorded a
-  verified catalog, except that the old database is kept once. An older build
-  most likely stored the rows differently.
-- If the check or the replacement fails, for example on a full disk, reads stay
-  `unavailable` and health names the reason. The module tries again after ten minutes and then
-  once an hour. If only disk space was missing, a due try waits until there is
-  enough, and starts within a minute of that.
-- No check passes with a key list older than one this computer had accepted. Reads
-  answer `unavailable` until that list or a newer one arrives, and health names it.
-- No check passes below the release that was last reported verified. The vault and
-  the trust record keep its number, a digest of all its documents and the last
-  release of each signing key. If only `store.db` was restored, the local signed
-  files are enough to go forward again. Otherwise the module downloads the rest.
-  Releases that the current key list refuses do not count, and neither does
-  anything built on them.
+- Rows that somebody changed stay beside the store as `store.before-rebuild.db`, one
+  file at most. It is skipped when the disk has no room for it. It is for diagnosis
+  only and can be deleted.
+- An installation that fails is tried again after 1, 2, 5, 10 and then every 30
+  minutes, and at once when a newer release or key list appears or the store answers
+  again. If disk space was missing, it also waits until there is enough. Health names
+  the reason.
+- The published releases have to contain the ones used here before, unless the key
+  list refuses those. A store that ends earlier is an old copy: the module waits for
+  its newer releases.
+- The record is written before the database. If the module stops in between, the rows
+  are still the ones of the entry before, which the record keeps. An update that the
+  vault does not take is postponed, and the catalog goes on being served.
 
 One case waits for the publisher instead: `release N has two signed versions`. The
-release applied here and the published one hold different signed documents, and
-both signatures are valid. The same document signed twice is no conflict. Only a
-signed history that covers release N names the approved document, so data reads
-answer `unavailable` until a snapshot with that history is published. The module
-looks for it at each poll. If it names the applied version, nothing else changes.
-If it names the other one, the data used here was never approved: the catalog is
-withdrawn, its rows are rebuilt, and it is verified again with a new trust id.
-Stored rows that are the same in both versions are kept, without a withdrawal.
-
-The module remembers the last signed history it checked, in `applied-catalog.jsonl`
-beside the store. If a later one names another version of the same release, neither
-decides, and only the signing key list can. Until a conflict ends, both signed
-versions stay in the same file, also across a restart. The history starts with
-release 2, so a conflict over release 1 ends only when the key list refuses one of
-the two versions.
-
-`applied-catalog.jsonl` holds every applied release with its signature, one line for
-each update and about 700 bytes for each release. It is written before the database.
-If the module stops in between, the next start compares the rows and goes on.
+release applied here and the published one hold different signed documents, and both
+signers are permitted. The same document signed twice is no conflict. Only a signed
+history that covers release N names the approved document, so data reads answer
+`unavailable` until a snapshot with that history is published. If it names the applied
+version, nothing else changes. If it names the other one, the data used here was never
+approved: the catalog is withdrawn, installed again and verified with a new trust id.
+If two signed histories name different documents, neither decides. A newer history that
+contains the applied releases ends that, or a key list that refuses one version. The
+history starts with release 2, so the same holds for a conflict over release 1.
 
 If the catalog is withdrawn and `catalog-trust.json` cannot be written, the module
 deletes that file, so that programs ask the module instead of reading the old state. It
-tries again every minute. If the file is missing at a start and its record is there,
-everything answers `unavailable` until a key list was fetched.
+tries again every minute.
 
 After a compromised key, the release numbers of the dropped releases stay missing.
 The module follows `parent` from the published head back to the release it has
-applied, for at most 2,000 releases, and otherwise uses the newest snapshot. If the
-applied release is permitted but is not in that chain, the poll fails, and the
-catalog stays as it is.
+applied, for at most 500 releases, and otherwise installs the catalog again. An applied
+release that the approved history skips is replaced too, also if its signer is
+permitted.
 
-Known limit: a `store.db` that SQLite cannot open, or that has lost its release
-cursor, still stops the module at start. Restore it from a backup, or move it
-aside and start again.
+Limits:
+
+- Changed rows, or an update of the module that stores releases differently, on a
+  computer without a network: there is no catalog until there is one.
+- A computer that is restored completely, together with its vault, does not notice.
+- Two versions of one release are noticed when the published head, a snapshot or an
+  installation shows the second one. Until then the applied one is served.
+
+A `store.db` that SQLite cannot open still stops the module at start, with or without
+a key list. Restore it from a backup, or move it aside and start again.
