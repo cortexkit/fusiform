@@ -13,7 +13,7 @@ use std::path::Path;
 use super::{
     daemon::Daemon,
     damaged::{damage, Backup, Damage, Missing, Older, PLACES, VAULT},
-    module::{change_price, price, Vault, STATE, STORE, TRUST},
+    module::{assert_same_record, change_price, price, Vault, STATE, STORE, TRUST},
     two_versions::{version, Version},
     *,
 };
@@ -262,11 +262,14 @@ impl Case {
         }
     }
 
-    /// The same for this process, which knows more than its files do.
-    fn learned_here(&self, module: &Module) -> bool {
+    /// The same for this process, which knows more than its files do. `wrote` says that
+    /// this sequence has made a write.
+    fn learned_here(&self, module: &Module, wrote: bool) -> bool {
         match self.sequence {
             Conflict => module.is_refuted() || module.fault().is_some(),
-            Skipped | OtherCutoff => module.is_refuted(),
+            // The list is an old one, so the first write is about the contradiction.
+            Skipped => wrote,
+            OtherCutoff => module.is_refuted(),
             // The list came with the second step.
             Overtaken => self.learned(module.dir.path(), &module.vault),
             _ => true,
@@ -295,7 +298,13 @@ impl Case {
 
     /// A few polls with the correct files, and the catalog is that of a fresh
     /// computer.
-    async fn finish(&self, module: &mut Module, old: Option<&str>, at: &str) {
+    async fn finish(
+        &self,
+        module: &mut Module,
+        old: Option<&str>,
+        fresh: Option<&Value>,
+        at: &str,
+    ) {
         self.publish_all(module);
         for minutes in [1, 1, 2, 5, 10] {
             module.tick().await;
@@ -312,19 +321,31 @@ impl Case {
         assert_eq!(issue, "", "{at}");
         module.assert_reads(Reads::Served).await;
         assert!(!self.refused_rows(module), "{at}");
-        module.assert_like_a_fresh_one(at).await;
+        match fresh {
+            Some(fresh) => assert_same_record(&module.vault.record(), fresh, at),
+            None => module.assert_like_a_fresh_one(at).await,
+        }
     }
 }
 
 type Loss = (&'static str, Damage);
 
+struct Outcome {
+    /// The write that the fault was about.
+    write: String,
+    installed: usize,
+    record: Value,
+}
+
 /// Run the sequence, with one write that `fault` is about, and after a stop with one
-/// thing lost. Returns that write, if there was one, and the number of installations.
+/// thing lost. Without `usual`, the outcome of the uninterrupted sequence, it is
+/// compared with a fresh computer. Returns `None` if there was no such write.
 async fn run(
     sequence: Sequence,
     plan: Option<(usize, Fault)>,
     loss: Option<Loss>,
-) -> (Option<String>, usize) {
+    usual: Option<&Outcome>,
+) -> Option<Outcome> {
     let (case, mut module) = Case::new(sequence).await;
     let vault = Arc::clone(&module.vault);
     let mut old = None;
@@ -348,14 +369,14 @@ async fn run(
             break;
         }
         let at = format!("{sequence:?}, {plan:?}, step {step}");
-        case.check(&module, case.learned_here(&module), None, &at)
-            .await;
+        let learned = case.learned_here(&module, !watch.seen().is_empty());
+        case.check(&module, learned, None, &at).await;
         module.machine.pass(1);
     }
     let write = watch.seen().get(number).cloned();
     let mut installed = module.installations() - before;
     if plan.is_some() && write.is_none() {
-        return (None, installed);
+        return None;
     }
     let at = format!("{sequence:?}, {plan:?} ({write:?}), {loss:?}");
     drop(watch);
@@ -371,6 +392,7 @@ async fn run(
                 damage(dir, &vault, old.as_ref().unwrap(), place, kind);
             }
             learned = case.learned(dir, &vault);
+            learned |= sequence == Skipped && loss.is_none() && number > 0;
         });
         module.assert_reads_wait(&at).await;
         if loss.is_some() {
@@ -386,7 +408,10 @@ async fn run(
         module.go_online(online);
     }
     let before = if stop { 0 } else { before + installed };
-    case.finish(&mut module, old_id, &at).await;
+    // A stopped update has not seen the second publication.
+    let fresh = usual.filter(|_| sequence != Update);
+    let fresh = fresh.map(|usual| &usual.record);
+    case.finish(&mut module, old_id, fresh, &at).await;
     installed += module.installations() - before;
 
     let refused = !matches!(
@@ -412,18 +437,26 @@ async fn run(
         Reads::Served
     };
     module.assert_reads(reads).await;
-    (write, installed)
+    Some(Outcome {
+        write: write.unwrap_or_default(),
+        installed,
+        record: serde_json::from_slice(&vault.bytes().unwrap_or_default()).unwrap_or_default(),
+    })
 }
 
 async fn every_write(sequence: Sequence, expected: &[&str]) {
-    let (_, usual) = run(sequence, None, None).await;
+    let usual = run(sequence, None, None, None).await.unwrap();
     for fault in [Fault::Stop, Fault::Once, Fault::Unanswered] {
         let mut writes = Vec::new();
-        while let (Some(write), installed) = run(sequence, Some((writes.len(), fault)), None).await
-        {
+        loop {
+            let plan = Some((writes.len(), fault));
+            let Some(outcome) = run(sequence, plan, None, Some(&usual)).await else {
+                break;
+            };
+            let (write, installed) = (outcome.write, outcome.installed);
             assert!(
-                installed <= usual + 1,
-                "{sequence:?}, {fault:?} at {write}: {installed} installations, not {usual}"
+                installed <= usual.installed + 1,
+                "{sequence:?}, {fault:?} at {write}: {installed} installations"
             );
             writes.push(write);
             assert!(writes.len() < 100, "{writes:?}");
@@ -440,16 +473,19 @@ async fn every_write(sequence: Sequence, expected: &[&str]) {
 
 /// A stop at every write, and then one thing is gone or from before the sequence.
 async fn every_stop_and_loss(sequence: Sequence) {
-    let (_, usual) = run(sequence, None, None).await;
+    let usual = run(sequence, None, None, None).await.unwrap();
     for place in PLACES {
         for kind in [Missing, Older] {
             let mut number = 0;
             loop {
                 let plan = Some((number, Fault::Stop));
-                let (write, installed) = run(sequence, plan, Some((place, kind))).await;
-                let Some(write) = write else { break };
+                let loss = Some((place, kind));
+                let Some(outcome) = run(sequence, plan, loss, Some(&usual)).await else {
+                    break;
+                };
+                let (write, installed) = (outcome.write, outcome.installed);
                 assert!(
-                    installed <= usual + 2,
+                    installed <= usual.installed + 2,
                     "{sequence:?}, {write}, {place} {kind:?}: {installed} installations"
                 );
                 number += 1;

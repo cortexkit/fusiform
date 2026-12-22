@@ -488,6 +488,75 @@ async fn fleet_last_list_of_a_poll_is_always_in_force() {
     assert_eq!(module.cursor(), 2);
 }
 
+/// Hands out a refusing list with the second answer. From then on, the model store
+/// answers nothing until `release` is dropped.
+struct Stalling {
+    asked: AtomicUsize,
+    list: Vec<u8>,
+    replies: Replies,
+    release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+#[async_trait::async_trait]
+impl KeyListRoute for Stalling {
+    async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
+        let asked = self
+            .asked
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if asked == 1 {
+            let release = self.release.lock().unwrap().take().unwrap();
+            let (replies, (stalled, ready)) = (self.replies.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                let _replies = replies.lock().unwrap();
+                stalled.send(()).unwrap();
+                let _ = release.recv();
+            });
+            ready.recv().unwrap();
+        }
+        let list = (asked > 0).then(|| String::from_utf8(self.list.clone()).unwrap());
+        Ok(KeyListReply {
+            envelope: list,
+            refresh: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn fleet_list_from_the_daemon_never_waits_for_a_stalled_store() {
+    let mut module = module().await;
+    module.fixture.next(NEW, Some("2026-11-21"));
+    module.fixture.head(3, NEW);
+    module.set_update_limit(0);
+    let keys = [model_key(KID, true, None), model_key(NEW, false, None)];
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    module.poller.use_daemon_lists(Arc::new(Stalling {
+        asked: AtomicUsize::new(0),
+        list: module.fixture.sign_keys(2, &keys),
+        replies: module.fixture.replies.clone(),
+        release: Mutex::new(Some(wait)),
+    }));
+    let file = module.trust_file();
+    let pause = std::time::Duration::from_millis(5);
+    let withdrawn = async {
+        while !fusiform_protocol::read_catalog_trust(&file)
+            .is_ok_and(|trust| trust.state == Withdrawn)
+        {
+            tokio::time::sleep(pause).await;
+        }
+    };
+    tokio::select! {
+        _ = module.poller.poll_tick(&module.store, &module.signals) => {
+            panic!("the store did not answer")
+        }
+        () = withdrawn => {}
+        () = tokio::time::sleep(std::time::Duration::from_secs(20)) => {
+            panic!("the list waited for the model store")
+        }
+    }
+    module.assert_reads(Reads::Withdrawn).await;
+    drop(release);
+}
+
 #[tokio::test]
 async fn fleet_store_that_cannot_be_read_is_read_once_more() {
     for failures in [1, 2] {
@@ -506,8 +575,8 @@ async fn fleet_store_that_cannot_be_read_is_read_once_more() {
     }
 }
 
-/// A damaged note about skipped curation must not stand in the way of the
-/// installation that replaces it.
+/// The store notes which curated entries this build could not read. A damaged note must
+/// not stand in the way of the installation that replaces it.
 #[tokio::test]
 async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
     for decodes in [false, true] {
@@ -517,7 +586,8 @@ async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
             "skip": {"reader_revision": revision, "report": {"count": 1}},
             "high_water": {},
         });
-        let note = if decodes { note } else { json!({}) };
+        let unreadable = json!({"skip": {"report": {"count": 1}}});
+        let note = if decodes { note } else { unreadable };
         let sql = format!("UPDATE store_release SET curation_skips_json = '{note}'");
         let mut module = module.restart(|dir| execute(&dir.join(STORE), &sql));
         assert!(module.tick().await, "{}", module.issue());

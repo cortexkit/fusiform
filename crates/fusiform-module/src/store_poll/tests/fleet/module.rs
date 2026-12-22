@@ -401,17 +401,23 @@ impl Module {
             "{at}: a fresh one: {:?}",
             signals.store_poll_issue()
         );
-        let (here, there) = (self.vault.record(), self.fixture.vault(&store).record());
-        for field in ["list_seq", "list_sha256"] {
-            assert_eq!(here[field], there[field], "{at}: {field}");
-        }
-        for field in ["/fingerprint", "/rows", "/chain/documents", "/chain/last"] {
-            assert_eq!(
-                here["next"].pointer(field),
-                there["next"].pointer(field),
-                "{at}: {field}"
-            );
-        }
+        assert_same_record(
+            &self.vault.record(),
+            &self.fixture.vault(&store).record(),
+            at,
+        );
+    }
+}
+
+/// Both computers have proven the same rows of the same releases.
+pub(super) fn assert_same_record(here: &Value, there: &Value, at: &str) {
+    let entry = ["/fingerprint", "/rows", "/chain/documents", "/chain/last"];
+    let entry = entry.map(|field| format!("/next{field}"));
+    for field in ["/list_seq", "/list_sha256"]
+        .into_iter()
+        .chain(entry.iter().map(String::as_str))
+    {
+        assert_eq!(here.pointer(field), there.pointer(field), "{at}: {field}");
     }
 }
 
