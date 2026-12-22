@@ -1313,6 +1313,8 @@ and judgment. Task grades use `quality.grade.transcription`,
 the same task, with higher values better. A row can carry several task grades
 alongside ELO/EQ. Sharing a grade key is not enough: each row receives only
 the task grades whose eligibility rules it meets at the read instant.
+The published speech grades measure only how natural English speech sounds,
+from public listening arenas. They say nothing about speed or other languages.
 They guide routing selection, not request bytes. Grades live in the store's
 append-only `quality_grade_era` table and take effect immediately, without a
 build or restart. A binary upgrade never overwrites an operator judgment.
