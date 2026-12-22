@@ -17,7 +17,7 @@ concurrency:
 env:
   # The public core release every alpha module is tested against. It also
   # installs the message bus that Fusiform publishes catalog changes to.
-  FUSIFORM_REQUIRES_CORE: '0.24.99'
+  FUSIFORM_REQUIRES_CORE: '0.25.12'
   # Both Windows targets must pass their native test suite before packaging.
   # Without their archives, ck setup reports release-incomplete on Windows.
   FUSIFORM_PUBLISH_WINDOWS: 'true'
