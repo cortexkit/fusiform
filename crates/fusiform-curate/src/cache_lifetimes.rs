@@ -22,6 +22,11 @@ pub struct Rule {
     pub multipliers: BTreeMap<String, Multiplier>,
     pub source_ref: String,
     pub quote: String,
+    /// When the vendor's documents show these lifetimes and prices in force.
+    /// Dated reads apply the rule from then on. Without it, the rule starts
+    /// when it is first served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_at_ms: Option<i64>,
     pub established_at_ms: i64,
     pub review_by_ms: i64,
 }
@@ -60,7 +65,7 @@ pub fn load_reporting_rejects(doc: &str) -> (Rules, Vec<String>) {
                     .as_slice(),
                 ["30m", "12h"] | ["in_memory", "24h"] | ["24h"]
             ),
-            "anthropic" => rule.lifetimes == ["5m", "1h"],
+            "anthropic" | "moonshotai" => rule.lifetimes == ["5m", "1h"],
             _ => false,
         };
         let priced = rule
@@ -74,6 +79,9 @@ pub fn load_reporting_rejects(doc: &str) -> (Rules, Vec<String>) {
             || rule.source_ref.trim().is_empty()
             || rule.quote.trim().is_empty()
             || rule.established_at_ms <= 0
+            || rule
+                .effective_at_ms
+                .is_some_and(|at| at <= 0 || at > rule.established_at_ms)
             || rule.review_by_ms.checked_sub(rule.established_at_ms) != Some(REVIEW_INTERVAL_MS)
             || (priced
                 && (rule.multipliers.len() != rule.lifetimes.len()
@@ -160,6 +168,24 @@ fn input_suffix(key: &str) -> Option<&str> {
     .then_some(suffix)
 }
 
+/// The write prices per lifetime that another provider's plan borrows together
+/// with this row's stored prices.
+pub fn derived_write_prices(
+    rules: &Rules,
+    provider: &str,
+    model: &str,
+    stored: &crate::RawFacts,
+) -> Vec<(String, Value)> {
+    let mut rates: BTreeMap<String, Value> = stored
+        .iter()
+        .filter(|(key, _)| key.starts_with(crate::RATE))
+        .map(|(key, raw)| (key.clone(), crate::fact_for_the_wire(raw)))
+        .collect();
+    apply(rules, provider, model, &mut rates);
+    rates.retain(|key, _| key.contains(".ttl."));
+    rates.into_iter().collect()
+}
+
 /// Return whether the row's cache-write prices disagree with the price
 /// implied by the shortest TTL.
 /// Lifetimes survive a mismatch, but no derived price from that row does.
@@ -223,6 +249,36 @@ pub fn apply(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn moonshot_rules_need_both_lifetimes_and_a_plausible_start() {
+        let rule = json!({
+            "provider_id":"moonshotai", "model_ids":["kimi"], "lifetimes":["5m","1h"],
+            "multipliers":{"5m":{"numerator":1,"denominator":1}, "1h":{"numerator":2,"denominator":1}},
+            "source_ref":"https://example.test/prices", "quote":"Synthetic prices",
+            "effective_at_ms":1000, "established_at_ms":2000,
+            "review_by_ms":2000 + REVIEW_INTERVAL_MS,
+        });
+        let load = |rule: &Value| {
+            load_reporting_rejects(
+                &json!({"schema":"cache-lifetimes/v1", "rules":[rule]}).to_string(),
+            )
+        };
+        let (rules, rejects) = load(&rule);
+        assert!(rejects.is_empty(), "{rejects:?}");
+        assert_eq!(rules.len(), 1);
+        for (field, value) in [
+            ("lifetimes", json!(["5m"])),
+            ("lifetimes", json!(["30m", "12h"])),
+            ("effective_at_ms", json!(0)),
+            ("effective_at_ms", json!(2001)),
+        ] {
+            let mut planted = rule.clone();
+            planted[field] = value.clone();
+            let (rules, rejects) = load(&planted);
+            assert!(rules.is_empty() && rejects.len() == 1, "{field}: {value}");
+        }
+    }
 
     #[test]
     fn cache_lifetime_math_is_exact_and_tier_mismatch_withholds_the_whole_card() {

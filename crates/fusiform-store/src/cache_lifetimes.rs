@@ -63,7 +63,8 @@ impl CatalogStore {
 
     /// Record changed, added and removed compiled rules at boot. Unlike the
     /// frozen migration backfill, new rules start when first served, not at a
-    /// source's establishment date. Clock regressions cannot reorder history;
+    /// source's establishment date, unless the rule names an earlier
+    /// `effective_at_ms` from the vendor's documents. Clock regressions cannot reorder history;
     /// newest id wins when boundaries tie. Returns the number of appended eras.
     pub fn append_cache_lifetimes(
         &self,
@@ -122,7 +123,9 @@ impl CatalogStore {
                         continue
                     }
                     Some((boundary, _)) => boot_at_ms.max(boundary),
-                    None => boot_at_ms,
+                    None => rule["effective_at_ms"]
+                        .as_i64()
+                        .map_or(boot_at_ms, |at| at.min(boot_at_ms)),
                 };
                 insert(&row.provider_id, &row.model_id, boundary, Some(&rule))?;
                 written += 1;

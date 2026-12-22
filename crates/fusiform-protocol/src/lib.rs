@@ -1711,10 +1711,11 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "capability.cache_lifetimes",
         class: FactClass::ByteAffecting,
-        note: "curated lifetimes for first-party OpenAI and \
-               Anthropic only: duration strings or OpenAI's own in_memory, \
+        note: "curated lifetimes for first-party OpenAI, Anthropic and \
+               Moonshot only: duration strings or OpenAI's own in_memory, \
                shortest first. Dated reads use the stored rule from first \
-               serving and that instant's upstream prices. Absent means no \
+               serving, or from the vendor's documented start, and that \
+               instant's own prices. Absent means no \
                rule in force. Consumers choose a \
                lifetime and encode the request themselves. TTL write rates use \
                rate.cache_write.ttl.<lifetime>, or \
@@ -1932,7 +1933,9 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         key: "model.status",
         class: FactClass::Advisory,
         note: "verbatim upstream lifecycle label, such as deprecated, beta or alpha. \
-               Unknown future strings are served unchanged. null means upstream \
+               Unknown future strings are served unchanged. A curated row may \
+               state announced: priced by its maker but not open on its API, \
+               so treat the model as not existing yet. null means upstream \
                published nothing, not active or available; a label does not \
                establish whether the provider still serves the model.",
     },

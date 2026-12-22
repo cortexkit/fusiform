@@ -225,7 +225,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `route.refusal_fallback.bio`, `route.refusal_fallback.cyber` | advisory | the model id the vendor has announced as the retry target for a refusal whose `stop_details.category` names that category; served only where the vendor published the route (today `anthropic/claude-fable-5` `bio` → `claude-opus-5` and `anthropic/claude-opus-5` `cyber` → `claude-opus-4-8`), as sourced additions disclosed in `fact_overrides` (§5.8); otherwise no fact, which means no published route, and a consumer falls back to `capability.allowed_fallback_models` |
 | `capability.mid_conversation_system` | advisory | `true` or `false` for persistent `role: "system"` messages inside `messages`, without a beta header, not the beta turn-scoped `clear_at` variant; sourced additions on documented `anthropic` rows, disclosed in `fact_overrides` (§5.8), served on current reads and on dated reads from the addition's recorded establishment, never inherited by resellers, Bedrock, Vertex or Code Assist aliases; any upstream value wins; otherwise no fact, which means not stated, never `false` |
 | `capability.reasoning_default` | byte-affecting | `{"type":"effort","value":<effort>}`: the reasoning effort the vendor documents its own API applying when a request names none, so a runner can send it explicitly; sourced additions on the vendor's first-party rows, disclosed in `fact_overrides` (§5.8), served on current reads and on dated reads from the addition's recorded establishment, and only while the row's `capability.reasoning_options` lists the effort in an entry of type `effort`; never projected onto other rows sharing `model.canonical_id` or onto alias routes, which state `route.reasoning_default`; any upstream value wins; otherwise no fact, which means the vendor documents no default |
-| `capability.cache_lifetimes` | advisory | prompt-cache lifetimes the model offers, shortest first: durations (`"5m"`, `"30m"`, `"1h"`, `"12h"`, `"24h"`) or OpenAI's `"in_memory"`; curated, first-party `openai` and `anthropic` rows only; dated reads use the rule in force from first serving, otherwise no fact ([`curated-data.md`](curated-data.md)) |
+| `capability.cache_lifetimes` | advisory | prompt-cache lifetimes the model offers, shortest first: durations (`"5m"`, `"30m"`, `"1h"`, `"12h"`, `"24h"`) or OpenAI's `"in_memory"`; curated, first-party `openai`, `anthropic` and `moonshotai` rows only; dated reads use the rule in force from first serving or from the vendor's documented start, otherwise no fact ([`curated-data.md`](curated-data.md)) |
 | `capability.attachment` | advisory | `true`, `false` or `null` |
 | `capability.input_modalities` | advisory | list of modality strings, or `null` |
 | `capability.output_modalities` | advisory | list of modality strings, or `null` |
@@ -624,8 +624,10 @@ A rate is a JSON object tagged by `state` (`RateValue` in
   `capability.cache_lifetimes`. Dated reads apply the stored rule in force at
   `at_ms` to that instant's upstream prices. Rules begin when fusiform first
   served them: 2026-11-07T22:15:13Z for every model listed in
-  `crates/fusiform-module/data/cache-lifetimes.json` except Claude Fable 5.2,
-  and 2026-11-10T20:15:26Z for Claude Fable 5.2. Earlier dated reads carry
+  `crates/fusiform-module/data/cache-lifetimes.json` except these:
+  2026-11-10T20:15:26Z for Claude Fable 5.2, and 2026-12-22T00:00:00Z for
+  Moonshot's models. A Kimi plan row borrows the prices without listing
+  `capability.cache_lifetimes`. Earlier dated reads carry
   neither lifetimes nor TTL prices. Each lifetime the model
   offers has its own key, its default included, so a write measured at a
   lifetime prices only at that key. Plain `rate.cache_write` keeps its meaning,

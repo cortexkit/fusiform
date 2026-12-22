@@ -334,7 +334,10 @@ pub fn is_missing_rate(value: &serde_json::Value) -> bool {
 
 pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     let dimension = key.strip_prefix("rate.")?;
-    if crate::is_mode_rate(key) {
+    // No mode key names a cache lifetime. A consumer that prices usage can
+    // refuse a rate key it doesn't know, so none is invented here; the twin's
+    // own row still carries its price for each lifetime.
+    if crate::is_mode_rate(key) || key.contains(".ttl.") {
         return None;
     }
     let (dimension, suffix) = dimension
