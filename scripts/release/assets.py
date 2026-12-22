@@ -21,6 +21,7 @@ NOTICES = "THIRD-PARTY-NOTICES.md"
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
 MODULE_PAGE_ASSET = "module-fusiform.md"
+STORE_SCHEMA = Path("crates/fusiform-store/src/schema.rs")
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
 GLIBC_FLOOR = (2, 28)
 TRIPLET = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -97,8 +98,30 @@ def check_glibc(args):
         raise ValueError(f"glibc requirement exceeds GLIBC_{floor}: {', '.join(incompatible)}")
 
 
+def check_build_paths(executable, checkout):
+    # A bare prefix or a placeholder in help text is not a machine path.
+    component = rb"(?=[^/\\\x00-\x20\x7f<>\"'])"
+    boundary = rb"(?![A-Za-z0-9._-])"
+    checkout_root = rb"[/\\]".join(re.escape(part) for part in os.fsencode(checkout.as_posix()).split(b"/"))
+    roots = (
+        ("/Users/", rb"(?<![A-Za-z]:)/Users/" + component, 0),
+        ("/home/runner", rb"/home/runner" + boundary, 0),
+        ("D:\\a\\", rb"D:[/\\]a[/\\]" + component, re.IGNORECASE),
+        ("C:\\Users\\", rb"C:[/\\]Users[/\\]" + component, re.IGNORECASE),
+        ("build checkout", checkout_root + boundary, re.IGNORECASE if checkout.drive else 0),
+    )
+    data = executable.read_bytes()
+    examples = []
+    for label, root, flags in roots:
+        if match := re.search(root + rb"[ -~]{0,120}", data, flags):
+            examples.append(f"{label}: {match[0].decode('utf-8', errors='backslashreplace')}")
+    if examples:
+        raise ValueError(f"{executable.name} contains build paths ({'; '.join(examples)})")
+
+
 def verify_target(args):
     validate_revision(args.revision)
+    checkout = Path(__file__).resolve().parents[2]
     verified = []
     for binary in BINARIES:
         path = archive_path(args.directory, args.target, binary)
@@ -110,11 +133,12 @@ def verify_target(args):
             with archive.open(member) as source, executable.open("xb") as destination:
                 shutil.copyfileobj(source, destination)
             executable.chmod(0o755)
-            if args.target.startswith("windows-"):
-                try:
+            try:
+                check_build_paths(executable, checkout)
+                if args.target.startswith("windows-"):
                     check_executable(executable)
-                except ValueError as error:
-                    raise ValueError(f"{path}: {error}") from error
+            except ValueError as error:
+                raise ValueError(f"{path}: {error}") from error
             version = probe(executable, "--version")
             reported = re.fullmatch(rf"{binary} (\S+) \({args.revision}\) schema \S+", version)
             if not reported or (binary == "ck-fusiform" and reported[1] != args.version):
@@ -142,6 +166,14 @@ def core_floor(dry_run):
     if not re.fullmatch(TRIPLET, floor):
         raise ValueError("FUSIFORM_REQUIRES_CORE must be set to the confirmed MAJOR.MINOR.PATCH floor before publishing")
     return floor
+
+
+def store_formats(source):
+    """The databases that `ck upgrade` copies first, with their schema numbers."""
+    versions = [int(number) for number in re.findall(r"^\s+version: ([0-9]+),$", source, re.MULTILINE)]
+    if not versions or versions != list(range(1, len(versions) + 1)):
+        raise ValueError(f"{STORE_SCHEMA}: expected consecutive migration versions, found {versions}")
+    return {"store.db": versions[-1]}
 
 
 def assemble(args):
@@ -174,7 +206,10 @@ def assemble(args):
         raise ValueError(f"{MODULE_PAGE}: the module page is empty")
     (args.output / f"{MODULE_PAGE_ASSET}.sha256").write_bytes(checksum(page))
 
-    manifest: dict[str, object] = {"binaries": {binary: {"reports": args.revision} for binary in BINARIES}}
+    manifest: dict[str, object] = {
+        "binaries": {binary: {"reports": args.revision} for binary in BINARIES},
+        "stores": store_formats(STORE_SCHEMA.read_text(encoding="utf-8")),
+    }
     if floor is not None:
         manifest["requires_core"] = floor
     (args.output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
