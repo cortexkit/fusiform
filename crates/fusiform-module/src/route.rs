@@ -1912,15 +1912,15 @@ impl QualityContribution {
 }
 
 #[derive(Default)]
-struct PageEstimate<'a> {
+struct PageEstimate {
     bytes: usize,
     present: [bool; PAGE_COLLECTIONS],
     quality: Option<QualityContribution>,
-    overrides: BTreeMap<(&'a str, &'a str), usize>,
+    overrides: BTreeMap<(String, String), usize>,
 }
 
-impl<'a> PageEstimate<'a> {
-    fn with_provider(mut self, provider: &'a ProviderContribution) -> Result<Self, RouteError> {
+impl PageEstimate {
+    fn with_provider(mut self, provider: &ProviderContribution) -> Result<Self, RouteError> {
         let mut added = provider.bytes;
         // The page has one disclosure, from the newest judgment it serves.
         if let Some(quality) = provider.quality {
@@ -1948,7 +1948,7 @@ impl<'a> PageEstimate<'a> {
         for (key, fact, bytes) in &provider.overrides {
             // Providers can share a canonical key. If both disclose the same
             // (key, fact), the later provider supplies the page's value.
-            if let Some(previous) = self.overrides.insert((key, fact), *bytes) {
+            if let Some(previous) = self.overrides.insert((key.clone(), fact.clone()), *bytes) {
                 self.bytes -= previous;
             } else if self.present[OVERRIDES_INDEX] {
                 added += 1;
