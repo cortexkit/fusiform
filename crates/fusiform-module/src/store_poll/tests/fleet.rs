@@ -1,11 +1,14 @@
-use cortexkit_trust::{issuer, HistoryEvidence, Purpose, RefusalKind, TrustRoot};
+use cortexkit_trust::{issuer, TrustRoot};
 use ed25519_dalek::Signer;
 use fusiform_release::{sign_history_attestation, HistoryAttestation, HistoryFile};
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::session::HealthStatus;
 
 use fusiform_protocol::{
-    refusal::CODE_CATALOG_WITHDRAWN, CatalogTrust, CatalogTrustState, CatalogTrustStatus,
+    refusal::CODE_CATALOG_WITHDRAWN,
+    CatalogTrust,
+    CatalogTrustState::{self, Verified, Withdrawn},
+    CatalogTrustStatus,
 };
 
 use crate::source::Source;
@@ -17,11 +20,16 @@ use super::{
 
 mod approved;
 mod daemon;
+mod damaged;
+mod interrupted;
 mod jump;
+mod module;
 mod recovery;
 mod restart;
 mod trust;
 mod two_versions;
+
+use module::{execute, Module, Reads, Vaults};
 
 const NEW: &str = "new-models-key";
 const LATER_CUTOFF_KEY: &str = "later-cutoff-key";
@@ -29,9 +37,7 @@ const ROOT: &str = "model-fixture-root";
 const LIST: &str = "/.well-known/cortexkit-keys.json";
 const DAY_TWO: &str = "/v1/history/days/2026-11-19.json";
 
-const WITHDRAWN: &str = "applied release 1: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed";
-const PROOF_PENDING: &str = "waiting for cutoff proof";
-const PROOF_FAILED: &str = "cutoff proof failed";
+const CLOSED: &str = "is closed without a cutoff in key-list sequence 2";
 
 async fn request(store: &Arc<CatalogStore>, signals: &Arc<Signals>, body: &[u8]) -> HandlerOutcome {
     crate::serve_request(store.clone(), signals.clone(), body.to_vec()).await
@@ -67,11 +73,6 @@ async fn assert_refused(
     assert!(message.contains(expected), "{message}");
 }
 
-/// Remove the verified copies, so that a check has to download every file.
-fn forget_local_files(store: &CatalogStore) {
-    let _ = std::fs::remove_dir_all(store.path().with_file_name("signed-archive"));
-}
-
 async fn assert_withdrawn(
     store: &Arc<CatalogStore>,
     signals: &Arc<Signals>,
@@ -98,6 +99,7 @@ struct Fixture {
     snapshot: Snapshot,
     root: (&'static str, u8),
     bundled: Option<Vec<u8>>,
+    vaults: Vaults,
 }
 
 impl Fixture {
@@ -111,6 +113,7 @@ impl Fixture {
             snapshot,
             root: (ROOT, 25),
             bundled: None,
+            vaults: Vaults::default(),
         };
         fixture.object("/v1/history/base.json", BASE.to_vec());
         fixture.object("/v1/releases/1", FIRST.to_vec());
@@ -237,6 +240,14 @@ impl Fixture {
             "snapshot_sha256": sha256(bytes), "history_sha256": sha256(raw.history_attestation.get().as_bytes())})
     }
 
+    /// The cutoff in the list that is published now.
+    fn list_cutoff(&self) -> Value {
+        let list = self.replies.lock().unwrap()[LIST].body.clone();
+        let list: Value = serde_json::from_slice(&list).unwrap();
+        let document: Value = serde_json::from_str(list["document"].as_str().unwrap()).unwrap();
+        document["keys"][0]["cutoff"].clone()
+    }
+
     fn list(&self, seq: u64, closed: bool, cutoff: Option<Value>) -> Vec<u8> {
         self.serve_keys(
             seq,
@@ -290,8 +301,14 @@ impl Fixture {
         serde_json::to_vec(&json!({"document": document, "key_id": root_id, "signature": hex::encode(signature.to_bytes())})).unwrap()
     }
 
+    /// Each computer has its own vault.
+    fn vault(&self, store: &CatalogStore) -> Arc<module::Vault> {
+        let mut vaults = self.vaults.lock().unwrap();
+        Arc::clone(vaults.entry(store.path().to_owned()).or_default())
+    }
+
     fn poller(&self, store: &CatalogStore) -> StorePoller {
-        Source::with_trust_root(
+        let mut poller = Source::with_trust_root(
             self.url.to_string(),
             TrustRoot {
                 key_id: self.root.0.into(),
@@ -299,20 +316,15 @@ impl Fixture {
             },
             self.bundled.clone(),
         )
-        .into_poller(store.path())
-        .unwrap()
+        .into_poller()
+        .unwrap();
+        poller.use_vault(self.vault(store));
+        poller
     }
 
     fn start(&self, store: &Arc<CatalogStore>) -> (StorePoller, Arc<Signals>) {
-        self.start_poller(store, self.poller(store))
-    }
-
-    fn start_poller(
-        &self,
-        store: &Arc<CatalogStore>,
-        poller: StorePoller,
-    ) -> (StorePoller, Arc<Signals>) {
-        let signals = start_signals(&self.url, store, &poller);
+        let mut poller = self.poller(store);
+        let signals = start_signals(&self.url, store, &mut poller);
         (poller, signals)
     }
 
@@ -321,21 +333,22 @@ impl Fixture {
     }
 }
 
-/// Do what the module does at its start: hold back unproven rows, then judge the
-/// stored catalog, and only then let requests reach it.
-fn start_signals(url: &Url, store: &Arc<CatalogStore>, poller: &StorePoller) -> Arc<Signals> {
+/// Do what the module does at its start: hold back unproven rows, then read the
+/// trust files, and only then let requests reach the store.
+fn start_signals(url: &Url, store: &Arc<CatalogStore>, poller: &mut StorePoller) -> Arc<Signals> {
     let signals = Arc::new(Signals::for_store(url.to_string()));
     if let Some(cursor) = store.latest_store_release().unwrap() {
         poller.block_unproven_start(&signals, cursor.release);
         signals.record_store_applied_release(cursor.release);
     }
     let _ = signals.catalog_trust.start(
-        trust::file(store),
-        poller.start_check(),
+        store.path().with_file_name(module::TRUST),
+        poller.trust_root(),
         store,
         crate::route::now_ms(),
     );
     signals.store_opened();
+    poller.use_signals(&signals);
     signals
 }
 
@@ -429,6 +442,9 @@ async fn fleet_model_needs_an_active_signer_for_a_head_at_the_checkpoint() {
         .unwrap_err()
         .contains("not active"));
     assert!(store.latest_store_release().unwrap().is_none());
+    // Authoring reads the head with pinned keys, and this poller has none.
+    let error = poller.read_verified_head().await.err().unwrap();
+    assert!(error.contains("only with pinned keys"), "{error}");
     // The next key can confirm the end of the approved history as the head.
     fixture.head(2, NEW);
     assert_eq!(poller.poll(&store).await.unwrap(), 2);
@@ -443,17 +459,17 @@ async fn fleet_model_checkpoint_signed_by_another_key_requires_all_four_fields()
         (
             "state_hash",
             json!(sha256(b"unrelated state")),
-            "state hashes to",
+            "not the one in the key list (state_hash)",
         ),
         (
             "snapshot_sha256",
             json!(sha256(b"different snapshot")),
-            "snapshot_sha256 mismatch",
+            "not the one in the key list (snapshot_sha256)",
         ),
         (
             "history_sha256",
             json!(sha256(b"different history")),
-            "history_sha256 mismatch",
+            "not the one in the key list (history_sha256)",
         ),
     ] {
         let mut bad = cutoff.clone();
@@ -477,60 +493,34 @@ async fn fleet_model_checkpoint_signed_by_another_key_requires_all_four_fields()
 }
 
 #[tokio::test]
-async fn fleet_model_warm_catch_up_refuses_a_closed_signer_beyond_its_cutoff() {
-    refuse_middle_release_beyond_signer_cutoff(false).await;
-}
-
-#[tokio::test]
-async fn fleet_model_archive_rebuild_refuses_a_closed_signer_beyond_its_cutoff() {
-    refuse_middle_release_beyond_signer_cutoff(true).await;
-}
-
-async fn refuse_middle_release_beyond_signer_cutoff(restart: bool) {
-    let mut fixture = Fixture::new(NEW, NEW);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let mut poller = fixture.poller(&store);
-    let active = model_key(NEW, false, None);
-    fixture.serve_keys(
-        1,
-        &[
-            model_key(KID, false, None),
-            active.clone(),
-            model_key(LATER_CUTOFF_KEY, false, None),
-        ],
-    );
-    assert_eq!(poller.poll(&store).await.unwrap(), 2);
-    let before = store.catalog_version().unwrap();
-
+async fn fleet_model_refuses_a_closed_signer_beyond_its_cutoff() {
+    let mut module = Module::new(Fixture::new(KID, KID)).await;
+    let fixture = &mut module.fixture;
     fixture.next(KID, Some("2026-11-21"));
-    let later_cutoff = fixture.next(NEW, Some("2026-11-23")).unwrap();
-    fixture.head(4, NEW);
-    // The later cutoff brings release 3 into the prefix that both replay paths
-    // must verify. It cannot extend the authority of the signer closed at 2.
-    fixture.serve_keys(
-        2,
-        &[
-            model_key(KID, true, Some(fixture.cutoff_two())),
-            active,
-            model_key(LATER_CUTOFF_KEY, true, Some(later_cutoff)),
-        ],
-    );
-    if restart {
-        poller = fixture.poller(&store);
+    fixture.next(NEW, Some("2026-11-23"));
+    fixture.head(2, NEW);
+    fixture.list(2, true, Some(fixture.cutoff_two()));
+    let refused = format!("key {KID:?} closed at release 2 and cannot sign release 3");
+    // With the state in memory, and with a snapshot after a restart.
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+        assert!(module.issue().contains(&refused), "{}", module.issue());
+        module.assert_served(2).await;
+        assert_eq!(module.public().key_list_seq, 2);
+        module = module.restart(|_| {});
     }
-    let error = poller
+    // The signed history of a new installation refuses it as well.
+    module.fixture.head(4, NEW);
+    let dir = tempfile::tempdir().unwrap();
+    let store = module.fixture.store(&dir);
+    let error = module
+        .fixture
+        .poller(&store)
         .poll(&store)
         .await
-        .expect_err("replay accepted a signer past its own cutoff");
-    assert!(
-        error.contains(&format!(
-            "key {KID:?} closed at release 2 and cannot sign release 3"
-        )),
-        "{error}"
-    );
-    assert_eq!(store.latest_store_release().unwrap().unwrap().release, 2);
-    assert_eq!(store.catalog_version().unwrap(), before);
+        .unwrap_err();
+    assert!(error.contains(&refused), "{error}");
+    assert!(store.latest_store_release().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -586,249 +576,122 @@ async fn fleet_model_requires_the_exact_pinned_attestation_for_a_closed_signer()
     assert!(store.latest_store_release().unwrap().is_none());
 }
 
+/// A planned key change: the cutoff is past the release applied here.
 #[tokio::test]
-async fn fleet_model_planned_rotation_keeps_the_authorized_applied_prefix() {
-    let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
-    fixture.list(1, false, None);
-    assert!(poller.poll_tick(&store, &signals).await);
-    assert_eq!(signals.store_applied_release(), Some(2));
-    let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
-    fixture.next(NEW, None);
-    fixture.head(3, NEW);
-    fixture.list(2, true, Some(cutoff));
-    fixture.requests.lock().unwrap().clear();
-    assert!(poller.poll_tick(&store, &signals).await);
-    assert_eq!(signals.store_applied_release(), Some(4));
-    assert_catalog_serves(&store, &signals).await;
-    let requests = fixture.requests.lock().unwrap();
-    // One download for the new cutoff proof, not another to rebuild the store.
+async fn fleet_model_planned_rotation_installs_beside_the_catalog_in_use() {
+    let mut module = Module::new(Fixture::new(KID, KID)).await;
+    let before = module.public();
+    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+    module.fixture.next(NEW, None);
+    module.fixture.head(3, NEW);
+    module.fixture.list(2, true, Some(cutoff));
+    let proof = module.take("/v1/snapshots/3");
+    assert!(!module.tick().await);
     assert_eq!(
-        requests
-            .iter()
-            .filter(|(path, _)| path == "/v1/snapshots/3")
-            .count(),
-        1
+        module.cursor(),
+        2,
+        "nothing new before the cutoff is checked"
     );
-    assert!(!requests.iter().any(|(path, _)| path == "/v1/snapshots/2"));
+    let trust = module.assert(Verified, true, Reads::Served).await;
+    assert_eq!((&trust.id, trust.key_list_seq), (&before.id, 2));
+
+    module.fixture.object("/v1/snapshots/3", proof);
+    module.machine.pass(1);
+    let signals = Arc::clone(&module.signals);
+    let during = move |_| assert_eq!(signals.catalog_read_refusal(), None);
+    let polled = module.poller.poll_with_progress(&module.store, during);
+    assert_eq!(polled.await.unwrap(), 4);
+    module.assert_served(4).await;
+    assert_eq!(module.public(), trust);
+    assert!(module.events().is_empty());
+    // The checked cutoff needs no second installation, here or after a restart.
+    let installed = module.installations();
+    assert!(module.tick().await);
+    assert_eq!(module.installations(), installed);
+    let mut module = module.restart(|_| {});
+    assert!(module.tick().await);
+    assert_eq!(module.installations(), 0);
+}
+
+/// At the cutoff, with the state it names, there is nothing left to check.
+#[tokio::test]
+async fn fleet_model_retired_signer_at_its_cutoff_changes_nothing() {
+    let mut module = Module::new(Fixture::new(KID, KID)).await;
+    let before = module.public();
+    module
+        .fixture
+        .list(2, true, Some(module.fixture.cutoff_two()));
+    module.fixture.head(2, NEW);
+    assert!(module.tick().await, "{}", module.issue());
+    let trust = module.assert(Verified, false, Reads::Served).await;
+    assert_eq!((trust.id, trust.key_list_seq), (before.id, 2));
+    assert_eq!(module.installations(), 1);
 }
 
 #[tokio::test]
-async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_proves_the_applied_prefix() {
-    let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
-    fixture.list(1, false, None);
-    assert!(poller.poll_tick(&store, &signals).await);
-    assert_eq!(signals.store_applied_release(), Some(2));
+async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_was_checked() {
+    let mut module = Module::new(Fixture::new(KID, KID)).await;
+    let before = module.public();
+    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+    module.fixture.compromised_list(cutoff);
+    // The compromised key cannot name the head any more.
+    assert!(!module.tick().await);
+    assert!(module.issue().contains("is not active: compromised"));
+    let withdrawn = module.assert(Withdrawn, true, Reads::Withdrawn).await;
+    assert_ne!(withdrawn.id, before.id);
+    assert!(withdrawn.reason.contains("its signer is compromised"));
 
-    let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
-    assert_eq!(cutoff["release"], 3);
-    fixture.compromised_list(cutoff);
-    let checkpoint = fixture
-        .replies
-        .lock()
-        .unwrap()
-        .remove("/v1/snapshots/3")
-        .unwrap();
-    assert!(!poller.poll_tick(&store, &signals).await);
-    assert!(poller.proof_pending());
-    assert!(poller.applied_prefix_withdrawn());
-    assert_withdrawn(&store, &signals, b"", PROOF_PENDING).await;
-
-    fixture.object("/v1/snapshots/3", checkpoint.body);
-    let during_proof = Arc::clone(&signals);
-    let error = poller
-        .poll_with_progress(&store, Some(&signals), move |event| {
-            // The head is downloaded after the proof has ended the withdrawal.
-            if event != ProgressEvent::Verified {
-                return;
-            }
-            let trust = during_proof.catalog_trust.snapshot().unwrap().trust;
-            assert_eq!(trust.state, CatalogTrustState::Withdrawn);
-            assert!(trust.reason.contains(PROOF_PENDING), "{trust:?}");
-        })
-        .await
-        .unwrap_err();
-    // The verified cutoff restores reads, but cannot authorize a new head
-    // signed by the compromised key. The server still advertises that head.
-    assert!(String::from(error).contains("is not active: compromised"));
-    assert!(!poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
-    assert_eq!(signals.store_applied_release(), Some(2));
-    assert_catalog_serves(&store, &signals).await;
-}
-
-#[tokio::test]
-async fn fleet_model_retired_signer_with_cutoff_keeps_serving_during_proof() {
-    let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
-    fixture.list(1, false, None);
-    assert!(poller.poll_tick(&store, &signals).await);
-
-    let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
-    fixture.list(2, true, Some(cutoff));
-    let checkpoint = fixture
-        .replies
-        .lock()
-        .unwrap()
-        .remove("/v1/snapshots/3")
-        .unwrap();
-    assert!(!poller.poll_tick(&store, &signals).await);
-    assert!(poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
-    assert_catalog_serves(&store, &signals).await;
-
-    fixture.object("/v1/snapshots/3", checkpoint.body);
-    let during_proof = Arc::clone(&signals);
-    let error = poller
-        .poll_with_progress(&store, Some(&signals), move |_| {
-            assert!(during_proof.catalog_read_refusal().is_none());
-            let trust = during_proof.catalog_trust.snapshot().unwrap().trust;
-            assert_eq!(trust.state, CatalogTrustState::Verified);
-        })
-        .await
-        .unwrap_err();
-    assert!(String::from(error).contains("is not active: not_active"));
-    assert!(!poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
-    assert_eq!(signals.store_applied_release(), Some(2));
-    assert_catalog_serves(&store, &signals).await;
-}
-
-#[tokio::test]
-async fn fleet_model_retired_signer_without_cutoff_withdraws_the_applied_catalog() {
-    let fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
-    fixture.list(1, false, None);
-    assert!(poller.poll_tick(&store, &signals).await);
-
-    fixture.list(2, true, None);
-    fixture.requests.lock().unwrap().clear();
-    assert!(!poller.poll_tick(&store, &signals).await);
-    assert!(!poller.proof_pending());
-    assert!(poller.applied_prefix_withdrawn());
-    assert_withdrawn(
-        &store,
-        &signals,
-        b"",
-        "applied release 1: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed",
-    )
-    .await;
-    assert_eq!(signals.store_applied_release(), Some(2));
-    let list = poller
-        .key_list
-        .as_ref()
-        .unwrap()
-        .cached(&poller.worker)
-        .await
-        .unwrap()
-        .unwrap();
-    let refusal = list
-        .for_history(
-            &Purpose::ModelsRelease,
-            KID,
-            &HistoryEvidence::ModelCheckpoint {
-                release: 2,
-                state_hash: [0; 32],
-                snapshot_sha256: [0; 32],
-                history_sha256: [0; 32],
-            },
-        )
-        .unwrap_err();
-    assert_eq!(refusal.kind, RefusalKind::NoHistoryException);
-    let requests = fixture.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].0, LIST);
-}
-
-#[tokio::test]
-async fn fleet_model_compromised_signer_stays_withdrawn_when_cutoff_proof_fails() {
-    reject_corrupt_cutoff(true, PROOF_PENDING).await;
-}
-
-#[tokio::test]
-async fn fleet_model_retired_signer_withdraws_when_cutoff_proof_fails() {
-    reject_corrupt_cutoff(false, PROOF_FAILED).await;
-}
-
-async fn reject_corrupt_cutoff(compromised: bool, refusal: &str) {
-    let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
-    fixture.list(1, false, None);
-    assert!(poller.poll_tick(&store, &signals).await);
-
-    let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
-    if compromised {
-        fixture.compromised_list(cutoff);
-    } else {
-        fixture.list(2, true, Some(cutoff));
-    }
-    forget_local_files(&store);
-    let day = fixture.replies.lock().unwrap()[DAY_TWO].body.clone();
+    module.fixture.head(3, NEW);
+    let day = module.take(DAY_TWO);
     let mut altered = day.clone();
     altered.push(b' ');
-    fixture.object(DAY_TWO, altered);
+    module.fixture.object(DAY_TWO, altered);
+    assert!(!module.tick().await);
+    let issue = module.issue();
+    assert!(issue.contains("history file does not match its attested hash"));
+    assert_eq!(module.public(), withdrawn);
 
-    let error = poller
-        .poll_with_progress(&store, Some(&signals), |_| {})
-        .await
-        .unwrap_err();
-    assert!(String::from(error).contains("history file does not match its attested hash"));
-    assert!(poller.proof_pending());
-    assert!(poller.applied_prefix_withdrawn());
-    assert_withdrawn(&store, &signals, b"", refusal).await;
-    assert_eq!(signals.store_applied_release(), Some(2));
-
-    fixture.object(DAY_TWO, day);
-    fixture.head(3, NEW);
-    assert!(poller.poll_tick(&store, &signals).await);
-    assert!(!poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
-    assert_eq!(signals.store_applied_release(), Some(3));
-    assert_catalog_serves(&store, &signals).await;
+    module.fixture.object(DAY_TWO, day);
+    module.machine.pass(1);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    assert_ne!(module.public().id, withdrawn.id);
+    assert_eq!(module.events(), [Withdrawn, Verified]);
+    // The next list repeats the cutoff, which was checked.
+    let proven = module.public();
+    let mut key = model_key(KID, true, Some(module.fixture.list_cutoff()));
+    key["state"] = json!("compromised");
+    let keys = [
+        key,
+        model_key(NEW, false, None),
+        model_key(LATER_CUTOFF_KEY, false, None),
+    ];
+    module.fixture.serve_keys(3, &keys);
+    let installed = module.installations();
+    assert!(module.tick().await);
+    assert_eq!(module.public().id, proven.id);
+    assert_eq!(module.installations(), installed);
 }
 
+/// Without a cutoff there is no approved history to install.
 #[tokio::test]
-async fn fleet_model_closing_the_applied_signer_forces_recovery_without_writes() {
+async fn fleet_model_signer_closed_without_a_cutoff_withdraws_until_a_newer_list() {
     let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
     fixture.next(KID, None);
     fixture.head(2, KID);
-    fixture.list(1, false, None);
-    assert!(poller.poll_tick(&store, &signals).await);
-    assert_eq!(signals.store_applied_release(), Some(3));
-    let seen_at = fixture.snapshot.envelope.upstream_observed_at_ms;
-    let before = store.catalog_version().unwrap();
-
-    fixture.next(NEW, None);
-    fixture.head(2, NEW);
-    // Without a cutoff there is no approved history to return to.
-    fixture.list(2, true, None);
-    fixture.requests.lock().unwrap().clear();
-    assert!(!poller.poll_tick(&store, &signals).await);
-    let health = crate::health::report(&signals, crate::route::now_ms());
+    let mut module = Module::new(fixture).await;
+    let version = module.store.catalog_version().unwrap();
+    module.fixture.next(NEW, None);
+    module.fixture.head(2, NEW);
+    let list = module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    assert_eq!(module.requested(), [LIST]);
+    let withdrawn = module.assert(Withdrawn, false, Reads::Withdrawn).await;
+    assert_eq!(module.events(), [Withdrawn]);
+    assert!(module.store.catalog_version().unwrap() > version);
+    let health = crate::health::report(&module.signals, crate::route::now_ms());
     assert_eq!(health.status, HealthStatus::Degraded);
-    assert!(health.detail.unwrap().contains(WITHDRAWN));
-    let status = request(&store, &signals, br#"{"name":"catalog.status"}"#).await;
-    let HandlerOutcome::Response(bytes) = status else {
-        panic!("expected status while reads refuse: {status:?}");
-    };
-    let status: fusiform_protocol::StatusResponse = serde_json::from_slice(&bytes).unwrap();
-    let status = status.store.unwrap();
-    assert_eq!(status.release, Some(3));
-    assert!(status.last_error.unwrap().contains(WITHDRAWN));
+    assert!(health.detail.unwrap().contains(CLOSED));
     for body in [
         b"".as_slice(),
         br#"{"name":"catalog.get","arguments":{"model_id":"mini","provider_id":"zeta"}}"#,
@@ -837,95 +700,39 @@ async fn fleet_model_closing_the_applied_signer_forces_recovery_without_writes()
         br#"{"name":"quality.grades"}"#,
         br#"{"name":"quality.marks"}"#,
     ] {
-        assert_withdrawn(&store, &signals, body, WITHDRAWN).await;
+        assert_withdrawn(&module.store, &module.signals, body, CLOSED).await;
     }
-    assert_eq!(store.latest_store_release().unwrap().unwrap().release, 3);
-    // The withdrawal wakes readers, but writes no catalog row.
-    assert!(store.catalog_version().unwrap() > before);
-    assert_eq!(model_name_at(&store, seen_at), "Mini 3");
-}
+    assert_eq!(module.cursor(), 3, "no row was changed");
 
-#[tokio::test]
-async fn fleet_model_withdrawal_survives_an_offline_restart() {
-    let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let mut poller = fixture.poller(&store);
-    fixture.next(KID, None);
-    fixture.head(2, KID);
-    fixture.list(1, false, None);
-    assert_eq!(poller.poll(&store).await.unwrap(), 3);
-    // Without a cutoff there is no approved history to return to.
-    fixture.list(2, true, None);
-    assert!(poller.poll(&store).await.is_err());
-    drop(poller);
-    drop(store);
-
-    fixture.replies.lock().unwrap().clear();
-    fixture.requests.lock().unwrap().clear();
-    let store = fixture.store(&dir);
-    let (mut restarted, signals) = fixture.start(&store);
-    assert!(!restarted.poll_tick(&store, &signals).await);
-    assert_withdrawn(&store, &signals, b"", WITHDRAWN).await;
-    assert_eq!(
-        crate::health::report(&signals, crate::route::now_ms()).status,
-        HealthStatus::Degraded
-    );
-    assert!(fixture.requests.lock().unwrap().is_empty());
+    // Offline, it says the same from the first moment on.
+    module.go_offline();
+    let mut module = module.restart(|_| {});
+    for _ in 0..2 {
+        let kept = module.assert(Withdrawn, false, Reads::Withdrawn).await;
+        assert_eq!(kept, withdrawn);
+        assert!(!module.tick().await);
+        assert_eq!(module.requested(), [LIST]);
+    }
+    // The list itself refuses the signer for good, whatever is published.
+    serve_list(&module.fixture.replies, &list);
+    assert!(!module.tick().await);
+    assert_eq!(module.public(), withdrawn);
+    assert_eq!(module.installations(), 0);
 }
 
 #[tokio::test]
 async fn fleet_model_ineligible_new_head_keeps_serving_the_applied_release() {
-    let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let (mut poller, signals) = fixture.start(&store);
-    fixture.serve_keys(1, &[model_key(KID, false, None)]);
-    assert!(poller.poll_tick(&store, &signals).await);
-    fixture.next(NEW, None);
-    fixture.head(2, NEW);
-    assert!(!poller.poll_tick(&store, &signals).await);
-    assert_eq!(signals.store_applied_release(), Some(2));
-    assert_catalog_serves(&store, &signals).await;
-}
-
-#[tokio::test]
-async fn fleet_model_restart_rebuilds_tampered_price_history() {
-    let mut fixture = Fixture::new(KID, KID).with_base_plan_price();
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    fixture.list(1, false, None);
-    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
-    let db = rusqlite::Connection::open(store.path()).unwrap();
-    assert_eq!(
-        db.execute("UPDATE plan_price_era SET minor_units = 1 WHERE id = 1", [])
-            .unwrap(),
-        1
-    );
-    drop(db);
-    drop(store);
-    fixture.next(KID, None);
-    fixture.head(2, KID);
-
-    let store = fixture.store(&dir);
-    let (mut restarted, signals) = fixture.start(&store);
-    assert!(restarted.poll_tick(&store, &signals).await);
-    assert_catalog_serves(&store, &signals).await;
-    assert_eq!(signals.store_applied_release(), Some(3));
-    let db = rusqlite::Connection::open(store.path()).unwrap();
-    let price: i64 = db
-        .query_row(
-            "SELECT minor_units FROM plan_price_era WHERE id = 1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(price, 2000, "restart served tampered price history");
-    let fault = signals.catalog_fault().unwrap();
-    assert!(
-        fault.contains("release 1: stored plan_price_era"),
-        "{fault}"
-    );
+    let mut module = Module::new(Fixture::new(KID, KID)).await;
+    let file = std::fs::read(module.trust_file()).unwrap();
+    // The list does not name this key.
+    module.fixture.next(LATER_CUTOFF_KEY, None);
+    module.fixture.head(2, LATER_CUTOFF_KEY);
+    assert!(!module.tick().await);
+    module.assert_served(2).await;
+    module.go_offline();
+    assert!(!module.tick().await);
+    module.assert_served(2).await;
+    assert_eq!(std::fs::read(module.trust_file()).unwrap(), file);
 }
 
 /// Mark the value before the change at `changed_at` as misread.
@@ -965,107 +772,6 @@ async fn fleet_model_restart_accepts_a_correction_that_repeats_the_value_in_forc
     let (mut restarted, signals) = fixture.start(&store);
     assert!(restarted.poll_tick(&store, &signals).await);
     assert_catalog_serves(&store, &signals).await;
-}
-
-#[tokio::test]
-async fn fleet_model_restart_drops_a_correction_that_changes_a_value() {
-    let fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    fixture.list(1, false, None);
-    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
-    let db = rusqlite::Connection::open(store.path()).unwrap();
-    let at = crate::route::now_ms();
-    assert_eq!(
-        db.execute(
-            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
-             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, correction_reason) \
-             VALUES ('models.dev', 'zeta', 'mini', 'model.name', '\"Forged\"', ?1, 'corrected', '[]', 1, 2, 'x')",
-            [at],
-        )
-        .unwrap(),
-        1
-    );
-    drop(db);
-    assert_eq!(model_name_at(&store, at), "Forged", "readers use the row");
-
-    let (mut restarted, signals) = fixture.start(&store);
-    assert!(restarted.poll_tick(&store, &signals).await);
-    assert_catalog_serves(&store, &signals).await;
-    assert_eq!(model_name_at(&store, at), "Mini 2");
-    let fault = signals.catalog_fault().unwrap();
-    assert!(
-        fault.contains("does not repeat the signed value in force"),
-        "{fault}"
-    );
-    assert!(fault.contains("local rows dropped: 1"), "{fault}");
-}
-
-#[tokio::test]
-async fn fleet_model_restart_of_single_key_store_requires_archive_proof() {
-    let fixture = Fixture::new(KID, KID).with_base_plan_price();
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    let mut pinned = StorePoller::new(
-        fixture.url.clone(),
-        ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]),
-    )
-    .unwrap();
-    assert_eq!(pinned.poll(&store).await.unwrap(), 2);
-    let version = store.catalog_version().unwrap();
-
-    let (mut restarted, signals) = fixture.start(&store);
-    assert_refused(
-        &store,
-        &signals,
-        b"",
-        "waiting for proof of stored catalog history",
-    )
-    .await;
-    assert!(!restarted.poll_tick(&store, &signals).await);
-    assert_refused(
-        &store,
-        &signals,
-        b"",
-        "waiting for proof of stored catalog history",
-    )
-    .await;
-
-    fixture.list(1, false, None);
-    assert!(restarted.poll_tick(&store, &signals).await);
-    assert_catalog_serves(&store, &signals).await;
-    assert_eq!(store.catalog_version().unwrap(), version);
-    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
-}
-
-#[tokio::test]
-async fn fleet_model_restart_compares_store_release_rows_before_the_cursor() {
-    let fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
-    let store = fixture.store(&dir);
-    fixture.list(1, false, None);
-    assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
-    let db = rusqlite::Connection::open(store.path()).unwrap();
-    assert_eq!(
-        db.execute(
-            "UPDATE store_release SET state_hash = ?1 WHERE release = 1",
-            ["0".repeat(64)]
-        )
-        .unwrap(),
-        1
-    );
-    drop(db);
-
-    let (mut restarted, signals) = fixture.start(&store);
-    assert!(restarted.poll_tick(&store, &signals).await);
-    assert_catalog_serves(&store, &signals).await;
-    let first = &store.store_releases().unwrap()[0];
-    assert_ne!(first.state_hash, "0".repeat(64));
-    let fault = signals.catalog_fault().unwrap();
-    assert!(
-        fault.contains("release 1: stored release identity differs from signed replay"),
-        "{fault}"
-    );
 }
 
 #[tokio::test]

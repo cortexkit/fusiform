@@ -2,11 +2,14 @@
 
 use super::{health, now_ms, serve, store_boot_tests::store_descriptor, Fusiform, Signals, Source};
 use ed25519_dalek::Signer as _;
-use fusiform_module::source::PinnedKey;
+use fusiform_module::{source::PinnedKey, store_poll::VaultRoute};
 use fusiform_release::{sha256, sign_head, Head, HeadBody, SigningKey, Snapshot};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use subc_client_rs::SubcModuleError;
 use subc_protocol::{
     session::{HealthStatus, ModuleControlRequest},
@@ -36,6 +39,27 @@ pub(super) fn offline_source() -> Source {
     source
 }
 
+/// A vault that keeps the module's one record.
+#[derive(Default)]
+struct Vault(Mutex<Option<(u64, Value)>>);
+
+#[async_trait::async_trait]
+impl VaultRoute for Vault {
+    async fn call(&self, body: Vec<u8>) -> Result<Vec<u8>, String> {
+        let request: Value = serde_json::from_slice(&body).unwrap();
+        let mut stored = self.0.lock().unwrap();
+        if request["method"] == "module_secret.put" {
+            let version = stored.as_ref().map_or(1, |(version, _)| version + 1);
+            *stored = Some((version, request["params"]["value"].clone()));
+        }
+        let result = match &*stored {
+            Some((version, value)) => json!({"version": version, "value": value}),
+            None => json!({"error": {"code": "not_found", "class": "permanent"}}),
+        };
+        Ok(json!({ "result": result }).to_string().into_bytes())
+    }
+}
+
 pub(super) struct FakeDaemon {
     wire: TcpStream,
     pub(super) signals: Arc<Signals>,
@@ -62,7 +86,8 @@ impl FakeDaemon {
         };
         let file = dir.path().join("connection.json");
         write_atomic(&file, &info).unwrap();
-        let module = Fusiform::new(source, Instant::now());
+        let mut module = Fusiform::new(source, Instant::now());
+        module.vault = Some(Arc::new(Vault::default()));
         let signals = Arc::clone(&module.signals);
         let serve = tokio::spawn(async move { serve(module, Some(&file)).await });
         let (mut wire, _) = timeout(BUDGET, listener.accept()).await.unwrap().unwrap();

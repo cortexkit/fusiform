@@ -3,13 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{
-    daemon::Daemon,
-    restart::Vault,
-    trust::{drain_events, on_disk},
-    *,
-};
-use CatalogTrustState::{Verified as Trusted, Withdrawn};
+use super::{daemon::Daemon, module::Vault, *};
 
 const STAGES: [&str; 3] = ["1-before", "2-thief", "3-after"];
 
@@ -76,10 +70,10 @@ fn open(
         public_key: fusiform_release::VerifyingKey::from_bytes(&public).unwrap(),
     };
     let mut poller = Source::with_trust_root(url.to_string(), root, None)
-        .into_poller(store.path())
+        .into_poller()
         .unwrap();
-    poller.use_vault_with_patience(vault.clone(), std::time::Duration::ZERO);
-    let signals = start_signals(url, &store, &poller);
+    poller.use_vault(vault.clone());
+    let signals = start_signals(url, &store, &mut poller);
     (store, poller, signals)
 }
 
@@ -129,32 +123,24 @@ impl Computer {
         self.poller.poll_tick(&self.store, &self.signals).await
     }
 
-    /// Take on the releases up to a snapshot. The recording has no older head.
-    async fn apply_through(&mut self, snapshot: u64) {
+    /// Install the releases up to a snapshot. The recording has no older head.
+    async fn apply_through(&mut self, number: u64) {
+        let head = self.replies.lock().unwrap().remove("/v1/head").unwrap();
+        assert!(!self.tick().await, "this reads the key list");
+        let snapshot = &self.recording.stages[0].1[&format!("/v1/snapshots/{number}")];
+        let snapshot: Snapshot = serde_json::from_slice(snapshot).unwrap();
+        let old = HeadBody {
+            release: NonZeroU64::new(number).unwrap(),
+            latest_snapshot: number,
+            state_hash: snapshot.envelope.state_hash,
+            published_at_ms: snapshot.envelope.published_at_ms,
+        };
         let progress: Progress = Arc::new(|_| {});
-        let trust = TrustLink::new(Some(&self.signals), &self.store);
-        self.poller.ensure_trust_started(&trust).await.unwrap();
         let stored = self.poller.read_stored(&self.store).await.unwrap();
-        let reader = self.poller.key_list.as_ref().unwrap();
-        let list = reader.fetch(&self.poller.worker, &progress).await.unwrap();
-        let settled = self
-            .poller
-            .settle_key_list(list, &stored, &trust, &progress)
-            .await
-            .unwrap();
-        let release = self
-            .poller
-            .check_and_apply(
-                Target::Approved { snapshot },
-                &stored,
-                Some(settled),
-                &trust,
-                &progress,
-            )
-            .await
-            .unwrap();
-        assert_eq!(release, snapshot);
-        adopt_release(&self.store, &self.signals, release).await;
+        let installed = self.poller.install(&stored, &old, "", &progress).await;
+        assert_eq!(installed.unwrap(), number);
+        adopt_release(&self.store, &self.signals, number).await;
+        self.replies.lock().unwrap().insert("/v1/head".into(), head);
     }
 
     /// Stop, and start again with or without the record in the vault.
@@ -194,8 +180,18 @@ impl Computer {
         requests.into_iter().map(|(path, _)| path).collect()
     }
 
-    fn archive(&self) -> Archive {
-        Archive::beside(self.store.path())
+    fn trust(&self) -> CatalogTrust {
+        let file = self.dir.path().join(module::TRUST);
+        fusiform_protocol::read_catalog_trust(&file).unwrap()
+    }
+
+    fn events(&self) -> Vec<CatalogTrustState> {
+        let mut states = Vec::new();
+        while let Some(event) = self.signals.catalog_trust.next_event() {
+            states.push(event.state);
+            self.signals.catalog_trust.event_published();
+        }
+        states
     }
 
     fn applied(&self) -> (u64, String) {
@@ -268,42 +264,32 @@ impl Computer {
         let expected = fresh.content().await;
         self.assert_same(&expected).await;
 
-        // Nothing the thief published is left among the local files either.
-        let archive = self.archive();
-        for release in 5..=10 {
-            for path in [
-                format!("v1/releases/{release}"),
-                format!("v1/snapshots/{release}"),
-            ] {
-                assert!(archive.read(&path).is_none(), "{path}");
-            }
-        }
-        let day = "v1/history/days/2036-11-21.json";
-        let published = &self.recording.stages[2].1[&format!("/{day}")];
-        if let Some(kept) = archive.read(day) {
-            assert_eq!(&kept, published);
-        }
+        // With the vault record, offline and then online.
+        assert_eq!(self.vault.release(), 12);
+        let mut computer = self.restart(true);
+        computer.unreachable();
+        assert!(!computer.tick().await);
+        computer.assert_same(&expected).await;
+        assert_eq!(computer.requested(), [LIST]);
+        computer.serve(2);
+        assert!(computer.tick().await);
+        computer.assert_same(&expected).await;
 
-        // With the vault record and then without it, offline and then online.
-        let mut computer = self;
-        for recorded in [true, false] {
-            assert_eq!(computer.vault.record()["release"], 12);
-            computer = computer.restart(recorded);
-            computer.unreachable();
-            assert!(!computer.tick().await);
-            computer.assert_same(&expected).await;
-            assert_eq!(computer.requested(), [LIST], "recorded: {recorded}");
-            computer.serve(2);
-            assert!(computer.tick().await);
-            computer.assert_same(&expected).await;
-            let health = crate::health::report(&computer.signals, crate::route::now_ms());
-            assert_eq!(health.status, HealthStatus::Ok, "{:?}", health.detail);
-        }
+        // Without it, the computer waits for the network.
+        computer = computer.restart(false);
+        computer.unreachable();
+        assert!(!computer.tick().await);
+        assert!(computer.read("catalog.get", 0).await.is_err());
+        computer.serve(2);
+        assert!(computer.tick().await);
+        computer.assert_same(&expected).await;
+        let health = crate::health::report(&computer.signals, crate::route::now_ms());
+        assert_eq!(health.status, HealthStatus::Ok, "{:?}", health.detail);
     }
 
     async fn assert_same(&self, expected: &(Vec<Value>, BTreeMap<&'static str, Vec<String>>)) {
         assert_eq!(self.applied(), self.expected(2));
-        assert_eq!(on_disk(&self.store).state, Trusted);
+        assert_eq!(self.trust().state, Verified);
         assert_eq!(self.signals.catalog_fault(), None);
         let (replies, tables) = self.content().await;
         for (table, rows) in &expected.1 {
@@ -318,7 +304,7 @@ async fn fleet_recovery_takes_a_computer_at_or_behind_the_cutoff_over_the_gap() 
     for release in [2, 4] {
         let mut computer = Computer::new(0);
         computer.apply_through(release).await;
-        drain_events(&computer.signals);
+        computer.events();
         computer.serve(2);
         assert!(
             computer.tick().await,
@@ -339,18 +325,16 @@ async fn fleet_recovery_drops_everything_the_thief_published() {
     );
     assert_eq!(computer.applied(), computer.expected(1));
     let stolen = computer.content().await;
-    let id = on_disk(&computer.store).id;
-    let day = "v1/history/days/2036-11-21.json";
-    assert!(computer.archive().read(day).is_some());
-    drain_events(&computer.signals);
+    let id = computer.trust().id;
+    computer.events();
     computer.serve(2);
     assert!(
         computer.tick().await,
         "{:?}",
         computer.signals.store_poll_issue()
     );
-    assert_eq!(drain_events(&computer.signals), [Withdrawn, Trusted]);
-    assert_ne!(on_disk(&computer.store).id, id);
+    assert_eq!(computer.events(), [Withdrawn, Verified]);
+    assert_ne!(computer.trust().id, id);
     assert_ne!(computer.content().await, stolen);
     computer.assert_recovered().await;
 }
@@ -368,13 +352,11 @@ async fn fleet_recovery_starts_with_the_daemons_list_while_the_store_is_away() {
     let daemon = Daemon::new();
     daemon.offer(&computer.recording.stages[2].1[LIST]);
     computer.poller.use_daemon_lists(daemon);
-    drain_events(&computer.signals);
+    computer.events();
     assert!(!computer.tick().await);
-    assert_eq!(drain_events(&computer.signals)[0], Withdrawn);
-    // Its own copy of the approved history is enough to serve again.
-    assert_eq!(computer.applied().0, 4);
-    assert_eq!(on_disk(&computer.store).state, Trusted);
-    assert_eq!(computer.vault.record()["release"], 4);
+    assert_eq!(computer.events(), [Withdrawn]);
+    assert_eq!(computer.trust().state, Withdrawn);
+    assert!(computer.read("catalog.get", 0).await.is_err());
     computer.serve(2);
     assert!(
         computer.tick().await,

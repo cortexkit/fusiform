@@ -1,550 +1,541 @@
-//! What a restarted module needs to show that the stored catalog is the one it
-//! proved: its record in the vault, or the local copies of the signed files.
+//! What a restarted module may serve at once, and when it installs the published
+//! catalog again instead.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicUsize};
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use fusiform_store::STORAGE_VERSION;
+use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
 use super::{
-    super::super::{Archive, VaultFailure, VaultRoute},
+    super::super::{KeyListError, KeyListReply, KeyListRoute},
+    module::{change_price, number, price, Outage, STATE, STORE, TRUST},
     *,
 };
 
-mod rebuild;
-
-/// Answers like the vault: one versioned item, compared before replacement.
-#[derive(Default)]
-pub(super) struct Vault(Mutex<VaultState>);
-
-#[derive(Default)]
-struct VaultState {
-    item: Option<(u64, Vec<u8>)>,
-    /// A code to answer instead, or a failure to reach the vault at all.
-    outage: Option<Outage>,
-    calls: Vec<String>,
+async fn module() -> Module {
+    Module::new(Fixture::new(KID, KID).with_base_plan_price()).await
 }
 
-#[derive(Clone, Copy)]
-enum Outage {
-    Unreachable,
-    Refused,
-    Code(&'static str, &'static str),
-}
-
-#[async_trait::async_trait]
-impl VaultRoute for Vault {
-    async fn call(&self, body: Vec<u8>) -> Result<Vec<u8>, VaultFailure> {
-        let request: Value = serde_json::from_slice(&body).unwrap();
-        let mut state = self.0.lock().unwrap();
-        let method = request["method"].as_str().unwrap().to_owned();
-        state.calls.push(method.clone());
-        let refuse = |code: &str, class: &str| json!({"error": {"code": code, "class": class}});
-        let params = request["params"].as_object().unwrap();
-        assert_eq!(params["name"], "applied-catalog");
-        assert!(!params.contains_key("protected"));
-        let result = match (state.outage, method.as_str()) {
-            (Some(Outage::Unreachable), _) => {
-                return Err(VaultFailure::Unreachable("starting".into()))
-            }
-            (Some(Outage::Refused), _) => {
-                return Err(VaultFailure::Refused("unknown_module".into()))
-            }
-            (Some(Outage::Code(code, class)), _) => refuse(code, class),
-            (None, "module_secret.get") => match &state.item {
-                Some((version, value)) => json!({"name": "applied-catalog", "version": version,
-                    "value": STANDARD.encode(value), "protected": false}),
-                None => refuse("not_found", "permanent"),
-            },
-            (None, "module_secret.put") => {
-                let current = state.item.as_ref().map(|(version, _)| *version);
-                let expected = params.get("expected_version").map(|v| v.as_u64().unwrap());
-                if expected.is_some() && expected != current {
-                    refuse("module_secret_version_conflict", "permanent")
-                } else {
-                    let value = STANDARD.decode(params["value"].as_str().unwrap()).unwrap();
-                    assert!(value.len() < 1024, "the record must stay small");
-                    let version = current.unwrap_or(0) + 1;
-                    state.item = Some((version, value));
-                    json!({"name": "applied-catalog", "version": version,
-                        "created": current.is_none()})
-                }
-            }
-            (None, method) => panic!("unexpected call {method}"),
-        };
-        Ok(json!({ "result": result }).to_string().into_bytes())
-    }
-}
-
-impl Vault {
-    pub(super) fn record(&self) -> Value {
-        let state = self.0.lock().unwrap();
-        serde_json::from_slice(&state.item.as_ref().expect("a stored record").1).unwrap()
-    }
-
-    fn change(&self, change: impl FnOnce(&mut Value)) {
-        let mut record = self.record();
-        change(&mut record);
-        let mut state = self.0.lock().unwrap();
-        state.item.as_mut().unwrap().1 = record.to_string().into_bytes();
-    }
-
-    fn outage(&self, outage: Option<Outage>) {
-        self.0.lock().unwrap().outage = outage;
-    }
-
-    fn take_calls(&self) -> Vec<String> {
-        std::mem::take(&mut self.0.lock().unwrap().calls)
-    }
-}
-
-struct Module {
-    fixture: Fixture,
-    dir: tempfile::TempDir,
-    vault: Arc<Vault>,
-    store: Arc<CatalogStore>,
-    poller: StorePoller,
-    signals: Arc<Signals>,
-}
-
-impl Module {
-    /// A module that proved release 2 under list 1 and recorded it.
-    async fn new() -> Self {
-        let fixture = Fixture::new(KID, KID).with_base_plan_price();
-        fixture.list(1, false, None);
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Arc::new(Vault::default());
-        let mut module = Self::start(fixture, dir, vault);
-        assert!(module.tick().await);
-        module.assert_serves().await;
-        assert_eq!(module.vault.record()["release"], 2);
-        module.vault.take_calls();
-        module
-    }
-
-    fn start(fixture: Fixture, dir: tempfile::TempDir, vault: Arc<Vault>) -> Self {
-        let store = fixture.store(&dir);
-        let (mut poller, signals) = fixture.start(&store);
-        let route: Arc<dyn VaultRoute> = vault.clone();
-        poller.use_vault_with_patience(route, Duration::from_millis(600));
-        Self {
-            fixture,
-            dir,
-            vault,
-            store,
-            poller,
-            signals,
-        }
-    }
-
-    /// Stop, change what is on this computer, and start again.
-    fn restart(self, while_stopped: impl FnOnce(&CatalogStore)) -> Self {
-        let Self {
-            fixture,
-            dir,
-            vault,
-            store,
-            poller,
-            signals,
-        } = self;
-        drop((poller, signals));
-        while_stopped(&store);
-        drop(store);
-        fixture.requests.lock().unwrap().clear();
-        Self::start(fixture, dir, vault)
-    }
-
-    /// From here on, nothing answers but this computer.
-    fn go_offline(&self) {
-        self.fixture.replies.lock().unwrap().clear();
-    }
-
-    async fn tick(&mut self) -> bool {
-        self.poller.poll_tick(&self.store, &self.signals).await
-    }
-
-    async fn assert_serves(&self) {
-        assert_catalog_serves(&self.store, &self.signals).await;
-    }
-
-    async fn assert_unavailable(&self, reason: &str) {
-        assert_refused(&self.store, &self.signals, b"", reason).await;
-    }
-
-    fn fault(&self) -> Option<Arc<String>> {
-        self.signals.catalog_fault()
-    }
-
-    fn requested(&self) -> Vec<String> {
-        let requests = self.fixture.requests.lock().unwrap();
-        requests.iter().map(|(path, _)| path.clone()).collect()
-    }
-}
-
-fn change_price(store: &CatalogStore) {
-    let db = rusqlite::Connection::open(store.path()).unwrap();
-    let changed = db.execute("UPDATE plan_price_era SET minor_units = 1 WHERE id = 1", []);
-    assert_eq!(changed.unwrap(), 1);
+/// Publish one more release.
+fn publish_next(module: &mut Module) {
+    module.fixture.next(KID, None);
+    module.fixture.head(2, KID);
 }
 
 #[tokio::test]
-async fn fleet_restart_serves_from_a_matching_record_without_any_signed_file() {
-    let module = Module::new().await;
+async fn fleet_restart_serves_from_the_vault_record_without_a_network() {
+    let module = module().await;
+    let file = std::fs::read(module.trust_file()).unwrap();
     module.go_offline();
-    let mut module = module.restart(forget_local_files);
+    let mut module = module.restart(|_| {});
     module.assert_unavailable("waiting for proof").await;
     // The poll itself fails without a network. The stored catalog is served.
     assert!(!module.tick().await);
-    module.assert_serves().await;
+    module.assert_served(2).await;
     assert_eq!(module.requested(), [LIST]);
     assert_eq!(module.vault.take_calls(), ["module_secret.get"]);
     assert!(module.fault().is_none());
+    assert_eq!(std::fs::read(module.trust_file()).unwrap(), file);
 }
 
 #[tokio::test]
-async fn fleet_restart_without_a_vault_checks_the_local_files_without_a_network() {
+async fn fleet_restart_waits_for_the_vault_and_changes_nothing_meanwhile() {
     for outage in [
         Outage::Unreachable,
-        Outage::Refused,
         Outage::Code("vault_locked", "transient"),
     ] {
-        let module = Module::new().await;
-        module.go_offline();
+        let module = module().await;
+        let file = std::fs::read(module.trust_file()).unwrap();
         module.vault.outage(Some(outage));
         let mut module = module.restart(|_| {});
-        let started = std::time::Instant::now();
-        assert!(!module.tick().await);
-        module.assert_serves().await;
-        assert_eq!(module.requested(), [LIST]);
-        assert!(module.fault().is_none());
-        let waited = started.elapsed() >= Duration::from_millis(600);
-        let retries = module.vault.take_calls();
-        if matches!(outage, Outage::Refused) {
-            // Without a vault on this computer there is nothing to wait for.
-            assert!(retries.iter().all(|call| call == "module_secret.put") || retries.len() <= 2);
-        } else {
-            assert!(waited, "a starting vault gets a moment");
-            assert!(retries.len() > 2, "{retries:?}");
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            module.assert(Verified, false, Reads::Unavailable).await;
+            module.assert_unavailable("waiting for the vault").await;
+            assert_eq!(std::fs::read(module.trust_file()).unwrap(), file);
+            assert!(module.requested().is_empty());
         }
+        module.vault.outage(None);
+        module.go_offline();
+        assert!(!module.tick().await);
+        module.assert_served(2).await;
     }
 }
 
+/// The vault is another program, which restarts now and then.
 #[tokio::test]
-async fn fleet_restart_with_another_record_runs_the_full_check_without_a_fault() {
-    type Change = fn(&mut Value);
-    let changes: [(&str, Change); 6] = [
-        ("format", |r| r["format"] = json!("later/v2")),
-        ("unknown field", |r| r["extra"] = json!(1)),
-        ("store", |r| r["store_id"] = json!("0".repeat(32))),
-        ("storage version", |r| {
-            r["storage_version"] = json!(STORAGE_VERSION + 1);
-            r["fingerprint"] = json!("0".repeat(64));
-        }),
-        ("release", |r| r["release"] = json!(1)),
-        ("release hash", |r| r["state_hash"] = json!("0".repeat(64))),
-    ];
-    for (name, change) in changes {
-        let module = Module::new().await;
-        let proven = module.vault.record();
-        module.vault.change(change);
-        module.go_offline();
-        let mut module = module.restart(|_| {});
-        assert!(!module.tick().await, "{name}");
-        module.assert_serves().await;
-        assert!(module.fault().is_none(), "{name}");
-        assert_eq!(module.vault.record(), proven, "{name}: a new record");
-    }
-
-    // No record at all, for example after an upgrade, and a quarantined one.
-    for corrupt in [false, true] {
-        let module = Module::new().await;
-        module.vault.0.lock().unwrap().item = None;
-        if corrupt {
-            module
-                .vault
-                .outage(Some(Outage::Code("corrupt", "permanent")));
-        }
-        module.go_offline();
-        let mut module = module.restart(|_| {});
-        assert!(!module.tick().await);
-        module.assert_serves().await;
-        assert!(module.fault().is_none());
-    }
-}
-
-#[tokio::test]
-async fn fleet_restart_clears_the_fault_when_the_full_check_passes() {
-    let module = Module::new().await;
-    let proven = module.vault.record();
-    module
-        .vault
-        .change(|record| record["fingerprint"] = json!("0".repeat(64)));
-    module.go_offline();
-    let mut module = module.restart(forget_local_files);
-    // Nothing on this computer can settle it, so the catalog waits.
-    assert!(!module.tick().await);
-    module.assert_unavailable("waiting for proof").await;
-    assert!(module.fault().is_some());
-
-    let fixture = Fixture::new(KID, KID).with_base_plan_price();
-    *module.fixture.replies.lock().unwrap() = fixture.replies.lock().unwrap().clone();
-    module.fixture.list(1, false, None);
+async fn fleet_update_waits_for_the_vault_while_the_catalog_is_served() {
+    let mut module = module().await;
+    module.vault.outage(Some(Outage::Unreachable));
     assert!(module.tick().await);
-    module.assert_serves().await;
-    assert!(module.fault().is_none());
-    assert_eq!(module.vault.record(), proven);
-}
-
-#[tokio::test]
-async fn fleet_restart_finds_every_kind_of_added_row() {
-    let ordinary = "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, \
-        boundary_at_ms, boundary_kind) VALUES ('models.dev','zeta','mini','rate.input','1',5,'asserted')";
-    let observation = "INSERT INTO observation (source, observed_at_ms, outcome) \
-        VALUES ('models.dev', 5, 'changed')";
-    let correction = "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, \
-        boundary_at_ms, boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, \
-        correction_reason) VALUES ('models.dev','zeta','mini','model.name','\"Forged\"',\
-        1900000000000,'corrected','[]',1,2,'x')";
-    let trigger = "CREATE TRIGGER hide AFTER INSERT ON era BEGIN SELECT 1; END";
-    for statement in [ordinary, observation, correction, trigger] {
-        let module = Module::new().await;
-        module.go_offline();
-        let mut module = module.restart(|store| {
-            forget_local_files(store);
-            let db = rusqlite::Connection::open(store.path()).unwrap();
-            db.execute_batch(statement).unwrap();
-        });
+    publish_next(&mut module);
+    for _ in 0..2 {
         assert!(!module.tick().await);
-        module.assert_unavailable("waiting for proof").await;
-        assert!(module.fault().is_some(), "{statement}");
+        assert!(module.issue().contains("the vault did not take the record"));
+        module.assert_served(2).await;
     }
+    module.vault.outage(None);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    assert_eq!(module.vault.release(), 3);
+    assert_eq!(module.installations(), 1);
 
-    // Rows only this computer writes change nothing the releases say.
-    let local = "INSERT INTO override_mark_era (model, decommissioned, marked_by, reason, \
-            recorded_at_ms) VALUES ('zeta/mini', 0, 'operator', 'x', 5); \
-        INSERT INTO observation_artifact_event (observation_id, action, reason, recorded_at_ms) \
-            SELECT MAX(id), 'marked', 'x', 5 FROM observation; \
-        INSERT INTO observation (source, observed_at_ms, outcome) VALUES ('models.dev', 5, 'failed')";
-    let module = Module::new().await;
-    module.go_offline();
-    let mut module = module.restart(|store| {
-        forget_local_files(store);
-        let db = rusqlite::Connection::open(store.path()).unwrap();
-        db.execute_batch(local).unwrap();
-    });
+    // Another version of the item is read once before it is replaced.
+    module.vault.set(module.vault.bytes());
+    publish_next(&mut module);
     assert!(!module.tick().await);
-    module.assert_serves().await;
-    assert!(module.fault().is_none());
+    module.assert_served(3).await;
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
 }
 
+/// The stored rows were never recorded, or by a build that this one cannot read.
+/// That is an ordinary first start.
 #[tokio::test]
-async fn fleet_restart_finds_a_row_added_while_the_module_ran() {
-    for update in [false, true] {
-        let mut module = Module::new().await;
-        let db = rusqlite::Connection::open(module.store.path()).unwrap();
-        db.execute_batch(
-            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
-             boundary_kind) VALUES ('models.dev','zeta','mini','rate.input','1',5,'asserted')",
-        )
-        .unwrap();
-        drop(db);
-        if update {
-            // The digest of this update must not adopt the added row.
-            module.fixture.next(KID, None);
-            module.fixture.head(2, KID);
-            assert!(module.tick().await);
-            assert_eq!(module.vault.record()["release"], 2);
+async fn fleet_restart_without_a_readable_record_installs_once_without_a_fault() {
+    type Change = fn(&mut Value);
+    let changes: [Option<Change>; 4] = [
+        None,
+        Some(|record| record["format"] = json!("later/v9")),
+        Some(|record| record["extra"] = json!(1)),
+        Some(|record| {
+            record["next"]["storage_version"] = json!(STORAGE_VERSION + 1);
+            record["next"]["fingerprint"] = json!("0".repeat(64));
+        }),
+    ];
+    for change in changes {
+        let module = module().await;
+        let (file, proven) = (module.public(), module.vault.entry());
+        match change {
+            Some(change) => module.vault.change(change),
+            None => module.vault.set(None),
         }
+        let online = module.go_offline();
+        let mut module = module.restart(|_| {});
+        assert!(!module.tick().await);
+        module.assert(Verified, false, Reads::Unavailable).await;
+        assert!(module.fault().is_none(), "{:?}", module.fault());
+
+        module.go_online(online);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+        assert_eq!(module.public(), file, "no trust changed");
+        assert!(module.events().is_empty());
+        assert!(module.fault().is_none());
+        assert_eq!(module.installations(), 1);
+        assert_eq!(module.vault.entry(), proven);
+        assert!(!module.dir.path().join(REPLACED_STORE_FILE).exists());
+    }
+}
+
+/// A build with pinned keys installed the catalog before.
+#[tokio::test]
+async fn fleet_first_start_after_pinned_keys_serves_after_one_installation() {
+    let fixture = Fixture::new(KID, KID).with_base_plan_price();
+    let dir = tempfile::tempdir().unwrap();
+    let store = fixture.store(&dir);
+    let keys = ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]);
+    let mut pinned = StorePoller::new(fixture.url.clone(), keys).unwrap();
+    assert_eq!(pinned.poll(&store).await.unwrap(), 2);
+    let signals = Signals::for_store(fixture.url.to_string());
+    let file = dir.path().join(TRUST);
+    let started = signals.catalog_trust.start(file, None, &store, 5);
+    started.unwrap();
+    drop((pinned, signals, store));
+
+    let mut module = Module::start(fixture, dir);
+    let before = module.public();
+    for _ in 0..2 {
+        module.assert(Verified, false, Reads::Unavailable).await;
+        assert!(!module.tick().await, "there is no list yet");
+    }
+    module.fixture.list(1, false, None);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+    assert_eq!(module.public().id, before.id);
+    assert!(module.events().is_empty());
+}
+
+const FORGE_ERA: &str = "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, \
+    boundary_at_ms, boundary_kind) VALUES ('models.dev','zeta','mini','rate.input','1',5,'asserted')";
+
+#[tokio::test]
+async fn fleet_restart_replaces_rows_that_were_changed_and_reports_it() {
+    let changes = [
+        "UPDATE plan_price_era SET minor_units = 1 WHERE id = 1",
+        FORGE_ERA,
+        "DELETE FROM era WHERE id = (SELECT MAX(id) FROM era)",
+        "UPDATE store_release SET state_hash = replace(hex(zeroblob(32)), '0', 'x') WHERE release = 1",
+        "DELETE FROM store_release WHERE release = 1",
+        "INSERT INTO observation (source, observed_at_ms, outcome) VALUES ('models.dev', 5, 'changed')",
+        "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+         boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, \
+         correction_reason) VALUES ('models.dev','zeta','mini','model.name','\"Forged\"',\
+         1900000000000,'corrected','[]',1,2,'x')",
+        "CREATE TRIGGER hide AFTER INSERT ON era BEGIN SELECT 1; END",
+    ];
+    for change in changes {
+        let module = module().await;
+        let (file, proven) = (module.public(), module.vault.entry());
+        let version = module.store.catalog_version().unwrap();
+        let online = module.go_offline();
+        let mut module = module.restart(|dir| execute(&dir.join(STORE), change));
+        assert!(!module.tick().await);
+        module.assert(Verified, false, Reads::Unavailable).await;
+        let fault = module.fault().expect("a reported fault");
+        assert!(
+            fault.contains("not the one recorded in the vault"),
+            "{fault}"
+        );
+
+        module.go_online(online);
+        assert!(module.tick().await, "{change}: {}", module.issue());
+        module.assert_served(2).await;
+        assert_eq!(price(&module), 2000);
+        assert_eq!(module.vault.entry(), proven, "{change}");
+        assert!(module.store.catalog_version().unwrap() > version);
+        assert_eq!(module.public(), file, "{change}");
+        let fault = module.fault().expect("a reported fault");
+        assert!(fault.contains("was installed again at 20"), "{fault}");
+        let health = crate::health::report(&module.signals, crate::route::now_ms());
+        assert_eq!(health.status, HealthStatus::Degraded);
+        assert_eq!(module.signals.store_quick_check().unwrap().result, "ok");
+        assert!(module.dir.path().join(REPLACED_STORE_FILE).exists());
+
+        // The next start finds nothing wrong.
         let mut module = module.restart(|_| {});
         assert!(module.tick().await);
-        module.assert_serves().await;
-        let fault = module.fault().expect("a reported fault");
-        assert!(fault.contains("stored era"), "{fault}");
-        let db = rusqlite::Connection::open(module.store.path()).unwrap();
-        let forged: i64 = db
-            .query_row(
-                "SELECT count(*) FROM era WHERE boundary_kind = 'asserted' AND boundary_at_ms = 5",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(forged, 0);
+        module.assert_served(2).await;
+        assert!(module.fault().is_none(), "{change}");
+        assert_eq!(module.installations(), 0);
     }
 }
 
 #[tokio::test]
-async fn fleet_restart_checks_the_signers_before_the_record() {
-    let mut module = Module::new().await;
-    module.fixture.list(2, true, None);
-    assert!(!module.tick().await);
-    module.vault.take_calls();
-    module.go_offline();
+async fn fleet_installation_keeps_what_was_set_on_this_computer() {
+    let mut module = module().await;
+    publish_next(&mut module);
+    assert!(module.tick().await);
+    let changed_at = module.fixture.snapshot.envelope.upstream_observed_at_ms;
+    correct_model_name(&module.store, changed_at);
+    let marked = module
+        .store
+        .append_override_mark("zeta/mini", Some(true), "mine", 7);
+    marked.unwrap();
+    let path = module.store.path().to_owned();
+    let observation = number(&path, "SELECT MAX(id) FROM observation");
+    let at = fusiform_core::Timestamp(8);
+    let marked = module
+        .store
+        .mark_observation_artifact(observation, "mine", at);
+    marked.unwrap();
+    // None of that is a change of the signed rows.
     let mut module = module.restart(|_| {});
-    assert!(!module.tick().await);
-    assert_withdrawn(&module.store, &module.signals, b"", "no longer authorized").await;
-    assert!(module.vault.take_calls().is_empty());
+    assert!(module.tick().await);
+    assert_eq!(module.installations(), 0);
+
+    let mut module = module.restart(change_price);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    for sql in [
+        "SELECT count(*) FROM override_mark_era WHERE reason = 'mine'",
+        "SELECT count(*) FROM observation_artifact_event WHERE reason = 'mine'",
+        "SELECT count(*) FROM era WHERE correction_reason = 'fixture defect'",
+    ] {
+        assert_eq!(number(&path, sql), 1, "{sql}");
+    }
+    // The store still accepts writes through the handle that was open, and
+    // updates continue on the new rows.
+    let marked = module
+        .store
+        .append_override_mark("zeta/mini", None, "later", 9);
+    marked.unwrap();
+    publish_next(&mut module);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
 }
 
 #[tokio::test]
-async fn fleet_restart_continues_from_the_record_without_replaying_the_history() {
-    let mut module = Module::new().await;
-    module.fixture.next(KID, None);
-    module.fixture.head(2, KID);
-    assert!(module.tick().await);
-    assert_eq!(module.vault.record()["release"], 3);
+async fn fleet_update_finds_a_row_added_while_the_module_ran() {
+    let mut module = module().await;
+    execute(module.store.path(), FORGE_ERA);
+    publish_next(&mut module);
+    assert!(!module.tick().await, "the added row was adopted");
+    module.assert_reads(Reads::Unavailable).await;
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    module.assert_like_a_fresh_one("after a forged row").await;
+    assert!(module.fault().is_some());
+}
 
-    for release in [3, 4, 5] {
-        if release > 3 {
-            module.fixture.next(KID, None);
-            module.fixture.head(2, KID);
-        }
+#[tokio::test]
+async fn fleet_restart_continues_from_the_record_without_the_history() {
+    let mut module = module().await;
+    for release in 3..=5 {
+        publish_next(&mut module);
         // A local correction shifts the row ids of the releases after it.
-        if release == 4 {
+        if release == 5 {
             let changed_at = module.fixture.snapshot.envelope.upstream_observed_at_ms - 120_000;
             correct_model_name(&module.store, changed_at);
         }
         module = module.restart(|_| {});
         module.vault.take_calls();
-        assert!(module.tick().await);
-        module.assert_serves().await;
-        assert_eq!(module.signals.store_applied_release(), Some(release));
-        assert!(module.fault().is_none());
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(release).await;
+        assert_eq!(module.installations(), 0);
         let requested = module.requested();
-        assert!(
-            !requested.iter().any(|path| path.contains("history")),
-            "{requested:?}"
-        );
+        assert!(!requested.iter().any(|path| path.contains("history")));
         let calls = module.vault.take_calls();
-        if release == 3 {
-            // Nothing changed, so nothing is written.
-            assert_eq!(calls, ["module_secret.get"]);
-            assert_eq!(requested, [LIST, "/v1/head"]);
-        } else {
-            assert_eq!(calls, ["module_secret.get", "module_secret.put"]);
+        assert_eq!(calls, ["module_secret.get", "module_secret.put"]);
+        assert_eq!(module.vault.release(), release);
+    }
+    // Nothing changed, so nothing is written.
+    module.vault.take_calls();
+    assert!(module.tick().await);
+    assert!(module.vault.take_calls().is_empty());
+}
+
+/// After a night switched off, the store has a newer snapshot. This is the most
+/// frequent reason for an installation.
+#[tokio::test]
+async fn fleet_restart_behind_a_newer_snapshot_installs_once_beside_the_catalog() {
+    for restarted in [false, true] {
+        let mut module = module().await;
+        for day in ["2026-11-21", "2026-11-23"] {
+            module.fixture.next(KID, Some(day));
         }
-        assert_eq!(module.vault.record()["release"], release);
+        module.fixture.next(KID, None);
+        module.fixture.head(4, KID);
+        let before = module.public();
+        if restarted {
+            module = module.restart(|_| {});
+        } else {
+            // A running module that is too far behind does the same.
+            module.set_update_limit(2);
+        }
+        let installed = module.installations();
+        let signals = Arc::clone(&module.signals);
+        let during = move |_| assert_eq!(signals.catalog_read_refusal(), None);
+        let polled = module.poller.poll_with_progress(&module.store, during);
+        assert_eq!(polled.await.unwrap(), 5);
+        module.assert_served(5).await;
+        assert_eq!(module.public(), before);
+        assert!(module.events().is_empty());
+        assert!(module.tick().await);
+        assert_eq!(module.installations(), installed + 1);
     }
 }
 
 #[tokio::test]
-async fn fleet_restart_does_not_repeat_a_cutoff_proof_under_the_recorded_list() {
-    let mut module = Module::new().await;
-    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
-    module.fixture.head(3, NEW);
-    module.fixture.list(2, true, Some(cutoff));
+async fn fleet_installation_that_fails_is_tried_less_and_less_often() {
+    let mut module = module().await.restart(change_price);
+    let day = module.take(DAY_TWO);
+    let mut tries = 0;
+    for minutes in [0, 1, 2, 5, 10, 30, 30] {
+        if minutes > 0 {
+            module.machine.pass(minutes - 1);
+            assert!(!module.tick().await);
+            assert_eq!(module.installations(), tries, "{minutes}: too early");
+            module.machine.pass(1);
+        }
+        assert!(!module.tick().await);
+        tries += 1;
+        assert_eq!(module.installations(), tries, "after {minutes} minutes");
+        let fault = module.fault().expect("the reason");
+        assert!(fault.contains(DAY_TWO.trim_start_matches('/')), "{fault}");
+        assert!(fault.contains("the next try is at 20"), "{fault}");
+    }
+    // A newer head is something new to try.
+    publish_next(&mut module);
+    assert!(!module.tick().await);
+    assert_eq!(module.installations(), tries + 1);
+    assert!(!module.tick().await);
+    assert_eq!(module.installations(), tries + 1);
+    // So is a store that answers again after an outage.
+    module.fixture.object(DAY_TWO, day);
+    let online = module.go_offline();
+    module.machine.pass(5);
+    assert!(!module.tick().await);
+    module.go_online(online);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+}
+
+/// Single releases can lead to the head after an installation failed. Its fault must
+/// end then.
+#[tokio::test]
+async fn fleet_installation_that_is_no_longer_needed_leaves_no_fault() {
+    let mut module = module().await;
+    publish_next(&mut module);
+    let _ = module.take(DAY_TWO);
+    module.set_update_limit(0);
+    assert!(!module.tick().await);
+    module.assert_served(2).await;
+    assert!(module.fault().is_some());
+    module.set_update_limit(500);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    assert!(module.fault().is_none(), "{:?}", module.fault());
+}
+
+/// The daemon answers the second question with another list.
+struct Changing(AtomicUsize, Vec<u8>);
+
+#[async_trait::async_trait]
+impl KeyListRoute for Changing {
+    async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
+        let asked = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let list = (asked > 0).then(|| String::from_utf8(self.1.clone()).unwrap());
+        Ok(KeyListReply {
+            envelope: list,
+            refresh: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn fleet_installation_is_discarded_when_the_list_changes_during_it() {
+    let mut fixture = Fixture::new(KID, KID);
+    let before = fixture.snapshot.clone();
+    fixture.next(KID, None);
+    fixture.head(2, KID);
+    fixture.list(1, false, None);
+    let mut compromised = model_key(KID, true, Some(fixture.cutoff_two()));
+    compromised["state"] = json!("compromised");
+    let list = fixture.sign_keys(2, &[compromised, model_key(NEW, false, None)]);
+    let mut module = Module::start(fixture, tempfile::tempdir().unwrap());
+    let daemon = Changing(AtomicUsize::new(0), list.clone());
+    module.poller.use_daemon_lists(Arc::new(daemon));
+    assert!(!module.tick().await);
+    assert_eq!(module.installations(), 1);
+    assert!(module.store.latest_store_release().unwrap().is_none());
+    assert_eq!(module.saved_seq(), 2);
+
+    module.fixture.snapshot = before;
+    module.fixture.head(2, NEW);
+    serve_list(&module.fixture.replies, &list);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+}
+
+/// The files of the store and of this computer are from before release 3. The
+/// vault knows better, also after a change of the root.
+#[tokio::test]
+async fn fleet_installation_never_ends_below_the_release_used_before() {
+    for (new_root, rows_lost) in [(false, false), (false, true), (true, true)] {
+        let mut module = module().await;
+        let old_head = module.take("/v1/head");
+        publish_next(&mut module);
+        assert!(module.tick().await);
+        let head = module.take("/v1/head");
+        module.fixture.object("/v1/head", old_head);
+        if new_root {
+            module.fixture.root = ("replacement-fixture-root", 26);
+            module.fixture.list(1, false, None);
+        }
+        let mut module = module.restart(|dir| {
+            if rows_lost {
+                for name in [STORE, STATE, TRUST] {
+                    remove(dir, name);
+                }
+            }
+        });
+        assert!(!module.tick().await);
+        let issue = module.issue();
+        assert!(issue.contains("already used release 3"), "{issue}");
+        if rows_lost {
+            assert!(module.store.latest_store_release().unwrap().is_none());
+        } else {
+            module.assert_served(3).await;
+        }
+        module.fixture.object("/v1/head", head);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(3).await;
+    }
+}
+
+pub(super) fn remove(dir: &Path, name: &str) {
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(dir.join(format!("{name}{suffix}")));
+    }
+}
+
+/// The vault remembers the newest list, also if every file is gone.
+#[tokio::test]
+async fn fleet_list_below_the_recorded_one_is_never_used() {
+    let mut module = module().await;
+    let old = module.fixture.sign_keys(1, &[model_key(KID, false, None)]);
+    let list = module.fixture.list(2, false, None);
     assert!(module.tick().await);
     assert_eq!(module.vault.record()["list_seq"], 2);
-
-    module.fixture.next(NEW, None);
-    module.fixture.head(3, NEW);
-    let mut module = module.restart(forget_local_files);
-    assert!(module.tick().await);
-    module.assert_serves().await;
-    assert_eq!(module.signals.store_applied_release(), Some(4));
-    assert_eq!(
-        module.requested(),
-        [LIST, "/v1/head", "/v1/snapshots/3", "/v1/releases/4"]
-    );
-}
-
-#[tokio::test]
-async fn fleet_restart_downloads_a_damaged_local_file_again() {
-    let module = Module::new().await;
-    module.vault.outage(Some(Outage::Refused));
-    let day = |store: &CatalogStore| {
-        store
-            .path()
-            .with_file_name("signed-archive")
-            .join("v1/history/days/2026-11-19.gz")
-    };
-    let mut module = module.restart(|store| std::fs::write(day(store), b"damaged").unwrap());
-    assert!(module.tick().await);
-    module.assert_serves().await;
-    assert!(module.requested().contains(&DAY_TWO.to_owned()));
-    let repaired = std::fs::read(day(&module.store)).unwrap();
-    assert_ne!(repaired, b"damaged");
-}
-
-#[tokio::test]
-async fn fleet_local_files_move_to_a_newer_snapshot_when_many_releases_gather() {
-    let mut module = Module::new().await;
-    let archive = Archive::beside(module.store.path());
-    module.fixture.next(KID, Some("2026-11-21"));
-    module.fixture.head(3, KID);
-    assert!(module.tick().await);
-    assert_eq!(archive.newest_snapshot(u64::MAX), Some(2));
-    assert_eq!(archive.releases_after(2), 1);
-
-    module.poller.archive_limit = 1;
-    module.fixture.next(KID, None);
-    module.fixture.head(3, KID);
-    assert!(module.tick().await);
-    assert_eq!(archive.newest_snapshot(u64::MAX), Some(3));
-    assert_eq!(
-        archive.releases_after(1),
-        1,
-        "only release 4 is still needed"
-    );
-
-    // What was kept is enough for a full check without a network.
-    module.vault.outage(Some(Outage::Refused));
-    module.go_offline();
-    let mut module = module.restart(|_| {});
+    serve_list(&module.fixture.replies, &old);
+    let mut module = module.restart(|dir| remove(dir, STATE));
     assert!(!module.tick().await);
-    module.assert_serves().await;
+    module
+        .assert_unavailable("waiting for signing key list 2")
+        .await;
+    assert!(!module.trust_file().exists(), "other programs have to ask");
+    assert!(module.status().await.is_none());
+
+    // Another list with that sequence is not the recorded one either.
+    let keys = [model_key(KID, false, None), model_key(NEW, true, None)];
+    module.fixture.serve_keys(2, &keys);
+    assert!(!module.tick().await);
+    module
+        .assert_unavailable("two signed key lists have sequence 2")
+        .await;
+    serve_list(&module.fixture.replies, &list);
+    // The other one was seen here, so only a list after both is taken.
+    assert!(!module.tick().await);
+    module.fixture.serve_keys(3, &keys);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+}
+
+/// A withdrawal that cannot write the trust file deletes it. After a stop right then,
+/// everything else on this computer still says that the catalog is good.
+#[tokio::test]
+async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list() {
+    for withdrawn in [false, true] {
+        let mut module = module().await;
+        let id = module.public().id;
+        let online = module.go_offline();
+        module = module.restart(|dir| remove(dir, TRUST));
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            module.assert_reads(Reads::Unavailable).await;
+            assert!(module.status().await.is_none());
+            assert!(!module.trust_file().exists());
+            module = module.restart(|_| {});
+        }
+        module.go_online(online);
+        if withdrawn {
+            module.fixture.list(2, true, None);
+            assert!(!module.tick().await);
+            module.assert(Withdrawn, false, Reads::Withdrawn).await;
+        } else {
+            assert!(module.tick().await, "{}", module.issue());
+            module.assert_served(2).await;
+            assert_eq!(module.public().id, id);
+        }
+        assert_eq!(module.installations(), 0);
+    }
 }
 
 #[tokio::test]
-async fn fleet_record_writes_only_changes_and_survives_a_failed_write() {
-    let mut module = Module::new().await;
-    assert!(module.tick().await);
-    assert!(module.vault.take_calls().is_empty(), "nothing changed");
-
-    module.vault.outage(Some(Outage::Unreachable));
-    module.fixture.next(KID, None);
-    module.fixture.head(2, KID);
-    assert!(module.tick().await, "a failed write never stops serving");
-    module.assert_serves().await;
-    assert_eq!(module.vault.take_calls(), ["module_secret.put"]);
-    module.vault.outage(None);
-    assert_eq!(module.vault.record()["release"], 2);
-    assert!(module.tick().await);
-    assert_eq!(module.vault.take_calls(), ["module_secret.put"]);
-    assert_eq!(module.vault.record()["release"], 3);
-
-    // A restored vault holds another version. Read it once, then write.
-    module.vault.0.lock().unwrap().item = Some((9, b"older".to_vec()));
-    module.fixture.next(KID, None);
-    module.fixture.head(2, KID);
-    assert!(module.tick().await);
-    assert_eq!(
-        module.vault.take_calls(),
-        [
-            "module_secret.put",
-            "module_secret.get",
-            "module_secret.put"
-        ]
-    );
-    assert_eq!(module.vault.record()["release"], 4);
-}
-
-#[tokio::test]
-async fn pinned_key_poller_never_calls_the_vault_or_keeps_signed_files() {
+async fn pinned_key_poller_never_calls_the_vault_or_writes_a_state_file() {
     let fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
-    let vault = Arc::new(Vault::default());
     for _ in 0..2 {
         let keys = ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]);
         let mut poller = StorePoller::new(fixture.url.clone(), keys).unwrap();
-        let route: Arc<dyn VaultRoute> = vault.clone();
-        poller.use_vault(route);
-        assert_eq!(poller.poll(&store).await.unwrap(), 2);
+        poller.use_vault(fixture.vault(&store));
+        let signals = start_signals(&fixture.url, &store, &mut poller);
+        assert!(poller.poll_tick(&store, &signals).await);
+        assert_eq!(signals.catalog_read_refusal(), None);
     }
-    assert!(vault.take_calls().is_empty());
-    for name in ["signed-archive", "catalog-store-id"] {
-        assert!(!store.path().with_file_name(name).exists(), "{name}");
-    }
+    assert!(fixture.vault(&store).take_calls().is_empty());
+    assert!(!dir.path().join(STATE).exists());
 }
 
 /// The digest of the rows that each storage version makes of the same signed
@@ -561,62 +552,13 @@ async fn fixed_releases_become_the_same_rows_until_the_storage_version_changes()
     let mut fixture = Fixture::new(KID, KID).with_base_plan_price();
     fixture.next(KID, None);
     fixture.head(2, KID);
-    fixture.list(1, false, None);
-    let dir = tempfile::tempdir().unwrap();
-    let vault = Arc::new(Vault::default());
-    let mut module = Module::start(fixture, dir, vault);
-    assert!(module.tick().await);
-    let record = module.vault.record();
-    let versions: Vec<_> = ROWS_BY_STORAGE_VERSION.iter().map(|(v, _)| *v).collect();
-    assert!(versions.is_sorted_by(|a, b| a < b));
+    let module = Module::new(fixture).await;
+    let entry = module.vault.entry();
+    let versions: BTreeMap<_, _> = ROWS_BY_STORAGE_VERSION.iter().copied().collect();
+    assert_eq!(versions.len(), ROWS_BY_STORAGE_VERSION.len());
     assert_eq!(
-        (STORAGE_VERSION, record["fingerprint"].as_str().unwrap()),
+        (STORAGE_VERSION, entry["fingerprint"].as_str().unwrap()),
         *ROWS_BY_STORAGE_VERSION.last().unwrap(),
         "releases are stored differently: raise STORAGE_VERSION and add a line"
     );
-}
-
-#[tokio::test]
-async fn fleet_restart_does_not_serve_a_matching_record_during_a_release_conflict() {
-    use super::two_versions::{version, CONFLICT};
-
-    let mut module = Module::new().await;
-    let before = module.fixture.snapshot.clone();
-    version(&before, "Applied", KID).publish(&mut module.fixture);
-    assert!(module.tick().await);
-    assert_eq!(module.vault.record()["release"], 3);
-
-    // The vault is away for one start, so the other version is noticed.
-    module.vault.outage(Some(Outage::Refused));
-    let mut module = module.restart(forget_local_files);
-    version(&before, "Other", KID).publish(&mut module.fixture);
-    assert!(!module.tick().await);
-    module.assert_unavailable(CONFLICT).await;
-
-    // Its record still matches the stored rows.
-    module.vault.outage(None);
-    let mut module = module.restart(|_| {});
-    assert!(!module.tick().await);
-    module.assert_unavailable(CONFLICT).await;
-}
-
-#[tokio::test]
-async fn fleet_restart_ignores_another_version_without_a_valid_signature() {
-    let mut module = Module::new().await;
-    module.fixture.next(KID, None);
-    module.fixture.head(2, KID);
-    let mut snapshot: Value =
-        serde_json::from_slice(&module.fixture.replies.lock().unwrap()["/v1/snapshots/2"].body)
-            .unwrap();
-    let published = snapshot["envelope"]["published_at_ms"].as_i64().unwrap();
-    snapshot["envelope"]["published_at_ms"] = json!(published + 1);
-    module
-        .fixture
-        .object("/v1/snapshots/2", snapshot.to_string().into_bytes());
-    let mut module = module.restart(forget_local_files);
-    for _ in 0..2 {
-        assert!(!module.tick().await);
-        module.assert_serves().await;
-        assert!(module.fault().is_none());
-    }
 }

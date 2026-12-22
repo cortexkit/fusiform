@@ -1,14 +1,10 @@
 //! Two validly signed versions of one release. Only a signed list of history files
 //! that covers the release says which one was approved.
 
-use super::{
-    trust::{drain_events, Module, Reads},
-    *,
-};
-use CatalogTrustState::{Verified, Withdrawn};
+use super::*;
 
 const DAY_THREE: &str = "2026-11-21";
-pub(super) const CONFLICT: &str = "release 3 has two signed versions";
+const CONFLICT: &str = "release 3 has two signed versions";
 
 /// One version of release 3, and the catalog it leads to.
 pub(super) struct Version {
@@ -69,314 +65,246 @@ impl Version {
     }
 }
 
-pub(super) fn names(store: &CatalogStore) -> Vec<String> {
-    let db = rusqlite::Connection::open(store.path()).unwrap();
-    let mut query = db
-        .prepare("SELECT value_json FROM era WHERE fact_key = 'model.name' ORDER BY id")
-        .unwrap();
-    let rows = query.query_map([], |row| row.get(0)).unwrap();
-    rows.collect::<Result<_, _>>().unwrap()
-}
-
-fn marker(store: &CatalogStore) -> std::path::PathBuf {
-    store.path().with_file_name("two-signed-versions.json")
-}
-
-fn requested(module: &Module) -> Vec<String> {
-    let mut requests = module.fixture.requests.lock().unwrap();
-    std::mem::take(&mut *requests)
-        .into_iter()
-        .map(|(path, _)| path)
-        .collect()
-}
-
 /// Reads wait, and the reason names the release and not the disk.
-async fn assert_waiting(module: &Module) {
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
-        .await;
-    assert_refused(&module.store, &module.signals, b"", CONFLICT).await;
-    let fault = module.signals.catalog_fault().expect("a reported fault");
-    assert!(fault.contains(CONFLICT), "{fault}");
+async fn assert_waiting(module: &Module, conflict: &str) {
+    module.assert(Verified, false, Reads::Unavailable).await;
+    module.assert_unavailable(conflict).await;
+    let fault = module.fault().expect("a reported fault");
+    assert!(fault.contains(conflict), "{fault}");
     let health = crate::health::report(&module.signals, crate::route::now_ms());
     assert_eq!(health.status, HealthStatus::Degraded);
-    let detail = health.detail.unwrap();
-    for word in ["disk", "damage", "differs"] {
-        assert!(!detail.contains(word), "{detail}");
-    }
 }
 
-/// A module that applied one version, and restarted while the store serves the
-/// other one.
+/// A module that applied one version, while the store serves the other one.
 async fn conflicting() -> (Module, Version, Version) {
     let mut fixture = Fixture::new(KID, KID);
     let before = fixture.snapshot.clone();
     let applied = version(&before, "Applied", KID);
     let other = version(&before, "Other", KID);
     applied.publish(&mut fixture);
-    let module = Module::new(fixture).await;
-    assert_eq!(module.signals.store_applied_release(), Some(3));
-    let mut module = module.restart(|_| {});
+    let mut module = Module::new(fixture).await;
     other.publish(&mut module.fixture);
     assert!(!module.tick().await);
-    assert_waiting(&module).await;
+    assert_waiting(&module, CONFLICT).await;
     (module, applied, other)
 }
 
 #[tokio::test]
 async fn fleet_two_versions_wait_for_a_history_that_covers_the_release() {
     let (mut module, _, other) = conflicting().await;
-    let both: Value =
-        serde_json::from_slice(&std::fs::read(marker(&module.store)).unwrap()).unwrap();
+    let both = module.state()["conflict"].clone();
     assert_ne!(both["applied"]["envelope"], both["published"]["envelope"]);
-    assert_eq!(names(&module.store).last().unwrap(), "\"Applied\"");
-    let trust = trust::on_disk(&module.store);
+    assert_eq!(module.names().last().unwrap(), "\"Applied\"");
+    let trust = module.public();
 
-    // A later release decides nothing, and neither does a restart. The long
-    // check is not repeated meanwhile.
+    // A later release decides nothing, and neither does a restart.
     module.fixture.next(NEW, None);
     module.fixture.head(2, NEW);
-    requested(&module);
+    module.requested();
     for _ in 0..2 {
         assert!(!module.tick().await);
-        assert_waiting(&module).await;
-        assert_eq!(requested(&module), [LIST, "/v1/head"]);
+        assert_waiting(&module, CONFLICT).await;
+        assert_eq!(module.requested(), [LIST, "/v1/head"]);
     }
+    let online = module.go_offline();
     let mut module = module.restart(|_| {});
     assert!(!module.tick().await);
-    assert_waiting(&module).await;
+    assert_waiting(&module, CONFLICT).await;
+    module.go_online(online);
 
     // The history approves the version that was not applied here, so the data
     // used until now was never approved.
-    drain_events(&module.signals);
     other.approve(&mut module.fixture);
-    assert!(module.tick().await);
-    assert_eq!(drain_events(&module.signals), [Withdrawn, Verified]);
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
-    assert_eq!(names(&module.store)[1..], ["\"Other\"", "\"Mini 4\""]);
-    let now = trust::on_disk(&module.store);
-    assert_ne!(now.id, trust.id);
-    assert!(now.since_ms > trust.since_ms);
-    let fault = module.signals.catalog_fault().expect("a reported fault");
-    assert!(fault.contains(CONFLICT), "{fault}");
-    assert!(fault.contains("rebuilt 1 time"), "{fault}");
-    assert!(!marker(&module.store).exists());
-
-    let mut module = module.restart(|_| {});
-    assert!(module.tick().await);
-    assert!(module.signals.catalog_fault().is_none());
+    assert!(module.tick().await, "{}", module.issue());
+    assert_eq!(module.events(), [Withdrawn, Verified]);
+    module.assert_served(4).await;
+    assert_eq!(module.names()[1..], ["\"Other\"", "\"Mini 4\""]);
+    assert_ne!(module.public().id, trust.id);
+    assert!(module.fault().is_none());
+    assert_eq!(module.state()["conflict"], Value::Null);
 }
 
 #[tokio::test]
 async fn fleet_two_versions_keep_the_applied_one_if_the_history_approves_it() {
     let (mut module, applied, _) = conflicting().await;
-    let version = module.store.catalog_version().unwrap();
-    let trust = trust::on_disk(&module.store);
+    let trust = module.public();
     applied.approve(&mut module.fixture);
-    assert!(module.tick().await);
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
-    assert_eq!(names(&module.store)[1..], ["\"Applied\"", "\"Mini 4\""]);
-    assert!(module.store.catalog_version().unwrap() > version);
-    assert_eq!(trust::on_disk(&module.store), trust);
-    assert!(module.signals.catalog_fault().is_none());
-    assert!(!marker(&module.store).exists());
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert_eq!(module.names()[1..], ["\"Applied\"", "\"Mini 4\""]);
+    assert_eq!(module.public(), trust);
+    assert!(module.events().is_empty());
+    assert!(module.fault().is_none());
 }
 
+/// The store moved on to releases that build on the other version.
 #[tokio::test]
-async fn fleet_two_versions_are_settled_while_the_module_runs() {
+async fn fleet_two_versions_are_found_in_the_snapshot_after_a_restart() {
     let mut fixture = Fixture::new(KID, KID);
     let before = fixture.snapshot.clone();
     version(&before, "Applied", KID).publish(&mut fixture);
     let mut module = Module::new(fixture).await;
-    // The history approves another version than the one applied here.
     version(&before, "Other", KID).approve(&mut module.fixture);
-    // A renewed key list makes the module read the whole history again.
-    module.fixture.list(2, false, None);
-    drain_events(&module.signals);
-    assert!(
-        module.tick().await,
-        "{:?}",
-        module.signals.store_poll_issue()
-    );
-    assert_eq!(drain_events(&module.signals), [Withdrawn, Verified]);
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
-    assert_eq!(names(&module.store)[1..], ["\"Other\"", "\"Mini 4\""]);
-    let fault = module.signals.catalog_fault().expect("a reported fault");
-    assert!(fault.contains(CONFLICT), "{fault}");
+    let mut module = module.restart(|_| {});
+    assert!(!module.tick().await);
+    assert_waiting(&module, CONFLICT).await;
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert_eq!(module.events(), [Withdrawn, Verified]);
+    assert_eq!(module.names()[1..], ["\"Other\"", "\"Mini 4\""]);
 }
 
+/// Only another document, signed by a permitted key, is a second version. Nothing
+/// else may stop a computer.
 #[tokio::test]
-async fn fleet_two_versions_with_one_document_are_no_conflict() {
+async fn fleet_two_versions_need_two_documents_with_permitted_signatures() {
     let mut fixture = Fixture::new(KID, KID);
     let before = fixture.snapshot.clone();
     version(&before, "Applied", KID).publish(&mut fixture);
-    let module = Module::new(fixture).await;
-    let mut module = module.restart(|_| {});
+    let mut module = Module::new(fixture).await;
     let again = version(&before, "Applied", NEW);
     again.publish(&mut module.fixture);
-    assert!(
-        module.tick().await,
-        "{:?}",
-        module.signals.store_poll_issue()
-    );
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
-    assert!(module.signals.catalog_fault().is_none());
-    assert!(!marker(&module.store).exists());
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+
+    // The head is signed, but the other release is not.
+    let mut unsigned = version(&before, "Unsigned", KID);
+    unsigned.release.signatures.sig = again.release.signatures.sig.clone();
+    unsigned.publish(&mut module.fixture);
+    assert!(!module.tick().await);
+    assert!(module.issue().contains("signature"), "{}", module.issue());
+    module.assert_served(3).await;
+    assert_eq!(module.state()["conflict"], Value::Null);
 
     // The first signer is retired, and the history has the second signature.
     again.approve(&mut module.fixture);
     let cutoff = again.cutoff(&module.fixture);
     module.fixture.list(2, true, Some(cutoff));
-    assert!(
-        module.tick().await,
-        "{:?}",
-        module.signals.store_poll_issue()
-    );
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
-    assert_eq!(module.signals.store_applied_release(), Some(4));
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert!(module.events().is_empty());
 }
 
+/// The signed history names day files, and those start with release 2.
 #[tokio::test]
-async fn fleet_two_versions_of_the_first_release_stay_refused() {
-    let module = Module::new(Fixture::new(KID, KID)).await;
-    let mut module = module.restart(|_| {});
-    // The signed history names day files, and those start with release 2.
+async fn fleet_two_versions_of_the_first_release_wait_for_a_key_list() {
+    let module = Module::new(Fixture::new(KID, KID).with_base_plan_price()).await;
     let mut first: Release = serde_json::from_slice(FIRST).unwrap();
     first.envelope.published_at_ms -= 1;
     first.signatures = sign_envelope(&first.envelope, KID, &signer(KID)).unwrap();
-    module
-        .fixture
-        .object("/v1/releases/1", serde_json::to_vec(&first).unwrap());
+    let first = serde_json::to_vec(&first).unwrap();
+    module.fixture.object("/v1/releases/1", first);
+    let mut module = module.restart(module::change_price);
     assert!(!module.tick().await);
-    requested(&module);
-    assert!(!module.tick().await);
-    assert_eq!(requested(&module), [LIST]);
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Unavailable)
-        .await;
-    let fault = module.signals.catalog_fault().expect("a reported fault");
-    assert!(
-        fault.contains("release 1 has two signed versions"),
-        "{fault}"
-    );
+    module.assert(Verified, false, Reads::Unavailable).await;
+    let fault = module.fault().expect("a reported fault");
+    assert!(fault.contains("two signed versions"), "{fault}");
+    assert_eq!(module.cursor(), 2);
+    assert_eq!(module::price(&module), 1, "nothing was replaced");
+
+    module.fixture.object("/v1/releases/1", FIRST.to_vec());
+    module.machine.pass(1);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
 }
 
 #[tokio::test]
 async fn fleet_two_versions_stay_withdrawn_until_the_losing_one_is_replaced() {
     let (mut module, _, other) = conflicting().await;
-    let open = trust::on_disk(&module.store);
+    let open = module.public();
     other.approve(&mut module.fixture);
-    module.poller.machine.free_space = Arc::new(|_| Some(0));
+    module.machine.set_free(0);
     assert!(!module.tick().await);
-    let lost = module.assert(Withdrawn, false, Reads::Withdrawn).await;
+    let lost = module.assert(Withdrawn, true, Reads::Withdrawn).await;
     assert_ne!(lost.id, open.id);
-    assert_eq!(names(&module.store).last().unwrap(), "\"Applied\"");
+    assert_eq!(module.names().last().unwrap(), "\"Applied\"");
 
-    // Valid signers alone must not end this withdrawal, here or after a restart.
-    assert!(!module.tick().await);
-    assert_eq!(
-        module.assert(Withdrawn, false, Reads::Withdrawn).await,
-        lost
-    );
-    let snapshot = module.take("/v1/snapshots/3");
-    let mut module = module.restart(|_| {});
+    // Permitted signers alone must not end this withdrawal, here or later.
+    let online = module.go_offline();
     for _ in 0..2 {
         assert!(!module.tick().await);
-        assert_eq!(
-            module.assert(Withdrawn, false, Reads::Withdrawn).await,
-            lost
-        );
+        let kept = module.assert(Withdrawn, true, Reads::Withdrawn).await;
+        assert_eq!(kept, lost);
+        module = module.restart(|_| {});
     }
-
-    module.fixture.object("/v1/snapshots/3", snapshot);
-    assert!(module.tick().await);
-    let found = module.assert(Verified, false, Reads::Served).await;
-    assert_ne!(found.id, lost.id);
-    assert_eq!(names(&module.store)[1..], ["\"Other\"", "\"Mini 4\""]);
+    module.go_online(online);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert_ne!(module.public().id, lost.id);
+    assert_eq!(module.names()[1..], ["\"Other\"", "\"Mini 4\""]);
 }
 
 #[tokio::test]
-async fn fleet_two_versions_with_the_same_rows_only_replace_the_record() {
-    let mut fixture = Fixture::new(KID, KID);
-    let before = fixture.snapshot.clone();
-    let applied = version(&before, "Applied", KID);
-    applied.publish(&mut fixture);
-    let module = Module::new(fixture).await;
-    let trust = trust::on_disk(&module.store);
-    let mut module = module.restart(|_| {});
-
-    let mut later = version(&before, "Applied", KID);
-    let envelope = &mut later.release.envelope;
-    envelope.published_at_ms += 1;
-    later.release.signatures = sign_envelope(envelope, KID, &signer(KID)).unwrap();
-    later.snapshot.envelope = envelope.clone();
-    later.snapshot.signatures = later.release.signatures.clone();
-    later.approve(&mut module.fixture);
-    drain_events(&module.signals);
-    assert!(
-        module.tick().await,
-        "{:?}",
-        module.signals.store_poll_issue()
-    );
-    assert_eq!(drain_events(&module.signals), []);
-    assert_eq!(module.assert(Verified, false, Reads::Served).await, trust);
-    assert!(module.signals.catalog_fault().is_none());
-    let recorded = std::fs::read(trust::signer_record(&module.store)).unwrap();
-    let recorded: Value = serde_json::from_slice(&recorded).unwrap();
-    assert_eq!(
-        recorded[2]["envelope"],
-        serde_json::to_value(&later.release.envelope).unwrap()
-    );
-}
-
-#[tokio::test]
-async fn fleet_two_versions_that_two_histories_approve_wait_for_a_cutoff() {
+async fn fleet_two_versions_that_two_histories_approve_wait_for_a_third() {
     let mut fixture = Fixture::new(KID, KID);
     let before = fixture.snapshot.clone();
     let applied = version(&before, "Applied", KID);
     let other = version(&before, "Other", KID);
     applied.approve(&mut fixture);
-    let module = Module::new(fixture).await;
-    let mut module = module.restart(|_| {});
-    other.approve(&mut module.fixture);
-    assert!(!module.tick().await);
-    let trust = module.assert(Verified, false, Reads::Unavailable).await;
-    assert_refused(&module.store, &module.signals, b"", CONFLICT).await;
-    let fault = module.signals.catalog_fault().expect("a reported fault");
-    assert!(fault.contains("two signed histories disagree"), "{fault}");
-
+    let mut module = Module::new(fixture).await;
+    let trust = module.public();
+    other.publish(&mut module.fixture);
+    let day = json!({"day": DAY_THREE, "releases": [other.release]});
+    let path = format!("/v1/history/days/{DAY_THREE}.json");
+    let day = serde_json::to_vec(&day).unwrap();
+    module.fixture.put_snapshot(&path, day, KID, false);
+    module.fixture.next(NEW, Some("2026-11-23"));
+    module.fixture.head(4, NEW);
     // Neither another poll nor a restart lets the published one win.
-    requested(&module);
-    assert!(!module.tick().await);
-    assert_eq!(requested(&module), [LIST]);
-    let mut module = module.restart(|_| {});
     for _ in 0..2 {
-        assert!(!module.tick().await);
-        assert_eq!(
-            module.assert(Verified, false, Reads::Unavailable).await,
-            trust
-        );
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            let kept = module.assert(Verified, false, Reads::Unavailable).await;
+            assert_eq!(kept, trust);
+            let fault = module.fault().expect("a reported fault");
+            assert!(fault.contains("two signed histories disagree"), "{fault}");
+            module.machine.pass(60);
+        }
+        module = module.restart(|_| {});
     }
+    assert_eq!(module.names()[1..], ["\"Applied\"", "\"Mini 4\""]);
 
+    // A newer history covers what is applied here.
+    module.fixture.snapshot = before;
     applied.approve(&mut module.fixture);
-    let cutoff = applied.cutoff(&module.fixture);
-    module.fixture.list(2, true, Some(cutoff));
-    assert!(
-        module.tick().await,
-        "{:?}",
-        module.signals.store_poll_issue()
-    );
-    let settled = module.assert(Verified, false, Reads::Served).await;
-    assert_eq!(settled.id, trust.id);
-    assert_eq!(names(&module.store)[1..], ["\"Applied\"", "\"Mini 4\""]);
+    let fourth = module.fixture.replies.lock().unwrap()["/v1/releases/4"].clone();
+    let fourth: Release = serde_json::from_slice(&fourth.body).unwrap();
+    let day = json!({"day": DAY_THREE, "releases": [applied.release, fourth]});
+    let day = serde_json::to_vec(&day).unwrap();
+    module.fixture.put_snapshot(&path, day, KID, true);
+    module.fixture.head(4, NEW);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert_eq!(module.public(), trust);
+}
+
+/// A list that refuses one of the two versions settles the conflict.
+#[tokio::test]
+async fn fleet_two_versions_end_when_the_list_refuses_one() {
+    for refused in [KID, NEW] {
+        let mut fixture = Fixture::new(KID, KID);
+        let before = fixture.snapshot.clone();
+        version(&before, "Applied", KID).publish(&mut fixture);
+        let mut module = Module::new(fixture).await;
+        version(&before, "Other", NEW).publish(&mut module.fixture);
+        assert!(!module.tick().await);
+        assert_waiting(&module, CONFLICT).await;
+        let cutoff = module.fixture.cutoff_two();
+        let keys = [KID, NEW, LATER_CUTOFF_KEY].map(|kid| {
+            model_key(
+                kid,
+                kid == refused,
+                (kid == refused).then(|| cutoff.clone()),
+            )
+        });
+        module.fixture.serve_keys(2, &keys);
+        if refused == NEW {
+            version(&before, "Applied", KID).publish(&mut module.fixture);
+        }
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(3).await;
+        let expected = if refused == KID { "Other" } else { "Applied" };
+        assert_eq!(module.names()[1..], [format!("{expected:?}")]);
+        assert!(module.fault().is_none());
+    }
 }

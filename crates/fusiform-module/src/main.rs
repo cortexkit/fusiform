@@ -52,9 +52,9 @@ use fusiform_store::CatalogStore;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
-use fusiform_module::store_poll::{
-    DaemonKeyLists, DaemonVault, EarlyList, KeyListRoute, StartCheck, StorePoller,
-};
+#[cfg(not(test))]
+use fusiform_module::store_poll::DaemonVault;
+use fusiform_module::store_poll::{DaemonKeyLists, KeyListRoute, StorePoller};
 use fusiform_module::{catalog_trust, enrollment};
 use fusiform_module::{route, serve_request};
 
@@ -197,6 +197,8 @@ struct Fusiform {
     quick_check_result: Option<&'static str>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
+    #[cfg(test)]
+    vault: Option<Arc<dyn fusiform_module::store_poll::VaultRoute>>,
 }
 
 impl Fusiform {
@@ -213,6 +215,8 @@ impl Fusiform {
             quick_check_result: None,
             #[cfg(test)]
             move_aside_at_ms: None,
+            #[cfg(test)]
+            vault: None,
         }
     }
 
@@ -369,6 +373,8 @@ impl Fusiform {
             quick_check_result: self.quick_check_result,
             #[cfg(test)]
             move_aside_at_ms: self.move_aside_at_ms,
+            #[cfg(test)]
+            vault: self.vault.clone(),
         };
         Some(tokio::spawn(startup.run(ack.storage.clone(), source)))
     }
@@ -384,6 +390,8 @@ struct StoreStartup {
     quick_check_result: Option<&'static str>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
+    #[cfg(test)]
+    vault: Option<Arc<dyn fusiform_module::store_poll::VaultRoute>>,
 }
 
 impl StoreStartup {
@@ -398,9 +406,6 @@ impl StoreStartup {
         };
 
         let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
-        // The store takes a moment to open, so the answer is usually there when
-        // the start check runs.
-        let early = key_lists.clone().map(EarlyList::request);
 
         let descriptor: cortexkit_store_types::StorageDescriptor =
             match serde_json::from_value(descriptor_json) {
@@ -460,14 +465,17 @@ impl StoreStartup {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
-        let mut poller = source.into_poller(store.path());
+        let uses_key_list = source.uses_key_list();
+        let mut poller = source.into_poller();
         if let Ok(poller) = &mut poller {
+            #[cfg(not(test))]
             poller.use_vault(Arc::new(DaemonVault::default()));
+            #[cfg(test)]
+            if let Some(vault) = self.vault {
+                poller.use_vault(vault);
+            }
             if let Some(route) = key_lists {
                 poller.use_daemon_lists(route);
-            }
-            if let Some(early) = early {
-                poller.take_early_list(early).await;
             }
         }
         let bootstrap = match store.latest_store_release() {
@@ -516,17 +524,24 @@ impl StoreStartup {
         #[cfg(test)]
         let trust_file: Result<_, cortexkit_paths::PathsError> =
             Ok(store.path().with_file_name("catalog-trust.json"));
+        // Without its poller, nobody can say what a key list permits. A trust
+        // manager that did not start answers every request with the reason.
+        let unusable = poller.as_ref().err().filter(|_| uses_key_list).cloned();
         match trust_file {
+            Ok(_) if unusable.is_some() => {
+                let reason = unusable.unwrap_or_default();
+                self.signals
+                    .catalog_trust
+                    .record_result(Err(std::io::Error::other(reason)));
+            }
             Ok(file) => {
-                let check = poller
-                    .as_ref()
-                    .map_or_else(|_| StartCheck::default(), StorePoller::start_check);
+                let root = poller.as_ref().ok().and_then(StorePoller::trust_root);
                 let (check_store, signals) = (Arc::clone(&store), Arc::clone(&self.signals));
                 if let Err(error) = tokio::task::spawn_blocking(move || {
                     // The manager keeps the result for health and status.
                     let _ = signals
                         .catalog_trust
-                        .start(file, check, &check_store, startup_at);
+                        .start(file, root, &check_store, startup_at);
                 })
                 .await
                 {
@@ -757,16 +772,6 @@ mod store_boot_tests {
     }
 
     #[tokio::test]
-    async fn catalog_trust_startup_applies_the_key_list_on_disk_before_writing_the_file() {
-        startup_applies_a_withdrawing_list(false).await;
-    }
-
-    #[tokio::test]
-    async fn catalog_trust_startup_applies_the_daemons_key_list_before_writing_the_file() {
-        startup_applies_a_withdrawing_list(true).await;
-    }
-
-    #[tokio::test]
     async fn catalog_trust_startup_without_a_key_list_never_asks_the_daemon() {
         let dir = tempfile::tempdir().unwrap();
         let daemon = Arc::new(Daemon(Err("busy"), Default::default()));
@@ -783,63 +788,80 @@ mod store_boot_tests {
         assert_eq!(daemon.1.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 
-    async fn startup_applies_a_withdrawing_list(from_daemon: bool) {
-        const RELEASE: &[u8] = include_bytes!(
-            "../../fusiform-release/fixtures/release-format-v1/chain/release-1.json"
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let descriptor = store_descriptor(dir.path());
-        let store = CatalogStore::open_for_store(&descriptor).unwrap();
-        apply_first_release(&store);
-        drop(store);
-        let release: serde_json::Value = serde_json::from_slice(RELEASE).unwrap();
-        let signers = serde_json::json!([
-            {"envelope": release["envelope"], "signature": release["signatures"]}
-        ]);
-        std::fs::write(
-            dir.path().join("applied-model-releases.json"),
-            signers.to_string(),
-        )
-        .unwrap();
+    /// Only the vault knows what the stored rows were proven to be.
+    #[tokio::test]
+    async fn catalog_trust_startup_under_a_key_list_says_nothing_without_the_vault() {
+        for file_exists in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let descriptor = store_descriptor(dir.path());
+            let store = CatalogStore::open_for_store(&descriptor).unwrap();
+            apply_first_release(&store);
+            drop(store);
+            let file = dir.path().join("catalog-trust.json");
+            if file_exists {
+                // Left by the build before, which used pinned keys.
+                start(descriptor.clone()).await;
+            }
+            let before = std::fs::read(&file).ok();
 
-        // The key that signed the stored release is closed without a cutoff.
-        let root = fake_daemon::trust_root();
-        let list = fake_daemon::sign_key_list(2, &[(fake_daemon::KEY_ID, "retired")]);
-        let saved = cortexkit_trust::FileStore::new(
-            dir.path(),
-            root.clone(),
-            std::time::Duration::from_secs(1),
-        )
-        .unwrap();
-        let daemon = if from_daemon {
-            Ok(list)
-        } else {
-            cortexkit_trust::KeyListState::open(root.clone(), saved, &[&list]).unwrap();
-            Err("busy")
-        };
+            let source = Source::with_trust_root(
+                "http://127.0.0.1:1/".into(),
+                fake_daemon::trust_root(),
+                None,
+            );
+            let module = Fusiform::new(source, Instant::now());
+            module
+                .boot_after_hello(&hello_ack(descriptor))
+                .unwrap()
+                .await
+                .unwrap();
+            let read = module.handle_tool(Vec::new()).await;
+            assert!(
+                matches!(&read, HandlerOutcome::Error { code, .. } if code == "unavailable"),
+                "{read:?}"
+            );
+            assert_eq!(std::fs::read(&file).ok(), before);
+        }
+    }
 
-        let mut module = Fusiform::new(
-            Source::with_trust_root("http://127.0.0.1:1/".into(), root, None),
-            Instant::now(),
-        );
-        module.key_lists = Some(Arc::new(Daemon(daemon, Default::default())));
-        module
-            .boot_after_hello(&hello_ack(descriptor))
-            .unwrap()
-            .await
-            .unwrap();
-        let file =
-            fusiform_protocol::read_catalog_trust(&dir.path().join("catalog-trust.json")).unwrap();
-        assert_eq!(file.state, fusiform_protocol::CatalogTrustState::Withdrawn);
-        assert_eq!(file.key_list_seq, 2);
-        assert!(file.since_ms > 0);
-        let status = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
-        assert_eq!(status["trust"]["id"], file.id);
-        let read = module.handle_tool(Vec::new()).await;
-        assert!(
-            matches!(&read, HandlerOutcome::ErrorWithDetail { code, .. } if code == "catalog_withdrawn"),
-            "{read:?}"
-        );
+    /// Without its poller, nobody can say what the key list permits.
+    #[tokio::test]
+    async fn catalog_trust_startup_without_a_poller_for_the_key_list_serves_nothing() {
+        for with_root in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let descriptor = store_descriptor(dir.path());
+            let store = CatalogStore::open_for_store(&descriptor).unwrap();
+            apply_first_release(&store);
+            drop(store);
+            let file = dir.path().join("catalog-trust.json");
+            let source = if with_root {
+                Source::with_trust_root("no address".into(), fake_daemon::trust_root(), None)
+            } else {
+                Source::new("no address".into(), Source::default().keys)
+            };
+            let module = Fusiform::new(source, Instant::now());
+            module
+                .boot_after_hello(&hello_ack(descriptor.clone()))
+                .unwrap()
+                .await
+                .unwrap();
+            let read = module.handle_tool(Vec::new()).await;
+            if with_root {
+                let HandlerOutcome::Error { code, message } = read else {
+                    panic!("served without a key list: {read:?}");
+                };
+                assert_eq!(code, "unavailable");
+                assert!(message.contains("invalid store URL"), "{message}");
+                let health = module.health().await;
+                assert!(health.detail.unwrap().contains("invalid store URL"));
+                assert!(!file.exists(), "nothing was checked");
+            } else {
+                assert!(matches!(read, HandlerOutcome::Response(_)), "{read:?}");
+            }
+            assert!(module
+                .boot_after_hello(&hello_ack(descriptor.clone()))
+                .is_none());
+        }
     }
 
     #[tokio::test]

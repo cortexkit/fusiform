@@ -1,0 +1,238 @@
+//! Write verified releases into the store: a whole catalog that was built beside the
+//! old one, or new releases on top of proven rows.
+//!
+//! The vault record is written inside the database transaction, right before its
+//! commit. A stop in between leaves the old rows, which the record still describes.
+
+use std::{
+    fs,
+    io::{BufReader, Read, Seek},
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use cortexkit_trust::VerifiedKeyList;
+use fusiform_store::{
+    CatalogError, CatalogStore, ProvenRows, ReplaceOptions, Replaced, SignedFingerprint,
+};
+use tokio::{runtime::Handle, sync::Mutex};
+
+use super::{
+    bound::{Entry, Summary},
+    vault::{Record, Vault},
+    Progress, ProgressEvent,
+};
+use crate::files;
+
+/// Minutes until an installation that failed is tried again.
+const WAITS: [u64; 5] = [1, 2, 5, 10, 30];
+
+type FreeSpace = dyn Fn(&Path) -> Option<u64> + Send + Sync;
+
+/// The clock and the disk, which tests replace.
+#[derive(Clone)]
+pub(super) struct Machine {
+    pub(super) now: Arc<dyn Fn() -> Instant + Send + Sync>,
+    pub(super) free_space: Arc<FreeSpace>,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Self {
+            now: Arc::new(Instant::now),
+            free_space: Arc::new(|store| fs2::available_space(store.parent()?).ok()),
+        }
+    }
+}
+
+/// When an installation is tried again. Each one downloads and replays the whole
+/// signed history.
+#[derive(Default)]
+pub(super) struct Schedule {
+    failures: usize,
+    due: Option<Instant>,
+    /// Free bytes without which the next try fails again.
+    needs: Option<u64>,
+    /// What the last try was about: the key list and the head.
+    tried: Option<([u8; 32], u64)>,
+}
+
+impl Schedule {
+    pub(super) fn ready(&self, about: ([u8; 32], u64), machine: &Machine, store: &Path) -> bool {
+        let new = self.tried != Some(about);
+        let due = self.due.is_none_or(|due| (machine.now)() >= due);
+        let room = self
+            .needs
+            .is_none_or(|needs| (machine.free_space)(store).is_none_or(|free| free >= needs));
+        (new || due) && room
+    }
+
+    /// Returns how long the next try waits.
+    pub(super) fn failed(
+        &mut self,
+        about: ([u8; 32], u64),
+        machine: &Machine,
+        needs: Option<u64>,
+    ) -> Duration {
+        let minutes = WAITS[self.failures.min(WAITS.len() - 1)];
+        let wait = Duration::from_secs(minutes * 60);
+        self.failures += 1;
+        self.due = Some((machine.now)() + wait);
+        self.needs = needs;
+        self.tried = Some(about);
+        wait
+    }
+}
+
+/// What one write to the store is about.
+pub(super) struct Commit {
+    pub(super) store: Arc<CatalogStore>,
+    pub(super) vault: Arc<Mutex<Vault>>,
+    /// The key list under which the releases were verified.
+    pub(super) list: VerifiedKeyList,
+    /// The entry of the rows that are stored now, if they are proven.
+    pub(super) applied: Option<Entry>,
+    /// The same, if they may not be used any more.
+    pub(super) replaced: Option<Entry>,
+    pub(super) chain: Summary,
+    pub(super) runtime: Handle,
+}
+
+/// The vault record is known also if the commit after it failed.
+pub(super) struct Committed<T> {
+    pub(super) record: Option<Record>,
+    pub(super) result: Result<(SignedFingerprint, T), CatalogError>,
+}
+
+impl Commit {
+    fn write<T>(
+        self,
+        commit: impl FnOnce(
+            &CatalogStore,
+            &mut dyn FnMut(&SignedFingerprint) -> Result<(), String>,
+        ) -> Result<(SignedFingerprint, T), CatalogError>,
+    ) -> Committed<T> {
+        let mut record = None;
+        let result = commit(&self.store, &mut |fingerprint| {
+            let next = Entry::new(self.chain.clone(), fingerprint);
+            let new = Record {
+                applied: self.applied.clone(),
+                next: Some(next),
+                replaced: self.replaced.clone(),
+                ..Record::new(&self.list)
+            };
+            // The caller waits for this thread, so the runtime goes on meanwhile.
+            let saved = self
+                .runtime
+                .block_on(async { self.vault.lock().await.save(&new).await });
+            saved.map_err(|why| format!("the vault did not take the record: {why}"))?;
+            record = Some(new);
+            files::point(self.store.path(), "commit").map_err(|error| error.to_string())
+        });
+        let result = result.and_then(|done| {
+            files::point(self.store.path(), "after commit")
+                .map_err(|error| CatalogError::Invariant(error.to_string()))?;
+            Ok(done)
+        });
+        Committed { record, result }
+    }
+
+    /// Add releases to the proven rows.
+    pub(super) fn append(self, spool: impl Read, proven: SignedFingerprint) -> Committed<()> {
+        let head = self.chain.release();
+        self.write(|store, confirm| {
+            let proven = ProvenRows {
+                fingerprint: proven,
+                confirm,
+            };
+            let fingerprint = store.append_to_proven_releases(spool, head, proven)?;
+            Ok((fingerprint, ()))
+        })
+    }
+
+    /// Build the catalog in a new database, and then put its pages in the place of
+    /// the old ones. Rows made on this computer are carried over.
+    pub(super) fn install(
+        self,
+        base: impl Read + Seek,
+        spool: impl Read,
+        machine: &Machine,
+        keep_old: bool,
+        progress: &Progress,
+    ) -> Committed<Replaced> {
+        let head = self.chain.release();
+        let free_space = (machine.free_space)(self.store.path());
+        self.write(|store, confirm| {
+            let scratch = Scratch::beside(store.path())?;
+            let rows = scratch
+                .store
+                .apply_spooled_store_releases(Some(base), spool, head, None)?
+                .ok_or_else(|| CatalogError::Invariant("the history base is missing".into()))?;
+            progress(ProgressEvent::Verified);
+            let options = ReplaceOptions {
+                keep_old,
+                free_space,
+                progress: &|_| progress(ProgressEvent::Verified),
+            };
+            let (replaced, fingerprint) =
+                store.replace_with(&scratch.store, rows, &options, confirm)?;
+            Ok((fingerprint, replaced))
+        })
+    }
+}
+
+const SCRATCH_PREFIX: &str = "catalog-install-";
+
+/// A database beside the store, for one installation.
+struct Scratch {
+    // Dropped in this order: Windows can't remove the folder of an open file.
+    store: CatalogStore,
+    _folder: tempfile::TempDir,
+}
+
+impl Scratch {
+    fn beside(store: &Path) -> Result<Self, CatalogError> {
+        let failed = |error: std::io::Error| CatalogError::Invariant(error.to_string());
+        files::point(store, "scratch").map_err(failed)?;
+        let parent = store.parent().expect("the store is in a folder");
+        // A process that stopped during an installation left its own behind, and the
+        // store lease shows that nobody uses it any more.
+        for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with(SCRATCH_PREFIX) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+        let folder = tempfile::Builder::new()
+            .prefix(SCRATCH_PREFIX)
+            .tempdir_in(parent)
+            .map_err(failed)?;
+        let path = folder.path().join("new.db");
+        let path = path.to_str().ok_or_else(|| {
+            CatalogError::Invariant("the path of the catalog folder is not UTF-8".into())
+        })?;
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "catalog-install".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite { path: path.into() },
+        })?;
+        Ok(Self {
+            store,
+            _folder: folder,
+        })
+    }
+}
+
+/// How much room an installation needs that failed for want of it. Building the new
+/// database takes about as much as the swap.
+pub(super) fn needed_room(error: &CatalogError) -> Option<u64> {
+    match error {
+        CatalogError::NoSpace { needed, .. } => Some(needed.saturating_mul(2)),
+        _ => None,
+    }
+}
+
+pub(super) type Spool = BufReader<fs::File>;

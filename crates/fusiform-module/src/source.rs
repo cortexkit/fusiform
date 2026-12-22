@@ -57,10 +57,10 @@ impl Source {
         self.trust_root.is_some()
     }
 
-    pub fn into_poller(self, store_path: &Path) -> Result<StorePoller, String> {
+    pub fn into_poller(self) -> Result<StorePoller, String> {
         if let Some((root, bundled_list)) = self.trust_root {
             let url = validate_store_url(&self.url)?;
-            StorePoller::with_trust_root(url, root, bundled_list, store_path)
+            StorePoller::with_trust_root(url, root, bundled_list)
         } else {
             let (url, keys) = validate_store(&self.url, &self.keys)?;
             StorePoller::new(url, keys).map_err(|error| error.to_string())

@@ -129,41 +129,58 @@ pub(in crate::store_poll) fn serve_list(replies: &Replies, bytes: &[u8]) {
         .insert(format!("/{PATH}"), Response::envelope(bytes));
 }
 
-fn current(state: &State) -> Result<&VerifiedKeyList, String> {
-    step(LABEL, state.current())?.ok_or_else(|| format!("{LABEL}: no verified list"))
+/// The lists of one computer, and what it saves of them.
+struct Computer {
+    reader: Reader,
+    lists: Lists,
+    worker: ApplyWorker,
 }
 
-impl Reader {
-    /// What a poll does with a list that withdraws nothing.
-    async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
-        let list = self.fetch(worker, &(Arc::new(|_| {}) as Progress)).await?;
-        self.local.accept(list.envelope_bytes())?;
-        Ok(list)
+impl Computer {
+    fn new(url: &Url, root: TrustRoot) -> Self {
+        Self::with(url, root, None, &KeyState::default())
+    }
+
+    fn with(url: &Url, root: TrustRoot, bundled: Option<Vec<u8>>, saved: &KeyState) -> Self {
+        let mut lists = Lists::new(root, bundled);
+        lists.load(saved);
+        Self {
+            reader: Reader::new(url).unwrap(),
+            lists,
+            worker: ApplyWorker::default(),
+        }
+    }
+
+    async fn fetch(&mut self) -> Result<Taken, String> {
+        let progress: Progress = Arc::new(|_| {});
+        let fetched = self.reader.fetch(&mut self.lists, &self.worker, &progress);
+        fetched.await
+    }
+
+    fn newest(&self) -> &VerifiedKeyList {
+        self.lists.newest().expect("a list")
     }
 }
 
 #[tokio::test]
-async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
+async fn fleet_reader_drives_shared_vectors_through_http_and_the_saved_state() {
     let all = vectors();
     let envelopes = all["envelopes"].as_object().unwrap();
     let envelope = |name: &str| text(&envelopes[name]).as_bytes();
     let trust = root(&all["trust"]);
     let group = |name: &str| all[name].as_array().unwrap();
     let (url, replies, _) = http();
-    let worker = ApplyWorker::default();
-    let start = |dir: &tempfile::TempDir, root| {
-        Reader::new(&url, root, None, &dir.path().join("store.db")).unwrap()
-    };
 
     let mut verified = BTreeMap::new();
     assert_eq!(group("checks").len(), envelopes.len());
     for case in group("checks") {
         let name = text(&case["name"]);
-        let dir = tempfile::tempdir().unwrap();
         serve_list(&replies, envelope(name));
-        let result = start(&dir, trust.clone()).refresh(&worker).await;
+        let mut computer = Computer::new(&url, trust.clone());
+        let result = computer.fetch().await;
         if case["expected"] == "valid" {
-            let list = result.unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(result, Ok(Taken::Newest), "{name}");
+            let list = computer.newest().clone();
             assert_eq!(list.document_digest_hex(), text(&case["sha256"]), "{name}");
             assert_eq!(list.envelope_bytes(), envelope(name), "{name}");
             assert!(verified.insert(name, list).is_none());
@@ -173,28 +190,27 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
     }
     for case in group("transitions") {
         let (previous, next) = (text(&case["previous"]), text(&case["candidate"]));
-        let dir = tempfile::tempdir().unwrap();
-        let reader = start(&dir, trust.clone());
+        let mut computer = Computer::new(&url, trust.clone());
         serve_list(&replies, envelope(previous));
-        let old = reader.refresh(&worker).await.unwrap();
+        computer.fetch().await.unwrap();
+        let old = *computer.newest().document_digest();
         serve_list(&replies, envelope(next));
-        let got = reader.refresh(&worker).await;
-        let verdict = match got {
-            Ok(list) if list.document_digest() == old.document_digest() => "same",
-            Ok(_) => "advance",
-            Err(_) => "reject",
+        let verdict = match computer.fetch().await {
+            Ok(Taken::Newest) if *computer.newest().document_digest() == old => "same",
+            Ok(Taken::Newest) => "advance",
+            Ok(Taken::Older | Taken::Contradicts(_)) | Err(_) => "reject",
         };
         assert_eq!(case["reader"], verdict, "{previous} -> {next}");
         let retained = envelope(if verdict == "advance" { next } else { previous });
-        assert_eq!(
-            current(&open(dir.path(), trust.clone(), &[]).unwrap())
-                .unwrap()
-                .envelope_bytes(),
-            retained
-        );
+        assert_eq!(computer.newest().envelope_bytes(), retained);
+        // The next start reads the same list, and the rival if there is one.
+        let saved = computer.lists.state();
+        let restarted = Computer::with(&url, trust.clone(), None, &saved);
+        assert_eq!(restarted.lists.state(), saved);
+        assert_eq!(restarted.newest().envelope_bytes(), retained);
     }
-    // The lists used by lookup vectors came through the same HTTP and durable
-    // acceptance path as the poller. Only Models is consumed by the module.
+    // The lists used by lookup vectors came through the same path as the poller's.
+    // Only Models is consumed by the module.
     for case in group("lookups") {
         let list = &verified[text(&case["list"])];
         let purpose = Purpose::from_name(text(&case["purpose"]));
@@ -234,46 +250,35 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
         assert_eq!(case["expected"], verdict, "{case}");
     }
     for case in group("storage") {
-        let dir = tempfile::tempdir().unwrap();
-        let reader = start(&dir, trust.clone());
-        let disk = dir
-            .path()
-            .join("trust")
-            .join(&trust.key_id)
-            .join("keys.json");
+        let mut saved = KeyState::default();
+        let mut known = 0;
         if case["known"] == true {
             let stored = case["stored"].as_str().unwrap_or("one");
-            if verified.contains_key(stored) {
-                serve_list(&replies, envelope(stored));
-                reader.refresh(&worker).await.unwrap();
-            } else {
-                serve_list(&replies, envelope("one"));
-                reader.refresh(&worker).await.unwrap();
-                std::fs::write(&disk, envelope(stored)).unwrap();
-            }
-            if case["stored"].is_null() {
-                std::fs::remove_file(disk).unwrap();
-            }
+            let list = envelopes[stored].as_str().map(str::to_owned);
+            known = verified.get(stored).map_or(1, VerifiedKeyList::seq);
+            saved = KeyState {
+                root_id: trust.key_id.clone(),
+                list_seq: known,
+                list: list.filter(|_| !case["stored"].is_null()),
+                rival: None,
+            };
         }
-        let result = open(
-            dir.path(),
-            trust.clone(),
-            &[envelope(text(&case["bundle"]))],
-        );
-        match result {
-            Ok(state) => assert_eq!(
-                current(&state).unwrap().envelope_bytes(),
-                envelope(text(&case["expected"])),
-                "{case}"
-            ),
-            Err(error) => assert!(error.ends_with(text(&case["expected"])), "{case}: {error}"),
+        let bundle = envelope(text(&case["bundle"])).to_vec();
+        let computer = Computer::with(&url, trust.clone(), Some(bundle), &saved);
+        if case["expected"] == "local_state_damaged" {
+            // A missing or damaged copy leaves only the bundled list. The poller
+            // compares that one with the sequence that was saved beside it.
+            let newest = computer.lists.newest();
+            assert!(newest.is_none_or(|list| list.seq() <= known), "{case}");
+        } else {
+            let expected = envelope(text(&case["expected"]));
+            assert_eq!(computer.newest().envelope_bytes(), expected, "{case}");
         }
     }
     for case in group("roots") {
-        let dir = tempfile::tempdir().unwrap();
         serve_list(&replies, envelope(text(&case["list"])));
-        let error = start(&dir, root(&case["trust"]))
-            .refresh(&worker)
+        let error = Computer::new(&url, root(&case["trust"]))
+            .fetch()
             .await
             .unwrap_err();
         if case["expected"] != "reject" {
@@ -283,126 +288,57 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
 }
 
 #[tokio::test]
-async fn fleet_refresh_requires_a_verified_etag_and_restarts_from_disk() {
+async fn fleet_refresh_accepts_304_only_for_the_verified_copy() {
     let (url, replies, requests) = http();
-    let dir = tempfile::tempdir().unwrap();
     let all = vectors();
     let trust = root(&all["trust"]);
-    let worker = ApplyWorker::default();
-    let start = || Reader::new(&url, trust.clone(), None, &dir.path().join("store.db")).unwrap();
-    let path = format!("/{PATH}");
-    let envelope = text(&all["envelopes"]["one"]).as_bytes();
-    let worker_ref = &worker;
-    let reader = start();
-    let not_modified = Response {
-        status: 304,
-        headers: format!("ETag: {}\r\n", test_etag(envelope)),
-        body: Vec::new(),
-    };
-    replies
-        .lock()
-        .unwrap()
-        .insert(path.clone(), not_modified.clone());
-    assert!(reader
-        .refresh(worker_ref)
-        .await
-        .unwrap_err()
-        .contains("304"));
-    replies
-        .lock()
-        .unwrap()
-        .insert(path.clone(), Response::envelope(envelope));
-    assert_eq!(
-        reader.refresh(worker_ref).await.unwrap().envelope_bytes(),
-        envelope
-    );
-    replies.lock().unwrap().insert(path.clone(), not_modified);
-    let list = start().refresh(worker_ref).await.unwrap();
-    assert_eq!(list.envelope_bytes(), envelope);
-    assert_eq!(
-        *requests.lock().unwrap(),
-        [
-            (path.clone(), None),
-            (path.clone(), None),
-            (path, Some(test_etag(envelope)))
-        ]
-    );
-}
-
-#[tokio::test]
-async fn fleet_refresh_refuses_redirects_weak_tags_and_a_damaged_304_copy() {
-    let (url, replies, requests) = http();
-    let dir = tempfile::tempdir().unwrap();
-    let all = vectors();
-    let trust = root(&all["trust"]);
-    let worker = ApplyWorker::default();
-    let reader = Reader::new(&url, trust.clone(), None, &dir.path().join("store.db")).unwrap();
     let path = format!("/{PATH}");
     let envelope = text(&all["envelopes"]["one"]).as_bytes();
     let tag = test_etag(envelope);
-    replies.lock().unwrap().extend([
-        (
-            path.clone(),
-            Response {
-                status: 302,
-                headers: "Location: /other\r\n".into(),
-                body: Vec::new(),
-            },
-        ),
-        ("/other".into(), Response::envelope(envelope)),
-    ]);
-    assert!(reader
-        .refresh(&worker)
-        .await
-        .unwrap_err()
-        .contains("HTTP 302"));
-    assert_eq!(*requests.lock().unwrap(), [(path.clone(), None)]);
-    replies.lock().unwrap().insert(
-        path.clone(),
-        Response {
-            status: 200,
-            headers: format!("ETag: W/{tag}\r\n"),
-            body: envelope.to_vec(),
-        },
-    );
-    assert!(reader
-        .refresh(&worker)
-        .await
-        .unwrap_err()
-        .contains("strong ETag"));
+    let reply = |status: u16, headers: String, body: &[u8]| {
+        let body = body.to_vec();
+        let response = Response {
+            status,
+            headers,
+            body,
+        };
+        replies.lock().unwrap().insert(path.clone(), response);
+    };
+    let mut computer = Computer::new(&url, trust.clone());
+
+    reply(304, format!("ETag: {tag}\r\n"), b"");
+    assert!(computer.fetch().await.unwrap_err().contains("304"));
+    let other = Response::envelope(envelope);
+    replies.lock().unwrap().insert("/other".into(), other);
+    reply(302, "Location: /other\r\n".into(), b"");
+    assert!(computer.fetch().await.unwrap_err().contains("HTTP 302"));
+    reply(200, format!("ETag: W/{tag}\r\n"), envelope);
+    assert!(computer.fetch().await.unwrap_err().contains("strong ETag"));
+    assert!(computer.lists.newest().is_none());
+    assert!(requests
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|request| *request == (path.clone(), None)));
+
     serve_list(&replies, envelope);
-    reader.refresh(&worker).await.unwrap();
-    replies.lock().unwrap().insert(
-        path.clone(),
-        Response {
-            status: 304,
-            headers: "ETag: \"wrong\"\r\n".into(),
-            body: Vec::new(),
-        },
-    );
-    assert!(reader
-        .refresh(&worker)
-        .await
-        .unwrap_err()
-        .contains("matching verified ETag"));
-    replies.lock().unwrap().insert(
-        path,
-        Response {
-            status: 304,
-            headers: format!("ETag: {tag}\r\n"),
-            body: Vec::new(),
-        },
-    );
-    std::fs::remove_file(
-        dir.path()
-            .join("trust")
-            .join(trust.key_id)
-            .join("keys.json"),
-    )
-    .unwrap();
-    assert!(reader
-        .refresh(&worker)
-        .await
-        .unwrap_err()
-        .contains("local_state_damaged"));
+    computer.fetch().await.unwrap();
+    reply(304, "ETag: \"wrong\"\r\n".into(), b"");
+    let error = computer.fetch().await.unwrap_err();
+    assert!(error.contains("matching verified ETag"));
+
+    // A restarted module asks with the tag of its saved copy.
+    reply(304, format!("ETag: {tag}\r\n"), b"");
+    let mut saved = computer.lists.state();
+    let mut restarted = Computer::with(&url, trust.clone(), None, &saved);
+    requests.lock().unwrap().clear();
+    assert_eq!(restarted.fetch().await, Ok(Taken::Newest));
+    assert_eq!(*requests.lock().unwrap(), [(path, Some(tag))]);
+    // A damaged copy is not vouched for by its own tag.
+    saved.list = Some("{".into());
+    let mut damaged = Computer::with(&url, trust, None, &saved);
+    requests.lock().unwrap().clear();
+    let error = damaged.fetch().await.unwrap_err();
+    assert!(error.contains("304 without a matching"));
+    assert_eq!(requests.lock().unwrap()[0].1, None);
 }

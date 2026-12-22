@@ -50,7 +50,7 @@ async fn expect_served(mut daemon: FakeDaemon, catalog: JoinHandle<()>) {
 #[tokio::test]
 async fn daemon_key_list_stops_reads_while_the_model_store_is_down() {
     let (mut daemon, catalog) = start(&[OP], active_list()).await;
-    // One request at the start, and one with the first poll.
+    // One request with the first poll, and one before the installation is used.
     for _ in 0..2 {
         let request = daemon.request(OP).await;
         assert_eq!(request.body, br#"{"op":"trust.keys_get"}"#);
@@ -104,12 +104,10 @@ async fn daemon_key_list_stops_reads_while_the_model_store_is_down() {
 async fn daemon_key_list_is_refreshed_for_a_signer_the_model_store_does_not_name() {
     let older = sign_key_list(1, &[("other-key", "active")]);
     let (mut daemon, catalog) = start(&[OP], older).await;
-    for _ in 0..2 {
-        let request = daemon.request(OP).await;
-        daemon
-            .send(FrameType::Response, request.header.corr, &local(None))
-            .await;
-    }
+    let request = daemon.request(OP).await;
+    daemon
+        .send(FrameType::Response, request.header.corr, &local(None))
+        .await;
     let request = daemon.request(OP).await;
     assert_eq!(request.body, br#"{"op":"trust.keys_get","refresh":true}"#);
     let newer = sign_key_list(2, &[("other-key", "active"), (KEY_ID, "active")]);
@@ -118,6 +116,11 @@ async fn daemon_key_list_is_refreshed_for_a_signer_the_model_store_does_not_name
     answer["refresh"] = json!("advanced");
     daemon
         .send(FrameType::Response, request.header.corr, &answer)
+        .await;
+    // The list may have changed during the installation.
+    let request = daemon.request(OP).await;
+    daemon
+        .send(FrameType::Response, request.header.corr, &local(None))
         .await;
     expect_served(daemon, catalog).await;
 }

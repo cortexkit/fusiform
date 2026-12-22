@@ -20,8 +20,11 @@ use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension,
 };
 
-use crate::store_consumer::{invalid, HistoryRows, LOCAL_TABLES};
-use crate::{advance_catalog_version_in, CatalogError, CatalogStore, SignedRows};
+use crate::fingerprint::checked_fingerprint;
+use crate::store_consumer::{invalid, LOCAL_TABLES};
+use crate::{
+    advance_catalog_version_in, CatalogError, CatalogStore, SignedFingerprint, SignedRows,
+};
 
 /// The replaced database, kept beside the store for diagnosis. There is never
 /// more than one.
@@ -262,13 +265,18 @@ fn fence_epoch(old: &Connection) -> Option<u64> {
 impl CatalogStore {
     /// Replace everything in this store with `rebuilt`, a scratch store that
     /// holds exactly the verified releases, and carry over the rows that only
-    /// this computer has. Local writes wait until it is done.
+    /// this computer has. `base` says where its signed history base ends. Local
+    /// writes wait until it is done.
+    ///
+    /// `confirm` gets the digest of the new signed rows right before the swap. An
+    /// error leaves the old content in place.
     pub fn replace_with(
         &self,
         rebuilt: &CatalogStore,
-        provenance: &HistoryRows,
+        base: SignedRows,
         options: &ReplaceOptions<'_>,
-    ) -> Result<Replaced, CatalogError> {
+        confirm: &mut dyn FnMut(&SignedFingerprint) -> Result<(), String>,
+    ) -> Result<(Replaced, SignedFingerprint), CatalogError> {
         let mut result = Replaced::default();
         let failed = |error: CatalogError| invalid(error.to_string());
         let mut short = None;
@@ -277,7 +285,6 @@ impl CatalogStore {
             if fence_epoch(live).is_some_and(|newest| newest > epoch) {
                 return Err(invalid("a newer writer owns the store"));
             }
-            let base = provenance.signed_rows();
             let local = rebuilt
                 .raw_conn(|new| LocalRows::read(live, new, &base, &mut result.lost))
                 .map_err(failed)?;
@@ -311,6 +318,11 @@ impl CatalogStore {
                 };
                 result.copy_error = kept.err();
             }
+            let digest = rebuilt
+                .raw_conn(|new| checked_fingerprint(new, base))
+                .map_err(failed)?
+                .map_err(invalid)?;
+            confirm(&digest).map_err(invalid)?;
             (options.progress)(ReplaceStep::BeforeSwap);
             rebuilt
                 .inner
@@ -326,19 +338,19 @@ impl CatalogStore {
             if !matches!(checkpoint, Ok(0)) {
                 eprintln!("fusiform: the write-ahead log of the rebuilt store shrinks later: {checkpoint:?}");
             }
-            Ok(version)
+            Ok((version, digest))
         });
         if let Some((needed, free)) = short {
             return Err(CatalogError::NoSpace { needed, free });
         }
-        let version = replaced?;
+        let (version, digest) = replaced?;
         *self.aggregates.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // Rows can have changed without a higher id, as after a curation replay.
         self.curation_replay_version
             .fetch_max(version, std::sync::atomic::Ordering::Release);
         self.record_rates_version(version);
         self.signal_catalog_changed();
-        Ok(result)
+        Ok((result, digest))
     }
 
     /// Make this scratch store the one that `owner` holds the lease of, with its

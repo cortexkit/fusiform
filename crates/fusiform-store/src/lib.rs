@@ -19,7 +19,7 @@ mod curated;
 mod fact_overrides;
 mod fingerprint;
 pub use fingerprint::{
-    signed_tables, DigestFrom, SignedFingerprint, SignedRows, NOT_SIGNED, STORAGE_VERSION,
+    signed_tables, ProvenRows, SignedFingerprint, SignedRows, NOT_SIGNED, STORAGE_VERSION,
 };
 mod history;
 mod history_base;
@@ -38,7 +38,7 @@ pub mod schema;
 pub mod serve;
 mod store_consumer;
 pub use store_consumer::{
-    CurationRebuild, CurationSkip, CurationSkipState, HistoryRows, ImportedTables, ReleaseArrival,
+    CurationRebuild, CurationSkip, CurationSkipState, ImportedTables, ReleaseArrival,
     ReleaseObservation, StoreRelease, STORE_HISTORY_TABLES,
 };
 
