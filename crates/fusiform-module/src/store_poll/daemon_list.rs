@@ -8,13 +8,12 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-use tokio::task::JoinHandle;
+pub use subc_client_rs::TrustKeysRefresh as Refresh;
+use subc_client_rs::{ModuleHandle, TrustKeysError, TrustKeysResult};
+use tokio::{sync::SetOnce, task::JoinHandle};
 
 use super::{key_list::Offer, StorePoller};
 
-/// The daemon names this operation in `HELLO_ACK.subc_ops` if it has it.
-pub const TRUST_KEYS_GET_OP: &str = "trust.keys_get";
 /// A local read. The poll goes on with the model store's list if it takes longer.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The daemon downloads the list before it answers.
@@ -31,13 +30,18 @@ impl KeyListError {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Refresh {
-    Advanced,
-    Unchanged,
-    /// Nothing new may be taken on, even with an envelope in the reply.
-    Failed,
+impl From<TrustKeysError> for KeyListError {
+    fn from(error: TrustKeysError) -> Self {
+        match error {
+            // Nothing was sent.
+            TrustKeysError::Unsupported => Self::not_available(),
+            // The daemon's code, for example `busy`. While the service is being
+            // upgraded, the client itself refuses with `module_reloading`.
+            TrustKeysError::Refused(body) => Self(body.code),
+            // No answer: a lost connection, a timeout or an unreadable reply.
+            error => Self(error.to_string()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,52 +52,38 @@ pub struct KeyListReply {
     pub refresh: Option<Refresh>,
 }
 
-impl KeyListReply {
-    pub fn decode(body: &[u8]) -> Result<Self, KeyListError> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Source {
-            Local,
-        }
-        #[derive(Deserialize)]
-        struct Body {
-            op: String,
-            envelope: Option<String>,
-            source: Option<Source>,
-            refresh: Option<Refresh>,
-        }
-        let unreadable = || KeyListError("unreadable reply".into());
-        let body: Body = serde_json::from_slice(body).map_err(|_| unreadable())?;
-        if body.op != TRUST_KEYS_GET_OP || body.source.is_some() == body.refresh.is_some() {
-            return Err(unreadable());
-        }
-        Ok(Self {
-            envelope: body.envelope,
-            refresh: body.refresh,
-        })
-    }
-}
-
-/// The body that asks for the daemon's list, or for a refreshed one.
-pub fn request_body(refresh: bool) -> Vec<u8> {
-    #[derive(Serialize)]
-    struct Body {
-        op: &'static str,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        refresh: bool,
-    }
-    serde_json::to_vec(&Body {
-        op: TRUST_KEYS_GET_OP,
-        refresh,
-    })
-    .expect("the request is plain JSON")
-}
-
 /// Asks the daemon on the module's own connection. An implementation answers
 /// `not_available` without asking if the daemon did not name the operation.
 #[async_trait]
 pub trait KeyListRoute: Send + Sync {
     async fn get(&self, refresh: bool) -> Result<KeyListReply, KeyListError>;
+}
+
+/// The daemon this module is attached to.
+#[derive(Default)]
+pub struct DaemonKeyLists(SetOnce<ModuleHandle>);
+
+impl DaemonKeyLists {
+    /// The handle stays valid when the connection moves to an upgraded daemon.
+    pub fn connect(&self, handle: ModuleHandle) {
+        let _ = self.0.set(handle);
+    }
+}
+
+#[async_trait]
+impl KeyListRoute for DaemonKeyLists {
+    async fn get(&self, refresh: bool) -> Result<KeyListReply, KeyListError> {
+        // The client hands out the handle only after the start has begun, so the
+        // first request may have to wait for it. The caller limits the wait.
+        let reply = self.0.wait().await.trust_keys_get(refresh).await?;
+        Ok(KeyListReply {
+            envelope: reply.envelope,
+            refresh: match reply.result {
+                TrustKeysResult::Local { .. } => None,
+                TrustKeysResult::Refreshed { refresh } => Some(refresh),
+            },
+        })
+    }
 }
 
 /// A request sent as soon as the module starts.
@@ -193,44 +183,30 @@ impl StorePoller {
 mod tests {
     use super::*;
 
-    // The text the daemon's own tests send and expect.
-    const ENVELOPE: &str = "{ \"document\": \"{\\\"fixture\\\":true}\", \"key_id\": \"fleet-test-root-1\", \"signature\": \"test\" }\n";
-
-    fn reply(fields: &str) -> Vec<u8> {
-        let envelope = serde_json::to_string(ENVELOPE).unwrap();
-        format!(r#"{{"op":"trust.keys_get","envelope":{envelope},{fields}}}"#).into_bytes()
-    }
-
     #[test]
-    fn daemon_list_bodies_match_the_daemons_bytes() {
-        assert_eq!(request_body(false), br#"{"op":"trust.keys_get"}"#);
-        assert_eq!(
-            request_body(true),
-            br#"{"op":"trust.keys_get","refresh":true}"#
-        );
-        let decoded = KeyListReply::decode(&reply(r#""source":"local""#)).unwrap();
-        assert_eq!(decoded.envelope.as_deref(), Some(ENVELOPE));
-        assert_eq!(decoded.refresh, None);
-        for (name, outcome) in [
-            ("advanced", Refresh::Advanced),
-            ("unchanged", Refresh::Unchanged),
-            ("failed", Refresh::Failed),
+    fn daemon_list_failures_keep_their_cause() {
+        let refused = |code: &str| {
+            TrustKeysError::Refused(Box::new(subc_protocol::ErrorBody::new(code, "why")))
+        };
+        for (error, expected) in [
+            (TrustKeysError::Unsupported, "not_available"),
+            (refused("not_available"), "not_available"),
+            (refused("busy"), "busy"),
+            (refused("module_reloading"), "module_reloading"),
+            (
+                TrustKeysError::ConnectionClosed,
+                "connection closed before the signing key list arrived",
+            ),
+            (
+                TrustKeysError::Timeout,
+                "signing key list request timed out",
+            ),
+            (
+                TrustKeysError::Protocol("no JSON".into()),
+                "invalid signing key list reply: no JSON",
+            ),
         ] {
-            let decoded = KeyListReply::decode(&reply(&format!(r#""refresh":"{name}""#))).unwrap();
-            assert_eq!(decoded.envelope.as_deref(), Some(ENVELOPE));
-            assert_eq!(decoded.refresh, Some(outcome));
-        }
-        let empty = br#"{"op":"trust.keys_get","envelope":null,"source":"local"}"#;
-        assert_eq!(KeyListReply::decode(empty).unwrap().envelope, None);
-
-        for unreadable in [
-            &br#"{"code":"not_available","message":"x"}"#[..],
-            br#"{"op":"other","envelope":null,"source":"local"}"#,
-            br#"{"op":"trust.keys_get","envelope":null}"#,
-            br#"{"op":"trust.keys_get","envelope":null,"source":"remote"}"#,
-            b"no JSON",
-        ] {
-            assert!(KeyListReply::decode(unreadable).is_err());
+            assert_eq!(KeyListError::from(error), KeyListError(expected.into()));
         }
     }
 }

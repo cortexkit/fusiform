@@ -30,13 +30,18 @@ use std::{
 #[cfg(test)]
 mod config_tests;
 #[cfg(test)]
+mod fake_daemon;
+#[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod key_list_tests;
 mod tool_provider;
 
 use subc_client_rs::{
     async_trait,
     config::{ConfigDeclareRequest, ConfigReviewReply, ConfigReviewRequest, ConfigView},
     BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest, RouteHandle,
+    ServeOptions, SubcModuleError,
 };
 use subc_protocol::session::HealthReport;
 use subc_protocol::{ModuleHelloAckBody, RouteTarget};
@@ -47,7 +52,9 @@ use fusiform_store::CatalogStore;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
-use fusiform_module::store_poll::{DaemonVault, EarlyList, KeyListRoute, StartCheck, StorePoller};
+use fusiform_module::store_poll::{
+    DaemonKeyLists, DaemonVault, EarlyList, KeyListRoute, StartCheck, StorePoller,
+};
 use fusiform_module::{catalog_trust, enrollment};
 use fusiform_module::{route, serve_request};
 
@@ -136,8 +143,29 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
 
     let source = Source::for_module(Path::new(&cortexkit_store_types::resolve_config_home()));
     let handler = Fusiform::new(source, process_start);
-    subc_client_rs::serve(fusiform_module::manifest(), handler).await?;
+    serve(handler, None).await?;
     Ok(())
+}
+
+/// Connect to the daemon and serve until the connection ends. Without a
+/// connection file, the command line names it.
+async fn serve(
+    mut module: Fusiform,
+    connection_file: Option<&Path>,
+) -> Result<(), SubcModuleError> {
+    let key_lists = Arc::new(DaemonKeyLists::default());
+    module.key_lists = Some(key_lists.clone());
+    let (options, manifest) = (ServeOptions::default(), fusiform_module::manifest());
+    let registered = match connection_file {
+        Some(file) => options.serve_with_handle(file, manifest, module).await?,
+        None => options.serve_from_env_with_handle(manifest, module).await?,
+    };
+    // Only a requested stop ends the registration without a connection.
+    let Some((handle, serving)) = registered else {
+        return Ok(());
+    };
+    key_lists.connect(handle);
+    serving.await
 }
 
 #[derive(Clone, Copy)]
@@ -161,8 +189,7 @@ struct Fusiform {
     store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
     /// Taken on the first HELLO_ACK; reconnecting must not start another poller.
     startup_source: Mutex<Option<Source>>,
-    /// Reads the signing key list from the daemon. The module client cannot send
-    /// that request yet, so production has none.
+    /// Reads the signing key list from the daemon. Set when the module is served.
     key_lists: Option<Arc<dyn KeyListRoute>>,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
@@ -767,8 +794,6 @@ mod store_boot_tests {
     }
 
     async fn startup_applies_a_withdrawing_list(from_daemon: bool) {
-        use ed25519_dalek::{Signer as _, SigningKey};
-
         const RELEASE: &[u8] = include_bytes!(
             "../../fusiform-release/fixtures/release-format-v1/chain/release-1.json"
         );
@@ -787,29 +812,9 @@ mod store_boot_tests {
         )
         .unwrap();
 
-        let root_key = SigningKey::from_bytes(&[25; 32]);
-        let root = cortexkit_trust::TrustRoot {
-            key_id: "startup-fixture-root".into(),
-            public_key: root_key.verifying_key(),
-        };
         // The key that signed the stored release is closed without a cutoff.
-        let document = serde_json::json!({
-            "format": "cortexkit-keys/v1", "seq": 2, "issued_at": "2026-12-01T00:00:00Z",
-            "keys": [{
-                "purpose": "models-release",
-                "key_id": release["signatures"]["kid"],
-                "public_key": hex::encode(SigningKey::from_bytes(&[42; 32]).verifying_key().as_bytes()),
-                "state": "retired",
-            }],
-        })
-        .to_string();
-        let signature = root_key.sign(&cortexkit_trust::issuer::signing_input(document.as_bytes()));
-        let list = serde_json::to_vec(&serde_json::json!({
-            "document": document,
-            "key_id": root.key_id,
-            "signature": hex::encode(signature.to_bytes()),
-        }))
-        .unwrap();
+        let root = fake_daemon::trust_root();
+        let list = fake_daemon::sign_key_list(2, &[(fake_daemon::KEY_ID, "retired")]);
         let saved = cortexkit_trust::FileStore::new(
             dir.path(),
             root.clone(),
