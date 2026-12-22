@@ -620,7 +620,7 @@ impl StorePoller {
         };
         let taken = fleet.lists.take(envelope.as_bytes());
         if let Err(why) = &taken {
-            eprintln!("fusiform: the daemon's signing key list: {why}");
+            tracing::warn!(why = %why, "the daemon's signing key list");
         }
         let newest = taken == Ok(Taken::Newest);
         self.took(store, newest && refresh).await;
@@ -981,7 +981,7 @@ impl StorePoller {
         {
             fleet.installations += 1;
         }
-        eprintln!("fusiform: installing the published catalog: {why}");
+        tracing::info!(why = %why, "installing the published catalog");
         let failure = match self.try_install(store, head, &keys, progress).await {
             Ok(()) => {
                 let fleet = self.fleet();
@@ -1088,7 +1088,7 @@ impl StorePoller {
         let (_, replaced) = committed.result.map_err(Failure::Store)?;
         self.adopt_replay(done.retained, done.skip_warnings, done.last_skips, None);
         for row in &replaced.dropped {
-            eprintln!("WARN fusiform: dropped a local row during the installation: {row}");
+            tracing::warn!(row = %row, "dropped a local row during the installation");
         }
         let mut notes = Vec::new();
         if let Some(fault) = fault {

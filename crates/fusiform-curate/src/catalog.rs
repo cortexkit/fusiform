@@ -141,7 +141,7 @@ fn speed_variants(
     else {
         return (pairs, FireworksVariants::new());
     };
-    let mut resolution = rule.resolve_upstream(
+    let resolution = rule.resolve_upstream(
         models
             .iter()
             .filter(|(_, row)| is_present(row))
@@ -156,7 +156,9 @@ fn speed_variants(
             (provider == FIREWORKS_PROVIDER).then_some((model, row.fact_key.as_str()))
         }),
     );
-    resolution.report_notices();
+    // `curate` itself has no logger, so resolution notices are left for callers
+    // that report them; the module's request paths report them via
+    // `crate::speed_twins`.
     for (key, pair) in resolution.pairs {
         pairs.entry(key).or_insert(pair);
     }

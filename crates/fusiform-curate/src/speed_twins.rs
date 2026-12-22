@@ -39,17 +39,19 @@ pub struct FireworksResolution {
 }
 
 impl FireworksResolution {
-    pub fn report_notices(&mut self) {
-        static LAST_SEPARATE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-        {
+    /// Drain the notices to report: the count of ids that stay separate when
+    /// that set changed since the last report, and the individual conflicts.
+    ///
+    /// Returned rather than printed so a caller with a logger (the module) can
+    /// record them in its log format without this crate taking a logging
+    /// dependency, since the WebAssembly publisher also builds this crate.
+    pub fn take_notices(&mut self) -> (Option<usize>, Vec<String>) {
+        let separate_count = {
+            static LAST_SEPARATE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
             let mut last = LAST_SEPARATE.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(count) = changed_separate_count(&mut last, &self.variants) {
-                eprintln!("fusiform: speed-twins: {count} combined or regional ids stay separate");
-            }
-        }
-        for notice in self.notices.drain(..) {
-            report(&notice);
-        }
+            changed_separate_count(&mut last, &self.variants)
+        };
+        (separate_count, std::mem::take(&mut self.notices))
     }
 }
 
@@ -305,10 +307,6 @@ pub fn fireworks_rule(doc: &str) -> Result<Option<FireworksRule>, String> {
         rule.validate()?;
     }
     Ok(rule)
-}
-
-pub fn report(notice: &str) {
-    eprintln!("fusiform: speed-twins: {notice}");
 }
 
 pub fn canonical_id(raw: &str) -> Option<&str> {

@@ -248,19 +248,17 @@ pub(crate) fn set_private(_path: &Path) -> io::Result<()> {
 /// over, and a descriptor beside the wrong database protects nothing.
 ///
 /// Never returns an error: a backup gap must not stop the module serving. A
-/// failure is reported on stderr and through [`Signals::catalog_write_failed`],
-/// which makes health Degraded.
+/// failure is reported in the module log and through
+/// [`Signals::catalog_write_failed`], which makes health Degraded.
 pub fn write_beside_store(store_path: &Path, signals: &Signals) {
     // The descriptor's entry names `store.db`, so it only describes this store
     // when the store has that name. Writing it beside a differently named
     // database would enroll a file that does not exist.
     if store_path.file_name() != Some(std::ffi::OsStr::new(STORE_FILE_NAME)) {
         signals.catalog_write_failed();
-        eprintln!(
-            "fusiform: did not write the backup enrollment descriptor: the store \
-             at {} is not named {STORE_FILE_NAME}, which is the file the \
-             descriptor enrolls, so engram will not back this store up",
-            store_path.display()
+        tracing::warn!(
+            store = %store_path.display(),
+            "did not write the backup enrollment descriptor: the store is not named store.db, which is the file the descriptor enrolls, so engram will not back this store up"
         );
         return;
     }
@@ -274,26 +272,23 @@ pub fn write_beside_store(store_path: &Path, signals: &Signals) {
     match write_catalog(dir) {
         Ok(CatalogWrite::Unchanged) => {}
         Ok(CatalogWrite::Created) => {
-            eprintln!(
-                "fusiform: wrote the backup enrollment descriptor {}",
-                target.display()
-            )
+            tracing::info!(target = %target.display(), "wrote the backup enrollment descriptor");
         }
         Ok(CatalogWrite::Replaced { old_len, new_len }) => {
             let old = old_len.map_or_else(|| "unreadable".to_string(), |n| format!("{n} bytes"));
-            eprintln!(
-                "fusiform: replaced the backup enrollment descriptor {} because it \
-                 differed from this build's ({old} -> {new_len} bytes)",
-                target.display()
-            )
+            tracing::info!(
+                target = %target.display(),
+                old = %old,
+                new_len,
+                "replaced the backup enrollment descriptor because it differed from this build's"
+            );
         }
         Err(e) => {
             signals.catalog_write_failed();
-            eprintln!(
-                "fusiform: could not write the backup enrollment descriptor {}, so \
-                 engram will not back up this module's store; serving is \
-                 unaffected: {e}",
-                target.display()
+            tracing::warn!(
+                target = %target.display(),
+                error = %e,
+                "could not write the backup enrollment descriptor, so engram will not back up this module's store; serving is unaffected"
             );
         }
     }

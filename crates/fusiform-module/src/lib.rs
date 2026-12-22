@@ -26,6 +26,7 @@ pub mod fact_overrides;
 mod files;
 pub mod health;
 pub mod input_audio;
+pub mod logging;
 pub mod login_methods;
 pub mod model_lineage;
 mod normalization;

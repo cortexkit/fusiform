@@ -22,9 +22,8 @@ use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 
 use crate::{enrollment::CATALOG_FILE_NAME, route::now_ms, MODULE_ID};
 
-// Model Catalog logs only to stderr. The daemon captures that separately at
-// run/logs/fusiform.stderr.log, outside the module data directory. There are
-// no module-local cortexkit-log/v1 templates to include yet.
+// Model Catalog's own lines are cortexkit-log/v1 segments under logs/ in its
+// data directory. Only the templates listed in this file may be published.
 const MANIFEST: &str = include_str!("../doctor-manifest.json");
 const STALE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 

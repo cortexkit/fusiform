@@ -76,7 +76,7 @@ impl Source {
                 .symlink_metadata()
                 .is_ok()
         {
-            eprintln!("INFO fusiform: ignoring legacy fusiform.jsonc; using the official catalog");
+            tracing::info!("ignoring legacy fusiform.jsonc; using the official catalog");
         }
         Self::default()
     }

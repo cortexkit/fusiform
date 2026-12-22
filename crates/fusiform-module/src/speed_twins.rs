@@ -8,6 +8,22 @@ use fusiform_store::CatalogStore;
 
 use crate::route::{store_error, RouteError};
 
+/// Record a speed-twin conflict notice in the module log. The text stays fixed
+/// and the detail sits in a field the doctor manifest does not publish.
+pub(crate) fn report(notice: &str) {
+    tracing::warn!(notice = %notice, "speed-twins:");
+}
+
+fn report_notices(resolution: &mut FireworksResolution) {
+    let (separate_count, notices) = resolution.take_notices();
+    if let Some(count) = separate_count {
+        tracing::info!(count, "speed-twins: combined or regional ids stay separate");
+    }
+    for notice in notices {
+        report(&notice);
+    }
+}
+
 const DOCUMENT: &str = include_str!("../data/speed-twins.json");
 
 pub(crate) fn rule_at(store: &CatalogStore, at: i64) -> Result<Option<FireworksRule>, RouteError> {
@@ -54,7 +70,7 @@ pub(crate) fn fireworks_at(
             .filter(|withheld| withheld.provider_id == FIREWORKS_PROVIDER)
             .map(|withheld| (withheld.model_id.as_str(), withheld.fact_key.as_str())),
     );
-    resolution.report_notices();
+    report_notices(&mut resolution);
     Ok(resolution)
 }
 

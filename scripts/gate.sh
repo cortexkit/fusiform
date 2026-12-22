@@ -112,8 +112,9 @@ if [ "$fast_only" -eq 0 ]; then
         cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
         cargo test --locked --workspace --all-targets; t=$?
         cargo test --locked -p fusiform-protocol --no-default-features; n=$?
-        echo "wasm=$w publisher=$p clippy=$c test=$t protocol_no_defaults=$n"
-        [ "$w" -eq 0 ] && [ "$p" -eq 0 ] && [ "$c" -eq 0 ] && [ "$t" -eq 0 ] && [ "$n" -eq 0 ]'
+        (cargo install cortexkit-log-manifest --version 0.3.4 --locked && cortexkit-log-manifest --crate crates/fusiform-module --crate crates/fusiform-store --out crates/fusiform-module/doctor-manifest.json --check); m=$?
+        echo "wasm=$w publisher=$p clippy=$c test=$t protocol_no_defaults=$n log_manifest=$m"
+        [ "$w" -eq 0 ] && [ "$p" -eq 0 ] && [ "$c" -eq 0 ] && [ "$t" -eq 0 ] && [ "$n" -eq 0 ] && [ "$m" -eq 0 ]'
     if [ "$(uname -s)" = Darwin ]; then
         echo "phase 2 (remote Linux build server)"
         # One job, so the steps share a snapshot and a warm build folder.

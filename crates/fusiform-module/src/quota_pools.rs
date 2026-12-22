@@ -19,6 +19,6 @@ pub(crate) fn at(
 
 fn report(rejects: Vec<String>) {
     for reject in rejects {
-        eprintln!("fusiform: quota-pools: {reject}");
+        tracing::warn!(reject = %reject, "quota-pools:");
     }
 }

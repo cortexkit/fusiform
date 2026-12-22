@@ -233,3 +233,55 @@ ck-fusiform --manifest
 unstamped development build) and the wire schema version. `--manifest` prints
 the registration manifest, including the build provenance. Neither needs a
 running daemon.
+
+## Read the module log and file a problem report
+
+Model Catalog writes its own log lines in the shared `cortexkit-log/v1` format to
+date-stamped files in `logs/` inside its data directory:
+
+- Directory: `<data home>/cortexkit/fusiform/logs/`, where `<data home>` is
+  `$XDG_DATA_HOME` when set, otherwise `%LOCALAPPDATA%` on Windows and
+  `~/.local/share` on Linux and macOS.
+- File name: `fusiform.<YYYY-MM-DD>.log` by UTC day (`fusiform.2026-12-23.log`,
+  for example). Segments older than 14 days are removed at start and at day
+  rollover; a day's segment is never truncated. Files and the `logs/` directory
+  are owner-only (`0700`/`0600` on Unix, owner-only ACLs on Windows).
+
+Read them with:
+
+```sh
+ck module logs fusiform
+```
+
+The lines do not also go to stderr, because the daemon captures stderr
+separately. If `logs/` cannot be opened at start, logging falls back to stderr
+(so the daemon's capture has the lines) and keeps serving; a later write failure
+(such as a full disk) is counted and swallowed, never failing a request. Logging
+creates no background threads or file locks, so stopping the module works as
+before.
+
+`CK_LOG` sets the level filter (default `info`), for example
+`CK_LOG=debug` or `CK_LOG=warn` in the module's environment.
+Dependencies log under `fusiform.dep.<crate>` and default to `warn`.
+
+Lines emitted before the logger starts (unknown-option and top-level startup
+errors), `--version`, `--manifest`, `--help` and `ck-fusiform doctor ...` keep
+their plain stderr/stdout behaviour, and `ck models` output is unchanged.
+
+`ck doctor --issue` reads `logs/*.log` and includes only lines whose message
+text is listed in `doctor-manifest.json` (embedded in `ck-fusiform` and printed
+by `ck-fusiform doctor manifest`). Only the allow-listed fields on those
+templates are published (`count`, `duration_ms` and normalization `kind`);
+paths, errors, row details and everything else stay on this computer. Keep the
+manifest in sync with logging calls by installing and running the generator
+from the repository root:
+
+```sh
+cargo install cortexkit-log-manifest --version 0.3.4 --locked
+cortexkit-log-manifest --crate crates/fusiform-module --crate crates/fusiform-store \
+  --out crates/fusiform-module/doctor-manifest.json
+cortexkit-log-manifest --crate crates/fusiform-module --crate crates/fusiform-store \
+  --out crates/fusiform-module/doctor-manifest.json --check
+```
+
+CI and `scripts/gate.sh` run the `--check` command.

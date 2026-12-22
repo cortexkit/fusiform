@@ -407,7 +407,7 @@ async fn adopt_release(store: &Arc<CatalogStore>, signals: &Arc<Signals>, releas
     })
     .await
     {
-        eprintln!("fusiform: could not adopt store health after poll: {error}");
+        tracing::warn!(error = %error, "could not adopt store health after poll");
         signals.adoption_failed();
     }
 }
@@ -1026,9 +1026,7 @@ impl StorePoller {
     ) {
         self.verified = Some(Arc::new(retained));
         for (release, count) in skip_warnings {
-            eprintln!(
-                "WARN fusiform: skipped {count} unrecognized curation entries in release {release}"
-            );
+            tracing::warn!(count, release, "skipped unrecognized curation entries");
         }
         self.last_skips = match last_skips {
             Some(CurationSkippedWire { count: 0, .. }) => None,

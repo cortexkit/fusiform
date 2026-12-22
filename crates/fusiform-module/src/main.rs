@@ -141,6 +141,12 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
         std::process::exit(2);
     }
 
+    // Only the long-running module installs the file logger: version, manifest
+    // and help probes and the unknown-option refusal above, and the doctor run
+    // handled in main before run_daemon, keep their plain stdout and stderr and
+    // create nothing under the data home.
+    fusiform_module::logging::init();
+
     let source = Source::for_module(Path::new(&cortexkit_store_types::resolve_config_home()));
     let handler = Fusiform::new(source, process_start);
     serve(handler, None).await?;
@@ -401,7 +407,7 @@ impl StoreStartup {
             // Failing, because a fusiform that cannot persist history is
             // running but useless, and that is exactly what the health status
             // is for.
-            eprintln!("fusiform: HELLO_ACK carried no storage descriptor; no history can be kept");
+            tracing::error!("HELLO_ACK carried no storage descriptor; no history can be kept");
             return;
         };
 
@@ -411,7 +417,7 @@ impl StoreStartup {
             match serde_json::from_value(descriptor_json) {
                 Ok(d) => d,
                 Err(e) => {
-                    eprintln!("fusiform: storage descriptor did not deserialize: {e}");
+                    tracing::error!(error = %e, "storage descriptor did not deserialize");
                     return;
                 }
             };
@@ -422,8 +428,8 @@ impl StoreStartup {
         let archive = match fusiform_store::move_aside_legacy_store(&descriptor, at_ms) {
             Ok(archive) => archive,
             Err(error) => {
+                tracing::error!(error = %error, "could not prepare store for startup");
                 let reason = format!("could not prepare store for startup: {error}");
-                eprintln!("fusiform: {reason}");
                 self.signals.store_startup_status(reason);
                 return;
             }
@@ -431,7 +437,7 @@ impl StoreStartup {
         let store = match CatalogStore::open_for_store(&descriptor) {
             Ok(store) => Arc::new(store),
             Err(e) => {
-                eprintln!("fusiform: store did not open: {e}");
+                tracing::error!(error = %e, "store did not open");
                 self.signals
                     .store_startup_status(format!("store did not open: {e}"));
                 return;
@@ -450,7 +456,7 @@ impl StoreStartup {
         #[cfg(test)]
         let result = self.quick_check_result.map_or(result, str::to_owned);
         let duration_ms = started.elapsed().as_millis() as u64;
-        eprintln!("fusiform: store quick_check: {result:?} ({duration_ms} ms)");
+        tracing::info!(result = %result, duration_ms, "store quick_check");
         self.signals
             .record_store_quick_check(result, checked_at_ms, duration_ms);
         #[cfg(test)]
@@ -509,12 +515,12 @@ impl StoreStartup {
                 .map_err(Into::into)
                 .and_then(|_| archive.complete(&store))
             {
+                tracing::error!(archive = %name, error = %error, "could not complete archive");
                 let reason = format!("could not complete archive {name}: {error}");
-                eprintln!("fusiform: {reason}");
                 self.signals.store_startup_status(reason);
                 return;
             }
-            eprintln!("WARN fusiform: moved the old models.dev database to {name}; starting with a fresh store");
+            tracing::warn!(name = %name, "moved the old models.dev database; starting with a fresh store");
             self.signals.record_legacy_store_moved_to(name);
         } else {
             advance_versions_at_start(&store, startup_at);
@@ -592,9 +598,9 @@ impl StoreStartup {
 
 fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
     if let Err(e) = store.advance_catalog_version_at_start(fusiform_core::Timestamp(at_ms)) {
-        eprintln!(
-            "fusiform: could not advance the catalog and rates versions at start, so \
-             readers that refetch on a version change may keep their previous copy: {e}"
+        tracing::warn!(
+            error = %e,
+            "could not advance the catalog and rates versions at start, so readers that refetch on a version change may keep their previous copy"
         );
     }
 }

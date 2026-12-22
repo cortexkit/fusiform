@@ -117,7 +117,7 @@ impl DaemonLists {
         };
         let problem = envelope.as_ref().err();
         if let Some(why) = problem.filter(|_| self.logged.as_ref() != problem) {
-            eprintln!("fusiform: no signing key list from the daemon: {why}");
+            tracing::warn!(why = %why, "no signing key list from the daemon");
         }
         self.logged = problem.cloned();
         envelope.ok().flatten()

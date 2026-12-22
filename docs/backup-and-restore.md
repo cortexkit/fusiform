@@ -66,8 +66,8 @@ On each start:
    and new sizes. To change the descriptor, change the repository file and
    release.
 
-If the write fails, the module keeps serving. It logs the path and the error on
-stderr, and health reports `Degraded` with a detail naming
+If the write fails, the module keeps serving. It logs the path and the error in
+its module log (see [`operations.md`](operations.md)), and health reports `Degraded` with a detail naming
 `engram-catalog.json` (and the metric `process_backup_catalog_write_failed` is
 `true`) until a restart writes the file.
 
@@ -151,7 +151,8 @@ accuracy of catalog facts.
 A non-`ok` result makes otherwise healthy serving `Degraded`, with the result
 and recovery guidance in the detail. An existing serving problem stays first
 in the detail. Serving and polling continue, and the check result remains until
-restart. Investigate the reported SQLite result and the module's stderr; an
+restart. Investigate the reported SQLite result and the module log (see
+[`operations.md`](operations.md)); an
 I/O error running the check is not itself proof of damaged pages. If damage is
 confirmed, stop the module and restore a known-good whole-database backup via
 engram rather than replacing a live database file. Restart and read the new

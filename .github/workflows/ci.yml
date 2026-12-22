@@ -193,6 +193,16 @@ jobs:
       - name: Test packaged binary checks
         run: python3 -B -m unittest discover -s scripts/release -p 'test_check_*.py'
 
+      # Install reuses this job's cached Cargo registry, and --target-dir keeps
+      # the tool's build artifacts in the cached target/ directory too.
+      - name: Log manifest check
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cortexkit-log-manifest --version 0.3.4 --locked --target-dir target
+          cortexkit-log-manifest --crate crates/fusiform-module --crate crates/fusiform-store \
+            --out crates/fusiform-module/doctor-manifest.json --check
+
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 

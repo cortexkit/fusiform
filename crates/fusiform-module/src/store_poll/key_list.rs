@@ -59,7 +59,7 @@ impl Lists {
                 .as_ref()
                 .filter(|_| saved.root_id == self.root.key_id)?;
             let list = verify(list.as_bytes(), &self.root);
-            list.inspect_err(|error| eprintln!("fusiform: the saved signing key list: {error}"))
+            list.inspect_err(|error| tracing::warn!(error = %error, "the saved signing key list"))
                 .ok()
         };
         self.newest = read(&saved.list);
@@ -67,7 +67,7 @@ impl Lists {
         if let Some(bundled) = self.bundled.take() {
             match self.take(&bundled) {
                 Ok(Taken::Contradicts(why)) | Err(why) => {
-                    eprintln!("fusiform: the bundled signing key list: {why}");
+                    tracing::warn!(why = %why, "the bundled signing key list");
                 }
                 Ok(_) => {}
             }

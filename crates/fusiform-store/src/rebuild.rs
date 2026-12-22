@@ -336,7 +336,7 @@ impl CatalogStore {
             let checkpoint: rusqlite::Result<i64> =
                 live.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
             if !matches!(checkpoint, Ok(0)) {
-                eprintln!("fusiform: the write-ahead log of the rebuilt store shrinks later: {checkpoint:?}");
+                tracing::warn!(checkpoint = ?checkpoint, "the write-ahead log of the rebuilt store shrinks later");
             }
             Ok((version, digest))
         });

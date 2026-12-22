@@ -47,7 +47,7 @@ impl StorePoller {
             }
             Ok(None) => false,
             Err(error) => {
-                eprintln!("fusiform: no current catalog before its history: {error}");
+                tracing::warn!(error = %error, "no current catalog before its history");
                 false
             }
         }

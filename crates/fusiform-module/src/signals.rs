@@ -556,7 +556,7 @@ impl Signals {
                 Ok(report) => self.set_curation_skipped(report),
                 Err(e) => {
                     self.adoption_failed();
-                    eprintln!("fusiform: could not read curation skips from the store: {e}");
+                    tracing::warn!(error = %e, "could not read curation skips from the store");
                 }
             }
         }
@@ -564,7 +564,7 @@ impl Signals {
             Ok(complete) => self.set_history_loading(!complete),
             Err(error) => {
                 self.adoption_failed();
-                eprintln!("fusiform: could not read whether the history is complete: {error}");
+                tracing::warn!(error = %error, "could not read whether the history is complete");
             }
         }
         // A failed summary read must not stop adoption of the metrics that can
@@ -579,9 +579,9 @@ impl Signals {
             }
             Err(e) => {
                 self.adoption_failed();
-                eprintln!(
-                    "fusiform: could not count catalog models at startup, so health will report \
-                     model_count and models_priced as null until a later catalog count succeeds: {e}"
+                tracing::warn!(
+                    error = %e,
+                    "could not count catalog models at startup, so health will report model_count and models_priced as null until a later catalog count succeeds"
                 );
             }
         }
@@ -605,10 +605,9 @@ impl Signals {
             // to distrust the health line that follows it.
             Err(e) => {
                 self.adoption_failed();
-                eprintln!(
-                    "fusiform: could not read the last observation at startup, so \
-                     health will report observation_age_ms as null and look like a \
-                     fresh install until the next poll: {e}"
+                tracing::warn!(
+                    error = %e,
+                    "could not read the last observation at startup, so health will report observation_age_ms as null and look like a fresh install until the next poll"
                 );
             }
         }
@@ -627,10 +626,9 @@ impl Signals {
             Ok(None) => {}
             Err(e) => {
                 self.adoption_failed();
-                eprintln!(
-                    "fusiform: could not read the newest era at startup, so health \
-                     will report last_write_age_ms as null — which reads as 'never \
-                     written' rather than 'not adopted': {e}"
+                tracing::warn!(
+                    error = %e,
+                    "could not read the newest era at startup, so health will report last_write_age_ms as null — which reads as 'never written' rather than 'not adopted'"
                 );
             }
         }
@@ -667,10 +665,9 @@ impl Signals {
             }
             Err(e) => {
                 self.adoption_failed();
-                eprintln!(
-                    "fusiform: could not read the failure history at startup, so \
-                     health will report failures_ever as 0 — which reads as 'never \
-                     failed' rather than 'not adopted': {e}"
+                tracing::warn!(
+                    error = %e,
+                    "could not read the failure history at startup, so health will report failures_ever as 0 — which reads as 'never failed' rather than 'not adopted'"
                 );
             }
         }

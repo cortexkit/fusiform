@@ -543,6 +543,7 @@ checksum = "dccb23b728ee6fa4e59d88f866884f0d87b57dc0d4cdcda4e203f7c5e4406a98"
 dependencies = [
  "chrono",
  "cortexkit-lease",
+ "cortexkit-store-types",
  "regex",
  "tracing",
  "tracing-subscriber",
@@ -955,6 +956,7 @@ dependencies = [
  "cortexkit-doctor",
  "cortexkit-doctor-conformance",
  "cortexkit-lease",
+ "cortexkit-log",
  "cortexkit-paths",
  "cortexkit-role-tool-provider",
  "cortexkit-store-types",
@@ -982,6 +984,8 @@ dependencies = [
  "subc-transport",
  "tempfile",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "webpki-roots 1.0.9",
 ]
 
@@ -1059,6 +1063,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

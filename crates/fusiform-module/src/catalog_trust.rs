@@ -130,9 +130,8 @@ struct Active {
 impl TrustManager {
     pub fn record_result(&self, result: io::Result<()>) {
         self.error.store(result.err().map(|error| {
-            let detail = format!("catalog trust file: {error}");
-            eprintln!("fusiform: {detail}");
-            Arc::new(detail)
+            tracing::warn!(error = %error, "catalog trust file");
+            Arc::new(format!("catalog trust file: {error}"))
         }));
     }
 
@@ -745,7 +744,7 @@ pub async fn run_recheck(store: Arc<CatalogStore>, signals: Arc<crate::signals::
         })
         .await
         {
-            eprintln!("fusiform: trust file check task did not complete: {error}");
+            tracing::warn!(error = %error, "trust file check task did not complete");
         }
     }
 }

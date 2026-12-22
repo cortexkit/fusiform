@@ -18,7 +18,7 @@ pub(crate) fn load(store: &CatalogStore) -> Result<ChargeBasisRows, CatalogError
     let (rows, rejects) =
         fusiform_curate::charge_basis::load_stored_reporting_rejects(&doc, |_, _| true);
     for reject in rejects {
-        eprintln!("fusiform: charge-basis: {reject}");
+        tracing::warn!(reject = %reject, "charge-basis:");
     }
     Ok(rows)
 }

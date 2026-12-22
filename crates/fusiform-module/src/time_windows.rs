@@ -25,7 +25,7 @@ pub(crate) fn load(store: &CatalogStore) -> Result<Vec<TimeWindowWire>, CatalogE
     };
     let (rows, rejects) = fusiform_curate::time_windows::load_stored_reporting_rejects(&doc);
     for reject in rejects {
-        eprintln!("fusiform: time-windows: {reject}");
+        tracing::warn!(reject = %reject, "time-windows:");
     }
     Ok(rows)
 }
