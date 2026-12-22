@@ -45,7 +45,7 @@ Your own grades and marks apply only on this computer. Replies label them as you
 ## Features
 
 - **Signed online catalog.** Model Catalog reads `https://models.cortexkit.io`, checks every release against the catalog's built-in signing key, and applies only releases that pass. It checks for new releases every minute.
-- **Keeps working offline after the first download.** On a fresh install, catalog reads and writes return `unavailable` while Model Catalog downloads and verifies its first catalog. That can take a minute or more. `ck models status` and `ck health` still answer. After the first download, Model Catalog keeps serving the last verified release if the network goes away.
+- **Keeps working offline after the first download.** On a fresh install, current models and prices are there after a few seconds. The price history follows in the background, which can take a few minutes. Until then, prices for a past date, histories, your own grades and marks, and models that aren't in the current list answer `unavailable`. `ck models status` says that the history is still loading. After the first download, Model Catalog keeps serving the last verified release if the network goes away.
 - **Full price history.** Every change is kept, and nothing is overwritten. History reaches back to 12 August 2026.
 - **Forward compatible.** When a newer release holds an entry this version does not understand, it skips that whole entry and keeps updating. It never serves part of an entry. `ck models status` reports skips in the curation in use. A later version rebuilds what it skipped, including historical curation.
 - **Change notices.** When the catalog changes, it sends a short notice on the CortexKit message bus, so other modules refresh at once instead of on their next check.
@@ -59,7 +59,7 @@ Your own grades and marks apply only on this computer. Replies label them as you
 - **Endpoint addresses.** The catalog states each provider's endpoint, but Model Catalog never sends anything there. Model Runner and Third-Party Harnesses send your provider keys only to the hosts the Credential Vault allows for each key, so a wrong address in the catalog cannot send a key elsewhere.
 - **Storage.** It keeps one SQLite database in its data folder, with the catalog history, the signed releases it applied, and your own grades and marks. Backup and Restore includes this database.
 - **Approvals.** It asks for none. The commands that change your own records preview by default and need `--commit`.
-- **Access.** CortexKit decides which modules may call it. It does not accept calls from automations.
+- **Access.** CortexKit decides which modules may call it. Automations can only read models.
 - **Known limits.** Prices and limits are what providers publish. A missing value means unknown, never free or unlimited. A provider can change a price before the catalog does; the change then reaches the catalog when the online catalog is next updated.
 
 ## Settings
@@ -117,6 +117,7 @@ Backup & Restore in Alfonso Desktop, choose a restore point, and select
 
 - **"published head was last verified N minutes ago" or "N consecutive published store poll failures".** It can't reach the online catalog. Check the network. The last good catalog keeps serving.
 - **"waiting for verified store head".** It has just started, or has not reached the online catalog yet.
+- **"the price history is still loading".** This is normal in the first minutes on a new computer. Current models and prices already work. If it stays for longer, the same line names the reason.
 - **"the published store poll loop has had no activity".** Restart the module.
 - **The message bus has been unreachable for a minute.** Other modules then refresh on their own schedule instead of at once.
 - **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.

@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use super::*;
 
 mod download_tests;
+mod first_start;
 mod fleet;
 
 const FIRST: &[u8] =
@@ -257,19 +258,20 @@ async fn store_poll_health_ignores_archived_poll_failures() {
         BTreeMap::from([(KID.into(), key.verifying_key())]),
     )
     .unwrap();
-    let (installed, wait) = tokio::sync::oneshot::channel();
-    let task = tokio::spawn(poller.run(store.clone(), signals.clone(), move || {
-        let _ = installed.send(());
-    }));
-    tokio::time::timeout(Duration::from_secs(5), wait)
-        .await
-        .unwrap_or_else(|_| {
-            panic!(
-                "archive install did not finish: {:?}",
-                signals.store_poll_error()
-            )
-        })
-        .unwrap();
+    let task = tokio::spawn(poller.run(store.clone(), signals.clone(), || ()));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        // The current catalog comes first, without the archive.
+        while signals.store_applied_release().is_none() || signals.history_is_loading() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "archive install did not finish: {:?}",
+            signals.store_poll_error()
+        )
+    });
     task.abort();
 
     let status = crate::route::serve_status(&store, b"").unwrap();
@@ -1038,18 +1040,34 @@ fn publish_snapshot_day(
     key: &SigningKey,
     day: &str,
 ) -> Release {
-    use fusiform_release::{
-        history_day_bytes, sign_history_attestation, HistoryAttestation, HistoryFile,
-    };
-
     // A quiet gap longer than one day must not force an already current
     // consumer to replay older releases.
     snapshot.envelope.published_at_ms += 2 * 86_400_000;
     snapshot.envelope.upstream_observed_at_ms += 2 * 86_400_000;
     let release = next_named_release(snapshot, key);
-    let mut line = serde_json::to_vec(&release).unwrap();
-    line.push(b'\n');
-    let bytes = history_day_bytes(day, &line).unwrap();
+    attest_day(files, snapshot, key, day, std::slice::from_ref(&release));
+    release
+}
+
+/// Publish a snapshot after the releases of a day. The last one gives its number.
+fn attest_day(
+    files: &mut BTreeMap<String, Vec<u8>>,
+    snapshot: &mut Snapshot,
+    key: &SigningKey,
+    day: &str,
+    releases: &[Release],
+) {
+    use fusiform_release::{
+        history_day_bytes, sign_history_attestation, HistoryAttestation, HistoryFile,
+    };
+
+    let release = releases.last().unwrap();
+    let mut lines = Vec::new();
+    for release in releases {
+        serde_json::to_writer(&mut lines, release).unwrap();
+        lines.push(b'\n');
+    }
+    let bytes = history_day_bytes(day, &lines).unwrap();
     let file = format!("days/{day}.json");
     let mut body = snapshot.history_attestation.as_ref().unwrap().body.clone();
     body.release = NonZeroU64::new(release.envelope.release).unwrap();
@@ -1067,14 +1085,13 @@ fn publish_snapshot_day(
     files.insert(format!("/v1/history/{file}"), bytes);
     files.insert(
         format!("/v1/releases/{number}"),
-        serde_json::to_vec(&release).unwrap(),
+        serde_json::to_vec(release).unwrap(),
     );
     files.insert(
         format!("/v1/snapshots/{number}"),
         serde_json::to_vec(snapshot).unwrap(),
     );
     files.insert("/v1/head".into(), signed_head(snapshot, number, key));
-    release
 }
 
 #[tokio::test]
@@ -1176,7 +1193,7 @@ async fn store_poll_warm_catch_up_reads_only_the_missing_suffix() {
             Arc::get_mut(poller.verified.as_mut().unwrap())
                 .unwrap()
                 .envelope
-                .curation_hash = Hash::from_bytes([0; 32]);
+                .curation_hash = fusiform_release::Hash::from_bytes([0; 32]);
         }
         requests.lock().unwrap().clear();
         assert_eq!(poller.poll(&store).await.unwrap(), number);
@@ -1466,7 +1483,8 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
     let signals = Arc::new(Signals::for_store(url.to_string()));
     signals.store_opened();
 
-    for expected_attempts in [1, 2] {
+    // The first run has two polls: one for the current catalog, one for its history.
+    for expected_attempts in [2, 3] {
         let poller = StorePoller::new(
             url.clone(),
             BTreeMap::from([(KID.into(), key.verifying_key())]),
@@ -1482,6 +1500,9 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
             .await
             .expect("poll did not verify the head")
             .unwrap();
+        while signals.history_is_loading() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
 
@@ -1498,7 +1519,7 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
 
         let metrics = silent.metrics.unwrap();
         assert_eq!(metrics["process_poll_attempts"], expected_attempts);
-        assert_eq!(metrics["process_polls_recorded"], 1);
+        assert_eq!(metrics["process_polls_recorded"], 2);
         let observed_at = store
             .last_confirming_observation(fusiform_core::SourceId::ModelsDev)
             .unwrap()

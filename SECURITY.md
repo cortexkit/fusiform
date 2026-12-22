@@ -2,72 +2,58 @@
 
 ## Reporting a vulnerability
 
-GitHub's private vulnerability reporting is not yet enabled for this
-repository. Until it is, open an issue that says you have a security report
-and asks for a private way to send it. Put no details of the vulnerability in
-the issue itself.
+On this repository's page, open the "Security" tab and choose "Report a
+vulnerability". Only the maintainers see the report. Please don't open a
+public issue for it.
 
-When you send the report, include what you found, how to reproduce it, and
-what you think the impact is.
+Include what you found, how to reproduce it, and what you think the impact is.
 
 ## Threat model
 
-Fusiform runs locally as a module under the CortexKit supervisor. This section
-states what it trusts, what it treats as untrusted input, and what it never
-does.
+Fusiform runs on your computer as a module under the CortexKit supervisor. This
+section states what it trusts, what it treats as untrusted input, and what it
+never does.
 
-### Untrusted input: the models.dev catalog
+### Untrusted until verified: the online catalog
 
-Fusiform fetches `https://models.dev/experimental/v2.0/api.json` over HTTPS every 30 minutes. The
-document is not signed or otherwise authenticated beyond TLS, so its content is
-treated as untrusted data:
+Fusiform reads `https://models.cortexkit.io` over HTTPS. Nothing from it is
+stored or served before these checks pass:
 
-- It is parsed into typed values with explicit unknowns. Fields whose meaning
-  cannot be established are refused or stored as unknown, never defaulted.
-- Fields that would tell a consumer how to render a request (`provider.npm`,
-  per-model provider overrides, request-selecting mode parameters) are never
-  served.
-- Money is parsed into exact integers; negative and non-numeric rates are
-  refused.
-- A document that would remove more than a quarter of the stored catalog is
-  refused as implausible and writes nothing.
-- Everything else the upstream publishes is recorded and served as the
-  upstream's claim. A wrong or malicious value from models.dev will be served
-  until models.dev changes it or an operator records a correction.
+- Every release carries an Ed25519 signature. The key is built into the program,
+  and no setting changes the key or the address.
+- A release names the one before it, and gives the hash of the whole catalog that
+  results from it. A release that is out of order, changed, or leads to another
+  catalog is refused, and the last good catalog keeps serving.
+- Entries that this version doesn't understand are skipped whole and reported,
+  never served in part.
 
-The embedded seed is a copy of the same catalog, captured by
-`scripts/refresh-seed.sh` and committed, so it carries the same trust as the
-fetch it came from.
+A signature shows who published a value, not that the value is right. Most facts
+come from the public [models.dev](https://models.dev) catalog, and the rest is
+written by hand with its source. A wrong price or limit there is served until it
+is corrected there.
 
-### Trusted: the supervisor and the store
+**Endpoint addresses** are part of the catalog. Fusiform never sends anything to
+them. The programs that send provider keys must compare the address with the
+hosts that the key's owner allowed, and not rely on the catalog for it.
 
-- **The supervisor (subc)** authenticates the module's connection, hands it the
-  storage descriptor, and routes tool calls to it. Fusiform trusts the
-  descriptor's path and does not derive one of its own.
-- **Callers.** Fusiform does no authorization of its own: a request carries no
-  caller identity, so any client the supervisor routes to it can call any
-  tool, including the three that write (`catalog.correct`,
-  `catalog.mark_artifact`, `catalog.retract_artifact`). Their blast radius is
-  bounded by what a request can express instead: each names one model or one
-  observation, there is no wildcard, each previews unless `dry_run` is
-  `false`, and none can change a stored value or delete a row. A correction
-  can still make reads of one model's named facts inside a past window
-  withhold those facts.
-- **The store** is a SQLite file in the module's data directory, created and
-  permissioned by the supervisor's storage policy. Fusiform trusts its
-  contents. Anyone who can write that file can change what fusiform serves.
-- **Curated data files** are compiled into the binary and trusted as reviewed
-  source.
+### Trusted: the supervisor, callers and the store
+
+- **The supervisor (subc)** authenticates the module's connection, tells it where
+  its data lives, and routes calls to it.
+- **Callers.** Fusiform does no authorization of its own. Any program that the
+  supervisor routes to it can use all of its tools, including those that write:
+  your own grades and routing marks, and notes that the record was wrong over a
+  past period. They change nothing without an explicit commit, name one model or
+  one record each, and never delete history. Automations are the exception: they
+  can only read models.
+- **The store** is a SQLite file in the module's data folder. Anyone who can write
+  that file can change what fusiform serves.
 
 ### What fusiform never does
 
-- It stores no credentials and asks for none. The `ck-models` CLI reads the
-  supervisor's per-user connection file to reach the module, like every subc
-  client.
-- It makes no outbound network calls other than the models.dev fetch. The only
-  other connection is the local one to the supervisor.
-- It sends nothing upstream beyond the HTTP request itself, with a
-  `ck-fusiform/<version>` user agent and, after the first poll, the stored
-  ETag.
-- It executes nothing it fetches and never selects how a consumer talks to a
-  provider.
+- It holds no API keys, sign-ins or other secrets.
+- It sends nothing about you or your usage. Its only connection to the internet is
+  the one to `https://models.cortexkit.io`, which sees your IP address and the
+  program's name and version. The other connections are local, to the supervisor
+  and to CortexKit's message bus.
+- It sends no model requests, and it runs nothing that it downloads.

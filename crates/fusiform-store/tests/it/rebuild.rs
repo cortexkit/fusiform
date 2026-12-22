@@ -485,3 +485,62 @@ fn a_crash_at_any_step_leaves_one_complete_store() {
         assert_eq!(kept, [REPLACED_STORE_FILE], "{step:?}");
     }
 }
+
+/// A new computer: the newest snapshot first, then everything from release 1.
+#[test]
+fn a_store_from_a_snapshot_has_no_history_until_it_is_replaced() {
+    let arrival = |release: u64| ReleaseArrival {
+        published_at_ms: 2_000,
+        release: StoreRelease {
+            release,
+            state_hash: "a".repeat(64),
+            curation_hash: "b".repeat(64),
+            applied_at_ms: 3_000,
+        },
+        rows: ImportedTables::new(),
+        upstream: None,
+    };
+    let mut current = Vec::new();
+    for release in [2, 3] {
+        arrival(release).spool(&mut current, None).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir.path().join("store.db"), "default");
+    assert!(
+        store.has_complete_history().unwrap(),
+        "nothing is missing yet"
+    );
+    let refused = |spool: &[u8], snapshot, head| {
+        store
+            .apply_current_catalog(spool, snapshot, head)
+            .unwrap_err()
+            .to_string()
+    };
+    let mut first = Vec::new();
+    arrival(1).spool(&mut first, None).unwrap();
+    assert!(refused(&first, 1, 1).contains("can't stand for a history"));
+    assert!(refused(&current, 3, 3).contains("release 2 does not follow 2"));
+    assert!(refused(&current, 2, 4).contains("did not end at the verified head"));
+    assert!(store.latest_store_release().unwrap().is_none());
+
+    store
+        .apply_current_catalog(current.as_slice(), 2, 3)
+        .unwrap();
+    assert!(!store.has_complete_history().unwrap());
+    assert!(refused(&current, 2, 3).contains("bootstrap needs"));
+    let far = fusiform_core::Timestamp(9_000_000_000_000);
+    store.advance_catalog_version_at_start(far).unwrap();
+
+    let (scratch, rows) = replay(dir.path(), 0);
+    let options = ReplaceOptions {
+        keep_old: false,
+        free_space: None,
+        progress: &|_| (),
+    };
+    store
+        .replace_with(&scratch, rows, &options, &mut |_| Ok(()))
+        .unwrap();
+    assert!(store.has_complete_history().unwrap());
+    assert!(store.catalog_version().unwrap() > far.0);
+    assert!(store.rates_version() > far.0 as u64);
+}

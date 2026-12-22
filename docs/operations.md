@@ -19,19 +19,26 @@ ck models status --polls 50
 
 Read, in order:
 
-1. `recent_polls`: the newest polls, including 304s and failures. A run of
-   `not_modified` and `unchanged` is normal. A `changed` poll shows how many
-   models arrived, were withdrawn, and how many facts changed.
-2. `failures`: present only if a poll has ever failed. It shows the total, the
+1. `recent_polls`: the newest rows in the store's `observation` table. On a
+   module these are publisher observations imported with the signed history
+   base (which can include 304s, `not_modified` and `failed`) plus `changed`
+   observations recorded when applied releases carry upstream changes. Local
+   head checks and their failures are not rows here. A row with `changes`
+   shows how many facts changed and how many models arrived or were withdrawn.
+2. `failures`: present only if a `failed` observation is stored (from imported
+   history). It shows the total, the
    last failure's class (`network`, `http_status`, `parse`, `implausible`,
    `transient`) and
-   how many polls back it is; pass that number to `--polls` to see it.
+   how many stored observations back it is; pass that number to `--polls` to see it.
 3. `history_begins_at_ms`: the earliest instant a point-in-time read accepts.
+4. `history_loading`: present only on a new computer whose price history is still
+   loading. See "The first start" below.
 
 The supervisor's health report for the module (see
 [`module-surface.md`](module-surface.md) §6) answers whether it is running and
-fresh. For a signed store, health reports local poll failures, while `status`
-shows the publisher's poll history, including failures imported from the archive.
+fresh. Health reports this process's signed-store poll failures, while `status`
+shows stored `observation` rows (publisher history imported with the base plus
+release-derived `changed` rows), not local head-check failures.
 
 The `ck models status` bus line shows publication progress and past errors, not
 live connectivity. For a continuous outage of at least 60 seconds after the
@@ -39,11 +46,34 @@ publisher starts, look for `bus_unreachable` in the supervisor's module health
 report. Catalog reads still work; reconnect clears the bus reason even if no
 new version has been published.
 
-An `implausible` failure means a safety check refused to write the document.
+An `implausible` failure in imported history means the publisher's safety check
+refused a models.dev document.
 If the signed store is unreachable, the module keeps serving its last verified
 release. Before the first release has applied, catalog reads and writes return
 `unavailable`; use status or health to check progress. Store status names the
 latest error; a successful check clears it.
+
+### The first start
+
+A new computer serves the current models and prices after a few seconds. The price
+history needs a minute or more, and longer on a slow computer. Until it is there:
+
+- `ck models status` says that the history is still loading, and so does `ck health`,
+  which stays `ok`. After four failed attempts it is `degraded` and names the reason.
+- Reads with `--at`, histories, the past grades and marks of one model, and all writes
+  answer `unavailable`. So does a model or provider that the current catalog doesn't
+  have, because only the history knows whether it was withdrawn.
+- `--include-retired` doesn't show withdrawn models yet. A withdrawn price is left out
+  instead of being `unpriced`. Subscription plans that were withdrawn are missing.
+- Aliases, and prices that a model takes over from its creator, are left out.
+- Grades and marks have the date of the newest snapshot.
+
+Then the catalog version rises, so other programs read everything again. If the history
+can't be loaded, the module tries again every minute and keeps the current catalog up
+to date. You can stop it at any time: it continues at the next start.
+
+With less than 1 GB of free disk space, nothing is served until the whole history is
+installed.
 
 An upgrade from direct models.dev polling archives a recognized old database
 and its SQLite sidecars together, then starts fresh. If an upgrade stops with

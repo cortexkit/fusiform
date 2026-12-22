@@ -15,10 +15,12 @@ the module does not fetch models.dev directly. Run `ck models --help` to list
 the commands or `ck models get --help` for the options to read the catalog.
 For example, `ck models get --model openai/gpt-6.2-sol --json` reads one model as JSON.
 
-A fresh install needs to download and verify its first catalog. During that
-initial catch-up (which can take a minute or more), catalog reads and writes
-return `unavailable`; `ck models status` and `ck health` show that no release is
-applied. Once a release is installed, the module can serve it offline.
+A fresh install needs to download and verify its first catalog. Until then,
+usually for less than ten seconds, catalog reads and writes return `unavailable`;
+`ck models status` and `ck health` show that no release is applied. The current
+models and prices are served first. The price history follows a minute or more
+later, and dated reads, histories and writes return `unavailable` until it is
+there. Once a release is installed, the module can serve it offline.
 
 The module enrolls its own store with the CortexKit backup module, engram: at
 every start it writes its backup descriptor, `engram-catalog.json`, beside
@@ -27,7 +29,11 @@ every start it writes its backup descriptor, `engram-catalog.json`, beside
 | Crate | Role |
 | --- | --- |
 | `fusiform-core` | domain types, money, and the models.dev normalizer; no I/O |
-| `fusiform-store` | the append-only SQLite store: schema, ingest, point-in-time reads, corrections |
+| `fusiform-curate` | the in-memory merge of upstream facts and curated facts; no I/O |
+| `fusiform-release` | the release format shared by the publisher and the module: hashes, signatures, snapshots, history files |
+| `fusiform-publish` | the publisher's logic: release changes and snapshots computed from models.dev |
+| `fusiform-publish-wasm` | the publisher's logic as a WebAssembly package for the cloud service |
+| `fusiform-store` | the append-only SQLite store: schema, release replay, point-in-time reads, corrections |
 | `fusiform-protocol` | the wire types consumers compile against; published to crates.io |
 | `fusiform-module` | the `ck-fusiform` module: signed-store polling, tool routing, health |
 | `fusiform-cli` | the `ck-models` operator CLI, run as `ck models <verb>` |
@@ -64,10 +70,9 @@ cargo test --locked --workspace --all-targets
 aliases in `.cargo/config.toml`. The full gate a change must pass is in
 `CONTRIBUTING.md`.
 
-Tests that reach the live upstream do nothing unless `FUSIFORM_LIVE=1` is set,
-and tests that read a full captured models.dev document do nothing unless
-`FUSIFORM_FULL_PAYLOAD` names that file. When unset they print a skip notice
-and pass. CI sets neither.
+Tests that read a full captured models.dev document do nothing unless
+`FUSIFORM_FULL_PAYLOAD` names that file. When it is unset they print a skip
+notice and pass. CI does not set it.
 
 The source build works on macOS, Linux and Windows and puts `ck-fusiform`
 and `ck-models` (with `.exe` on Windows) in `target/release/`. The scripts
@@ -80,8 +85,8 @@ below are maintainer tools.
 - `scripts/stage.sh` prepares a signed build for a maintainer's own macOS
   placement, using the signing identity named in `FUSIFORM_SIGNING_IDENTITY`.
   It refuses on other platforms; use `scripts/release-build.sh` there.
-- `scripts/refresh-seed.sh` refreshes the embedded copy of the upstream
-  catalog.
+- `scripts/refresh-seed.sh` refreshes the copy of the models.dev catalog that
+  tests and benchmarks use. The module never serves it.
 
 ## Prepare signed-store curation requests
 
@@ -138,5 +143,5 @@ model and operator guides are linked from there.
 
 ## License
 
-MIT; see `LICENSE`. The embedded models.dev catalog is MIT-licensed by its
-authors; see `THIRD-PARTY-NOTICES.md`.
+MIT; see `LICENSE`. The repository also holds data from the models.dev catalog,
+which is MIT-licensed by its authors; see `THIRD-PARTY-NOTICES.md`.

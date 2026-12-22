@@ -88,6 +88,9 @@ Moving or renaming `store.db` without updating the descriptor makes a
 refuses to write the descriptor beside a store not named `store.db`, and
 reports that as the same `Degraded` state.
 
+A backup from the first minutes of a new computer can hold only the current catalog,
+without its history. After a restore of that copy, the module loads the history again.
+
 ## 3. What a restore does
 
 A restore replaces the database file with an older copy. Each piece of state
@@ -95,18 +98,20 @@ behaves differently:
 
 | State | After a restore | Recovers |
 | --- | --- | --- |
-| `era` rows | recent facts revert to older values | at the next poll, which writes ordinary observed eras for whatever moved; up to one poll interval (30 minutes) |
-| `observation` rows | recent polls are missing | the next poll's window opens against an older prior observation, so it is wider than the truth: a weaker claim, never a false one |
-| `plan_price_era` rows | revert | at start: the curated file is re-applied on every boot, before the first read is served |
-| `curated_model_era` rows | revert | at start: the curated model file is re-applied on every boot, before the first read is served. A curated change first recorded after the backup was taken is recorded again dated at this start, so a point-in-time read between its first recording and the restore serves the claim before it |
-| `catalog_version` | the stored counter rewinds | immediately: the next value is `max(now_ms, current + 1)`, so it still moves forward (`store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`) |
+| `era` rows | recent facts revert to older values | as missing signed releases apply, replay writes observed eras for the changes they carry. The first head check runs at start and then on the 1-minute poll interval, with download and replay time on top. Releases already in the restored cursor are not re-applied |
+| `observation` rows | release observations applied after the backup are missing | applying the missing signed releases writes `changed` observation rows for those with upstream changes, stamped with each release's `upstream_observed_at_ms`. Local head checks never wrote `observation` rows |
+| `plan_price_era` rows | revert | as the missing signed releases apply, replay writes their plan-price changes into `plan_price_era`. Never re-applied from a curated file at start |
+| `curated_model_era` rows | revert | as the missing signed releases apply, replay writes their curated-model claims and tombstones into `curated_model_era` at each release's publication time. Never re-applied from a curated file at start |
+| `catalog_version` | the stored counter rewinds | immediately at start, before tool calls are served: start advances it to `max(now_ms, current + 1)`, so it still moves forward (`store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`) |
 | writer fence epoch | rewinds | the next fenced write claims a new epoch (`store_durability::a_restore_rewinds_the_fence_and_the_catalog_version_recovers`) |
-| stored ETag | an older validator is sent | models.dev has been observed to answer an unrecognised validator with a full `200`, so the next poll reads the current document. This depends on the upstream's behaviour, not on fusiform's code |
-| health signals | not stored | adopted from the restored store at start |
+| `etag` on `observation` rows | an older validator where imported rows carry one | never sent: the module does not poll models.dev and its signed-store checks do not use stored `observation` ETags |
+| health signals | process counters and failure streaks reset; catalog cursors and ages are read from the restored store | cursors, model counts, observation and write ages and skip reports are adopted from the restored store at start and after applying a new release; failure counts and the last failure's age count this process only, and `last_failure_class` stays `null` for signed-store poll errors |
 
-So after a restore, subscription prices are current as soon as the module
-answers, while the model catalog serves the restored copy's values until the
-first poll after start completes and records what has changed since.
+So after a restore, the module serves what the restored store holds once start
+checks pass (or `unavailable` while it reinstalls, see §5), and catches up by
+applying the signed releases after the restored cursor. Model facts, plan
+prices and curated model claims published after the backup become current as
+those releases apply, not from re-applying local files.
 
 A consumer can tell a restored store from a historical read: after a restore,
 `resolved_at_ms` is close to now while the identity set has shrunk, and
@@ -122,7 +127,7 @@ After a power loss or other unclean stop, a recorded poll shows that SQLite
 recovered the WAL and committed a write; it does not check every stored page.
 Read `store_quick_check` in the supervisor's health metrics instead of opening
 the module's private data folder. On every startup, after migrations and before
-seeding, curated writes or polling, fusiform runs `PRAGMA quick_check` using a
+applying releases or polling, fusiform runs `PRAGMA quick_check` using a
 read-only pooled connection on a blocking thread. Health requests only read
 the cached result; they never run a check themselves.
 

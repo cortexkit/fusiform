@@ -14,4 +14,14 @@ base64 = "0.22"
 ed25519-dalek = { version = "2.2", default-features = false, features = ["zeroize"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The features rustls also turns on, so no program builds AWS-LC differently.
+aws-lc-rs = { version = "1.14", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+
+# AWS-LC is C code, which the WebAssembly publisher can't link.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
 sha2 = "0.10"

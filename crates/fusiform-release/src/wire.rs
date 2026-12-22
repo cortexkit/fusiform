@@ -115,7 +115,7 @@ pub struct Change<C = CurationSet> {
 
 impl<C: Serialize> Change<C> {
     pub fn change_hash(&self) -> Hash {
-        let mut digest = crate::hash::DigestWriter::default();
+        let mut digest = crate::Hasher::default();
         self.write_canonical(&mut digest)
             .expect("digest writes cannot fail");
         digest.finish()
