@@ -28,7 +28,7 @@ Release numbers and millisecond timestamps passed as arguments are `bigint`.
 | Export | Inputs | Result |
 | --- | --- | --- |
 | `publish_step` | Complete models.dev v2 response, persisted index, audio evidence, `upstream_observed_at_ms` (`bigint`) | `[summaryBytes, newIndexBytes]` on success; `[summaryBytes, null]` on a refusal |
-| `build_release` | `summary`, raw curation set, parent envelope (zero bytes for release 1), release number, publication time in ms, upstream observation time in ms | Canonical unsigned `{envelope, change}` or an in-band refusal |
+| `build_release` | `summary`, raw curation set, parent envelope (zero bytes for release 1), release number, publication time in ms, upstream observation time in ms, optional key list | Canonical unsigned `{envelope, change}` or an in-band refusal |
 | `snapshot_bytes` | models.dev, audio evidence, envelope, raw curation set, release signatures, history file list, history signatures, `release_public_key` | Canonical signed snapshot or an in-band refusal |
 | `snapshot_bytes_from_state` | Full `state.json`, envelope, release signatures, history file list, history signatures, `release_public_key` | Canonical signed snapshot from an imported state or an in-band refusal |
 | `snapshot_bytes_from_previous` | Previous signed snapshot, signed releases as JSON Lines, history file list, history signatures, `release_public_key` | Canonical signed snapshot at the last supplied release, or an in-band refusal |
@@ -60,6 +60,13 @@ identifies the resulting index.
 `build_release` refuses a summary whose base does not match the parent
 (or the empty upstream for release 1). If the index is stale, recover it
 against the current head and compute a new diff before retrying.
+
+The release number must be the parent's plus one, or `build_release` refuses
+with `invalid_parent`. The one exception needs the optional last argument, the
+same key list as for the snapshot exports; see
+[Recovery from a stolen signing key](#recovery-from-a-stolen-signing-key).
+Leave the argument out, or pass `undefined` or `null`, to permit no gap.
+
 Each conflict identifies `provider`, `model`,
 `fact` and `values` (distinct storage JSON strings for the omitted fact).
 A refusal has just `ops: []`, `conflicts: []` and `refusal: {class, detail}`;
@@ -144,9 +151,12 @@ code, when the store supplies one.
 
 ## History attestation
 
-A day file requires a nonempty run of consecutive releases published on the
-given UTC day. Release 1 belongs in the separately generated `history/base.json`.
-The day builder preserves signatures; it does not verify them.
+A day file requires a nonempty run of releases published on the given UTC day,
+each with the one before it as its `parent`. Release 1 belongs in the separately
+generated `history/base.json`. The day builder preserves signatures; it does not
+verify them. After a recovery, a day file may contain or start with a release
+whose number skips the dropped ones. The day builder has no key list to judge
+that gap by; `snapshot_bytes_from_previous` does.
 
 Pass history files as an ordered JSON array of `{"file": "base.json", "sha256": "…"}`
 entries and hash their exact bytes. Starting from `base.json`, the listed
@@ -177,6 +187,21 @@ release `N` inclusive. `N` must be a positive JSON integer representable as a
 key IDs or public keys, and malformed key documents return
 `invalid_release_public_key`.
 
+An entry can also have a `state`:
+
+| `state` | `until` | Meaning |
+| --- | --- | --- |
+| omitted or `null` | omitted or `null` | Valid at every release |
+| omitted or `null` | given | Closed after that release |
+| `"active"` | omitted or `null` | Valid at every release |
+| `"active"` | given | Refused: an active key has no end |
+| `"retired"` | given | Closed after that release |
+| `"compromised"` | given | Closed after that release, and the next release may skip the dropped ones |
+| `"retired"` or `"compromised"` | omitted or `null` | No signature by this key is accepted |
+
+Any other `state` returns `invalid_release_public_key`. Only a compromised key
+with `until` permits a gap in the release numbers.
+
 Each signature selects its own key by `kid`. A signed release or history
 attestation after that key's bound returns `signer_closed`. At a release `N`
 that a snapshot build or replay reaches, the reconstructed state must match
@@ -188,10 +213,11 @@ target release is not checked. The host checks the checkpoint snapshot's
 `snapshot_sha256` and `history_sha256` and the previous snapshot's history
 attestation; WASM does not check them.
 
-For a subsequent checkpoint, pass consecutive signed release bodies from
-`previous.envelope.release + 1` through `head.release`, inclusive, as JSON
+For a subsequent checkpoint, pass the signed bodies of every release after
+`previous.envelope.release` through `head.release`, inclusive, as JSON
 Lines (one body per line, not a JSON array or a history day wrapper). The
-range can span multiple UTC days. Compute and sign the history attestation
+range can span multiple UTC days, and it leaves out releases that a recovery
+dropped. Compute and sign the history attestation
 for the final release with `history_attestation_signing_bytes`, then call:
 
 ```js
@@ -214,6 +240,96 @@ replaying verified changes up to the current head, and comparing the recovered
 consumer also compares each downloaded file's exact bytes with the attested
 hash. Treat index bytes as opaque and only persist a replacement for a
 successfully published head.
+
+## Recovery from a stolen signing key
+
+The releases form a chain: `parent` is always `release - 1`. If a signing key is
+stolen, pick a cutoff, which is the last daily snapshot you still trust. Every
+release after the cutoff is dropped for good, and its number is never used again.
+The replacement key continues from the cutoff: its first release has the cutoff
+as its `parent`, and a number above every number you have ever served, including
+those the thief may have published. Later releases follow without a gap.
+
+In this example, the snapshot of release 1052 is the cutoff and 1060 is the
+highest number ever served.
+
+1. Mark the old key compromised in the key list, with the cutoff's release and
+   state hash, and add the new key:
+
+   ```js
+   const keys = json({ keys: [
+     { kid: 'models-1', public_key: oldKey, state: 'compromised',
+       until: { release: 1052, state_hash: cutoffEnvelope.state_hash } },
+     { kid: 'models-2', public_key: newKey, state: 'active' },
+   ] });
+   ```
+
+   Here `json` turns a value into UTF-8 bytes, and `cutoffEnvelope` is the
+   `envelope` in snapshot 1052.
+
+2. Go back to the index at the cutoff. The current one describes dropped
+   releases, and `build_release` refuses a diff made against it:
+
+   ```js
+   const index = index_from_snapshot(cutoffSnapshotBytes);
+   const [summary, nextIndex] = publish_step(modelsDev, index, evidence, observedAt);
+   ```
+
+3. Build the first new release on the cutoff's envelope. Pass the key list, or
+   the gap is refused. Then sign it with the new key as usual:
+
+   ```js
+   const unsigned = build_release(summary, curation, json(cutoffEnvelope), 1061n,
+     publishedAt, observedAt, keys);
+   ```
+
+   Use the curation set from the cutoff snapshot, or one with a higher version.
+   If neither the catalog nor the curation changed since the cutoff, the result is
+   `nothing_to_publish`; publish a new curation version to get a first release.
+
+4. Build release 1062 on 1061 like any other release. It needs no key list.
+
+5. Build the day file with `history_day_bytes` from the new releases of that day,
+   without the dropped ones. If the cutoff was published on the same day, the file
+   also starts with that day's releases up to 1052.
+
+6. Build the next daily snapshot from the cutoff snapshot and the releases after
+   it, here 1061 and 1062:
+
+   ```js
+   const snapshot = snapshot_bytes_from_previous(cutoffSnapshotBytes, releasesJsonl,
+     historyFiles, historySignatures, keys);
+   ```
+
+   `historyFiles` lists the files of the cutoff snapshot and then the new day
+   files. Leave out every day that only had dropped releases. The new key signs the
+   list.
+
+Keep the old key in the list from then on. Every later replay that crosses the
+gap needs it, and so does a build that starts or ends at release 1061 itself. If
+the new key is stolen too, mark it compromised with its own cutoff and add a third
+key. Both gaps then stay permitted.
+
+A gap returns `invalid_parent`, with the reason in `detail`, unless all of this
+holds:
+
+- `parent` is the `until.release` of a key marked `compromised`, not `retired`.
+- The state hash of the parent's envelope is the one in that `until`.
+- No other compromised key has its `until.release` between `parent` and `release`.
+- `parent` is the release right before this one in the input.
+
+Some exports can't check all of it:
+
+- `snapshot_bytes`, `snapshot_bytes_from_state` and the previous snapshot given to
+  `snapshot_bytes_from_previous` have only one envelope. They check the first and
+  third points. Replaying the chain checks the others.
+- `history_day_bytes` has no key list. It checks only the last point.
+- `index_from_snapshot`, `envelope_signing_bytes` and Rust's `verify_envelope`
+  accept any `parent` from 1 up to `release - 1`. The caller must have verified
+  the envelope against the chain. Only sign an envelope that `build_release`
+  returned.
+- `build_release` trusts the parent envelope you pass. It must be your published
+  head or, for the first release after a theft, the cutoff.
 
 ## Snapshot memory
 

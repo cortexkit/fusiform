@@ -28,10 +28,13 @@ pub struct ReleaseEnvelope {
 }
 
 impl ReleaseEnvelope {
-    pub fn validate_parent(&self) -> Result<(), InvalidParent> {
+    /// Check only what holds for every release: the first one has no parent,
+    /// and any other has a lower one. A gap between the two numbers passes,
+    /// because permitting it takes the key list; see [`crate::Jumps`].
+    pub fn validate_parent_shape(&self) -> Result<(), InvalidParent> {
         match (self.release, self.parent) {
             (1, None) => Ok(()),
-            (n, Some(parent)) if n > 1 && parent == n - 1 => Ok(()),
+            (release, Some(parent)) if parent >= 1 && parent < release => Ok(()),
             (release, parent) => Err(InvalidParent { release, parent }),
         }
     }
@@ -48,7 +51,8 @@ impl ReleaseEnvelope {
 
 impl Serialize for ReleaseEnvelope {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate_parent().map_err(serde::ser::Error::custom)?;
+        self.validate_parent_shape()
+            .map_err(serde::ser::Error::custom)?;
         Self::serialize(self, serializer)
     }
 }
@@ -57,7 +61,7 @@ impl<'de> Deserialize<'de> for ReleaseEnvelope {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let envelope = Self::deserialize(deserializer)?;
         envelope
-            .validate_parent()
+            .validate_parent_shape()
             .map_err(serde::de::Error::custom)?;
         Ok(envelope)
     }
@@ -71,11 +75,17 @@ pub struct InvalidParent {
 
 impl fmt::Display for InvalidParent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "invalid parent {:?} for release {}",
-            self.parent, self.release
-        )
+        let Self { release, parent } = self;
+        match parent {
+            Some(parent) => write!(
+                f,
+                "invalid parent {parent} for release {release}: a parent is at least 1 and lower than its release"
+            ),
+            None => write!(
+                f,
+                "release {release} has no parent, which only release 1 may omit"
+            ),
+        }
     }
 }
 

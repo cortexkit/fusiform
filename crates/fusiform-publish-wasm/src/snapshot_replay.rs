@@ -104,15 +104,9 @@ pub(super) fn snapshot_bytes_from_previous(
     for line in lines.lines() {
         let next: ReleaseLine<'_> = decode(line.as_bytes(), "invalid_release")?;
         let checkpoint = verify(&next.envelope, next.signatures)?;
-        if next.envelope.parent != Some(head.release) {
-            return Err(ArtifactRefusal::new(
-                "invalid_parent",
-                format_args!(
-                    "release {} does not follow {}",
-                    next.envelope.release, head.release
-                ),
-            ));
-        }
+        keys.jumps()
+            .check_follows(&next.envelope, Some(&head))
+            .map_err(|err| ArtifactRefusal::new("invalid_parent", err))?;
         let raw = next.change.get().as_bytes();
         // Authenticate the canonical typed change before relying on its bytes.
         // Drop the decoded values before applying the operations as borrowed spans.

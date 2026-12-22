@@ -1,6 +1,6 @@
 use fusiform_release::{
     apply_genesis, fact_hash, project_received_curation, state_hash, upstream_state_hash,
-    validate_upstream_key, verify_envelope, ChangeOp, Hash, ProviderFacts, ReceivedCuration,
+    validate_upstream_key, verify_envelope, ChangeOp, Hash, Jumps, ProviderFacts, ReceivedCuration,
     Release, ReleaseEnvelope, Snapshot, Upstream, UpstreamHasher,
 };
 use serde_json::Value;
@@ -115,6 +115,10 @@ pub(super) fn verify_snapshot<U: ReplayUpstream>(
     step(
         "snapshot envelope signature",
         verify_envelope(&snapshot.envelope, &snapshot.signatures, keys),
+    )?;
+    step(
+        "snapshot envelope",
+        Jumps::none().check_parent(&snapshot.envelope),
     )?;
     check_state(
         &snapshot.envelope,
@@ -268,9 +272,9 @@ fn verify_change(
         signatures,
     } = release;
     verify_envelope(envelope, signatures, keys).map_err(|e| e.to_string())?;
-    if envelope.parent != previous.map(|p| p.release) {
-        return Err("parent does not match the verified chain".into());
-    }
+    Jumps::none()
+        .check_follows(envelope, previous)
+        .map_err(|e| e.to_string())?;
     if change.change_hash() != envelope.change_hash {
         return Err("change_hash does not match the release's change".into());
     }
@@ -413,6 +417,43 @@ mod tests {
             CURATION_READER_REVISION, 3,
             "update the pinned list with the revision"
         );
+    }
+
+    /// A release after a gap decodes and can carry a genuine signature, so
+    /// only the parent check can refuse it.
+    #[test]
+    fn a_signed_gap_in_the_release_numbers_is_refused() {
+        use fusiform_release::{sign_envelope, SigningKey};
+
+        macro_rules! chain {
+            ($name:literal) => {
+                serde_json::from_slice(include_bytes!(concat!(
+                    "../../../fusiform-release/fixtures/release-format-v1/chain/",
+                    $name
+                )))
+                .unwrap()
+            };
+        }
+        let key = SigningKey::from_bytes(&[42; 32]);
+        let keys = ReleaseKeys::from([("test".to_owned(), key.verifying_key())]);
+        let first: SignedRelease = chain!("release-1.json");
+        let mut release: SignedRelease = chain!("release-2.json");
+        let mut snapshot: SignedSnapshot = chain!("snapshot.json");
+        for (number, accepted) in [(2, true), (3, false)] {
+            release.envelope.release = number;
+            release.signatures = sign_envelope(&release.envelope, "test", &key).unwrap();
+            snapshot.envelope.release = number;
+            snapshot.signatures = sign_envelope(&snapshot.envelope, "test", &key).unwrap();
+            for result in [
+                verify_change(Some(&first.envelope), &release, &keys),
+                verify_snapshot(&mut snapshot, &keys),
+            ] {
+                assert_eq!(result.is_ok(), accepted, "release {number}: {result:?}");
+                if let Err(reason) = result {
+                    assert!(reason.contains("across a gap"), "{reason}");
+                }
+            }
+        }
     }
 
     fn apply(upstream: &mut Upstream, json: &str) -> Result<(), String> {

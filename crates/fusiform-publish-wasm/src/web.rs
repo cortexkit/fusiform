@@ -1,3 +1,5 @@
+use fusiform_publish::SnapshotKeys;
+use fusiform_release::Jumps;
 use js_sys::{Array, Uint8Array};
 use wasm_bindgen::prelude::*;
 
@@ -58,6 +60,9 @@ pub fn head_signing_bytes(head_json: &[u8]) -> Result<Vec<u8>, JsError> {
     super::head_signing_bytes(head_json).map_err(js_error)
 }
 
+/// Without `release_keys`, the release number must be the parent's plus one.
+/// With the key list of the snapshot exports, it may also skip the releases
+/// dropped after a compromised key's cutoff.
 #[wasm_bindgen]
 pub fn build_release(
     summary: &[u8],
@@ -66,15 +71,23 @@ pub fn build_release(
     release_number: u64,
     published_at_ms: i64,
     upstream_observed_at_ms: i64,
+    release_keys: Option<Vec<u8>>,
 ) -> Vec<u8> {
-    artifacts::in_band(fusiform_release::build_release(
-        summary,
-        curation_set_raw,
-        parent_envelope_or_empty,
-        release_number,
-        published_at_ms,
-        upstream_observed_at_ms,
-    ))
+    let jumps = release_keys.map_or_else(
+        || Ok(Jumps::none()),
+        |keys| SnapshotKeys::decode(&keys).map(|keys| keys.jumps().clone()),
+    );
+    artifacts::in_band(jumps.and_then(|jumps| {
+        fusiform_release::build_release_with_jumps(
+            summary,
+            curation_set_raw,
+            parent_envelope_or_empty,
+            release_number,
+            published_at_ms,
+            upstream_observed_at_ms,
+            &jumps,
+        )
+    }))
 }
 
 #[wasm_bindgen]

@@ -4,7 +4,7 @@ use std::{
 };
 
 use fusiform_release::{
-    ArtifactRefusal, Hash, HistoryAttestation, ReleaseEnvelope, Signatures, VerifyingKey,
+    ArtifactRefusal, Hash, HistoryAttestation, Jumps, ReleaseEnvelope, Signatures, VerifyingKey,
     check_release_signer_bound, decode_release_public_key, verify_checkpoint_state,
     verify_envelope, verify_history_attestation,
 };
@@ -34,6 +34,7 @@ struct ListedKey<'a> {
     public_key: String,
     #[serde(borrow)]
     until: Option<&'a RawValue>,
+    state: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -82,8 +83,10 @@ impl SnapshotCheckpoint {
 /// `history_sha256` against the checkpoint snapshot.
 pub struct SnapshotKeys {
     pinned: BTreeMap<String, VerifyingKey>,
-    bounds: BTreeMap<String, NonZeroU64>,
+    /// The last release each closed key may sign, or 0 for none at all.
+    bounds: BTreeMap<String, u64>,
     checkpoints: BTreeMap<u64, SnapshotCheckpoint>,
+    jumps: Jumps,
 }
 
 impl SnapshotKeys {
@@ -100,6 +103,7 @@ impl SnapshotKeys {
             pinned: BTreeMap::new(),
             bounds: BTreeMap::new(),
             checkpoints: BTreeMap::new(),
+            jumps: Jumps::none(),
         };
         if serde_json::from_slice::<ListShape>(bytes).is_err() {
             let key: ReleaseKey = decode_object(bytes, "release key")?;
@@ -114,6 +118,8 @@ impl SnapshotKeys {
             return Err(ArtifactRefusal::new(INVALID_KEY, "keys list is empty"));
         }
         let mut seen = BTreeSet::new();
+        let mut compromised = Vec::new();
+        let mut retired = Vec::new();
         for raw in list.keys {
             let key: ListedKey<'_> = decode_object(raw.get().as_bytes(), "keys entry")?;
             if keys.pinned.contains_key(&key.kid) {
@@ -131,10 +137,35 @@ impl SnapshotKeys {
                     format_args!("duplicate public key for kid {:?}", key.kid),
                 ));
             }
+            let state = key.state.as_deref();
+            match state {
+                None | Some("retired" | "compromised") => (),
+                Some("active") if key.until.is_none() => (),
+                Some("active") => {
+                    return Err(ArtifactRefusal::new(
+                        INVALID_KEY,
+                        format_args!("key {:?} is active, so it cannot have until", key.kid),
+                    ));
+                }
+                Some(other) => {
+                    return Err(ArtifactRefusal::new(
+                        INVALID_KEY,
+                        format_args!(
+                            "key {:?} has unknown state {other:?}; expected active, retired or compromised",
+                            key.kid
+                        ),
+                    ));
+                }
+            }
             if let Some(raw) = key.until {
                 let (bound, state_hash) = decode_checkpoint(raw)?;
-                keys.bounds.insert(key.kid.clone(), bound);
                 let release = bound.get();
+                keys.bounds.insert(key.kid.clone(), release);
+                if state == Some("compromised") {
+                    compromised.push((key.kid.clone(), release, state_hash));
+                } else {
+                    retired.push((key.kid.clone(), release));
+                }
                 keys.checkpoints
                     .entry(release)
                     .or_insert_with(|| SnapshotCheckpoint {
@@ -143,14 +174,26 @@ impl SnapshotKeys {
                     })
                     .hashes
                     .push((key.kid.clone(), state_hash));
+            } else if matches!(state, Some("retired" | "compromised")) {
+                // The key is closed, and nothing says up to which release its
+                // signatures were good, so none of them count.
+                keys.bounds.insert(key.kid.clone(), 0);
             }
             keys.pinned.insert(key.kid, public_key);
         }
+        keys.jumps = Jumps::new(compromised).with_retired(retired);
         Ok(keys)
     }
 
-    /// Verify the signed envelope and the signer's bound. Return the checkpoint
-    /// for this release, if any, regardless of which key signed it.
+    /// The gaps in release numbers that this list permits.
+    pub fn jumps(&self) -> &Jumps {
+        &self.jumps
+    }
+
+    /// Verify the signed envelope and the signer's bound, and refuse a gap that
+    /// the key list does not permit. A caller that has the release before this
+    /// one must also check them together with [`Self::jumps`]. Return the
+    /// checkpoint for this release, if any, regardless of which key signed it.
     pub fn verify_release(
         &self,
         envelope: &ReleaseEnvelope,
@@ -159,6 +202,9 @@ impl SnapshotKeys {
         verify_envelope(envelope, signatures, &self.pinned)
             .map_err(|err| ArtifactRefusal::new("invalid_release_signature", err))?;
         self.check_bound(&signatures.kid, envelope.release)?;
+        self.jumps
+            .check_parent(envelope)
+            .map_err(|err| ArtifactRefusal::new("invalid_parent", err))?;
         Ok(self.checkpoints.get(&envelope.release))
     }
 
@@ -177,7 +223,7 @@ impl SnapshotKeys {
         let Some(bound) = self.bounds.get(kid) else {
             return Ok(());
         };
-        check_release_signer_bound(kid, release, bound.get())
+        check_release_signer_bound(kid, release, *bound)
     }
 }
 

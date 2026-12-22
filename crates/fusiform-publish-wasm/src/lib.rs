@@ -150,7 +150,8 @@ fn index_from_snapshot(bytes: &[u8]) -> Result<Vec<u8>, Failure> {
     }
 
     // Borrow the upstream JSON so the streaming reader can hash one fact at a
-    // time. The host verifies signatures and curation before calling recovery.
+    // time. The host verifies signatures and curation before calling recovery,
+    // and that the snapshot's release belongs to the chain.
     #[derive(Deserialize)]
     struct SnapshotState<'a> {
         #[serde(borrow)]

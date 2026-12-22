@@ -73,8 +73,13 @@ pub struct HistoryAttestation {
     pub signatures: Signatures,
 }
 
-/// Build one canonical day file from consecutive signed releases stored as
-/// JSON Lines. The import is recorded separately in `history/base.json`.
+/// Build one canonical day file from signed releases stored as JSON Lines, each
+/// with the one before it as its parent. The import is recorded separately in
+/// `history/base.json`.
+///
+/// After a compromised signing key is cut off, a file may contain or start with
+/// a release whose number skips the dropped ones. This function has no key list
+/// to judge that gap by; the snapshot builder's replay does it.
 pub fn history_day_bytes(day: &str, releases_jsonl: &[u8]) -> Result<Vec<u8>, ArtifactRefusal> {
     let start = history_day_start_ms(day).ok_or_else(|| {
         ArtifactRefusal::new("invalid_day", "expected a UTC day in YYYY-MM-DD form")
@@ -94,10 +99,13 @@ pub fn history_day_bytes(day: &str, releases_jsonl: &[u8]) -> Result<Vec<u8>, Ar
                 "release 1 belongs in history/base.json",
             ));
         }
-        if previous.is_some() && envelope.parent != previous {
+        if let Some(before) = previous.filter(|before| envelope.parent != Some(*before)) {
             return Err(ArtifactRefusal::new(
                 "nonconsecutive_history",
-                "history releases must be consecutive and in order",
+                format_args!(
+                    "release {} does not name release {before}, on the line before it, as its parent",
+                    envelope.release
+                ),
             ));
         }
         if !(start..start + 86_400_000).contains(&envelope.published_at_ms) {

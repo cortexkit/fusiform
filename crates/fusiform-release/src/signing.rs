@@ -59,6 +59,8 @@ pub fn sign_envelope(
     Ok(sign(&envelope_signing_bytes(envelope)?, kid, key))
 }
 
+/// Verify who signed the envelope. This does not judge a gap between the
+/// release and its parent: check that with [`crate::Jumps`].
 pub fn verify_envelope(
     envelope: &ReleaseEnvelope,
     signatures: &Signatures,
@@ -87,7 +89,7 @@ pub fn verify_head(
 /// Canonical envelope bytes for external Ed25519 signers.
 pub fn envelope_signing_bytes(envelope: &ReleaseEnvelope) -> Result<Vec<u8>, SignatureError> {
     envelope
-        .validate_parent()
+        .validate_parent_shape()
         .map_err(SignatureError::InvalidParent)?;
     Ok(signed_bytes(envelope))
 }

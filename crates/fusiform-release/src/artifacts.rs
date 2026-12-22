@@ -5,8 +5,9 @@ use serde_json::Value;
 
 use crate::curation::{validate_new_release_documents, validate_stored_documents};
 use crate::{
-    Change, ChangeOp, CurationSet, Hash, ReleaseEnvelope, ReleaseFormat, fact_hash, state_hash,
-    upstream_hash_sorted, validate_judgments, validate_upstream_key, write_canonical_json,
+    Change, ChangeOp, CurationSet, Hash, Jumps, ReleaseEnvelope, ReleaseFormat, fact_hash,
+    state_hash, upstream_hash_sorted, validate_judgments, validate_upstream_key,
+    write_canonical_json,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -59,6 +60,7 @@ fn parse_curation(raw: &[u8]) -> Result<(CurationSet, Hash), ArtifactRefusal> {
 
 /// Build the canonical unsigned release from a successful `publish_step`
 /// summary and the raw curation document. The caller signs the envelope.
+/// The release number must be the parent's plus one.
 pub fn build_release(
     summary: &[u8],
     curation_set_raw: &[u8],
@@ -66,6 +68,28 @@ pub fn build_release(
     release_number: u64,
     published_at_ms: i64,
     upstream_observed_at_ms: i64,
+) -> Result<Vec<u8>, ArtifactRefusal> {
+    build_release_with_jumps(
+        summary,
+        curation_set_raw,
+        parent_envelope_or_empty,
+        release_number,
+        published_at_ms,
+        upstream_observed_at_ms,
+        &Jumps::none(),
+    )
+}
+
+/// [`build_release`] for a store with a signing key list. The release number
+/// may also skip the releases dropped after a compromised key's cutoff.
+pub fn build_release_with_jumps(
+    summary: &[u8],
+    curation_set_raw: &[u8],
+    parent_envelope_or_empty: &[u8],
+    release_number: u64,
+    published_at_ms: i64,
+    upstream_observed_at_ms: i64,
+    jumps: &Jumps,
 ) -> Result<Vec<u8>, ArtifactRefusal> {
     #[derive(Deserialize)]
     struct Summary {
@@ -129,8 +153,8 @@ pub fn build_release(
         state_hash: state_hash(curation_hash, upstream_hash),
         change_hash: Hash::from_bytes([0; 32]),
     };
-    envelope
-        .validate_parent()
+    jumps
+        .check_follows(&envelope, parent.as_ref())
         .map_err(|err| ArtifactRefusal::new("invalid_parent", err))?;
     let expected_base = parent.as_ref().map_or_else(
         || upstream_hash_sorted(std::iter::empty()),

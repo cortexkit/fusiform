@@ -169,8 +169,8 @@ function emptyIndex() {
   }));
 }
 
-async function signedRelease(sign, summary, raw, previous, number, time, observed) {
-  const unsigned = Buffer.from(build_release(summary, raw, previous, number, time, observed));
+async function signedRelease(sign, summary, raw, previous, number, time, observed, keys) {
+  const unsigned = Buffer.from(build_release(summary, raw, previous, number, time, observed, keys));
   const body = JSON.parse(unsigned).envelope;
   assert.ok(body, unsigned.toString());
   assert.equal(BigInt(body.upstream_observed_at_ms), observed);
@@ -580,4 +580,131 @@ test('snapshot builders check every cutoff even when another key signed its rele
   const { refusal } = JSON.parse(replay(s1, lateLines, h3, keys(closedAtGenesis)));
   assert.equal(refusal?.class, 'signer_closed');
   assert.match(refusal.detail, /closed at release 1 and cannot sign release 2/);
+});
+
+test('continue from the cutoff of a compromised key, twice', async () => {
+  const stolen = await testKey(43, 'stolen');
+  const second = await testKey(44, 'second');
+  const third = await testKey(45, 'third');
+  const parse = (wire) => JSON.parse(Buffer.from(wire));
+  const recoveryDay = '2026-11-21';
+  const recoveryStart = start + 2n * 86400000n;
+
+  // Three catalogs that differ, so every release changes something.
+  const model = JSON.parse(models);
+  const catalogs = ['First', 'Second', 'Third'].map((name) => {
+    model.zeta.models.mini.name = name;
+    return bytes(model);
+  });
+  const [genesis, after1] = publish_step(models, emptyIndex(), evidence, start - 2n);
+  const imported = await signedRelease(stolen.sign, genesis, curation, Buffer.alloc(0), 1n, start - 1n, start - 2n);
+  // Stand in for a long chain: the last good daily snapshot is release 1052.
+  const body = { ...imported.body, release: 1052, parent: 1051 };
+  const env = envelope_signing_bytes(bytes(body));
+  const cutoff = { body, env, signatures: await stolen.sign(env) };
+
+  const file = (name, content) => ({ file: name, sha256: sha256(content) });
+  const history = [file('base.json', releaseFixture('chain/base.json')), file('days/2026-11-18.json', 'cutoff day')];
+  const attest = async (signer, { release, state_hash }, files) => bytes(await signer.sign(
+    history_attestation_signing_bytes(bytes({ release, state_hash, history: files }))));
+  const cutoffSnapshot = Buffer.from(snapshot_bytes(models, evidence, cutoff.env, curation,
+    bytes(cutoff.signatures), bytes(history), await attest(stolen, body, history), stolen.publicKey));
+  assert.ok(parse(cutoffSnapshot).state, cutoffSnapshot.toString());
+
+  const entry = (key, state, release) => ({ ...JSON.parse(key.publicKey), state,
+    ...(release && { until: { release: release.body.release, state_hash: release.body.state_hash } }) });
+  const list = (...keys) => bytes({ keys });
+  const keys = list(entry(stolen, 'compromised', cutoff), entry(second, 'active'));
+
+  // The index recovered at the cutoff is the base of the first new diff.
+  const cutoffIndex = index_from_snapshot(cutoffSnapshot);
+  assert.deepEqual(cutoffIndex, after1);
+  const [summary1, index1] = publish_step(catalogs[0], cutoffIndex, evidence, recoveryStart);
+  const jumpArgs = [summary1, curation, cutoff.env, 1061n, recoveryStart + 1n, recoveryStart];
+  const jump = await signedRelease(second.sign, ...jumpArgs, keys);
+  assert.deepEqual([jump.body.parent, jump.body.release], [1052, 1061]);
+  const [summary2, index2] = publish_step(catalogs[1], index1, evidence, recoveryStart + 2n);
+  const next = await signedRelease(second.sign, summary2, curation, jump.env, 1062n,
+    recoveryStart + 3n, recoveryStart + 2n);
+  const newline = Buffer.from('\n');
+  const lines = Buffer.concat([jump.wire, newline, next.wire]);
+
+  const dayFile = Buffer.from(history_day_bytes(Buffer.from(recoveryDay), lines));
+  assert.deepEqual(parse(dayFile).releases.map((r) => r.envelope.release), [1061, 1062]);
+  // The days with only dropped releases are not in the list.
+  const history2 = [...history, file(`days/${recoveryDay}.json`, dayFile)];
+  const replay = (base, releases, files, signature, keyList) => Buffer.from(wasm.snapshot_bytes_from_previous(
+    base, releases, bytes(files), signature, keyList));
+  const signature2 = await attest(second, next.body, history2);
+  const recovered = replay(cutoffSnapshot, lines, history2, signature2, keys);
+  assert.deepEqual(parse(recovered).envelope, next.body, recovered.toString());
+  assert.deepEqual(index_from_snapshot(recovered), index2);
+  let index = cutoffIndex;
+  for (const { wire } of [jump, next]) index = index_apply_change(index, bytes(JSON.parse(wire).change));
+  assert.deepEqual(index, index2);
+
+  // A snapshot can end at the jump itself, by replay or from the catalog.
+  const signature1 = await attest(second, jump.body, history2);
+  const atJump = replay(cutoffSnapshot, jump.wire, history2, signature1, keys);
+  const direct = (keyList) => Buffer.from(snapshot_bytes(catalogs[0], evidence, jump.env, curation,
+    bytes(jump.signatures), bytes(history2), signature1, keyList));
+  assert.deepEqual(direct(keys), atJump);
+  assert.deepEqual(replay(atJump, next.wire, history2, signature2, keys), recovered);
+
+  const refused = (wire, reason, detail) => {
+    const { refusal } = parse(wire);
+    assert.equal(refusal?.class, reason, Buffer.from(wire).toString().slice(0, 200));
+    assert.match(refusal.detail, detail);
+  };
+  const open = entry(second, 'active');
+  const { state: _, ...closed } = entry(stolen, 'retired', cutoff);
+  const otherState = entry(stolen, 'compromised', { body: { release: 1052, state_hash: jump.body.state_hash } });
+  const between = entry(third, 'compromised', { body: { release: 1055, state_hash: jump.body.state_hash } });
+  for (const [keyList, reason, detail] of [
+    [undefined, 'invalid_parent', /release 1061 cannot follow parent 1052 .* no compromised key/],
+    [null, 'invalid_parent', /no compromised key/],
+    [second.publicKey, 'invalid_parent', /no compromised key/],
+    [list(entry(stolen, 'retired', cutoff), open), 'invalid_parent', /"stolen" closed at release 1052 but is not marked compromised/],
+    [list(closed, open), 'invalid_parent', /not marked compromised/],
+    [list(otherState, open), 'invalid_parent', /state hash/],
+    [list(entry(stolen, 'compromised', cutoff), between, open), 'invalid_parent', /"third" at release 1055 lies between/],
+    [bytes({ keys: [] }), 'invalid_release_public_key', /empty/],
+    [new Uint8Array(), 'invalid_release_public_key', /object/],
+  ]) refused(build_release(...jumpArgs, keyList), reason, detail);
+  refused(direct(second.publicKey), 'invalid_parent', /no compromised key/);
+  refused(replay(atJump, next.wire, history2, signature2, second.publicKey), 'invalid_parent', /release 1061/);
+  refused(replay(cutoffSnapshot, lines, history2, signature2, list(entry(stolen, 'retired', cutoff), open)),
+    'invalid_parent', /not marked compromised/);
+  refused(replay(cutoffSnapshot, next.wire, history2, signature2, keys), 'invalid_parent',
+    /release 1062 has parent 1061, but the last verified release is 1052/);
+  refused(replay(recovered, jump.wire, history2, signature2, keys), 'invalid_parent',
+    /release 1061 has parent 1052, but the last verified release is 1062/);
+  const dropped = await signedRelease(stolen.sign, summary1, curation, cutoff.env, 1053n, recoveryStart + 1n, recoveryStart);
+  refused(replay(cutoffSnapshot, dropped.wire, history2, signature2, keys), 'signer_closed', /1052/);
+
+  // A closed key without a cutoff may not have signed anything.
+  for (const state of ['retired', 'compromised']) {
+    refused(replay(cutoffSnapshot, lines, history2, signature2, list(entry(stolen, state), open)), 'signer_closed', /release 1052/);
+  }
+  for (const [bad, detail] of [
+    [entry(stolen, 'active', cutoff), /active, so it cannot have until/],
+    [entry(stolen, 'revoked', cutoff), /unknown state "revoked"/],
+    [entry(stolen, 1, cutoff), /string/],
+  ]) refused(build_release(...jumpArgs, list(bad, open)), 'invalid_release_public_key', detail);
+
+  // The second key is stolen as well, and the store continues from release 1062.
+  const both = list(entry(stolen, 'compromised', cutoff), entry(second, 'compromised', next), entry(third, 'active'));
+  const [summary3, index3] = publish_step(catalogs[2], index_from_snapshot(recovered), evidence, recoveryStart + 4n);
+  const jump2 = await signedRelease(third.sign, summary3, curation, next.env, 1070n,
+    recoveryStart + 5n, recoveryStart + 4n, both);
+  // One day file can hold releases from both sides of a jump.
+  const allLines = Buffer.concat([lines, newline, jump2.wire]);
+  const day2 = Buffer.from(history_day_bytes(Buffer.from(recoveryDay), allLines));
+  assert.deepEqual(parse(day2).releases.map((r) => r.envelope.release), [1061, 1062, 1070]);
+  const history3 = [...history, file(`days/${recoveryDay}.json`, day2)];
+  const signature3 = await attest(third, jump2.body, history3);
+  const recoveredAgain = replay(recovered, jump2.wire, history3, signature3, both);
+  assert.deepEqual(parse(recoveredAgain).envelope, jump2.body, recoveredAgain.toString());
+  assert.deepEqual(replay(cutoffSnapshot, allLines, history3, signature3, both), recoveredAgain);
+  assert.deepEqual(index_from_snapshot(recoveredAgain), index3);
 });

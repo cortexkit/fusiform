@@ -446,6 +446,19 @@ fn only_genesis_may_have_a_null_parent() {
 }
 
 #[test]
+fn a_gap_before_a_release_decodes_and_leaves_the_judgment_to_the_chain_check() {
+    let mut wire = envelope();
+    wire["release"] = json!(1061);
+    wire["parent"] = json!(1052);
+    let jump = round_trip::<ReleaseEnvelope>(wire);
+    let key = SigningKey::from_bytes(&TEST_SIGNING_KEY_BYTES);
+    let keys = BTreeMap::from([("test-key".into(), key.verifying_key())]);
+    let signatures = sign_envelope(&jump, "test-key", &key).unwrap();
+    assert_eq!(verify_envelope(&jump, &signatures, &keys), Ok(()));
+    assert!(fusiform_release::Jumps::none().check_parent(&jump).is_err());
+}
+
+#[test]
 fn invalid_release_parents_are_refused() {
     for (release, parent) in [
         (0, json!(null)),
@@ -455,7 +468,7 @@ fn invalid_release_parents_are_refused() {
         (2, json!(null)),
         (2, json!(0)),
         (2, json!(2)),
-        (3, json!(1)),
+        (2, json!(3)),
     ] {
         let mut wire = envelope();
         wire["release"] = json!(release);
