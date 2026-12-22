@@ -1,0 +1,30 @@
+{
+  "stage": "3-after",
+  "head": {
+    "release": 12,
+    "state_hash": "cde4fdb86247fcfe119ed48e12038f5537cf4e8a674696acc3105aeccf7c6c2f"
+  },
+  "key_list": {
+    "seq": 2,
+    "sha256": "8ab17ecfeeb81feb7df0d14d7997309b6209efa7c8bda9dd5203e57e9e542892"
+  },
+  "root": {
+    "key_id": "rehearsal-root",
+    "public_key": "ba3b611e2882c1b6aa4b2ae3ec78ea0736e3ad99238353450171507a4b9f15b5"
+  },
+  "now_ms": 2110924800000,
+  "dropped_releases": [
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "cutoff": {
+    "release": 4,
+    "state_hash": "6f9365391deef7322aa0d866dcf85a38f695ab7367a21fcf7a4e5e75cf30ecbf",
+    "snapshot_sha256": "4f5d7905bd6a5dbb17792949639f2941a6bdd789e9ccd4fe43559953a941a059",
+    "history_sha256": "49f23142c5d423eeeda91792c0300eafd203bace905852721ae3f9aad2954731"
+  }
+}

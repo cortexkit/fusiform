@@ -1,0 +1,16 @@
+{
+  "stage": "2-thief",
+  "head": {
+    "release": 10,
+    "state_hash": "730a48c5e0ec487835e0e60587f8c8ecdc96b5689905c46a1d9555913cfb8ca0"
+  },
+  "key_list": {
+    "seq": 1,
+    "sha256": "5c086bed665dbf298c9e66949951ef4360ba34344633028254dd7ad1acf0fdfa"
+  },
+  "root": {
+    "key_id": "rehearsal-root",
+    "public_key": "ba3b611e2882c1b6aa4b2ae3ec78ea0736e3ad99238353450171507a4b9f15b5"
+  },
+  "now_ms": 4070995200000
+}

@@ -18,6 +18,7 @@ use super::{
 mod approved;
 mod daemon;
 mod jump;
+mod recovery;
 mod restart;
 mod trust;
 mod two_versions;

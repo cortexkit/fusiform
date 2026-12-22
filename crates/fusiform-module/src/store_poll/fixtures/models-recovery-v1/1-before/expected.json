@@ -1,0 +1,16 @@
+{
+  "stage": "1-before",
+  "head": {
+    "release": 6,
+    "state_hash": "cde4fdb86247fcfe119ed48e12038f5537cf4e8a674696acc3105aeccf7c6c2f"
+  },
+  "key_list": {
+    "seq": 1,
+    "sha256": "5c086bed665dbf298c9e66949951ef4360ba34344633028254dd7ad1acf0fdfa"
+  },
+  "root": {
+    "key_id": "rehearsal-root",
+    "public_key": "ba3b611e2882c1b6aa4b2ae3ec78ea0736e3ad99238353450171507a4b9f15b5"
+  },
+  "now_ms": 2110838520000
+}
