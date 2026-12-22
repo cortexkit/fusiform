@@ -451,6 +451,8 @@ fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
     let announced = json!({
         "rate.input":expected(300_000_000), "rate.output":expected(1_200_000_000),
         "rate.cache_read":expected(6_000_000), "rate.cache_write":expected(300_000_000),
+        "rate.cache_write.ttl.5m":expected(300_000_000),
+        "rate.cache_write.ttl.1h":expected(600_000_000),
         "rate.reasoning":{"state":"billed_as", "key":"rate.output"},
     });
     for args in [&named, &bulk] {
@@ -496,6 +498,7 @@ fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
         "real-family"
     );
     assert!(!facts.contains_key("rate.cache_read"), "{facts:?}");
+    assert!(!facts.keys().any(|key| key.contains(".ttl.")), "{facts:?}");
 }
 
 #[test]

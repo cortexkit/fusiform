@@ -2343,7 +2343,14 @@ fn finish_plane_view(
                             },
                         )
                     };
-                    if let Some((facts, reasoning_withheld)) = donor {
+                    if let Some((mut facts, reasoning_withheld)) = donor {
+                        facts.extend(
+                            curate::cache_lifetimes::derived_write_prices(
+                                lifetimes, provider, id, &facts,
+                            )
+                            .into_iter()
+                            .map(|(key, value)| (key, value.to_string())),
+                        );
                         let reasoning_override =
                             if !facts.contains_key(reasoning.as_str()) && !reasoning_withheld {
                                 let mut eligibility = facts

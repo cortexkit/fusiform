@@ -449,18 +449,18 @@ pub(crate) fn document_rows(
                     continue;
                 }
                 let rows = out.entry(table.to_owned()).or_default();
-                if let Some(announced_at) = next
-                    .filter(|_| previous.is_none() && table == "curated_model_era")
-                    .and_then(announced_at)
-                    .filter(|announced_at| *announced_at < at)
-                {
-                    row["boundary_at_ms"] = json!(announced_at);
-                    rows.push(row.as_object().unwrap().clone());
-                }
-                row["boundary_at_ms"] = json!(at);
                 if table == "cache_lifetime_era" {
                     row["recorded_at_ms"] = json!(at);
                 }
+                if let Some(start) = next
+                    .filter(|_| previous.is_none())
+                    .and_then(documented_start)
+                    .filter(|start| *start < at)
+                {
+                    row["boundary_at_ms"] = json!(start);
+                    rows.push(row.as_object().unwrap().clone());
+                }
+                row["boundary_at_ms"] = json!(at);
                 rows.push(row.as_object().unwrap().clone());
             }
         } else {
@@ -475,14 +475,17 @@ pub(crate) fn document_rows(
 
 type Claims = BTreeMap<(String, String, String), Value>;
 
-/// When the maker announced a model that isn't open yet, for a curated row that
-/// says so. Its prices value plan usage from that day on, and such calls can
-/// come before the release that brings the row. Every other row starts at its
-/// release: until then no caller could have been served its price. The claim is
-/// repeated at the release, so that an earlier withdrawal can't outlast it.
-fn announced_at(row: &Value) -> Option<i64> {
-    let facts: Value = serde_json::from_str(row["facts_json"].as_str()?).ok()?;
-    (facts["model.status"] == "announced")
+/// The vendor's own start date for a claim that a release brings for the first
+/// time, where the claim has one: the announcement of a model that isn't open
+/// yet, or a cache-lifetime rule's `effective_at_ms`. Usage before the release
+/// needs these prices too. Every other claim starts at its release. The claim
+/// is repeated at the release, so that an earlier withdrawal can't outlast it.
+fn documented_start(row: &Value) -> Option<i64> {
+    let parse = |column: &str| serde_json::from_str::<Value>(row[column].as_str()?).ok();
+    if let Some(rule) = parse("rule_json") {
+        return rule["effective_at_ms"].as_i64();
+    }
+    (parse("facts_json")?["model.status"] == "announced")
         .then(|| row["established_at_ms"].as_i64())
         .flatten()
 }
@@ -851,6 +854,46 @@ mod tests {
             assert_eq!(served("kimi-k3.2-flash", at), announced, "announced, {at}");
             assert_eq!(served("open-model", at), open, "open, {at}");
         }
+    }
+
+    #[test]
+    fn a_published_cache_rule_answers_from_its_documented_start() {
+        const START: i64 = 1_797_897_600_000;
+        let bundled: Value =
+            serde_json::from_str(include_str!("../../data/cache-lifetimes.json")).unwrap();
+        let dated = bundled["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rule| rule["provider_id"] == "moonshotai")
+            .unwrap();
+        assert_eq!(dated["effective_at_ms"], START);
+        let mut undated = dated.clone();
+        undated.as_object_mut().unwrap().remove("effective_at_ms");
+        undated["model_ids"] = json!(["undated"]);
+        let docs = |rules: &[&Value]| {
+            Documents::from([(
+                "cache-lifetimes".into(),
+                json!({"schema":"cache-lifetimes/v1", "rules":rules}),
+            )])
+        };
+        let at = START + 5000;
+        let mut rows = ImportedTables::new();
+        document_rows(&mut rows, Some(&docs(&[])), &docs(&[dated, &undated]), at).unwrap();
+        let starts = |model: &str| -> Vec<(i64, i64)> {
+            rows["cache_lifetime_era"]
+                .iter()
+                .filter(|row| row["model_id"] == model)
+                .map(|row| {
+                    (
+                        row["boundary_at_ms"].as_i64().unwrap(),
+                        row["recorded_at_ms"].as_i64().unwrap(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(starts("kimi-k3.1-pro"), [(START, at), (at, at)]);
+        assert_eq!(starts("undated"), [(at, at)]);
     }
 
     #[test]

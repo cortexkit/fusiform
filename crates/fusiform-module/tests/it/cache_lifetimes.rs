@@ -376,10 +376,10 @@ fn cache_lifetime_boot_diff_keeps_the_first_provenance_for_the_same_claim() {
         .iter()
         .position(|row| row.model_id == "gpt-6.2-sol")
         .unwrap();
-    // Three GPT and two Claude 5.6 additions, and tombstones for the two
-    // withdrawn Sonnet rows and for GPT-5, which upstream withdrew after the
-    // schema v12 backfill.
-    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 8);
+    // Three GPT, two Claude 5.6 and four Moonshot additions, and tombstones for
+    // the two withdrawn Sonnet rows and for GPT-5, which upstream withdrew
+    // after the schema v12 backfill.
+    assert_eq!(store.append_cache_lifetimes(&rows, DATED_READ).unwrap(), 12);
     let (provider, model) = (
         rows[index].provider_id.clone(),
         rows[index].model_id.clone(),
@@ -416,8 +416,8 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     use fusiform_module::cache_lifetimes::{rules, stored_rules};
     let (store, dir) = fixture(None, false);
     let original = stored_rules(rules());
-    // Schema v12 backfilled 34 rules. The first boot adds the two Astra and
-    // two Claude 5.6 rules and withdraws two older Sonnet rules and GPT-5.
+    // Schema v12 backfilled 34 rules. The first boot adds the two Astra, two
+    // Claude 5.6 and four Moonshot rules and withdraws two older Sonnet rules and GPT-5.
     // The second boot adds only the Sol rule; neither boot restates a
     // backfilled claim just because its stored model_ids list is stale.
     let history = || {
@@ -439,7 +439,10 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
             .unwrap()
             .retain(|model| model != "gpt-6.2-sol");
     }
-    assert_eq!(store.append_cache_lifetimes(&first, DATED_READ).unwrap(), 7);
+    assert_eq!(
+        store.append_cache_lifetimes(&first, DATED_READ).unwrap(),
+        11
+    );
     for model in ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"] {
         let eras = store.model_cache_lifetime_eras("anthropic", model).unwrap();
         assert_eq!(eras.len(), 2, "{model}");
@@ -573,7 +576,7 @@ fn cache_lifetime_boot_diff_records_changes_removals_and_new_rules_once() {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM cache_lifetime_era", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(count, 45);
+    assert_eq!(count, 49);
     // With no newer claim, the latest stored withdrawal applies to current reads too.
     let current = get(
         &store,
@@ -648,4 +651,114 @@ fn cache_lifetime_billing_planes_strip_chatgpt_and_carry_oauth_and_apikey() {
         .any(|key| key.contains(".ttl.") || key == "capability.cache_lifetimes"));
     assert_eq!(facts["rate.cache_write"]["state"], "billed_as");
     assert_eq!(facts["rate.cache_write"]["key"], "rate.input");
+}
+
+/// The day on which Moonshot's pages were read with both write prices.
+const MOONSHOT_START: i64 = 1_797_897_600_000;
+
+#[test]
+fn moonshot_serves_both_write_prices_on_its_rows_and_through_the_kimi_plan() {
+    let (store, _dir) = super::media_catalog::v2_seed_store(&[
+        ("moonshotai", "kimi-k3"),
+        ("moonshotai", "kimi-k3.1-pro"),
+        ("moonshotai", "kimi-k3.1-pro-highspeed"),
+        ("moonshotai", "kimi-k2.7-code"),
+        ("kimi-code-plan-global", "k3"),
+        ("kimi-code-plan-global", "k3.1-pro"),
+        ("kimi-code-plan-global", "k3.1-pro-highspeed"),
+    ]);
+    let own = get(&store, json!({"provider_id":"moonshotai"}));
+    let plan = get(
+        &store,
+        json!({"provider_id":"kimi-code-plan-global", "auth_method":"apikey"}),
+    );
+    for (model, plan_model, short, long) in [
+        ("kimi-k3", Some("k3"), 3_000_000_000, 6_000_000_000),
+        (
+            "kimi-k3.1-pro",
+            Some("k3.1-pro"),
+            2_000_000_000,
+            4_000_000_000,
+        ),
+        (
+            "kimi-k3.1-pro-highspeed",
+            Some("k3.1-pro-highspeed"),
+            4_000_000_000,
+            8_000_000_000,
+        ),
+        ("kimi-k3.2-flash", None, 300_000_000, 600_000_000),
+    ] {
+        let facts = &own["models"][format!("moonshotai/{model}")];
+        assert_eq!(
+            facts["capability.cache_lifetimes"],
+            json!(["5m", "1h"]),
+            "{model}"
+        );
+        price(facts, "rate.cache_write.ttl.5m", short);
+        price(facts, "rate.cache_write.ttl.1h", long);
+
+        let Some(plan_model) = plan_model else {
+            continue;
+        };
+        let facts = &plan["models"][format!("kimi-code-plan-global/{plan_model}")];
+        for (key, units) in [
+            ("rate.cache_write.ttl.5m", short),
+            ("rate.cache_write.ttl.1h", long),
+        ] {
+            assert_eq!(facts[key]["units"], units, "{plan_model} {key}");
+            assert_eq!(
+                facts[key]["inherited_from"]["basis"], "quota_proxy",
+                "{plan_model} {key}"
+            );
+            assert_eq!(facts[key]["inherited_from"]["model_id"], model);
+        }
+        // Kimi's plan documents no choice of lifetime on its own endpoint.
+        assert!(facts.get("capability.cache_lifetimes").is_none());
+    }
+    // The K2 price table has no write price, so no lifetime is stated.
+    let k2 = own["models"]["moonshotai/kimi-k2.7-code"]
+        .as_object()
+        .unwrap();
+    // A twin's lifetime prices stay on its own row: no key combines a mode and
+    // a lifetime.
+    for facts in [&own, &plan]
+        .iter()
+        .flat_map(|response| response["models"].as_object().unwrap().values())
+    {
+        assert!(!facts
+            .as_object()
+            .unwrap()
+            .keys()
+            .any(|key| key.contains(".mode.") && key.contains(".ttl.")));
+    }
+    assert!(!k2
+        .keys()
+        .any(|key| key.contains(".ttl.") || key == "capability.cache_lifetimes"));
+
+    for (at, present) in [(MOONSHOT_START - 1, false), (MOONSHOT_START, true)] {
+        let dated = get(
+            &store,
+            json!({"provider_id":"moonshotai", "model_id":"kimi-k3.1-pro", "at_ms":at}),
+        );
+        let facts = &dated["models"]["moonshotai/kimi-k3.1-pro"];
+        assert_eq!(facts.get("capability.cache_lifetimes").is_some(), present);
+        if present {
+            price(facts, "rate.cache_write.ttl.1h", 4_000_000_000);
+        } else {
+            assert!(facts.get("rate.cache_write.ttl.1h").is_none());
+        }
+    }
+    let filtered = get(
+        &store,
+        json!({"provider_id":"kimi-code-plan-global", "model_id":"k3.1-pro",
+            "auth_method":"apikey", "fact_prefixes":["rate.cache_write.ttl.1h"]}),
+    );
+    assert_eq!(
+        filtered["models"]["kimi-code-plan-global/k3.1-pro"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["rate.cache_write.ttl.1h"]
+    );
 }

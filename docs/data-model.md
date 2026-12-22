@@ -580,7 +580,9 @@ same guarded price calculation. Derived TTL rates are never stored as upstream
   the lifetimes and multipliers for each model. Group membership and provenance
   edits keep the existing era and its original provenance. Additions, claim
   changes, reappearances and tombstones begin at boot, clamped to the key's
-  newest boundary if the clock moved backwards. An unchanged restart writes
+  newest boundary if the clock moved backwards. A key's first rule with an
+  `effective_at_ms` begins there instead; a signed release writes such a rule at
+  that date and again at its publication. An unchanged restart writes
   nothing, and a removed rule is tombstoned only once.
 - The rule in force is the greatest boundary not exceeding `at_ms`, with
   newest `id` breaking ties. Before a key's first era, or after a tombstone,

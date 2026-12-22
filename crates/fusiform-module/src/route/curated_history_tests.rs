@@ -766,6 +766,10 @@ fn an_announced_price_answers_dated_reads_until_models_dev_publishes_the_model()
     apply_to_store(&store, &shipped(), ANNOUNCED + DAY_MS).unwrap();
     let overrides = crate::fact_overrides::overrides();
     crate::fact_overrides::apply_to_store(&store, overrides, ANNOUNCED + DAY_MS).unwrap();
+    let rules = crate::cache_lifetimes::stored_rules(crate::cache_lifetimes::rules());
+    store
+        .append_cache_lifetimes(&rules, ANNOUNCED + DAY_MS)
+        .unwrap();
 
     let units =
         |at: i64, key: &str| named_at(&store, PROVIDER, MODEL, at).models[ID][key]["units"].clone();
@@ -805,9 +809,12 @@ fn an_announced_price_answers_dated_reads_until_models_dev_publishes_the_model()
         ("rate.output", 1_200_000_000),
         ("rate.cache_read", 6_000_000),
         ("rate.cache_write", 300_000_000),
+        ("rate.cache_write.ttl.5m", 300_000_000),
+        ("rate.cache_write.ttl.1h", 600_000_000),
     ] {
         assert_eq!(units(ANNOUNCED, key), amount, "{key}");
     }
+    assert_eq!(facts["capability.cache_lifetimes"], json!(["5m", "1h"]));
     assert_eq!(
         facts["rate.reasoning"],
         json!({"state":"billed_as", "key":"rate.output"})

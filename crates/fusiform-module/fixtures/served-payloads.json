@@ -6393,6 +6393,10 @@
       "models": {
         "moonshotai/kimi-k3.2-flash": {
           "capability.attachment": true,
+          "capability.cache_lifetimes": [
+            "5m",
+            "1h"
+          ],
           "capability.input_modalities": [
             "image",
             "text",
@@ -6439,6 +6443,24 @@
             "units": 6000000
           },
           "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 600000000
+          },
+          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "state": "priced",
@@ -14705,6 +14727,38 @@
             },
             "units": 4000000000
           },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-pro",
+              "model_id": "kimi-k3.1-pro",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-pro",
+              "model_id": "kimi-k3.1-pro",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
+          },
           "rate.input": {
             "currency": "USD",
             "exponent": 9,
@@ -15027,6 +15081,38 @@
             },
             "units": 4000000000
           },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-pro",
+              "model_id": "kimi-k3.1-pro-highspeed",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-pro",
+              "model_id": "kimi-k3.1-pro-highspeed",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
           "rate.input": {
             "currency": "USD",
             "exponent": 9,
@@ -15234,6 +15320,10 @@
       "models": {
         "moonshotai/kimi-k3.1-pro": {
           "capability.attachment": true,
+          "capability.cache_lifetimes": [
+            "5m",
+            "1h"
+          ],
           "capability.image_formats": [
             "image/bmp",
             "image/gif",
@@ -15323,6 +15413,26 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 4000000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
           },
           "rate.input": {
             "currency": "USD",
@@ -15436,6 +15546,10 @@
       "models": {
         "moonshotai/kimi-k3.1-pro-highspeed": {
           "capability.attachment": true,
+          "capability.cache_lifetimes": [
+            "5m",
+            "1h"
+          ],
           "capability.input_modalities": [
             "image",
             "text",
@@ -15485,6 +15599,26 @@
             "units": 200000000
           },
           "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 4000000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 8000000000
+          },
+          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "state": "priced",
@@ -22019,6 +22153,38 @@
             },
             "units": 3000000000
           },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 6000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
           "rate.input": {
             "currency": "USD",
             "exponent": 9,
@@ -22121,6 +22287,38 @@
             "units": 300000000
           },
           "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 6000000000
+          },
+          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "inherited_from": {
@@ -22422,6 +22620,38 @@
             },
             "units": 3000000000
           },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 6000000000
+          },
+          "rate.cache_write.ttl.5m": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
           "rate.input": {
             "currency": "USD",
             "exponent": 9,
@@ -22524,6 +22754,38 @@
             "units": 300000000
           },
           "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi",
+              "model_id": "kimi-k3",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 6000000000
+          },
+          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "inherited_from": {
@@ -22672,6 +22934,36 @@
             "units": 6000000
           },
           "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-flash",
+              "model_id": "kimi-k3.2-flash",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.cache_write.ttl.1h": {
+            "currency": "USD",
+            "exponent": 9,
+            "inherited_from": {
+              "basis": "quota_proxy",
+              "family": "kimi-flash",
+              "model_id": "kimi-k3.2-flash",
+              "provider_id": "moonshotai"
+            },
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 600000000
+          },
+          "rate.cache_write.ttl.5m": {
             "currency": "USD",
             "exponent": 9,
             "inherited_from": {
