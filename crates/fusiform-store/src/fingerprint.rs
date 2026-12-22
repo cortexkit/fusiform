@@ -249,6 +249,14 @@ pub enum DigestFrom {
 }
 
 impl DigestFrom {
+    /// The last era row of the signed base, if the digest knows it.
+    pub(crate) fn base_end(&self) -> Option<i64> {
+        match self {
+            Self::Proven(proven) => Some(proven.rows.era),
+            Self::Unused | Self::Empty => None,
+        }
+    }
+
     /// Check inside the commit's transaction, before it writes, that the store
     /// still holds what was proven. A row that another program added since then
     /// must not be taken for a row of this commit. `None` when it does not.

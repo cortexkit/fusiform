@@ -79,11 +79,7 @@ pub(in crate::store_poll) fn http() -> (Url, Replies, Requests) {
 }
 
 fn vectors() -> Value {
-    serde_json::from_slice(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../third_party/cortexkit-trust/tests/vectors/fleet-keys-v1/vectors.json"
-    )))
-    .unwrap()
+    serde_json::from_slice(include_bytes!("../fixtures/fleet-keys-v1.json")).unwrap()
 }
 
 fn text(value: &Value) -> &str {

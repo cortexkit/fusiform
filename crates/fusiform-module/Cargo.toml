@@ -23,7 +23,7 @@ fusiform-store = { path = "../fusiform-store" }
 subc-client-rs = { workspace = true }
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
-cortexkit-trust = { path = "../../third_party/cortexkit-trust", features = ["file-store"] }
+cortexkit-trust = { version = "0.1", features = ["file-store"] }
 cortexkit-bus-client = "0.5.1"
 cortexkit-doctor = "=0.4.2"
 cortexkit-lease = "0.1.10"

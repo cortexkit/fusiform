@@ -118,6 +118,89 @@ fn tables(path: &std::path::Path) -> BTreeSet<String> {
     names.collect::<Result<_, _>>().unwrap()
 }
 
+/// A correction that repeats the first value of `limit.context`.
+fn correction(boundary_at_ms: i64) -> Value {
+    json!({"id":2,"source":"models.dev","provider_id":"p","model_id":"m","fact_key":"limit.context",
+        "value_json":"1","boundary_at_ms":boundary_at_ms,"boundary_kind":"corrected",
+        "corrected_fields_json":"[]","affected_from_ms":1,"affected_until_ms":2,
+        "correction_reason":"r"})
+}
+
+fn corrected_value(path: &std::path::Path, boundary_at_ms: i64) -> String {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT value_json FROM era WHERE boundary_kind = 'corrected' AND boundary_at_ms = ?1",
+            [boundary_at_ms],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Applying a change that predates a local correction updates the value the
+/// correction repeats. A correction in the signed base must never change, even
+/// if its own date makes it look newer than the change.
+#[test]
+fn a_late_change_updates_only_corrections_made_on_this_computer() {
+    let change = |release: u64| {
+        let at = 2_000 + release as i64;
+        let observation =
+            json!({"id":release,"source":"models.dev","observed_at_ms":at,"outcome":"changed"});
+        let era = json!({"source":"models.dev","provider_id":"p","model_id":"m",
+            "fact_key":"limit.context","value_json":release.to_string(),"boundary_at_ms":at,
+            "boundary_kind":"observed","prior_observation_at_ms":at - 1,"observation_id":release});
+        arrival(release, &[("observation", observation), ("era", era)])
+    };
+    // The commit that imports the base knows where it ends, so not even an
+    // impossible date matters. A later one without a digest goes by the time of
+    // the first release here, 3_001.
+    for (signed_at, together) in [(9_000, true), (3_000, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let store = open(&path);
+        let mut base = rows(&[(
+            "observation",
+            json!({"id":1,"source":"models.dev","observed_at_ms":1_000,"outcome":"changed"}),
+        )]);
+        let era = json!({"id":1,"source":"models.dev","provider_id":"p","model_id":"m",
+            "fact_key":"limit.context","value_json":"1","boundary_at_ms":1_000,"boundary_kind":"seed"});
+        let eras = [era, correction(signed_at)];
+        base.insert(
+            "era".into(),
+            eras.iter()
+                .map(|row| row.as_object().unwrap().clone())
+                .collect(),
+        );
+        let first = arrival(1, &[]);
+        if together {
+            store
+                .apply_store_releases(Some(&base), &[first, change(2)])
+                .unwrap();
+        } else {
+            store.apply_store_releases(Some(&base), &[first]).unwrap();
+            store.apply_store_releases(None, &[change(2)]).unwrap();
+        }
+        assert_eq!(corrected_value(&path, signed_at), "1", "a signed row");
+        if together {
+            continue;
+        }
+
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute(
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, \
+             correction_reason) VALUES ('models.dev', 'p', 'm', 'limit.context', '2', 5000, \
+             'corrected', '[]', 1, 2, 'r')",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        store.apply_store_releases(None, &[change(3)]).unwrap();
+        assert_eq!(corrected_value(&path, 5_000), "3", "a local row");
+        assert_eq!(corrected_value(&path, signed_at), "1", "a signed row");
+    }
+}
+
 #[test]
 fn every_stored_table_is_named_as_signed_or_not_signed() {
     let dir = tempfile::tempdir().unwrap();

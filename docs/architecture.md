@@ -66,8 +66,10 @@ is eligible for serving, including on first startup.
 4. **Only an observed change opens an era.** Replay records upstream changes
    from verified releases. Checking an unchanged head or failing to reach it
    does not add an observation to the catalog history.
-5. **History is append-only.** Nothing is updated or deleted. Withdrawals are
-   tombstone eras, corrections are eras that mark a window, and artifact marks
+5. **History is append-only.** Nothing is updated or deleted, with two narrow
+   exceptions: a reader upgrade can rebuild curation rows from verified
+   releases, and a local correction's copy of the value in force follows a
+   signed change that arrives late. Withdrawals are tombstone eras, corrections are eras that mark a window, and artifact marks
    and retractions are events ([`data-model.md`](data-model.md) §3, §5, §6).
 6. **Historical curation is recorded separately from upstream.** Inheritance,
    aliases, lineage and billing planes remain current-only. Dated reads use

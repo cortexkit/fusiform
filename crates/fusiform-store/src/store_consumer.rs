@@ -133,6 +133,45 @@ pub(crate) fn unsafe_local_row(
     Ok(observation.map(|id| format!("unsigned observation {id} claims to have changed facts")))
 }
 
+/// Tells corrections made on this computer from those in the signed base, which
+/// must never change.
+#[derive(Clone, Copy)]
+struct LocalCorrections {
+    /// The last row of the base, when it is known.
+    after_id: i64,
+    /// Otherwise, when the first release was stored here. This computer can only
+    /// have written a correction later, and the base was signed before.
+    since: i64,
+    newest: i64,
+}
+
+impl LocalCorrections {
+    fn find(conn: &Connection, base_end: Option<i64>) -> rusqlite::Result<Option<Self>> {
+        let (after_id, since) = match base_end {
+            Some(id) => (id, i64::MIN),
+            None => {
+                let first = conn.query_row(
+                    "SELECT applied_at_ms FROM store_release ORDER BY release LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                );
+                (i64::MIN, first?)
+            }
+        };
+        let newest: Option<i64> = conn.query_row(
+            "SELECT MAX(boundary_at_ms) FROM era \
+             WHERE boundary_kind = 'corrected' AND id > ?1 AND boundary_at_ms >= ?2",
+            [after_id, since],
+            |row| row.get(0),
+        )?;
+        Ok(newest.map(|newest| Self {
+            after_id,
+            since,
+            newest,
+        }))
+    }
+}
+
 fn first_history_difference(
     actual: &Connection,
     expected: &Connection,
@@ -861,9 +900,9 @@ impl CatalogStore {
         digest: DigestFrom,
     ) -> Result<Option<SignedFingerprint>, CatalogError> {
         let (rates_version, digest) = self.inner.with_conn_fenced(|tx| {
-            // The newest local correction once the base is in place. Corrections
-            // inside the base are signed history and are imported unchanged.
-            let newest_correction = std::cell::Cell::new(i64::MIN);
+            // Local corrections, once the base is in place. None before that:
+            // corrections inside the base are signed history.
+            let local_corrections = std::cell::Cell::new(None::<LocalCorrections>);
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
                 // The row writer validates table and column names; row values
                 // are passed as SQL parameters, never interpolated.
@@ -881,14 +920,17 @@ impl CatalogStore {
                     index.map_or(&rusqlite::types::Value::Null, |index| &values[index])
                 };
                 let boundary = value("boundary_at_ms");
-                if matches!(boundary, rusqlite::types::Value::Integer(at) if *at < newest_correction.get()) {
+                let rusqlite::types::Value::Integer(at) = boundary else {
+                    return Ok(());
+                };
+                if let Some(local) = local_corrections.get().filter(|local| *at < local.newest) {
                     // This change was observed before a correction was written
                     // here, but arrived after it. The correction must repeat the
                     // new claim, or its old one would hide the signed change.
                     tx.prepare_cached(
                         "UPDATE era SET value_json = ?1 WHERE boundary_kind = 'corrected' \
                          AND source = ?2 AND provider_id = ?3 AND model_id = ?4 AND fact_key = ?5 \
-                         AND boundary_at_ms > ?6 AND NOT EXISTS (SELECT 1 FROM era later \
+                         AND boundary_at_ms > ?6 AND id > ?7 AND boundary_at_ms >= ?8 AND NOT EXISTS (SELECT 1 FROM era later \
                              WHERE later.source = era.source AND later.provider_id = era.provider_id \
                              AND later.model_id = era.model_id AND later.fact_key = era.fact_key \
                              AND later.boundary_kind <> 'corrected' AND later.boundary_at_ms > ?6 \
@@ -896,7 +938,7 @@ impl CatalogStore {
                     )?
                     .execute(params![
                         value("value_json"), value("source"), value("provider_id"),
-                        value("model_id"), value("fact_key"), boundary
+                        value("model_id"), value("fact_key"), boundary, local.after_id, local.since
                     ])?;
                 }
                 Ok(())
@@ -904,6 +946,7 @@ impl CatalogStore {
             let mut writer = RowWriter::new(tx, &insert);
             let current = cursor(tx)?;
             let digest = digest.before_commit(tx, rebuild.is_some())?;
+            let proven_base_end = digest.base_end();
             let mut imported = None;
             let mut arrivals = arrivals.into_iter().peekable();
             if current.is_none() != write_base.is_some() || arrivals.peek().is_none() {
@@ -921,11 +964,8 @@ impl CatalogStore {
                     observation_artifact_event: last("observation_artifact_event")?,
                 });
             }
-            newest_correction.set(tx.query_row(
-                "SELECT COALESCE(MAX(boundary_at_ms), ?1) FROM era WHERE boundary_kind = 'corrected'",
-                [i64::MIN],
-                |row| row.get(0),
-            )?);
+            let base_end = imported.map(|base| base.era).or(proven_base_end);
+            local_corrections.set(LocalCorrections::find(tx, base_end)?);
             let applied = current.as_ref().map_or(0, |r| r.release);
             let mut previous = applied;
             let mut previous_curation = current.as_ref().map(|r| r.curation_hash.clone());

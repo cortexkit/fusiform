@@ -120,7 +120,15 @@ fact is identified by `(source, provider_id, model_id, fact_key)`; the value is
 
 The store never updates or deletes a row in `era`, `observation`,
 `observation_artifact_event`, `plan_price_era`, `curated_model_era`,
-`quality_grade_era`, `fact_override_era` or `cache_lifetime_era`.
+`quality_grade_era`, `fact_override_era` or `cache_lifetime_era`, with two
+exceptions. A reader upgrade can rebuild curation-derived rows (see
+[Published store](#published-store)). And when a release carries a
+change that was observed before a correction made on this computer, but arrives
+after it, the `value_json` of that correction is set to the changed value. That
+column of a correction is a copy of the claim in force and not a claim of its own
+(§5). An outdated copy would hide the signed change, because reads take the
+newest row. Corrections in the signed history base are never touched
+(`fingerprint::a_late_change_updates_only_corrections_made_on_this_computer`).
 
 - There is no `valid_to` column. An era ends where the next era for the same
   fact begins.
@@ -255,7 +263,8 @@ that are required together and forbidden otherwise:
 
 The rules:
 
-1. A correction carries no value. The value in force after the window was
+1. A correction carries no value of its own. Its `value_json` repeats the value
+   in force (§3.1). The value in force after the window was
    written by an ordinary poll once the fix landed
    (`correct::a_correction_does_not_move_the_current_value`).
 2. A read at an instant inside `[affected_from_ms, affected_until_ms]`, both
@@ -459,8 +468,8 @@ curation that had skips. Startup restores the latest report for `catalog.status`
 and health only if it has skips and its curation hash still matches the cursor.
 On a reader revision change, the consumer verifies the signed archive even
 if the applied release is still the head. It uses the earliest positive skip
-marker, not a clear marker, as the replay watermark. This is the only exception
-to append-only era history:
+marker, not a clear marker, as the replay watermark. This is one of the two
+exceptions to append-only era history (§3.1):
 upgrade replay removes only curation-derived rows with IDs above the recorded
 high-water marks and rebuilds those tails from the verified releases. IDs,
 not effective dates, distinguish those rows because plan prices can be
