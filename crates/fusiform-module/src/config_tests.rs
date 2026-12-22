@@ -5,12 +5,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use subc_client_rs::config::{
-    ConfigAppliedReply, ConfigAppliedRequest, ConfigChanged, ConfigDeclareReply,
+    parse_layer, ConfigAppliedReply, ConfigAppliedRequest, ConfigChanged, ConfigDeclareReply,
     ConfigDeclareRequest, ConfigGetReply, ConfigLayer, ConfigLayerSnapshot, ConfigReviewReply,
-    ConfigReviewRequest, ConfigStatus, ConfigView, CONFIG_GATE_CAPABILITY,
+    ConfigReviewRequest, ConfigStatus, ConfigView, Layer, Schema, ValidationContext,
+    CONFIG_GATE_CAPABILITY,
 };
 use subc_client_rs::{serve_with, ModuleHandler, SubcModuleError};
-use subc_config::{parse_layer, Layer, Schema, ValidationContext};
 use subc_protocol::{
     session::{HealthStatus, ModuleControlRequest, ModuleControlResponse},
     ErrorBody, Flags, Frame, FrameType, ModuleHelloAckBody, Priority, PROTOCOL_VERSION,
@@ -326,9 +326,7 @@ async fn refused_config_declaration_does_not_impair_health() {
     let (source, catalog) = signed_catalog().await;
     let mut daemon = ConfigDaemon::start(vec![CONFIG_GATE_CAPABILITY.into()], source).await;
     let request = daemon.config_request("config.declare").await;
-    let declaration: ConfigDeclareRequest = serde_json::from_slice(&request.body).unwrap();
-    // The pinned SDK reexports the validator used before hidden settings were supported.
-    assert!(subc_client_rs::config::Schema::new(declaration.schema).is_err());
+    // An older daemon refuses the schema because it does not know hidden settings.
     let refusal = ErrorBody::new("schema_invalid", "unsupported schema annotation");
     daemon
         .send(FrameType::Error, request.header.corr, &refusal)
