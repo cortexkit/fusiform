@@ -1937,6 +1937,13 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                establish whether the provider still serves the model.",
     },
     ServedFact {
+        key: "model.release_date",
+        class: FactClass::Advisory,
+        note: "verbatim models.dev release date (YYYY-MM-DD or YYYY-MM), at the \
+               published precision. Absent means unknown. This is the model's \
+               release, not when this provider began offering it.",
+    },
+    ServedFact {
         key: "model.type",
         class: FactClass::Advisory,
         note: "verbatim models.dev type: the upstream's own sparse model label, \

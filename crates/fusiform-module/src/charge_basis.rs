@@ -95,9 +95,67 @@ fn clip_timeline<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
-    #[test]
-    fn hand_kept_charge_basis_is_within_its_review_dates() {
+    const COVERAGE_EXCEPTIONS: &[(&str, &str)] = &[
+        ("fish-audio", "API subscriptions include monthly credits"),
+        (
+            "ideogram",
+            "API calls can draw from a subscription's monthly credits",
+        ),
+        ("inworld", "paid plans include monthly API credits"),
+        (
+            "rime",
+            "the Scale subscription includes monthly API credits",
+        ),
+        ("speechmatics", "Pro subscriptions include API credits"),
+        ("tavily", "monthly plans include API credits"),
+        (
+            "tinyfish",
+            "Hobby and FastPass include Search and Fetch calls",
+        ),
+    ];
+
+    fn priced_curated_providers(models: &crate::curated_models::CuratedModels) -> BTreeSet<&str> {
+        models
+            .values()
+            .filter(|model| {
+                model.facts.iter().any(|(key, value)| {
+                    key.starts_with("rate.") && value["state"].as_str() == Some("priced")
+                })
+            })
+            .map(|model| model.provider_id.as_str())
+            .collect()
+    }
+
+    fn coverage_violations(
+        models: &crate::curated_models::CuratedModels,
+        entries: &[ChargeBasisWire],
+        exceptions: &[(&str, &str)],
+    ) -> Vec<String> {
+        let priced = priced_curated_providers(models);
+        let apikey: BTreeSet<_> = entries
+            .iter()
+            .filter(|row| row.auth_method.0 == "apikey")
+            .map(|row| row.provider_id.as_str())
+            .collect();
+        let missing: BTreeSet<_> = priced.difference(&apikey).copied().collect();
+        let exempt: BTreeSet<_> = exceptions.iter().map(|(provider, _)| *provider).collect();
+        missing
+            .difference(&exempt)
+            .map(|provider| format!("{provider}: priced curated model has no apikey charge basis"))
+            .chain(
+                exceptions
+                    .iter()
+                    .filter(|(provider, _)| !missing.contains(provider))
+                    .map(|(provider, reason)| {
+                        format!("{provider}: stale charge-basis exception ({reason})")
+                    }),
+            )
+            .collect()
+    }
+
+    fn hand_kept_rows() -> ChargeBasisRows {
         let doc = include_str!("../data/charge-basis.json");
         let prices = serde_json::from_str(include_str!("../data/plan-prices.json")).unwrap();
         let (rows, rejects) = fusiform_curate::charge_basis::load_stored_reporting_rejects(
@@ -105,6 +163,47 @@ mod tests {
             fusiform_curate::plan_prices::known_keys(Some(&prices)),
         );
         assert!(rejects.is_empty(), "{}", rejects.join("\n"));
+        rows
+    }
+
+    fn hand_kept_models() -> crate::curated_models::CuratedModels {
+        let (table, rejects) = crate::curated_models::load_table_reporting_rejects(include_str!(
+            "../data/curated-models.json"
+        ));
+        assert!(rejects.is_empty(), "{}", rejects.join("\n"));
+        table.models
+    }
+
+    #[test]
+    fn priced_curated_providers_have_an_apikey_charge_basis_or_a_reason() {
+        let violations = coverage_violations(
+            &hand_kept_models(),
+            &hand_kept_rows().entries,
+            COVERAGE_EXCEPTIONS,
+        );
+        assert!(violations.is_empty(), "{}", violations.join("\n"));
+    }
+
+    #[test]
+    fn planted_charge_basis_coverage_violations_are_detected() {
+        let mut rows = hand_kept_rows();
+        rows.entries
+            .retain(|row| !(row.provider_id == "brave" && row.auth_method.0 == "apikey"));
+        let mut exceptions = COVERAGE_EXCEPTIONS.to_vec();
+        exceptions.push(("exa", "planted exception for an already covered provider"));
+
+        assert_eq!(
+            coverage_violations(&hand_kept_models(), &rows.entries, &exceptions),
+            [
+                "brave: priced curated model has no apikey charge basis",
+                "exa: stale charge-basis exception (planted exception for an already covered provider)",
+            ]
+        );
+    }
+
+    #[test]
+    fn hand_kept_charge_basis_is_within_its_review_dates() {
+        let rows = hand_kept_rows();
         let now = crate::route::now_ms();
         for row in timeline_at(rows.entries, now)
             .into_iter()

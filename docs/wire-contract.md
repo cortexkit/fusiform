@@ -236,6 +236,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `model.open_weights` | advisory | `true`, `false` or `null` |
 | `model.canonical_id` | advisory | upstream canonical model id, or `null` |
 | `model.status` | advisory | upstream lifecycle label verbatim, or `null`; on current reads, `"deprecated"` may come from a sourced override of the stored `null`, disclosed in `fact_overrides` (§5.8) when the vendor deprecates a model models.dev has not yet marked |
+| `model.release_date` | advisory | models.dev's release date verbatim, a valid `YYYY-MM-DD` or `YYYY-MM` string; absent means unknown. Dates retain their published precision and do not say when a provider began offering the model |
 | `model.type` | advisory | models.dev's own sparse type label, verbatim from its open-ended vocabulary; absent or null upstream means no fact: unlabelled, never chat or text; distinct from curated `model.kind` |
 | `model.kind` | advisory | `"decision"` or `"extraction"`, on curated rows only; otherwise no fact (§4.6) |
 | `wire.npm` | advisory | `{"value": "<published client package>", "from": "model" or "provider"}`; otherwise no fact |
@@ -501,9 +502,18 @@ The base rate is the upstream price when no price condition applies. An
 override or multiplier with an unsupported condition (including a combined
 condition that cannot be represented in full) is not served and produces a
 normalization finding. It does not suppress the base or other supported
-variants. A dated rule with a supported start boundary still takes effect at
-that boundary. An unreadable price in a supported schedule is different:
-ingest can keep a previously recorded value rather than treat it as withdrawn.
+variants. Every served price is for an ordinary request, never a batch request:
+a condition that excludes batch requests holds, so the rest of it decides, and
+a rule only for batch requests is not served. A dated rule with a supported
+start boundary still takes effect at that boundary. A `date` names a whole UTC
+day: `gt` starts when that day ends. A multiplier can also combine `date` and
+`utc_hours` with `all`, `any` and `not`, as long as each hour is tied to one
+day by `date equals`; it then takes effect at that UTC minute. An hour without
+such a day recurs daily and stays unsupported. When a multiplier that depends
+only on time and names a date is unsupported, the prices it could change are
+withheld and ingest keeps the recorded ones. An unreadable price in a supported
+schedule is different: ingest can keep a previously recorded value rather than
+treat it as withdrawn.
 
 ### 4.2 Absent, null and zero
 
