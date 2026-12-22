@@ -143,7 +143,7 @@ impl FactFilter {
         wanted.sort_unstable();
         // Sorted, a prefix comes directly before the longer ones it covers.
         wanted.dedup_by(|next, kept| next.starts_with(*kept));
-        (wanted.len() <= MAX_RANGES && wanted[0] != "").then(|| {
+        (wanted.len() <= MAX_RANGES && !wanted[0].is_empty()).then(|| {
             wanted
                 .into_iter()
                 .map(|prefix| (prefix.to_owned(), format!("{prefix}{}", char::MAX)))
