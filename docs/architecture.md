@@ -50,6 +50,27 @@ subscription prices, curated models, fact overrides and cache-lifetime rules;
 the resulting store rows carry their own history. Only verified catalog data
 is eligible for serving, including on first startup.
 
+**The first start** has two steps, so that a new computer doesn't wait for the
+history (`store_poll/first_start.rs`):
+
+1. The empty store gets the newest signed snapshot and the releases after it. This
+   takes a few seconds, and then it serves current reads.
+2. The whole history is built in a second database beside the store, in a folder
+   named `catalog-install-*`. It then replaces the content of the store in one SQLite
+   transaction, in which `catalog_version` and `rates_version` rise. A read in progress
+   finishes on the content it began with, and a page token from before answers `catalog_changed`.
+
+A complete history contains release 1, and a store that began with a snapshot
+doesn't. `CatalogStore::has_complete_history` is the only test for it. So the store
+always holds one of two valid contents, and a stop at any point needs no repair: the
+next start serves what is there and loads the history if it's missing. The steps never
+run at once, because each needs about 250 MB of memory. While the history can't be
+loaded, new releases are still applied before each new attempt.
+
+The first step is skipped with less than 1 GB of free disk space, if the snapshot
+can't be used, and in a build that gets its release keys from a signed key list instead
+of its own code. Nothing is served then until the whole installation is done.
+
 ## 3. The rules that shape everything else
 
 1. **Fusiform describes; it never dispatches.** It says what a model is and
@@ -100,7 +121,8 @@ is eligible for serving, including on first startup.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
 - One best-effort catalog publisher starts after the store's startup advance.
-  On a fresh store, it waits until the first verified release has been installed.
+  On a fresh store, it waits until the first verified catalog is served, which is
+  before its history is there.
   Store writes signal it only after the version transaction commits; they never
   await the bus. The task reads the single `catalog_version` row, publishes only
   a version newer than its last acknowledged version, and coalesces queued wakes.

@@ -1483,7 +1483,8 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
     let signals = Arc::new(Signals::for_store(url.to_string()));
     signals.store_opened();
 
-    for expected_attempts in [1, 2] {
+    // The first run has two polls: one for the current catalog, one for its history.
+    for expected_attempts in [2, 3] {
         let poller = StorePoller::new(
             url.clone(),
             BTreeMap::from([(KID.into(), key.verifying_key())]),
@@ -1499,6 +1500,9 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
             .await
             .expect("poll did not verify the head")
             .unwrap();
+        while signals.history_is_loading() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
 
@@ -1515,7 +1519,7 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
 
         let metrics = silent.metrics.unwrap();
         assert_eq!(metrics["process_poll_attempts"], expected_attempts);
-        assert_eq!(metrics["process_polls_recorded"], 1);
+        assert_eq!(metrics["process_polls_recorded"], 2);
         let observed_at = store
             .last_confirming_observation(fusiform_core::SourceId::ModelsDev)
             .unwrap()

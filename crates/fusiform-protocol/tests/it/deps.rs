@@ -443,6 +443,7 @@ fn every_response_type_round_trips() {
         model_count: 6_270,
         models_priced: Some(5_850),
         history_begins_at_ms: Some(1_786_529_249_396),
+        history_loading: true,
         era_count: 67_914,
         recent_polls: vec![StatusPoll {
             observation_id: Some(7),
@@ -468,6 +469,7 @@ fn every_response_type_round_trips() {
         "bus_publish_failures",
         "bus_last_error",
         "legacy_store_moved_to",
+        "history_loading",
     ] {
         older.as_object_mut().unwrap().remove(field);
     }
@@ -476,6 +478,9 @@ fn every_response_type_round_trips() {
     assert_eq!(older.bus_publish_failures, 0);
     assert_eq!(older.bus_last_error, None);
     assert_eq!(older.legacy_store_moved_to, None);
+    assert!(!older.history_loading);
+    let complete = serde_json::to_value(&older).unwrap();
+    assert!(complete.get("history_loading").is_none());
 }
 
 /// A status response from an older module still parses.

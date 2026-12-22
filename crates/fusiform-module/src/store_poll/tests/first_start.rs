@@ -92,7 +92,7 @@ struct Published {
 }
 
 impl Published {
-    /// Release 5, two after the newest snapshot. In between, `gone/old` came and was
+    /// Release 5, one after the newest snapshot. Before that, `zone/old` came and was
     /// withdrawn, and so was a price of `zeta/mini`.
     fn new() -> Self {
         let key = SigningKey::from_bytes(&[42; 32]);
@@ -115,12 +115,12 @@ impl Published {
             let mut old = upstream["zeta"].clone();
             let facts = old.models.remove("mini").unwrap();
             old.models.insert("old".into(), facts);
-            upstream.insert("gone".into(), old);
+            upstream.insert("zone".into(), old);
             let mini = upstream.get_mut("zeta").unwrap().models.get_mut("mini");
             mini.unwrap().insert("rate.input".into(), price);
         });
         published.day(|upstream| {
-            upstream.remove("gone");
+            upstream.remove("zone");
             let mini = upstream.get_mut("zeta").unwrap().models.get_mut("mini");
             mini.unwrap().remove("rate.input");
         });
@@ -309,7 +309,7 @@ impl Computer {
             ),
             (
                 "catalog.get",
-                json!({"provider_id":"gone","model_id":"old"}),
+                json!({"provider_id":"zone","model_id":"old"}),
             ),
             ("catalog.get", json!({"at_ms":1795046400000_i64})),
             (
@@ -390,9 +390,9 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
         ("catalog.get", json!({"at_ms":i64::MAX,"paged":true})),
         (
             "catalog.get",
-            json!({"provider_id":"gone","model_id":"old"}),
+            json!({"provider_id":"zone","model_id":"old"}),
         ),
-        ("catalog.get", json!({"provider_id":"gone"})),
+        ("catalog.get", json!({"provider_id":"zone"})),
         (
             "catalog.get",
             json!({"provider_id":"zeta","model_id":"never"}),
@@ -475,16 +475,16 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     let health = crate::health::report(&computer.signals, crate::route::now_ms());
     assert_eq!(health.metrics.unwrap()["model_count"], after["model_count"]);
 
-    // `gone/old` was withdrawn, and so was the price.
+    // `zone/old` was withdrawn, and so was the price.
     let replies = computer.replies().await;
     assert_eq!(replies, published.plain().await.replies().await);
     assert_eq!(
         replies[1]["models"]["zeta/mini"]["rate.input"]["state"],
         "unpriced"
     );
-    assert_eq!(replies[1]["models"]["gone/old"]["existence"], "absent");
+    assert_eq!(replies[1]["models"]["zone/old"]["existence"], "absent");
     assert!(
-        replies[2]["models"].get("gone/old").is_some(),
+        replies[2]["models"].get("zone/old").is_some(),
         "a page left it out"
     );
     assert_eq!(computer.scratch_folders(), 0);
@@ -497,6 +497,29 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     assert_eq!(published.requests(), [""; 0]);
     assert!(computer.history().await);
     assert_eq!(computer.release(), Some(6));
+}
+
+/// The current catalog and the history number their rows differently. What was
+/// measured for the pages of one must not decide what is new in the other.
+#[tokio::test]
+async fn first_start_pages_show_a_provider_that_only_the_history_has() {
+    let mut published = Published::new();
+    published.day(|upstream| {
+        let mut late = upstream["zeta"].clone();
+        for model in ["a", "b"] {
+            late.models
+                .insert(model.into(), late.models["mini"].clone());
+        }
+        upstream.insert("late".into(), late);
+    });
+    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let pages = json!({"paged":true,"include_retired":true});
+    assert!(computer.current().await);
+    let before = computer.call("catalog.get", pages.clone()).await.unwrap();
+    assert!(before["models"].get("zone/old").is_none());
+    assert!(computer.history().await);
+    let after = computer.call("catalog.get", pages).await.unwrap();
+    assert_eq!(after["models"]["zone/old"]["existence"], "absent");
 }
 
 #[tokio::test]
@@ -653,7 +676,7 @@ async fn first_start_finishes_a_read_on_the_content_it_began_with() {
                 .map_err(|error| error.code)
         };
         let all = r#"{"name":"catalog.get","arguments":{"include_retired":true}}"#;
-        let old = r#"{"name":"catalog.get","arguments":{"provider_id":"gone","model_id":"old"}}"#;
+        let old = r#"{"name":"catalog.get","arguments":{"provider_id":"zone","model_id":"old"}}"#;
         let read = || (get(all).unwrap()["models"].clone(), get(old));
         let during = store.with_read_snapshot(|| {
             let first = read();
@@ -704,9 +727,9 @@ async fn first_start_survives_a_stop_at_each_write() {
         assert!(named(what) > 0, "{what}: {writes:?}");
     }
 
-    for at in start..writes.len() {
+    for (number, at) in writes.iter().enumerate().skip(start) {
         let dir = tempfile::tempdir().unwrap();
-        let watch = Watch::new(dir.path(), Some((at, Fault::Stop)));
+        let watch = Watch::new(dir.path(), Some((number, Fault::Stop)));
         let mut computer = Computer::start(&published, dir);
         let mut served = (0, 0);
         for step in 0..2 {
@@ -726,7 +749,6 @@ async fn first_start_survives_a_stop_at_each_write() {
 
         let head = published.take("/v1/head");
         let mut computer = computer.restart(&published);
-        let at = &writes[at];
         assert_eq!(computer.scratch_folders(), 0, "{at}");
         assert!(!computer.current().await);
         assert!(!computer.history().await);
@@ -778,4 +800,122 @@ async fn first_start_reports_the_catalog_before_its_history() {
     assert!(!store.has_complete_history().unwrap());
     assert!(!left.exists());
     task.abort();
+}
+
+/// Both depend on what an id had before: an alias must not answer for a withdrawn
+/// id, and a creator's price must not replace a withdrawn one.
+#[tokio::test]
+async fn first_start_leaves_out_what_only_the_history_can_decide() {
+    let era = |provider: &str, model: &str, fact: &str, value: Value| {
+        json!({"source":"models.dev","provider_id":provider,"model_id":model,"fact_key":fact,
+            "value_json":value.to_string(),"boundary_at_ms":1000,"boundary_kind":"asserted"})
+    };
+    let mut aliases: Value =
+        serde_json::from_str(include_str!("../../../data/model-aliases.json")).unwrap();
+    let alias = aliases["aliases"][0].clone();
+    aliases["aliases"] = json!([alias]);
+    aliases["retired"] = json!([]);
+    let id = |row: &Value| {
+        let text = |key: &str| row[key].as_str().unwrap().to_owned();
+        (text("provider_id"), text("model_id"))
+    };
+    let (alias, target) = (id(&alias), id(&alias["target"]));
+    let creators = json!({"creators":[{"family":"glm","creator_provider_id":"zai"}]});
+    let price = json!({"state":"stated_zero"});
+    let eras = [
+        era(&target.0, &target.1, "existence", json!("present")),
+        era("reseller", "m", "existence", json!("present")),
+        era("reseller", "m", "model.family", json!("glm")),
+        era("reseller", "m", "model.open_weights", json!(true)),
+        era("zai", "m", "existence", json!("present")),
+        era("zai", "m", "rate.input", price),
+    ];
+    let documents = [("model-aliases", aliases), ("model-creators", creators)].map(
+        |(name, document)| {
+            json!({"document":name,"document_json":document.to_string(),"recorded_at_ms":1000})
+        },
+    );
+    let rows = |rows: &[Value]| -> Vec<_> {
+        rows.iter()
+            .map(|row| row.as_object().unwrap().clone())
+            .collect()
+    };
+    let arrival = |release| ReleaseArrival {
+        published_at_ms: 1000,
+        release: StoreRelease {
+            release,
+            state_hash: "a".repeat(64),
+            curation_hash: "b".repeat(64),
+            applied_at_ms: 1000,
+        },
+        rows: [
+            ("era".into(), rows(&eras)),
+            ("store_document_era".into(), rows(&documents)),
+        ]
+        .into(),
+        upstream: None,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let current = poll_store(&descriptor(&dir, "current.db"));
+    let mut spool = Vec::new();
+    arrival(5).spool(&mut spool, None).unwrap();
+    current
+        .apply_current_catalog(spool.as_slice(), 5, 5)
+        .unwrap();
+    let full = poll_store(&descriptor(&dir, "full.db"));
+    full.apply_store_releases(Some(&Default::default()), &[arrival(1)])
+        .unwrap();
+    let get = |store: &CatalogStore, arguments: Value| {
+        let body = json!({"name":"catalog.get","arguments":arguments}).to_string();
+        crate::route::serve_tool_call(store, body.as_bytes())
+            .map(|reply| serde_json::to_value(reply).unwrap()["models"].clone())
+            .map_err(|error| error.code)
+    };
+    let alias_key = format!("{}/{}", alias.0, alias.1);
+    let named = json!({"provider_id":alias.0,"model_id":alias.1});
+    for arguments in [json!({}), json!({"paged":true})] {
+        let models = get(&full, arguments.clone()).unwrap();
+        assert!(models.get(&alias_key).is_some());
+        assert_eq!(
+            models["reseller/m"]["rate.input"]["inherited_from"]["provider_id"],
+            "zai"
+        );
+        let models = get(&current, arguments).unwrap();
+        assert!(models.get(&alias_key).is_none());
+        assert!(models["reseller/m"].get("rate.input").is_none());
+    }
+    assert!(get(&full, named.clone()).is_ok());
+    assert_eq!(get(&current, named), Err("unavailable"));
+}
+
+#[test]
+fn first_start_keeps_the_vendor_dates_of_plan_prices() {
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let plans: Value =
+        serde_json::from_str(include_str!("../../../data/plan-prices.json")).unwrap();
+    let grades = json!({"mini":{"elo":1.0,"eq":1.0}});
+    let curation = |grades: Value, documents: Value| {
+        let raw = json!({"version":1,"approved_at_ms":null,"approved_drafts":[],
+            "grades":grades,"effort_grades":{},"kind_grades":{},"workload_efforts":{},
+            "decommissioned":{},"vendor_facts":documents});
+        ReaderRules::default().project(&raw).unwrap()
+    };
+    snapshot.envelope.published_at_ms = i64::MAX / 2;
+    let state = Verified {
+        envelope: snapshot.envelope,
+        upstream: snapshot.state.upstream,
+        curation: curation(grades, json!({"plan-prices":plans})),
+    };
+    let nothing = curation(json!({}), json!({}));
+    let arrival = translate::snapshot_arrival((&state).into(), &nothing).unwrap();
+    let prices = &arrival.rows["plan_price_era"];
+    assert!(prices.len() >= plans["cells"].as_array().unwrap().len());
+    for price in prices {
+        let at = price["boundary_at_ms"].as_i64().unwrap();
+        assert!(
+            at < 4_000_000_000_000,
+            "{price:?} seems to begin with the snapshot"
+        );
+    }
+    assert_eq!(arrival.rows["quality_grade_era"].len(), 1);
 }

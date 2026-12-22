@@ -5,8 +5,8 @@
 //! the place of that content in one transaction. So the store always holds one of the
 //! two, and a stop at any point needs no repair.
 //!
-//! Only for pinned keys. Under a signing key list, nothing is served before the whole
-//! installation is there.
+//! This is for a build whose release keys are compiled in. A build that gets them from a
+//! signed key list serves nothing before the whole installation is there.
 
 use std::{fs::File, io::BufReader, sync::Arc};
 
@@ -36,10 +36,7 @@ impl StorePoller {
         if self.fleet.is_some() {
             return false;
         }
-        let stamps = Arc::clone(signals);
-        let progress: Progress =
-            Arc::new(move |_| stamps.store_replay_progress(crate::route::now_ms()));
-        match self.update_current(store, &progress).await {
+        match self.update_current(store, signals).await {
             Ok(Some(release)) => {
                 if signals.store_applied_release() != Some(release) {
                     signals.set_curation_skipped(self.last_skips.clone());
@@ -59,7 +56,7 @@ impl StorePoller {
     async fn update_current(
         &mut self,
         store: &Arc<CatalogStore>,
-        progress: &Progress,
+        signals: &Arc<Signals>,
     ) -> Result<Option<u64>, String> {
         let stored = self.read_stored(store).await?;
         let empty = stored.cursor.is_none();
@@ -67,6 +64,12 @@ impl StorePoller {
         if (stored.complete && !empty) || (empty && !room()) {
             return Ok(None);
         }
+        // This poll commits on its own, so it also counts on its own.
+        signals.attempted(crate::route::now_ms());
+        let stamps = Arc::clone(signals);
+        let progress: Progress =
+            Arc::new(move |_| stamps.store_replay_progress(crate::route::now_ms()));
+        let progress = &progress;
         let head = self.head(progress).await?;
         // A store with release 1 is complete, so there is nothing to serve first.
         if head.latest_snapshot <= 1 {

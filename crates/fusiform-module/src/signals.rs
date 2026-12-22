@@ -391,6 +391,10 @@ impl Signals {
         (release != 0).then_some(release)
     }
 
+    pub(crate) fn set_history_loading(&self, loading: bool) {
+        self.history_loading.store(loading, Ordering::Relaxed);
+    }
+
     pub(crate) fn history_is_loading(&self) -> bool {
         self.history_loading.load(Ordering::Relaxed)
     }
@@ -557,7 +561,7 @@ impl Signals {
             }
         }
         match store.has_complete_history() {
-            Ok(complete) => self.history_loading.store(!complete, Ordering::Relaxed),
+            Ok(complete) => self.set_history_loading(!complete),
             Err(error) => {
                 self.adoption_failed();
                 eprintln!("fusiform: could not read whether the history is complete: {error}");

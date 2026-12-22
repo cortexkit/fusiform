@@ -1186,6 +1186,12 @@ fn print_status(out: &mut impl io::Write, response: &serde_json::Value) -> io::R
             "Previous models.dev database moved to {name}; started with a fresh store."
         )?;
     }
+    if get("history_loading").and_then(|v| v.as_bool()) == Some(true) {
+        writeln!(
+            out,
+            "price history    still loading; dated reads, history and grading work once it is there"
+        )?;
+    }
     writeln!(
         out,
         "catalog version  {}",
@@ -4586,6 +4592,19 @@ mod tests {
         assert!(render(&status).contains(
             "Previous models.dev database moved to store.models-dev-20231114T221320Z.db; started with a fresh store."
         ));
+    }
+
+    #[test]
+    fn status_says_when_the_history_is_still_loading() {
+        let mut status = serde_json::json!({"source": "models.dev"});
+        let render = |status: &serde_json::Value| {
+            let mut bytes = Vec::new();
+            print_status(&mut bytes, status).unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        assert!(!render(&status).contains("price history"));
+        status["history_loading"] = true.into();
+        assert!(render(&status).contains("price history    still loading"));
     }
 
     #[test]

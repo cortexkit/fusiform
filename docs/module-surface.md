@@ -76,7 +76,9 @@ compression, because its ETag must be the digest of the signed bytes. Incoming d
 activity, but does not refresh the time of the last verified head.
 
 Before the first verified release, catalog calls return `unavailable` except
-for status, and health reports Degraded once the database opens. A later fetch
+for status, and health reports Degraded once the database opens. A new computer
+serves the current catalog before its history is there
+([`wire-contract.md`](wire-contract.md) §7). A later fetch
 failure, including a 404 for an object named by a verified head, leaves the last
 verified release in force and is retried on the next poll. A consumer whose retained state matches its local
 cursor fetches only the missing releases. If a missing release is absent from
@@ -217,7 +219,7 @@ The health report is computed from in-memory signals only: no lock, no disk.
 | `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
 | `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
-| `ok` | a recently verified head with no sustained fetch, storage or bus problem |
+| `ok` | a recently verified head with no sustained fetch, storage or bus problem. While the history of a new computer is loading, the detail says so, and a release verified in the last 4 minutes counts like a head (`health.rs`: `a_history_that_takes_longer_than_a_head_stays_fresh_is_ok`) |
 
 A missing store is checked first. A stale catalog is `degraded`, not `failing`:
 fusiform can still read the last verified release.

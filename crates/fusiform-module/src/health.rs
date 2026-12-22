@@ -339,6 +339,22 @@ mod tests {
     }
 
     #[test]
+    fn a_history_that_takes_longer_than_a_head_stays_fresh_is_ok() {
+        let signals = open_store();
+        signals.attempted(0);
+        let now = STORE_HEAD_STALE_AFTER_MS + 1;
+        assert_eq!(report(&signals, now).status, HealthStatus::Degraded);
+        signals.set_history_loading(true);
+        assert_eq!(report(&signals, now).status, HealthStatus::Degraded);
+        signals.store_replay_progress(now);
+        let ok = report(&signals, now);
+        assert_eq!(ok.status, HealthStatus::Ok, "{ok:?}");
+        assert!(ok.detail.unwrap().contains(HISTORY_LOADING_DETAIL));
+        let stuck = report(&signals, 2 * now);
+        assert_eq!(stuck.status, HealthStatus::Degraded);
+    }
+
+    #[test]
     fn one_transient_store_poll_failure_is_not_degraded() {
         let now = 10_000_000;
         let store = Signals::for_store("https://example.test/".into());
