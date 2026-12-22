@@ -97,6 +97,7 @@ class WindowsImportsTest(unittest.TestCase):
                               ("ck-models", pe_image(delayed=["VCRUNTIME140.dll"]))):
             with ZipFile(self.directory / f"{binary}-{target}.zip", "w") as archive:
                 archive.writestr(f"{binary}.exe", image)
+                archive.writestr("THIRD-PARTY-NOTICES.md", "Sample third-party notices\n")
 
         args = SimpleNamespace(directory=self.directory, target=target, version="1.0.0", revision=revision)
         fusiform_probes = [f"ck-fusiform 1.0.0 ({revision}) schema 1",

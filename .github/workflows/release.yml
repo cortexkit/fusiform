@@ -115,8 +115,10 @@ jobs:
       RELEASE_TARGET: ${{ matrix.target }}
       RELEASE_REVISION: ${{ needs.verify.outputs.revision }}
       RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+      RELEASE_REPOSITORY: https://github.com/cortexkit/fusiform
       LINUX_RUST_TARGET: ${{ matrix.rust_target }}
       RELEASE_DIR: ${{ matrix.rust_target && format('target/{0}/release', matrix.rust_target) || 'target/release' }}
+      RELEASE_NOTICES_DIR: target/release-notices
     defaults:
       run:
         shell: bash
@@ -158,12 +160,20 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/$zig" "$RUNNER_TEMP/$zigbuild" >> "$GITHUB_PATH"
 
       - name: Build and stamp both binaries
+        id: build
         run: |
           case "${RELEASE_TARGET##*-}:$RUNNER_ARCH" in
             arm64:ARM64|x64:X64) ;;
             *) echo "::error::$RELEASE_TARGET cannot be built natively on $RUNNER_ARCH"; exit 1 ;;
           esac
           bash scripts/release-build.sh "$LINUX_RUST_TARGET"
+          if [[ -n "$LINUX_RUST_TARGET" ]]; then
+            # Use the same glibc floor as scripts/release-build.sh.
+            notices_target="$LINUX_RUST_TARGET.2.28"
+          else
+            notices_target=$(rustc --print host-tuple | tr -d '\r')
+          fi
+          printf 'notices-target=%s\n' "$notices_target" >> "$GITHUB_OUTPUT"
 
       - name: Check Linux glibc requirements
         if: runner.os == 'Linux'
@@ -183,6 +193,29 @@ jobs:
             *) echo "::error::$RELEASE_TARGET requires a native Rust toolchain, found $host"; exit 1 ;;
           esac
           cargo test --locked --workspace --all-targets
+
+      # The release build uses Cargo's default features for both packages.
+      - name: Generate ck-fusiform third-party notices
+        uses: &third-party-notices cortexkit/commons/.github/actions/third-party-notices@b8c9cef42b81dba891102af55617177ae4618d07
+        with:
+          manifest-paths: crates/fusiform-module/Cargo.toml
+          target: ${{ steps.build.outputs.notices-target }}
+          program-name: ck-fusiform
+          repository: ${{ env.RELEASE_REPOSITORY }}
+          linker: ${{ runner.os == 'Linux' && 'zig' || '' }}
+          msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
+          output: ${{ env.RELEASE_NOTICES_DIR }}/ck-fusiform/THIRD-PARTY-NOTICES.md
+
+      - name: Generate ck-models third-party notices
+        uses: *third-party-notices
+        with:
+          manifest-paths: crates/fusiform-cli/Cargo.toml
+          target: ${{ steps.build.outputs.notices-target }}
+          program-name: ck-models
+          repository: ${{ env.RELEASE_REPOSITORY }}
+          linker: ${{ runner.os == 'Linux' && 'zig' || '' }}
+          msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
+          output: ${{ env.RELEASE_NOTICES_DIR }}/ck-models/THIRD-PARTY-NOTICES.md
 
       - name: Import Developer ID certificate
         if: runner.os == 'macOS'
@@ -217,7 +250,7 @@ jobs:
           umask 077
           printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$APP_STORE_CONNECT_API_KEY_PATH"
           unset APP_STORE_CONNECT_API_KEY
-          bash scripts/release/macos-sign-notarize.sh target/release target/release-assets "$RELEASE_TARGET"
+          bash scripts/release/macos-sign-notarize.sh "$RELEASE_DIR" target/release-assets "$RELEASE_TARGET" "$RELEASE_NOTICES_DIR"
 
       - name: Remove signing credentials
         if: always() && runner.os == 'macOS'
@@ -232,8 +265,33 @@ jobs:
         if: runner.os != 'macOS'
         run: |
           for binary in ck-fusiform ck-models; do
-            python scripts/release/assets.py pack "$RELEASE_DIR" target/release-assets "$RELEASE_TARGET" "$binary"
+            python scripts/release/assets.py pack "$RELEASE_DIR" target/release-assets "$RELEASE_TARGET" "$binary" \
+              --notices "$RELEASE_NOTICES_DIR/$binary/THIRD-PARTY-NOTICES.md"
           done
+
+      - name: Check ck-fusiform third-party notices in the final ZIP
+        uses: *third-party-notices
+        with:
+          mode: check
+          manifest-paths: crates/fusiform-module/Cargo.toml
+          target: ${{ steps.build.outputs.notices-target }}
+          program-name: ck-fusiform
+          repository: ${{ env.RELEASE_REPOSITORY }}
+          linker: ${{ runner.os == 'Linux' && 'zig' || '' }}
+          msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
+          archive: target/release-assets/ck-fusiform-${{ matrix.target }}.zip
+
+      - name: Check ck-models third-party notices in the final ZIP
+        uses: *third-party-notices
+        with:
+          mode: check
+          manifest-paths: crates/fusiform-cli/Cargo.toml
+          target: ${{ steps.build.outputs.notices-target }}
+          program-name: ck-models
+          repository: ${{ env.RELEASE_REPOSITORY }}
+          linker: ${{ runner.os == 'Linux' && 'zig' || '' }}
+          msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
+          archive: target/release-assets/ck-models-${{ matrix.target }}.zip
 
       - name: Verify packaged binaries (including Windows DLL imports) and checksum final ZIPs
         run: python scripts/release/assets.py verify-target target/release-assets "$RELEASE_TARGET" "$RELEASE_VERSION" "$RELEASE_REVISION"

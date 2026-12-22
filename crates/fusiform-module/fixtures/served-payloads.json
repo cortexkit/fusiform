@@ -4773,7 +4773,7 @@
           ],
           "model": "meta/muse-wonder-full-1.0",
           "review_by_ms": 1798761600000,
-          "source_ref": "Display name confirmed 2026-10-26 at https://research.meta.ai/blog/muse-wonder: 'Muse Wonder Full'. Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with muse-wonder-full-1.0 among 12 ids; POST https://api.meta.ai/v1/responses with muse-wonder-full at 16:42:35Z returned 404 'The requested model was not found.'; POST with muse-wonder-full-1.0 at 16:42:45Z returned 200. Lab record meta/muse-wonder-full in https://models.dev/models.json read 2026-10-13: Muse Wonder Full, released 2026-10-12; https://research.meta.ai/blog/muse-wonder and https://research.meta.ai/static/muse-wonder-model-card. No cost published. Output limit 131072: the operator's statement on 2026-11-02 that Wonder Full's output limit is 128K, matching models.dev's 131072 for muse-wonder-1.0. Meta publishes no output limit for either Muse Wonder model: re-read 2026-11-02 at https://dev.meta.ai/models/muse-wonder, https://dev.meta.ai/docs/pricing-rate-limits and the 13-page model card, which give only 'Context Length 1M tokens at inference'; https://dev.meta.ai/docs/api-reference/responses/schemas says max_output_tokens counts 'both visible output and reasoning tokens' and 'values above the model's configured maximum ... return a 400 error'. Reasoning effort levels low, medium, high and xhigh: the operator's statement on 2026-10-16; the Muse Wonder blog shows Wonder Full at several reasoning efforts but does not name them, and the lab record carries no reasoning options."
+          "source_ref": "Display name confirmed 2026-10-26 at https://research.meta.ai/blog/muse-wonder: 'Muse Wonder Full'. Probes with a Meta coding-plan login on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with muse-wonder-full-1.0 among 12 ids; POST https://api.meta.ai/v1/responses with muse-wonder-full at 16:42:35Z returned 404 'The requested model was not found.'; POST with muse-wonder-full-1.0 at 16:42:45Z returned 200. Lab record meta/muse-wonder-full in https://models.dev/models.json read 2026-10-13: Muse Wonder Full, released 2026-10-12; https://research.meta.ai/blog/muse-wonder and https://research.meta.ai/static/muse-wonder-model-card. No cost published. Output limit 131072: the maintainer's statement on 2026-11-02 that Wonder Full's output limit is 128K, matching models.dev's 131072 for muse-wonder-1.0. Meta publishes no output limit for either Muse Wonder model: re-read 2026-11-02 at https://dev.meta.ai/models/muse-wonder, https://dev.meta.ai/docs/pricing-rate-limits and the 13-page model card, which give only 'Context Length 1M tokens at inference'; https://dev.meta.ai/docs/api-reference/responses/schemas says max_output_tokens counts 'both visible output and reasoning tokens' and 'values above the model's configured maximum ... return a 400 error'. Reasoning effort levels low, medium, high and xhigh: the maintainer's statement on 2026-10-16; the Muse Wonder blog shows Wonder Full at several reasoning efforts but does not name them, and the lab record carries no reasoning options."
         }
       ],
       "models": {
@@ -11565,7 +11565,7 @@
           ],
           "model": "meta/muse-wonder-full-1.0",
           "review_by_ms": 1798761600000,
-          "source_ref": "Display name confirmed 2026-10-26 at https://research.meta.ai/blog/muse-wonder: 'Muse Wonder Full'. Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with muse-wonder-full-1.0 among 12 ids; POST https://api.meta.ai/v1/responses with muse-wonder-full at 16:42:35Z returned 404 'The requested model was not found.'; POST with muse-wonder-full-1.0 at 16:42:45Z returned 200. Lab record meta/muse-wonder-full in https://models.dev/models.json read 2026-10-13: Muse Wonder Full, released 2026-10-12; https://research.meta.ai/blog/muse-wonder and https://research.meta.ai/static/muse-wonder-model-card. No cost published. Output limit 131072: the operator's statement on 2026-11-02 that Wonder Full's output limit is 128K, matching models.dev's 131072 for muse-wonder-1.0. Meta publishes no output limit for either Muse Wonder model: re-read 2026-11-02 at https://dev.meta.ai/models/muse-wonder, https://dev.meta.ai/docs/pricing-rate-limits and the 13-page model card, which give only 'Context Length 1M tokens at inference'; https://dev.meta.ai/docs/api-reference/responses/schemas says max_output_tokens counts 'both visible output and reasoning tokens' and 'values above the model's configured maximum ... return a 400 error'. Reasoning effort levels low, medium, high and xhigh: the operator's statement on 2026-10-16; the Muse Wonder blog shows Wonder Full at several reasoning efforts but does not name them, and the lab record carries no reasoning options."
+          "source_ref": "Display name confirmed 2026-10-26 at https://research.meta.ai/blog/muse-wonder: 'Muse Wonder Full'. Probes with a Meta coding-plan login on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with muse-wonder-full-1.0 among 12 ids; POST https://api.meta.ai/v1/responses with muse-wonder-full at 16:42:35Z returned 404 'The requested model was not found.'; POST with muse-wonder-full-1.0 at 16:42:45Z returned 200. Lab record meta/muse-wonder-full in https://models.dev/models.json read 2026-10-13: Muse Wonder Full, released 2026-10-12; https://research.meta.ai/blog/muse-wonder and https://research.meta.ai/static/muse-wonder-model-card. No cost published. Output limit 131072: the maintainer's statement on 2026-11-02 that Wonder Full's output limit is 128K, matching models.dev's 131072 for muse-wonder-1.0. Meta publishes no output limit for either Muse Wonder model: re-read 2026-11-02 at https://dev.meta.ai/models/muse-wonder, https://dev.meta.ai/docs/pricing-rate-limits and the 13-page model card, which give only 'Context Length 1M tokens at inference'; https://dev.meta.ai/docs/api-reference/responses/schemas says max_output_tokens counts 'both visible output and reasoning tokens' and 'values above the model's configured maximum ... return a 400 error'. Reasoning effort levels low, medium, high and xhigh: the maintainer's statement on 2026-10-16; the Muse Wonder blog shows Wonder Full at several reasoning efforts but does not name them, and the lab record carries no reasoning options."
         }
       ],
       "models": {
@@ -11602,7 +11602,7 @@
         "kind": "quota_proxy",
         "provider_id": "meta",
         "review_by_ms": 1801699200000,
-        "source_ref": "Billing: https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription. Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with 12 ids including muse-wonder-full-1.0; POST https://api.meta.ai/v1/responses with muse-wonder-full-1.0 at 16:42:45Z returned 200. Protocol: https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L9-L17 credential_persona_route selects OpenAiResponses at https://api.meta.ai/v1 for meta/oauth. https://dev.meta.ai/docs/api-reference states 'Meta Model API is an HTTP API served at https://api.meta.ai/v1 and authenticated with a bearer token' and 'Responses: POST /v1/responses and related endpoints — server-managed, agentic generation with reasoning replay. OpenAI-compatible.' https://dev.meta.ai/docs/protocols/responses says 'Call POST /v1/responses with a model and input.' The docs establish the protocol, not subscription credential eligibility; the pinned client policy and successful probe establish this plane."
+        "source_ref": "Billing: https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription. Probes with a Meta coding-plan login on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with 12 ids including muse-wonder-full-1.0; POST https://api.meta.ai/v1/responses with muse-wonder-full-1.0 at 16:42:45Z returned 200. Protocol: https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L9-L17 credential_persona_route selects OpenAiResponses at https://api.meta.ai/v1 for meta/oauth. https://dev.meta.ai/docs/api-reference states 'Meta Model API is an HTTP API served at https://api.meta.ai/v1 and authenticated with a bearer token' and 'Responses: POST /v1/responses and related endpoints — server-managed, agentic generation with reasoning replay. OpenAI-compatible.' https://dev.meta.ai/docs/protocols/responses says 'Call POST /v1/responses with a model and input.' The docs establish the protocol, not subscription credential eligibility; the pinned client policy and successful probe establish this plane."
       },
       "quality_scores": {
         "graded_at_ms": 1794404263242,
@@ -17931,7 +17931,7 @@
         ],
         "model": "meta/muse-wonder-full-1.0",
         "review_by_ms": 1798761600000,
-        "source_ref": "Display name confirmed 2026-10-26 at https://research.meta.ai/blog/muse-wonder: 'Muse Wonder Full'. Probes with the operator's Meta coding-plan login (vault credential oauth:meta) on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with muse-wonder-full-1.0 among 12 ids; POST https://api.meta.ai/v1/responses with muse-wonder-full at 16:42:35Z returned 404 'The requested model was not found.'; POST with muse-wonder-full-1.0 at 16:42:45Z returned 200. Lab record meta/muse-wonder-full in https://models.dev/models.json read 2026-10-13: Muse Wonder Full, released 2026-10-12; https://research.meta.ai/blog/muse-wonder and https://research.meta.ai/static/muse-wonder-model-card. No cost published. Output limit 131072: the operator's statement on 2026-11-02 that Wonder Full's output limit is 128K, matching models.dev's 131072 for muse-wonder-1.0. Meta publishes no output limit for either Muse Wonder model: re-read 2026-11-02 at https://dev.meta.ai/models/muse-wonder, https://dev.meta.ai/docs/pricing-rate-limits and the 13-page model card, which give only 'Context Length 1M tokens at inference'; https://dev.meta.ai/docs/api-reference/responses/schemas says max_output_tokens counts 'both visible output and reasoning tokens' and 'values above the model's configured maximum ... return a 400 error'. Reasoning effort levels low, medium, high and xhigh: the operator's statement on 2026-10-16; the Muse Wonder blog shows Wonder Full at several reasoning efforts but does not name them, and the lab record carries no reasoning options."
+        "source_ref": "Display name confirmed 2026-10-26 at https://research.meta.ai/blog/muse-wonder: 'Muse Wonder Full'. Probes with a Meta coding-plan login on 2026-10-13: GET https://api.meta.ai/v1/models at 16:42:35Z returned 200 with muse-wonder-full-1.0 among 12 ids; POST https://api.meta.ai/v1/responses with muse-wonder-full at 16:42:35Z returned 404 'The requested model was not found.'; POST with muse-wonder-full-1.0 at 16:42:45Z returned 200. Lab record meta/muse-wonder-full in https://models.dev/models.json read 2026-10-13: Muse Wonder Full, released 2026-10-12; https://research.meta.ai/blog/muse-wonder and https://research.meta.ai/static/muse-wonder-model-card. No cost published. Output limit 131072: the maintainer's statement on 2026-11-02 that Wonder Full's output limit is 128K, matching models.dev's 131072 for muse-wonder-1.0. Meta publishes no output limit for either Muse Wonder model: re-read 2026-11-02 at https://dev.meta.ai/models/muse-wonder, https://dev.meta.ai/docs/pricing-rate-limits and the 13-page model card, which give only 'Context Length 1M tokens at inference'; https://dev.meta.ai/docs/api-reference/responses/schemas says max_output_tokens counts 'both visible output and reasoning tokens' and 'values above the model's configured maximum ... return a 400 error'. Reasoning effort levels low, medium, high and xhigh: the maintainer's statement on 2026-10-16; the Muse Wonder blog shows Wonder Full at several reasoning efforts but does not name them, and the lab record carries no reasoning options."
       },
       "eras": [],
       "fact_key": "limit.context",
@@ -19982,7 +19982,7 @@
           "reason": "ChatGPT sign-in uses the measured Codex context setting, not the OpenAI API context window.",
           "replaces": 1050000,
           "review_by_ms": 1802217600000,
-          "source_ref": "Ufuk's ruling, ask_fa797742465987df (2026-10-26); measured working through openai-auth",
+          "source_ref": "CortexKit project decision, 2026-10-26; measured working through openai-auth",
           "value": 872000
         },
         {
@@ -20772,7 +20772,7 @@
           "reason": "ChatGPT sign-in uses the measured Codex context setting, not the OpenAI API context window.",
           "replaces": 1050000,
           "review_by_ms": 1802217600000,
-          "source_ref": "Ufuk's ruling, ask_fa797742465987df (2026-10-26); measured working through openai-auth",
+          "source_ref": "CortexKit project decision, 2026-10-26; measured working through openai-auth",
           "value": 872000
         }
       ],
@@ -21032,7 +21032,7 @@
           "reason": "ChatGPT sign-in uses the measured Codex context setting, not the OpenAI API context window.",
           "replaces": 1050000,
           "review_by_ms": 1802217600000,
-          "source_ref": "Ufuk's ruling, ask_fa797742465987df (2026-10-26); measured working through openai-auth",
+          "source_ref": "CortexKit project decision, 2026-10-26; measured working through openai-auth",
           "value": 872000
         },
         {
@@ -23352,7 +23352,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -23404,7 +23404,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -23446,8 +23446,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -23457,9 +23457,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -23499,8 +23499,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -23510,9 +23510,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -23967,7 +23967,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -24009,8 +24009,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -24020,9 +24020,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -24062,8 +24062,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -24073,9 +24073,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -24529,7 +24529,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -24581,7 +24581,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -24623,8 +24623,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -24634,9 +24634,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -24676,8 +24676,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -24687,9 +24687,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -25366,7 +25366,7 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated (at its limit for 62% of hours on 2026-12-21), so no day is routing-eligible; raw readings of 68.6-101.2x are not published. Only the Fable subset pool is eligible (13.3-17.6x, 10 of 14 days, 8-19 Dec), a subset figure, not a plan figure. The last eligible all-models days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-21.",
+            "refusal_reason": "No reliable measurement yet.",
             "review_by_ms": 1800403200000,
             "state": "not_established"
           },
@@ -25389,7 +25389,7 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -25412,7 +25412,7 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -25435,7 +25435,7 @@
           "provider_id": "google",
           "provider_name": "Google",
           "quota_value": {
-            "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1802995200000,
             "state": "not_established"
           },
@@ -25457,8 +25457,8 @@
           "provider_id": "kimi-code-plan-global",
           "quota_value": {
             "as_of_ms": 1797811200000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Allegro account. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-18 through 12-21 read 12.5-13.4. All daily readings for 2026-12-08 through 12-21, eligible or not, span 10.2-14.4.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 134
@@ -25468,9 +25468,9 @@
               "units": 125
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Kimi Code on one account."
+            "token_mix": "Agentic coding through Kimi Code."
           },
           "review_by_ms": 1805587200000,
           "service_tiers": {
@@ -25506,7 +25506,7 @@
           },
           "provider_id": "meta",
           "quota_value": {
-            "refusal_reason": "Too few clean hours, quota points and stable days to measure. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -25527,7 +25527,7 @@
           },
           "provider_id": "ollama-cloud",
           "quota_value": {
-            "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+            "refusal_reason": "A free plan has no fee to value usage against.",
             "review_by_ms": 1799798400000,
             "state": "not_established"
           },
@@ -25550,7 +25550,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -25603,7 +25603,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -25646,8 +25646,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -25657,9 +25657,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -25700,8 +25700,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -25711,9 +25711,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -25764,7 +25764,7 @@
           "provider_id": "opencode-go",
           "provider_name": "OpenCode Go",
           "quota_value": {
-            "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1802995200000,
             "state": "not_established"
           },
@@ -25786,7 +25786,7 @@
           },
           "provider_id": "xai",
           "quota_value": {
-            "refusal_reason": "No xAI subscription account is measured yet; astrocyte has no Grok readings. The operator can state a figure.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1800662400000,
             "state": "not_established"
           },
@@ -26853,7 +26853,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -26906,7 +26906,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -26949,8 +26949,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -26960,9 +26960,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -27003,8 +27003,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -27014,9 +27014,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -28017,7 +28017,7 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated (at its limit for 62% of hours on 2026-12-21), so no day is routing-eligible; raw readings of 68.6-101.2x are not published. Only the Fable subset pool is eligible (13.3-17.6x, 10 of 14 days, 8-19 Dec), a subset figure, not a plan figure. The last eligible all-models days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-21.",
+            "refusal_reason": "No reliable measurement yet.",
             "review_by_ms": 1800403200000,
             "state": "not_established"
           },
@@ -28040,7 +28040,7 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -28063,7 +28063,7 @@
           "provider_id": "anthropic",
           "provider_name": "Anthropic",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -28086,7 +28086,7 @@
           "provider_id": "google",
           "provider_name": "Google",
           "quota_value": {
-            "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1802995200000,
             "state": "not_established"
           },
@@ -28108,8 +28108,8 @@
           "provider_id": "kimi-code-plan-global",
           "quota_value": {
             "as_of_ms": 1797811200000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Allegro account. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-18 through 12-21 read 12.5-13.4. All daily readings for 2026-12-08 through 12-21, eligible or not, span 10.2-14.4.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 134
@@ -28119,9 +28119,9 @@
               "units": 125
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Kimi Code on one account."
+            "token_mix": "Agentic coding through Kimi Code."
           },
           "review_by_ms": 1805587200000,
           "service_tiers": {
@@ -28157,7 +28157,7 @@
           },
           "provider_id": "meta",
           "quota_value": {
-            "refusal_reason": "Too few clean hours, quota points and stable days to measure. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -28178,7 +28178,7 @@
           },
           "provider_id": "ollama-cloud",
           "quota_value": {
-            "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+            "refusal_reason": "A free plan has no fee to value usage against.",
             "review_by_ms": 1799798400000,
             "state": "not_established"
           },
@@ -28201,7 +28201,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -28254,7 +28254,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -28297,8 +28297,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -28308,9 +28308,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -28351,8 +28351,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -28362,9 +28362,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -28415,7 +28415,7 @@
           "provider_id": "opencode-go",
           "provider_name": "OpenCode Go",
           "quota_value": {
-            "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1802995200000,
             "state": "not_established"
           },
@@ -28437,7 +28437,7 @@
           },
           "provider_id": "xai",
           "quota_value": {
-            "refusal_reason": "No xAI subscription account is measured yet; astrocyte has no Grok readings. The operator can state a figure.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1800662400000,
             "state": "not_established"
           },
@@ -28988,7 +28988,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -29030,8 +29030,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -29041,9 +29041,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -29083,8 +29083,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -29094,9 +29094,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -29508,7 +29508,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+            "refusal_reason": "Not measured yet.",
             "review_by_ms": 1799107200000,
             "state": "not_established"
           },
@@ -29550,8 +29550,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797552000000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 512
@@ -29561,9 +29561,9 @@
               "units": 227
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {
@@ -29603,8 +29603,8 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "as_of_ms": 1797638400000,
-            "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-            "established_by": "astrocyte daily multiplier rows, routing-eligible days",
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
             "high": {
               "exponent": 1,
               "units": 601
@@ -29614,9 +29614,9 @@
               "units": 521
             },
             "review_by_ms": 1800403200000,
-            "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
             "state": "measured",
-            "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14."
+            "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
           "review_by_ms": 1804291200000,
           "service_tiers": {

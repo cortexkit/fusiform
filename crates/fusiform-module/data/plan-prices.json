@@ -1,6 +1,6 @@
 {
   "schema": "plan-prices/v1",
-  "quota_value_note": "quota_value is list-price USD of usage per USD of subscription capacity consumed. It comes only from a dated astrocyte measurement or a figure the operator states, never an estimate made here. Absence is unknown, not zero; not_established records why nobody has established a figure. Measured values are reviewed after 30 days.",
+  "quota_value_note": "quota_value is list-price USD of usage per USD of subscription capacity consumed. It comes only from a dated measurement or a stated figure, never an estimate made here. Absence is unknown, not zero; not_established records why nobody has established a figure. Measured values are reviewed after 30 days.",
   "service_tiers_note": "service_tiers curates plan entitlements and exact usage rates relative to implicit Standard, not model availability. When the vendor's rate differs by model, an entry carries the highest rate among the plan's models, and a mode that only some models get is not listed. Absent means unknown, never no tiers. Fast and ultrafast match model mode-rate suffixes; which models offer them stays on model rows. Review after 30 days because Pro 500 and these figures are recent.",
   "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which.",
   "how_to_add_a_row": "Open the source_ref, read the number, and record what the page says. If the page does not publish the number for that tier, the row is a refusal with why \u2014 never the figure you remember. The establisher is whoever looked, and the date is when they looked, both from the first row rather than retrofitted. WHEN A REFUSAL BECOMES A PRICE, KEEP WHAT THE REFUSAL RULED OUT. A refusal cell does two jobs that age differently: 'we could not source this', which goes stale the moment the row lands, and 'here is what sourcing it cost and which surfaces did not have it', which never does. Replacing the note with a bare price discards the second, and the next reader who wonders why the row is not sourced from the vendor re-runs every search that produced it. The store keeps both eras by construction; this file is what a human reads, so the ruled-out record has to be carried forward by hand.",
@@ -12,7 +12,7 @@
       "name": "Ultra",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "Since 2026-12-03 the all-models pool has been saturated (at its limit for 62% of hours on 2026-12-21), so no day is routing-eligible; raw readings of 68.6-101.2x are not published. Only the Fable subset pool is eligible (13.3-17.6x, 10 of 14 days, 8-19 Dec), a subset figure, not a plan figure. The last eligible all-models days, 2026-11-29 through 12-02, read 53.2-61.4x. Per astrocyte spend.multiplier.report, read 2026-12-21.",
+        "refusal_reason": "No reliable measurement yet.",
         "review_by_ms": 1800403200000
       },
       "price": {
@@ -34,7 +34,7 @@
       "name": "Max",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1799107200000
       },
       "price": {
@@ -56,7 +56,7 @@
       "name": "Pro",
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1799107200000
       },
       "price": {
@@ -141,10 +141,10 @@
         "state": "measured",
         "low": {"units": 227, "exponent": 1},
         "high": {"units": 512, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 200 accounts, Codex weekly ('primary') window, pool scope all. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-13, 14, 16, 17 and 18 read 22.7, 29.2, 44.0, 44.3 and 51.2. Excluded: 12-15 (unstable estimate) and 12-19 through 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-        "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra from 2026-12-14.",
-        "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+        "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+        "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra.",
+        "established_by": "CortexKit spending tracker",
+        "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
         "as_of_ms": 1797552000000,
         "review_by_ms": 1800403200000
       },
@@ -206,7 +206,7 @@
       },
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "Since 2026-11-26 the Codex reading has no stated model scope, so astrocyte measures no pool for this plan. The earlier 20.7x reading was saturated and unstable. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1799107200000
       },
       "price": {
@@ -293,10 +293,10 @@
         "state": "measured",
         "low": {"units": 521, "exponent": 1},
         "high": {"units": 601, "exponent": 1},
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. Two Pro 500 accounts, all-models pool. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-15 through 12-19 read 52.1, 54.0, 59.9, 60.1 and 59.7. Excluded: 12-13 and 12-14 (unstable estimate), 12-20 and 12-21 (saturation). From 2026-12-14 most usage moved to gpt-6.3-astra (catalog list price $8/$40/$0.40 per M), about four times gpt-6.2-sol's list price, so the figure follows the week's model mix: a Sol-heavy week read about 22-25.",
-        "token_mix": "Codex usage in the all-models pool, mostly gpt-6.3-astra from 2026-12-14.",
-        "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+        "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+        "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra.",
+        "established_by": "CortexKit spending tracker",
+        "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
         "as_of_ms": 1797638400000,
         "review_by_ms": 1800403200000
       },
@@ -354,7 +354,7 @@
       "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No account on this plan in the measurement window, per astrocyte spend.multiplier.report read 2026-12-06.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1799107200000
       },
       "note": "OpenAI's ChatGPT Plus help page lists 'Price: $20/month (billed monthly).' (rechecked 2026-12-06). The original source was OpenAI's indexed page text because a direct fetch returned HTTP 403.",
@@ -371,10 +371,10 @@
       "price": {"minor_units": 5000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "Too few clean hours, quota points and stable days to measure. Source: astrocyte spend.multiplier.report, read 2026-12-06.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1799107200000
       },
-      "note": "Meta's Muse Code product page lists 'Power Usage' at '$50.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Power Usage ($50/month)' (rechecked 2026-12-06). Only Power Usage is curated: the operator holds it, and it is the lowest tier that includes Muse Wonder Full where that model is available. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
+      "note": "Meta's Muse Code product page lists 'Power Usage' at '$50.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Power Usage ($50/month)' (rechecked 2026-12-06). Only Power Usage is curated: it is the lowest tier that includes Muse Wonder Full where that model is available. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
       "boundary_at_ms": 1791849600000,
       "established_by": "fusiform",
       "established_at_ms": 1796515200000,
@@ -388,10 +388,10 @@
       "price": {"minor_units": 1000, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No OpenCode Go account is measured yet; astrocyte has no Go readings. The operator can state a figure.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1802995200000
       },
-      "note": "https://opencode.ai/go lists Go at '$10 per month'. The billing cycles table at the source_ref lists $10 for Go in the '1 month' column; longer terms are discounted and are not this row's price. The pages show '$' with no currency code; USD follows the US web listing. Only Go is curated, because it is the tier the operator holds. The docs say 'The paid models you use on Go share one allowance' and 'Switching models draws from the same allowance.' A model's dollar limit describes how much the plan covers if only that model is used over the month (see the opencode-go apikey billing plane). It is neither the subscription price nor a quota_value measurement.",
+      "note": "https://opencode.ai/go lists Go at '$10 per month'. The billing cycles table at the source_ref lists $10 for Go in the '1 month' column; longer terms are discounted and are not this row's price. The pages show '$' with no currency code; USD follows the US web listing. The docs say 'The paid models you use on Go share one allowance' and 'Switching models draws from the same allowance.' A model's dollar limit describes how much the plan covers if only that model is used over the month (see the opencode-go apikey billing plane). It is neither the subscription price nor a quota_value measurement.",
       "boundary_at_ms": 1792627200000,
       "established_by": "fusiform",
       "established_at_ms": 1797811200000,
@@ -405,10 +405,10 @@
       "price": {"minor_units": 9999, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No AI Ultra 5x account is measured yet; astrocyte has no Antigravity multiplier readings. The operator can state a figure.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1802995200000
       },
-      "note": "Google One's US Ultra savings calculator lists '$99.99/mo - Ultra plans are billed monthly only' and 'Included in Ultra:5x more Gemini access than Pro'. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) calls this a '$100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan', so the operator's '$100 AI Ultra pack' is this tier. Only Ultra 5x is curated, because it is the tier the operator holds on the one Antigravity account in use. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18 (https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals), so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+      "note": "Google One's US Ultra savings calculator lists '$99.99/mo - Ultra plans are billed monthly only' and 'Included in Ultra:5x more Gemini access than Pro'. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) calls this a '$100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan'. Only Ultra 5x is curated. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18 (https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals), so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
       "boundary_at_ms": 1792886400000,
       "established_by": "fusiform",
       "established_at_ms": 1797811200000,
@@ -438,14 +438,14 @@
           "units": 134,
           "exponent": 1
         },
-        "basis": "List-price value of in-scope tokens divided by (weekly-window quota points used x fee per point), fee per point = monthly price x 7/30 / 100. One Allegro account. Each daily row covers the trailing 7 days. The routing-eligible days 2026-12-18 through 12-21 read 12.5-13.4. All daily readings for 2026-12-08 through 12-21, eligible or not, span 10.2-14.4.",
-        "token_mix": "Agentic coding through Kimi Code on one account.",
-        "established_by": "astrocyte daily multiplier rows, routing-eligible days",
-        "source_ref": "astrocyte spend.multiplier.report, routing-eligible daily rows, read 2026-12-21",
+        "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+        "token_mix": "Agentic coding through Kimi Code.",
+        "established_by": "CortexKit spending tracker",
+        "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
         "as_of_ms": 1797811200000,
         "review_by_ms": 1800403200000
       },
-      "note": "Kimi forum staff calls it 'The $99/month Allegro plan'. Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing#what-happens-to-legacy-plans) says 'Existing subscribers keep their plan names, benefit rules, and auto-renewal arrangements.' Both sources were read 2026-12-21. The original K2.7 Code pricing row read 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month' in an indexed copy on 2026-10-28; the live page now shows only new tiers. The Help Center does not give a new Allegro price. The operator reported holding Allegro on 2026-10-28; this records the vendor-confirmed legacy monthly price, not a new account invoice.",
+      "note": "Kimi forum staff calls it 'The $99/month Allegro plan'. Kimi's Help Center (https://www.kimi.com/en/help/membership/membership-pricing#what-happens-to-legacy-plans) says 'Existing subscribers keep their plan names, benefit rules, and auto-renewal arrangements.' Both sources were read 2026-12-21. The original K2.7 Code pricing row read 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month' in an indexed copy on 2026-10-28; the live page now shows only new tiers. The Help Center does not give a new Allegro price. This records the vendor-confirmed legacy monthly price, not a new account invoice.",
       "boundary_at_ms": 1793145600000,
       "established_by": "fusiform",
       "established_at_ms": 1793145600000,
@@ -459,10 +459,10 @@
       "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "A free plan has no fee to value usage against, and no Ollama Cloud account is measured. The operator can state a figure.",
+        "refusal_reason": "A free plan has no fee to value usage against.",
         "review_by_ms": 1799798400000
       },
-      "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). The display label 'Free' capitalises the plan name as used in 'the free plan', without the descriptive word 'plan'. A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated, because it is the tier the operator's account holds; the paid tiers (Pro $20, Max $100, Team $500 per month) are not curated until an account holds one. USD and month follow the US web listing.",
+      "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). The display label 'Free' capitalises the plan name as used in 'the free plan', without the descriptive word 'plan'. A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated; the paid tiers are Pro $20, Max $100 and Team $500 per month. USD and month follow the US web listing.",
       "boundary_at_ms": 1794614400000,
       "established_by": "fusiform",
       "established_at_ms": 1794614400000,
@@ -481,10 +481,10 @@
       },
       "quota_value": {
         "state": "not_established",
-        "refusal_reason": "No xAI subscription account is measured yet; astrocyte has no Grok readings. The operator can state a figure.",
+        "refusal_reason": "Not measured yet.",
         "review_by_ms": 1800662400000
       },
-      "note": "'Premium | $30/mo | $300/yr ($25/mo) | 4x', read 2026-11-24 from xAI's X Subscription pricing page (list prices excluding sales tax). The operator holds Premium billed monthly, so the monthly price is curated; the annual option is not. The older SuperGrok plan is also $30/month (grok.com/plans: 'Free trial for 7 days, then $30.00 per month') but is a different plan, so it is not this row. The vault's xAI login reports no plan, so the tier is the operator's statement.",
+      "note": "'Premium | $30/mo | $300/yr ($25/mo) | 4x', read 2026-11-24 from xAI's X Subscription pricing page (list prices excluding sales tax). The monthly price is curated; the annual option is not. The older SuperGrok plan is also $30/month (grok.com/plans: 'Free trial for 7 days, then $30.00 per month') but is a different plan, so it is not this row. An xAI login does not report its plan.",
       "boundary_at_ms": 1795478400000,
       "established_by": "fusiform",
       "established_at_ms": 1795478400000,

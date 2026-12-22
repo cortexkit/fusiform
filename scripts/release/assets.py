@@ -16,6 +16,7 @@ from check_windows_imports import check_executable
 
 
 BINARIES = ("ck-fusiform", "ck-models")
+NOTICES = "THIRD-PARTY-NOTICES.md"
 # The documentation site takes each module's page from its newest release,
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
@@ -35,9 +36,12 @@ def member_name(target, binary):
 
 def pack(args):
     name = member_name(args.target, args.binary)
+    if not args.notices.is_file() or not args.notices.stat().st_size:
+        raise ValueError(f"{args.notices}: a nonempty {NOTICES} is required")
     args.directory.mkdir(parents=True, exist_ok=True)
     with ZipFile(archive_path(args.directory, args.target, args.binary), "x", ZIP_DEFLATED) as archive:
         archive.write(args.source / name, arcname=name)
+        archive.write(args.notices, arcname=NOTICES)
 
 
 def checksum(archive):
@@ -51,13 +55,19 @@ def checksum(archive):
 def archive_member(archive, target, binary):
     expected = member_name(target, binary)
     entries = archive.infolist()
-    if len(entries) != 1 or entries[0].filename != expected or not entries[0].file_size:
-        raise ValueError(f"{archive.filename}: expected only a nonempty {expected} at the ZIP root")
+    if len(entries) != 2 or {entry.filename for entry in entries} != {expected, NOTICES}:
+        raise ValueError(f"{archive.filename}: expected only {expected} and {NOTICES} at the ZIP root")
+    notices = archive.getinfo(NOTICES)
+    if not notices.file_size or stat.S_IFMT(notices.external_attr >> 16) not in (0, stat.S_IFREG):
+        raise ValueError(f"{archive.filename}: {NOTICES} must be a nonempty regular file")
+    executable = archive.getinfo(expected)
+    if not executable.file_size:
+        raise ValueError(f"{archive.filename}: {expected} must be nonempty")
     if not target.startswith("windows-"):
-        mode = entries[0].external_attr >> 16
+        mode = executable.external_attr >> 16
         if not stat.S_ISREG(mode) or not mode & stat.S_IXUSR:
             raise ValueError(f"{archive.filename}: {expected} must be a regular executable")
-    return entries[0]
+    return executable
 
 
 def probe(path, flag):
@@ -179,6 +189,7 @@ def main():
     packaging.add_argument("directory", type=Path)
     packaging.add_argument("target", choices=TARGETS)
     packaging.add_argument("binary", choices=BINARIES)
+    packaging.add_argument("--notices", type=Path, required=True)
     verification = commands.add_parser("verify-target")
     verification.add_argument("directory", type=Path)
     verification.add_argument("target", choices=TARGETS)

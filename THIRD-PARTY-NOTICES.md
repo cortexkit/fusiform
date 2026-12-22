@@ -1,5 +1,8 @@
 # Third-party notices
 
+This file covers checked-in source and test data. Release ZIPs contain a
+separately generated `THIRD-PARTY-NOTICES.md` for the program and target.
+
 ## models.dev catalog
 
 The following files contain data from the models.dev catalog
@@ -7,10 +10,12 @@ The following files contain data from the models.dev catalog
 <https://models.dev/experimental/v2.0/api.json>):
 
 - `crates/fusiform-module/data/models-dev-seed.json`: a verbatim copy of
-  `https://models.dev/experimental/v2.0/api.json`, written by `scripts/refresh-seed.sh` and
-  compiled into the `ck-fusiform` binary as its bootstrap snapshot. Its fetch
-  time, URL and SHA-256 are recorded in
+  `https://models.dev/experimental/v2.0/api.json`, written by `scripts/refresh-seed.sh`
+  for tests and benchmarks. The snapshot is not compiled into either release
+  binary. Its fetch time, URL and SHA-256 are recorded in
   `crates/fusiform-module/data/models-dev-seed.meta.json`.
+- `crates/fusiform-module/data/curated-models.json`: curated model claims,
+  including facts sourced from models.dev, compiled into `ck-fusiform`.
 - `crates/fusiform-core/fixtures/models-dev-excerpt.json`: a test fixture in
   the models.dev document format, containing excerpts of catalog data.
 - `crates/fusiform-module/fixtures/served-payloads.json`: a test fixture of

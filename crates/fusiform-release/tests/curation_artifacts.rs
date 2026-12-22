@@ -526,8 +526,8 @@ fn received_plan_resolves_members_only_when_its_signed_document_changes() {
 
 #[test]
 fn plan_model_speed_tiers_remain_optional_for_production_chain_documents() {
-    // These are the distinct, unchanged plan-price documents from releases
-    // 1 through 305, replayed against the production signing key.
+    // These are the distinct plan-price documents from releases 1 through 305.
+    // Only the evidence texts of the measured plan values are shortened.
     let archived: Value =
         serde_json::from_str(include_str!("../fixtures/production-plan-prices.json")).unwrap();
     assert_eq!(archived["through_release"], 305);

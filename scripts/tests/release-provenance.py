@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,6 +82,40 @@ done
                 self.assertEqual(result.returncode, 0, result.stderr)
                 hashes = result.stdout.split("sha256:\n", 1)[1].splitlines()
                 self.assertEqual([line.split()[-1] for line in hashes], ["ck-fusiform", "ck-models"])
+
+    def test_release_refuses_zip_without_notices(self):
+        version = "0.1.0"
+        assets = ROOT / "scripts/release/assets.py"
+        release = self.repo / "target/release"
+        for binary in ("ck-fusiform", "ck-models"):
+            executable = release / binary
+            manifest = f'{{"provenance":{{"build_git_sha":"{self.rev}"}}}}'
+            self.put(executable, f'''#!/bin/sh
+case "$1" in
+  --version) echo '{binary} {version} ({self.rev}) schema 1';;
+  --manifest) echo '{manifest}';;
+  *) exit 1;;
+esac
+''')
+            with ZipFile(release / f"{binary}-linux-x64.zip", "w") as archive:
+                archive.write(executable, binary)
+
+        result = self.shell(f'python3 -B "{assets}" verify-target target/release linux-x64 {version} {self.rev}')
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("THIRD-PARTY-NOTICES.md", result.stderr)
+
+        notices = release / "THIRD-PARTY-NOTICES.md"
+        notices.write_bytes(b"Sample third-party notices\n")
+        for binary in ("ck-fusiform", "ck-models"):
+            result = self.shell(
+                f'python3 -B "{assets}" pack target/release target/complete linux-x64 {binary} --notices "{notices}"',
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with ZipFile(self.repo / "target/complete" / f"{binary}-linux-x64.zip") as archive:
+                self.assertCountEqual(archive.namelist(), [binary, notices.name])
+                self.assertEqual(archive.read(notices.name), b"Sample third-party notices\n")
+        result = self.shell(f'python3 -B "{assets}" verify-target target/complete linux-x64 {version} {self.rev}')
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_stage_refuses_and_cleans_failed_signing_or_probe(self):
         self.put(self.repo / "scripts/release-build.sh", "#!/bin/sh\nexit 0\n")

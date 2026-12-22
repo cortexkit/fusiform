@@ -138,10 +138,7 @@ mod tests {
         assert!(plane
             .source_ref
             .contains("https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription"));
-        assert!(plane
-            .source_ref
-            .contains("operator's Meta coding-plan login"));
-        assert!(plane.source_ref.contains("vault credential oauth:meta"));
+        assert!(plane.source_ref.contains("a Meta coding-plan login"));
         assert!(plane.source_ref.contains("16:42:35Z"));
         assert!(plane.source_ref.contains("16:42:45Z"));
         assert!(plane

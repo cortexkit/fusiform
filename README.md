@@ -47,6 +47,7 @@ Apple silicon macOS (`darwin-arm64`), Linux (`linux-x64`, `linux-arm64`), and
 Windows (`windows-x64`, `windows-arm64`). Push CI tests all five targets
 natively. For a published release, Linux x64 relies on push CI for the exact
 commit; the other four targets run the suite again before packaging.
+Each release ZIP contains `THIRD-PARTY-NOTICES.md` at its root.
 
 ## Build and test from source
 

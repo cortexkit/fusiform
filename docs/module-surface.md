@@ -40,8 +40,10 @@ Tools, as served: `catalog.get`, `catalog.history`, `catalog.status`,
 ### Catalog source and local judgments
 
 Model Catalog reads the signed production store at `https://models.cortexkit.io/`
-using the built-in `models-1` release verification key. The module declares no
-user settings and ignores legacy `fusiform.jsonc` files.
+using the built-in `models-1` release verification key. There are no user
+settings. The daemon's settings declaration accepts the old `source` key in
+`fusiform.jsonc` as a hidden compatibility entry. The module ignores its value;
+no other keys are accepted.
 
 If startup recognizes history from direct models.dev polling, it records the
 archive name and catalog version in `store.db.archive-pending` before renaming
@@ -171,8 +173,8 @@ revision and the protocol crate version, also without a daemon.
 ## 3. Lifecycle
 
 1. The module connects to the supervisor and opens the database named by the
-   storage descriptor. It checks for legacy catalog history before opening it
-   for writing (see §1).
+   `HELLO_ACK` storage descriptor without waiting for a settings view. It checks
+   for legacy catalog history before opening it for writing (see §1).
 2. After migrations, a read-only pooled connection runs `PRAGMA quick_check`
    on the blocking pool. The result, time and duration are retained for
    health; a failed page check does not stop startup.
