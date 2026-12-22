@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     applied_proof::Difference, applied_record::StartRecord, PollError, Progress, ProgressEvent,
 };
+use crate::files;
 
 const COUNT_FILE: &str = "catalog-rebuilds.json";
 
@@ -49,18 +50,7 @@ impl Count {
     }
 
     fn save(self, store: &Path) {
-        let path = store.with_file_name(COUNT_FILE);
-        let save = || {
-            let dir = path.parent().unwrap_or(Path::new("."));
-            let file = tempfile::NamedTempFile::new_in(dir)?;
-            serde_json::to_writer(file.as_file(), &self)?;
-            crate::enrollment::set_private(file.path())?;
-            file.as_file().sync_all()?;
-            file.persist(&path)?;
-            crate::enrollment::sync_directory(dir);
-            Ok::<_, std::io::Error>(())
-        };
-        if let Err(error) = save() {
+        if let Err(error) = files::replace_json(&store.with_file_name(COUNT_FILE), &self) {
             eprintln!("fusiform: could not count the rebuild of the stored catalog: {error}");
         }
     }
@@ -87,8 +77,8 @@ impl Default for Machine {
     }
 }
 
-/// When a failed rebuild is tried again. Each try repeats the whole check, which
-/// costs the better part of a minute of CPU time.
+/// When a failed check or rebuild is tried again. Each try repeats the whole
+/// check, which costs the better part of a minute of CPU time.
 #[derive(Default)]
 pub(super) struct Retry {
     due: Option<Instant>,
@@ -114,7 +104,7 @@ impl Retry {
     /// A due try with too little room stays due, so that it starts as soon as
     /// there is enough.
     pub(super) fn ready(&self, machine: &Machine, store: &Path) -> bool {
-        self.due.is_some_and(|due| (machine.now)() >= due)
+        self.due.is_none_or(|due| (machine.now)() >= due)
             && self
                 .needs
                 .is_none_or(|needs| (machine.free_space)(store).is_none_or(|free| free >= needs))
@@ -131,14 +121,9 @@ fn folder_size(folder: &Path) -> u64 {
         .sum()
 }
 
-/// What a rebuild has to reach, so that a cut or restored set of signed files
-/// can't quietly bring back an older catalog.
+/// How a rebuild is reported, and what it runs on.
+#[derive(Clone)]
 pub(super) struct Rules {
-    /// The highest release this computer is known to have applied, as far as the
-    /// key list allows it.
-    pub(super) known_release: u64,
-    /// Why the key list in use is not the newest one accepted here.
-    older_list: Option<String>,
     cause: Cause,
     machine: Machine,
 }
@@ -158,15 +143,16 @@ enum Cause {
 }
 
 impl Rules {
+    /// `unapproved` is set for releases that the key list or the signed history
+    /// refuses, `went_back` if this computer had already replaced them once.
     pub(super) fn new(
         record: &StartRecord,
-        known_release: u64,
-        list: Option<(&str, u64)>,
-        accepted_seq: u64,
         unapproved: bool,
+        went_back: bool,
         machine: Machine,
     ) -> Self {
         let cause = match record {
+            _ if went_back => Cause::Fault,
             _ if unapproved => Cause::Unapproved,
             StartRecord::Known(record) if record.storage_version != STORAGE_VERSION => {
                 Cause::Upgrade(record.storage_version)
@@ -174,28 +160,7 @@ impl Rules {
             StartRecord::Known(_) | StartRecord::Unknown => Cause::Fault,
             StartRecord::Never => Cause::FirstCheck,
         };
-        let record = record.known();
-        let newest = list.map(|(root, seq)| {
-            let recorded = record
-                .filter(|record| record.root_id == root)
-                .map_or(0, |record| record.list_seq);
-            (seq, recorded.max(accepted_seq))
-        });
-        Self {
-            known_release,
-            older_list: newest
-                .filter(|(seq, newest)| seq < newest)
-                .map(|(seq, newest)| {
-                    format!("the key list has sequence {seq}, and this computer accepted {newest}")
-                }),
-            cause,
-            machine,
-        }
-    }
-
-    /// Whether the stored releases after this one may be replaced.
-    pub(super) fn may_drop_after(&self, release: u64) -> bool {
-        self.known_release <= release || self.cause == Cause::Unapproved
+        Self { cause, machine }
     }
 }
 
@@ -216,21 +181,7 @@ pub(super) fn rebuild(
     progress: &Progress,
 ) -> Result<Rebuilt, PollError> {
     let reason = std::mem::take(&mut difference.reason);
-    let refuse = |why: String| {
-        PollError::Unproven(format!(
-            "{reason}; not rebuilt from the signed files, because {why}"
-        ))
-    };
-    if let Some(why) = &rules.older_list {
-        return Err(refuse(why.clone()));
-    }
-    if head < rules.known_release {
-        return Err(refuse(format!(
-            "they end at release {head}, and this computer had applied release {}",
-            rules.known_release
-        )));
-    }
-    let failed = |error: CatalogError, needs: Option<u64>| PollError::NotRebuilt {
+    let failed = |error: CatalogError, needs: Option<u64>| PollError::Waiting {
         reason: format!("{reason}; could not rebuild the stored catalog: {error}"),
         needs,
     };
@@ -246,6 +197,8 @@ pub(super) fn rebuild(
         );
     }
     let before = Count::read(store.path());
+    let stopped = |error: std::io::Error| failed(CatalogError::Invariant(error.to_string()), None);
+    files::point(store.path(), "swap").map_err(stopped)?;
     // Saved right before the swap: a crash can count one too many, never too few.
     let counted = Cell::new(None);
     let replaced = store
@@ -278,6 +231,7 @@ pub(super) fn rebuild(
             };
             failed(error, needs)
         })?;
+    files::point(store.path(), "after swap").map_err(stopped)?;
     let fingerprint = store
         .compare_signed_history(&difference.rebuilt, &difference.provenance, head)
         .map_err(|error| failed(error, None))?

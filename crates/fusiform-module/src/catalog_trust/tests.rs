@@ -19,7 +19,18 @@ use crate::signals::Signals;
 impl TrustManager {
     /// Start without a key list on disk.
     fn initialize(&self, file: PathBuf, store: &CatalogStore, at_ms: i64) -> io::Result<()> {
-        self.initialize_locked(&mut self.lock(), file, Ok(None), store, at_ms)
+        self.initialize_locked(&mut self.lock(), file, |_| Ok(None), store, at_ms)
+    }
+
+    /// End a withdrawal as the poller does, once `commit` has worked.
+    fn recover(
+        &self,
+        store: &CatalogStore,
+        key_list_seq: u64,
+        commit: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        commit()?;
+        self.catalog_verified(store, Approval::for_tests(key_list_seq))
     }
 }
 
@@ -197,7 +208,7 @@ fn catalog_trust_startup_rejects_a_verified_file_with_a_withdrawn_record() {
     let stale_verified = f.public();
     f.withdraw();
     let durable_withdrawn = f.durable().trust;
-    write_json(&f.file, &stale_verified).unwrap();
+    files::replace_json(&f.file, &stale_verified).unwrap();
 
     let restarted = TrustManager::default();
     restarted
@@ -576,8 +587,8 @@ fn catalog_trust_std_fs_readers_see_only_complete_atomic_replacements() {
             });
         }
         start.wait();
-        let result =
-            (0..32).try_for_each(|i| write_json(&f.file, if i % 2 == 0 { &b } else { &a }));
+        let result = (0..32)
+            .try_for_each(|i| files::replace_json(&f.file, if i % 2 == 0 { &b } else { &a }));
         done.store(true, Ordering::Release);
         result.unwrap();
     });
@@ -784,7 +795,7 @@ async fn catalog_trust_samples_and_wire_reads() {
     samples.insert("recovered-file.json", fs::read(&f.file).unwrap());
     samples.insert("recovered-status.json", f.status().await);
 
-    write_json(&f.file, &verified).unwrap();
+    files::replace_json(&f.file, &verified).unwrap();
     samples.insert("restored-file-before.json", fs::read(&f.file).unwrap());
     assert_eq!(f.durable().trust, recovered);
     f.boot();

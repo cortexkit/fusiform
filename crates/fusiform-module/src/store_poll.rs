@@ -10,6 +10,7 @@ mod download;
 mod history_day;
 mod key_list;
 mod key_trust;
+mod local_record;
 mod model_keys;
 mod rebuild;
 mod retained;
@@ -20,36 +21,36 @@ mod tests;
 mod translate;
 
 use std::{
-    collections::BTreeSet,
     fs::File,
     io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     },
     time::Duration,
 };
 
 use fusiform_protocol::CurationSkippedWire;
 use fusiform_release::{
-    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash, Head,
-    HeadBody, HistoryAttestation, HistoryFile, ReleaseEnvelope,
+    history_day_name, validate_history_files, verify_envelope, verify_head,
+    verify_history_attestation, Hash, Head, HeadBody, HistoryAttestation, HistoryFile,
+    ReleaseEnvelope,
 };
 use fusiform_store::{
     CatalogStore, CurationRebuild, CurationSkip, CurationSkipState, DigestFrom, ReleaseArrival,
-    SignedFingerprint, StoreRelease,
+    StoreRelease,
 };
 use reqwest::Url;
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
-use crate::{signals::Signals, source::ReleaseKeys};
-use applied_proof::{ApprovedHistory, Checked, Extent, Identity, SignerProbe, TwoVersions};
+use crate::{files, signals::Signals, source::ReleaseKeys};
+pub(crate) use applied_proof::{Approval, Floor};
+use applied_proof::{Lost, Proof, Replayed, Rows};
 use applied_record::RecordKeeper;
 pub use applied_record::{DaemonVault, VaultFailure, VaultRoute};
 use apply_worker::ApplyWorker;
 use archive::Archive;
-use cortexkit_trust::VerifiedKeyList;
 pub use current::VerifiedStoreHead;
 pub use daemon_list::{
     request_body as key_list_request_body, EarlyList, KeyListError, KeyListReply, KeyListRoute,
@@ -60,10 +61,10 @@ pub use fusiform_release::validate_judgments;
 use key_list::Offer;
 pub use key_trust::StartCheck;
 use key_trust::TrustLink;
-use model_keys::{
-    extend_signed_prefix, signed_prefix, ModelKeys, ModelPolicy, ReleasePolicy, SnapshotFile,
-};
+use local_record::{at, last, two_versions, Identity, SharedRecord, TwoVersions};
+use model_keys::{ModelKeys, ModelPolicy, ReleasePolicy, SnapshotFile};
 use retained::{Current, PackedSnapshot, Retained};
+use start_proof::Known;
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
 
 /// Run the same signature checks and state transitions as the daemon poller.
@@ -97,6 +98,8 @@ const INTERVAL: Duration = Duration::from_millis(POLL_INTERVAL_MS as u64);
 
 enum ReplayError {
     Verification(String),
+    /// This computer could not keep the replayed data, for example on a full disk.
+    Disk(String),
     Other(String),
 }
 
@@ -104,24 +107,33 @@ enum ReplayError {
 enum PollError {
     Store(String),
     Trust(String),
-    /// The key list withdraws the applied catalog, and no later list can restore it.
+    /// The key list closed a key without a cutoff. Every poll asks for a newer one.
     Withdrawn(String),
-    /// Local catalog data does not match its signed history. Signing keys are not involved.
-    Damaged(String),
     /// The applied release and the published one differ, and both are signed.
     TwoVersions(Box<TwoVersions>),
-    /// The stored catalog could not be replaced, and is still refused.
-    NotRebuilt {
+    /// This computer could not finish the check or the rebuild. It is tried again
+    /// on a schedule.
+    Waiting {
         reason: String,
         /// Free bytes that another try needs, if there was too little room.
         needs: Option<u64>,
     },
+    /// The newest accepted key list is missing here.
     Unproven(String),
     /// What this poll started from no longer holds. Start it again.
     Recheck(String),
     /// The store now holds the approved history up to this release, and the poll
     /// has to start again from there.
     Restored(u64),
+}
+
+impl PollError {
+    fn waiting(reason: String) -> Self {
+        Self::Waiting {
+            reason,
+            needs: None,
+        }
+    }
 }
 
 impl From<String> for PollError {
@@ -136,8 +148,7 @@ impl From<PollError> for String {
             PollError::Store(detail)
             | PollError::Trust(detail)
             | PollError::Withdrawn(detail)
-            | PollError::Damaged(detail)
-            | PollError::NotRebuilt { reason: detail, .. }
+            | PollError::Waiting { reason: detail, .. }
             | PollError::Unproven(detail)
             | PollError::Recheck(detail) => detail,
             PollError::TwoVersions(found) => found.reason(),
@@ -149,14 +160,19 @@ impl From<PollError> for String {
 impl From<ReplayError> for String {
     fn from(error: ReplayError) -> Self {
         match error {
-            ReplayError::Verification(detail) | ReplayError::Other(detail) => detail,
+            ReplayError::Verification(detail)
+            | ReplayError::Disk(detail)
+            | ReplayError::Other(detail) => detail,
         }
     }
 }
 
 impl From<ReplayError> for PollError {
     fn from(error: ReplayError) -> Self {
-        Self::Store(error.into())
+        match error {
+            ReplayError::Disk(detail) => Self::waiting(detail),
+            error => Self::Store(error.into()),
+        }
     }
 }
 
@@ -179,9 +195,6 @@ struct StoredCatalog {
     store: Arc<CatalogStore>,
     cursor: Option<StoreRelease>,
     skips: Option<CurationSkipState>,
-    /// The signers this process has proven, or else the ones saved in the
-    /// local signer record.
-    identities: Arc<Vec<Identity>>,
 }
 
 impl StoredCatalog {
@@ -190,41 +203,36 @@ impl StoredCatalog {
     }
 }
 
-/// The applied releases, judged under a key list that is now saved.
-struct SettledKeys {
-    seq: u64,
-    identities: Arc<Vec<Identity>>,
-}
-
 /// Which releases a replay has to reach.
 #[derive(Clone, Copy)]
 enum Target {
     /// The signed head the store publishes now.
     Published,
-    /// The applied release, from local copies of the signed files. This checks
-    /// what is stored and authorizes nothing new, so it needs no signed head.
-    Stored { snapshot: u64 },
+    /// The release this computer had, from local copies of the signed files. This
+    /// authorizes nothing new, so it needs no signed head.
+    Stored { snapshot: u64, release: u64 },
     /// The end of the history that the key list approves. The cutoff in the list
     /// names it, so it needs no signed head either.
     Approved { snapshot: u64 },
 }
 
-/// The history files that a replay read, and the signed list that names them.
-struct SignedDays {
-    files: BTreeSet<String>,
-    attestation: HistoryAttestation,
+/// What the full check after a start or a refusal is measured by.
+struct FullCheck {
+    known: Known,
+    rules: rebuild::Rules,
+    policy: Arc<ModelPolicy>,
 }
 
-struct Applied {
-    target: Target,
-    cursor: Option<StoreRelease>,
-    skips: Option<CurationSkipState>,
-    known: Option<Identity>,
-    require_archive: bool,
-    /// Set after a restart, when the stored rows still have to be proven.
-    restart_proof: Option<rebuild::Rules>,
-    identities: Arc<Vec<Identity>>,
-    trust: TrustLink,
+/// The result of one finished replay and commit.
+struct Committed {
+    retained: Retained,
+    skip_warnings: Vec<(u64, usize)>,
+    last_skips: Option<CurationSkippedWire>,
+    /// Set under a key list.
+    proof: Option<Proof>,
+    /// What a full check found wrong and put right.
+    fault: Option<String>,
+    rebuilt: bool,
 }
 
 /// Downloaded releases, from the head backwards.
@@ -246,6 +254,8 @@ impl Walk {
     }
 }
 
+type OtherVersion = Arc<Mutex<Option<Box<TwoVersions>>>>;
+
 struct ProofSpool {
     cursor: u64,
     live_observation: i64,
@@ -257,13 +267,12 @@ struct ProofSpool {
 
 struct Replay {
     cursor: Option<StoreRelease>,
-    cursor_prefix: Option<Hash>,
-    signed_prefix: Option<Hash>,
     /// The releases applied here, to compare with the ones replayed.
     known: Option<Arc<Vec<Identity>>>,
-    /// Set to the number of a release whose replayed document is another one.
-    other_version: Arc<AtomicU64>,
-    identities: Vec<Identity>,
+    /// Set to a release whose replayed document is another one.
+    other_version: OtherVersion,
+    /// The replayed releases, if a key list needs to know them.
+    identities: Option<Vec<Identity>>,
     proof_spool: Option<ProofSpool>,
     rebuild_from: Option<u64>,
     cache_from: Option<u64>,
@@ -292,11 +301,9 @@ impl Replay {
         let cache_from = (head_release.saturating_sub(applied) > 1).then(|| applied + 1);
         let mut replay = Self {
             cursor,
-            cursor_prefix: None,
-            signed_prefix: None,
             known: None,
-            other_version: Arc::default(),
-            identities: Vec::new(),
+            other_version: OtherVersion::default(),
+            identities: None,
             proof_spool: None,
             rebuild_from,
             cache_from,
@@ -307,7 +314,7 @@ impl Replay {
             last_skips: None,
             arrivals: BufWriter::new(
                 step("open release replay spool", tempfile::tempfile())
-                    .map_err(ReplayError::Other)?,
+                    .map_err(ReplayError::Disk)?,
             ),
         };
         if replay.cursor.is_none() || rebuild_from == Some(1) {
@@ -325,18 +332,28 @@ impl Replay {
         Ok(replay)
     }
 
-    fn start_signed_prefix(&mut self, applied: Option<Hash>) -> Result<(), String> {
-        self.check_document()?;
-        self.signed_prefix = Some(extend_signed_prefix(None, self.current.envelope()));
-        self.identities.push(Identity::new(
-            self.current.envelope(),
-            self.current.signatures(),
-        ));
-        self.cursor_prefix = applied;
-        self.check_cursor_prefix()
+    /// Collect the replayed documents, from the current one on.
+    fn note_documents(&mut self) -> Result<(), String> {
+        self.identities = Some(Vec::new());
+        self.note_document()
     }
 
-    fn capture_proof_boundary(&mut self) -> Result<(), String> {
+    fn note_document(&mut self) -> Result<(), String> {
+        let Some(identities) = &mut self.identities else {
+            return Ok(());
+        };
+        let published = Identity::new(self.current.envelope(), self.current.signatures());
+        let release = published.envelope.release;
+        let known = self.known.as_ref().and_then(|known| at(known, release));
+        if let Some(applied) = known.filter(|known| known.envelope != published.envelope) {
+            note_other_version(&self.other_version, applied, published);
+            return Err(two_versions(release));
+        }
+        identities.push(published);
+        Ok(())
+    }
+
+    fn capture_proof_boundary(&mut self) -> Result<(), ReplayError> {
         let release = self.current.envelope().release;
         if let Some(proof) = self
             .proof_spool
@@ -346,7 +363,8 @@ impl Replay {
             let end = step(
                 "locate applied release in spool",
                 self.arrivals.stream_position(),
-            )?;
+            )
+            .map_err(ReplayError::Disk)?;
             proof.reached = Some((release, end));
         }
         Ok(())
@@ -367,34 +385,6 @@ impl Replay {
                 self.last_observation = self.last_observation.max(proof.live_observation);
             }
         }
-    }
-
-    fn check_document(&self) -> Result<(), String> {
-        let document = self.current.envelope();
-        let known = self
-            .known
-            .as_ref()
-            .and_then(|known| applied_proof::at(known, document.release));
-        if known.is_some_and(|known| known.envelope != *document) {
-            self.other_version
-                .store(document.release, Ordering::Relaxed);
-            return Err(applied_proof::two_versions(document.release));
-        }
-        Ok(())
-    }
-
-    fn check_cursor_prefix(&self) -> Result<(), String> {
-        if self
-            .cursor
-            .as_ref()
-            .is_some_and(|cursor| cursor.release == self.current.envelope().release)
-            && self
-                .cursor_prefix
-                .is_some_and(|known| Some(known) != self.signed_prefix)
-        {
-            return Err("published history does not preserve the applied signed prefix".into());
-        }
-        Ok(())
     }
 
     fn check_cursor(
@@ -433,18 +423,8 @@ impl Replay {
             .current
             .advance(&release, keys, &self.rules)
             .map_err(ReplayError::Verification)?;
-        self.check_document().map_err(ReplayError::Verification)?;
+        self.note_document().map_err(ReplayError::Verification)?;
         Self::check_cursor(self.cursor.as_ref(), self.current.envelope())
-            .map_err(ReplayError::Verification)?;
-        if self.signed_prefix.is_some() {
-            self.signed_prefix = Some(extend_signed_prefix(
-                self.signed_prefix,
-                self.current.envelope(),
-            ));
-            self.identities
-                .push(Identity::new(self.current.envelope(), &release.signatures));
-        }
-        self.check_cursor_prefix()
             .map_err(ReplayError::Verification)?;
         self.leave_proof_boundary();
         let release_number = self.current.envelope().release;
@@ -524,8 +504,259 @@ impl Replay {
             "write release replay spool",
             arrival.spool_after(&mut self.arrivals, skip, parent_across_gap),
         )
-        .map_err(ReplayError::Other)
+        .map_err(ReplayError::Disk)
     }
+}
+
+/// A verified replay on its way into the store.
+struct Commit {
+    store: Arc<CatalogStore>,
+    applied: u64,
+    release: u64,
+    snapshot: u64,
+    base: Option<BufReader<File>>,
+    attestation: Option<HistoryAttestation>,
+    rebuild: Option<CurationRebuild>,
+    full: Option<FullCheck>,
+    /// The stored rows, if they are proven.
+    proof: Option<Proof>,
+    local: SharedRecord,
+    link: TrustLink,
+    progress: Progress,
+}
+
+impl Commit {
+    fn run(mut self, replay: Replay) -> Result<Committed, PollError> {
+        let Replay {
+            current,
+            arrivals,
+            skip_warnings,
+            last_skips,
+            identities,
+            proof_spool,
+            ..
+        } = replay;
+        let disk = |error: std::io::Error| {
+            PollError::waiting(format!("could not read the release replay spool: {error}"))
+        };
+        let retained = current.into_retained()?;
+        let mut arrivals = arrivals
+            .into_inner()
+            .map_err(|error| disk(error.into_error()))?;
+        arrivals.rewind().map_err(disk)?;
+        let replayed = identities.unwrap_or_default();
+        let mut committed = Committed {
+            retained,
+            skip_warnings,
+            last_skips,
+            proof: None,
+            fault: None,
+            rebuilt: false,
+        };
+        committed.proof = match self.full.take() {
+            Some(full) => Some(self.compare_and_commit(
+                full,
+                replayed,
+                arrivals,
+                proof_spool,
+                &mut committed,
+            )?),
+            None => self.append(replayed, arrivals)?,
+        };
+        Ok(committed)
+    }
+
+    /// Compare what is stored with the replay, replace it if it differs, and add
+    /// the releases after it.
+    fn compare_and_commit(
+        mut self,
+        full: FullCheck,
+        replayed: Vec<Identity>,
+        mut arrivals: File,
+        spool: Option<ProofSpool>,
+        committed: &mut Committed,
+    ) -> Result<Proof, PollError> {
+        let FullCheck {
+            known,
+            rules,
+            policy,
+        } = full;
+        let disk = |error: std::io::Error| {
+            PollError::waiting(format!("could not read the release replay spool: {error}"))
+        };
+        let lost = applied_proof::settle_versions(
+            self.local.lock().known(),
+            &known.releases,
+            &Replayed {
+                releases: &replayed,
+                snapshot: self.snapshot,
+            },
+            &known.bound,
+            &policy,
+        )?;
+        let compared = match spool.and_then(|spool| spool.reached) {
+            Some((compared, bytes)) => {
+                let base = self
+                    .base
+                    .take()
+                    .expect("a full check reads the signed base");
+                let rows = applied_proof::compare_rows(
+                    &self.store,
+                    &replayed,
+                    (self.applied, compared),
+                    base,
+                    BufReader::new((&mut arrivals).take(bytes)),
+                )?;
+                arrivals.seek(SeekFrom::Start(bytes)).map_err(disk)?;
+                Some((compared, rows))
+            }
+            None => None,
+        };
+        // Other programs have copies of what was reported verified. They keep
+        // them if the rows are the approved ones after all.
+        let same = matches!(compared, Some((_, Rows::Same(_))));
+        let lost = lost.filter(|lost| !same || lost.release > self.applied);
+        if let Some(Lost { reason, .. }) = &lost {
+            let seq = policy.list().seq();
+            step(
+                "catalog trust file",
+                self.link.withdraw(seq, reason, false, || Ok(())),
+            )
+            .map_err(PollError::Trust)?;
+        }
+        let record = {
+            let mut local = self.local.lock();
+            let record = local.known().with(
+                Arc::new(replayed),
+                policy.keys().cutoffs(),
+                self.attestation.take(),
+            );
+            local.save(record.clone()).map_err(PollError::waiting)?;
+            record
+        };
+        let mut digest = DigestFrom::Empty;
+        match compared {
+            Some((_, Rows::Same(fingerprint))) => {
+                digest = DigestFrom::Proven(Box::new(fingerprint))
+            }
+            Some((compared, Rows::Different(mut difference))) => {
+                if let Some(Lost { reason, .. }) = lost {
+                    difference.reason = reason;
+                }
+                let rebuilt = rebuild::rebuild(
+                    &self.store,
+                    *difference,
+                    BufReader::new(&mut arrivals),
+                    (compared, self.release),
+                    &rules,
+                    &self.progress,
+                )?;
+                committed.fault = rebuilt.fault;
+                committed.rebuilt = true;
+                return Ok(Proof::new(&record, rebuilt.fingerprint));
+            }
+            None => {}
+        }
+        if let Some(Lost { reason, .. }) = lost {
+            committed.fault = Some(reason);
+        }
+        let fingerprint = match digest {
+            DigestFrom::Proven(proven) if self.release <= self.applied => *proven,
+            digest => {
+                let applied = self.applied;
+                self.commit(arrivals, digest, None)
+                    .map_err(|error| match error {
+                        PollError::Store(reason) if applied > 0 => PollError::waiting(reason),
+                        error => error,
+                    })?
+                    .ok_or_else(changed_meanwhile)?
+            }
+        };
+        Ok(Proof::new(&record, fingerprint))
+    }
+
+    /// Add releases to rows that are proven, or that a pinned key verified.
+    fn append(
+        mut self,
+        replayed: Vec<Identity>,
+        arrivals: File,
+    ) -> Result<Option<Proof>, PollError> {
+        let rebuild = self.rebuild.take();
+        let commits = self.release > self.applied || rebuild.is_some();
+        let Some(proof) = self.proof.take() else {
+            if commits {
+                self.commit(arrivals, DigestFrom::Unused, rebuild)?;
+            }
+            return Ok(None);
+        };
+        let known = last(&proof.releases);
+        let added = replayed
+            .into_iter()
+            .filter(|release| release.envelope.release > known);
+        let mut releases = proof.releases.as_ref().clone();
+        releases.extend(added);
+        let releases = Arc::new(releases);
+        let read_history = self.attestation.is_some();
+        let record = {
+            let mut local = self.local.lock();
+            let record = local.known().with(
+                Arc::clone(&releases),
+                proof.cutoffs.clone(),
+                self.attestation.take(),
+            );
+            local.save(record.clone())?;
+            record
+        };
+        let fingerprint = if commits {
+            let store = Arc::clone(&self.store);
+            let digest = DigestFrom::Proven(Box::new(proof.fingerprint.clone()));
+            let written = self.commit(arrivals, digest, rebuild).map_err(|error| {
+                // Without an answer from SQLite, the rows can be the old ones or
+                // the new ones. The old ones are still proven.
+                let old = &proof.fingerprint;
+                let same = start_proof::same_rows(&store, &proof.releases, old.rows(), &old.hex());
+                if matches!(same, Ok(Ok(_))) {
+                    return error;
+                }
+                PollError::Recheck(String::from(error))
+            })?;
+            written.ok_or_else(changed_meanwhile)?
+        } else {
+            proof.fingerprint.clone()
+        };
+        Ok(Some(if read_history {
+            Proof::new(&record, fingerprint)
+        } else {
+            proof.extended(&releases, fingerprint)
+        }))
+    }
+
+    fn commit(
+        self,
+        arrivals: File,
+        digest: DigestFrom,
+        rebuild: Option<CurationRebuild>,
+    ) -> Result<Option<fusiform_store::SignedFingerprint>, PollError> {
+        const NAME: &str = "commit verified store history";
+        step(NAME, files::point(self.store.path(), "commit"))?;
+        let fingerprint = step(
+            NAME,
+            self.store.apply_spooled_store_releases(
+                self.base,
+                BufReader::new(arrivals),
+                self.release,
+                rebuild,
+                digest,
+            ),
+        )?;
+        step(NAME, files::point(self.store.path(), "after commit"))?;
+        Ok(fingerprint)
+    }
+}
+
+/// A row that another program added must not count as proven.
+fn changed_meanwhile() -> PollError {
+    PollError::Recheck("another program changed the stored catalog".into())
 }
 
 pub struct StorePoller {
@@ -534,24 +765,18 @@ pub struct StorePoller {
     keys: Arc<ReleaseKeys>,
     key_list: Option<key_list::Reader>,
     daemon: Option<daemon_list::DaemonLists>,
+    /// The key list in force, with the history its cutoffs approve.
     model_policy: Option<Arc<ModelPolicy>>,
-    verified_list: Option<[u8; 32]>,
-    verified_prefix: Option<Hash>,
+    /// The digest of the list under which nothing about the applied releases is
+    /// left to judge.
+    settled: Option<[u8; 32]>,
     verified: Option<Arc<Retained>>,
-    applied_identities: Option<Arc<Vec<Identity>>>,
-    proof_pending: bool,
-    withdrawn: bool,
-    signer_probe: Option<Arc<SignerProbe>>,
-    /// See the field of the same name in `Replay`.
-    other_version: Arc<AtomicU64>,
-    /// A release has two signed versions, and the stored rows were not compared
-    /// with the approved one yet.
-    conflict: bool,
-    /// The key list does not approve all of the applied releases.
-    unapproved: bool,
-    /// Why a stored release is refused, when its signer was not known here and
-    /// only the signed archive could name it.
-    refused_rows: Option<String>,
+    /// Under a key list, nothing is served without it.
+    proof: Option<Proof>,
+    local: SharedRecord,
+    other_version: OtherVersion,
+    /// A release has two signed versions, and nothing says which one is right.
+    conflict: Option<Box<TwoVersions>>,
     archive: Option<Archive>,
     /// Cleared when a check from the local files failed, until a download
     /// replaced them.
@@ -566,17 +791,17 @@ pub struct StorePoller {
     /// The newest snapshot that the last verified head named.
     published_snapshot: u64,
     record: Option<RecordKeeper>,
-    fingerprint: Option<SignedFingerprint>,
     /// The vault record this process started from, or saved since.
     start_record: Option<applied_record::StartRecord>,
-    /// Set when the last full check replaced the stored rows, with the fault to
-    /// report for it.
-    repaired: Option<Option<String>>,
+    /// The stored rows were compared with that record.
+    record_compared: bool,
+    /// What health has to say about the last check of the stored catalog.
+    fault: Option<String>,
+    /// When a check from the local files is due.
     retry: rebuild::Retry,
+    /// Why the last full check did not end. It is tried again when `retry` says so.
+    waiting: Option<PollError>,
     machine: rebuild::Machine,
-    /// The checks that need no network ran once in this process.
-    start_checked: bool,
-    recovery: Option<PollError>,
     rules: ReaderRules,
     last_skips: Option<CurationSkippedWire>,
     worker: ApplyWorker,
@@ -613,16 +838,25 @@ impl<W: Write> Write for HashingWriter<W> {
     }
 }
 
-/// Keep a downloaded signed file for a later check. Without the copy that check
-/// downloads it again, so a failure here never fails the poll.
-fn keep_copy(archive: Option<&Archive>, name: &str, body: impl Read) -> bool {
-    let Some(archive) = archive else {
-        return false;
-    };
-    if let Err(error) = archive.save(name, body) {
-        eprintln!("fusiform: could not keep a local copy of {name}: {error}");
+/// Keep a downloaded signed file for a later check. A failure does not fail the
+/// poll: it is reported, and the next poll fetches what is missing.
+fn keep_copy(archive: Option<&Archive>, name: &str, body: impl Read) {
+    if let Some(archive) = archive {
+        if let Err(error) = archive.save(name, body) {
+            let failure = format!("could not keep a local copy of {name}: {error}");
+            eprintln!("fusiform: {failure}");
+            archive.set_failure(Some(failure));
+        }
     }
-    true
+}
+
+fn note_other_version(noted: &OtherVersion, applied: &Identity, published: Identity) {
+    let mut noted = noted.lock().unwrap_or_else(|p| p.into_inner());
+    *noted = Some(Box::new(TwoVersions {
+        applied: applied.clone(),
+        published,
+        disputed: false,
+    }));
 }
 
 fn check_head(envelope: &ReleaseEnvelope, head: &HeadBody) -> Result<(), String> {
@@ -694,17 +928,12 @@ impl StorePoller {
             key_list: None,
             daemon: None,
             model_policy: None,
-            verified_list: None,
-            verified_prefix: None,
+            settled: None,
             verified: None,
-            applied_identities: None,
-            proof_pending: false,
-            withdrawn: false,
-            signer_probe: None,
-            other_version: Arc::default(),
-            conflict: false,
-            unapproved: false,
-            refused_rows: None,
+            proof: None,
+            local: SharedRecord::default(),
+            other_version: OtherVersion::default(),
+            conflict: None,
             archive: None,
             archive_trusted: true,
             archive_limit: 100,
@@ -712,13 +941,12 @@ impl StorePoller {
             stale_local: AtomicBool::new(false),
             published_snapshot: 0,
             record: None,
-            fingerprint: None,
             start_record: None,
-            repaired: None,
+            record_compared: false,
+            fault: None,
             retry: rebuild::Retry::default(),
+            waiting: None,
             machine: rebuild::Machine::default(),
-            start_checked: false,
-            recovery: None,
             rules: ReaderRules::default(),
             last_skips: None,
             worker: ApplyWorker::default(),
@@ -733,6 +961,7 @@ impl StorePoller {
     ) -> Result<Self, String> {
         let mut poller = step("build store client", Self::new(url, ReleaseKeys::new()))?;
         poller.archive = Some(Archive::beside(store_path));
+        poller.local = SharedRecord::beside(store_path);
         poller.key_list = Some(key_list::Reader::new(
             &poller.url,
             root,
@@ -783,14 +1012,16 @@ impl StorePoller {
     ) -> Result<BufReader<File>, ReplayError> {
         let local = self.archive.clone().filter(|_| self.archive_trusted);
         if let Some(archive) = local {
-            let (name, expected) = (path.to_owned(), attested.sha256);
+            let expected = attested.sha256;
+            let name = Archive::history_name(path, expected);
             let copy = self
                 .worker
                 .run(path, move || {
                     let Some(mut copy) = archive.open(&name) else {
-                        return Ok::<_, String>(None);
+                        return Ok::<_, ReplayError>(None);
                     };
-                    let spool = step("open history spool", tempfile::tempfile())?;
+                    let spool = step("open history spool", tempfile::tempfile())
+                        .map_err(ReplayError::Disk)?;
                     let mut hashing = HashingWriter {
                         inner: spool,
                         digest: Sha256::new(),
@@ -802,7 +1033,7 @@ impl StorePoller {
                         return Ok(None);
                     }
                     let mut spool = hashing.inner;
-                    step(&name, spool.rewind())?;
+                    step(&name, spool.rewind()).map_err(ReplayError::Disk)?;
                     Ok(Some(BufReader::new(spool)))
                 })
                 .await?;
@@ -814,7 +1045,7 @@ impl StorePoller {
         let mut spool = self
             .worker
             .run(path, || {
-                step("open history download spool", tempfile::tempfile())
+                step("open history download spool", tempfile::tempfile()).map_err(ReplayError::Disk)
             })
             .await?;
         let mut digest = Sha256::new();
@@ -828,9 +1059,10 @@ impl StorePoller {
                     .worker
                     .run(path, move || {
                         digest.update(&pending);
-                        step("write history download spool", spool.write_all(&pending))?;
+                        step("write history download spool", spool.write_all(&pending))
+                            .map_err(ReplayError::Disk)?;
                         pending.clear();
-                        Ok::<_, String>((spool, digest, pending))
+                        Ok::<_, ReplayError>((spool, digest, pending))
                     })
                     .await?;
             }
@@ -846,11 +1078,17 @@ impl StorePoller {
                         "{name}: history file does not match its attested hash"
                     )));
                 }
-                step(&name, spool.write_all(&pending))?;
-                step(&name, spool.rewind())?;
-                if keep_copy(archive.as_ref(), &name, &spool) {
-                    step(&name, spool.rewind())?;
-                }
+                let mut keep = || {
+                    spool.write_all(&pending)?;
+                    spool.rewind()?;
+                    if archive.is_some() {
+                        let copy = Archive::history_name(&name, expected_hash);
+                        keep_copy(archive.as_ref(), &copy, &spool);
+                        spool.rewind()?;
+                    }
+                    Ok::<_, std::io::Error>(())
+                };
+                step(&name, keep()).map_err(ReplayError::Disk)?;
                 Ok(BufReader::new(spool))
             })
             .await
@@ -881,7 +1119,7 @@ impl StorePoller {
     fn release_policy(&self) -> ReleasePolicy {
         self.model_policy.as_ref().map_or_else(
             || ReleasePolicy::Pinned(Arc::clone(&self.keys)),
-            |policy| ReleasePolicy::Fleet(Arc::clone(policy), self.signer_probe.clone()),
+            |policy| ReleasePolicy::Fleet(Arc::clone(policy)),
         )
     }
 
@@ -928,7 +1166,7 @@ impl StorePoller {
             envelope: ReleaseEnvelope,
         }
         let mut walk = Walk {
-            file: step("open release spool", tempfile::tempfile())?,
+            file: step("open release spool", tempfile::tempfile()).map_err(ReplayError::Disk)?,
             parts: Vec::new(),
         };
         let mut number = head.release.get();
@@ -953,7 +1191,7 @@ impl StorePoller {
                             "{label}: wrong release number"
                         )));
                     }
-                    step(&label, walk.file.write_all(&bytes))?;
+                    step(&label, walk.file.write_all(&bytes)).map_err(ReplayError::Disk)?;
                     walk.parts.push((number, bytes.len(), local));
                     Ok((walk, envelope.parent.unwrap_or(0)))
                 })
@@ -1063,14 +1301,13 @@ impl StorePoller {
         cursor: Option<StoreRelease>,
         progress: &Progress,
         rebuild_from: Option<u64>,
-        restart_proof: bool,
-        identities: &Arc<Vec<Identity>>,
-    ) -> Result<(Replay, Option<BufReader<File>>, SignedDays), String> {
+        full: bool,
+    ) -> Result<(Replay, Option<BufReader<File>>, HistoryAttestation), ReplayError> {
         let newest = target.newest(head);
         let snapshot_number = head.latest_snapshot;
         let head_release = head.release.get();
-        let (envelope, attestation) = self
-            .verified_snapshot(snapshot_number, newest, true, progress)
+        let (snapshot, attestation) = self
+            .verified_snapshot(snapshot_number, newest, progress)
             .await?;
         let (first, first_bytes) = self.first_release(progress).await?;
         let archive = self.archive.clone();
@@ -1078,7 +1315,7 @@ impl StorePoller {
         let stamp = Arc::clone(progress);
         let rules = self.reader_rules();
         let first_rules = rules.clone();
-        let cache_genesis = (cursor.is_none() || restart_proof) && head_release > 1;
+        let cache_genesis = (cursor.is_none() || full) && head_release > 1;
         let first = self
             .worker
             .run("verify release 1", move || {
@@ -1090,21 +1327,16 @@ impl StorePoller {
             })
             .await?;
         let (base, days) = validate_history_files(&attestation.body.history)?;
-        let files = days.iter().map(|day| day.file.clone()).collect();
         let tables = if cursor.is_none() || self.key_list.is_some() {
             let verified_base = self
                 .attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
                 .await?;
-            (cursor.is_none() || restart_proof).then_some(verified_base)
+            (cursor.is_none() || full).then_some(verified_base)
         } else {
             None
         };
         let fleet = self.key_list.is_some();
-        let cursor_prefix = cursor
-            .as_ref()
-            .filter(|_| !restart_proof)
-            .and(self.verified_prefix);
-        let known = (fleet && !restart_proof).then(|| Arc::clone(identities));
+        let known = self.proof.as_ref().map(|proof| Arc::clone(&proof.releases));
         let other_version = Arc::clone(&self.other_version);
         let store = Arc::clone(store);
         let (mut replay, tables) = self
@@ -1118,7 +1350,7 @@ impl StorePoller {
                     )?,
                     None => observation_watermark(&store)?,
                 };
-                let proof = if restart_proof {
+                let proof = if full {
                     Some(ProofSpool {
                         cursor: cursor
                             .as_ref()
@@ -1133,21 +1365,21 @@ impl StorePoller {
                     None
                 };
                 let mut replay = Replay::new(
-                    if restart_proof { None } else { cursor },
+                    if full { None } else { cursor },
                     first,
                     last_observation,
                     rules,
                     head_release,
-                    if restart_proof { None } else { rebuild_from },
+                    if full { None } else { rebuild_from },
                 )?;
                 replay.proof_spool = proof;
                 replay.known = known;
                 replay.other_version = other_version;
                 replay.capture_proof_boundary()?;
                 if fleet {
-                    replay.start_signed_prefix(cursor_prefix)?;
+                    replay.note_documents()?;
                 }
-                Ok::<_, String>((replay, tables))
+                Ok::<_, ReplayError>((replay, tables))
             })
             .await?;
 
@@ -1155,7 +1387,7 @@ impl StorePoller {
             let path = format!("v1/history/{}", file.file);
             // validate_history_files already checked every day path and their order.
             let day = history_day_name(&file.file)
-                .ok_or("history day path is invalid")?
+                .ok_or_else(|| "history day path is invalid".to_owned())?
                 .to_owned();
             let input = self
                 .attested_file(&path, file, FileKind::HistoryDay, progress)
@@ -1166,27 +1398,38 @@ impl StorePoller {
             replay = self
                 .worker
                 .run(&path, move || {
-                    step(
-                        &history_path,
-                        history_day::read(input, &day, |release| {
-                            let keys =
-                                policy.release(&release.envelope, &release.signatures, newest)?;
-                            replay.advance(release, &keys)?;
-                            progress(ProgressEvent::Verified);
-                            Ok(())
-                        }),
-                    )?;
-                    Ok::<_, String>(replay)
+                    let mut disk = None;
+                    let read = history_day::read(input, &day, |release| {
+                        let keys =
+                            policy.release(&release.envelope, &release.signatures, newest)?;
+                        replay.advance(release, &keys).map_err(|error| {
+                            if let ReplayError::Disk(why) = &error {
+                                disk = Some(why.clone());
+                            }
+                            String::from(error)
+                        })?;
+                        progress(ProgressEvent::Verified);
+                        Ok(())
+                    });
+                    if let Some(why) = disk {
+                        return Err(ReplayError::Disk(why));
+                    }
+                    step(&history_path, read)?;
+                    Ok(replay)
                 })
                 .await?;
         }
         if replay.current.envelope().release != snapshot_number {
-            return Err("snapshot history does not end at the attested release".into());
+            return Err("snapshot history does not end at the attested release"
+                .to_owned()
+                .into());
         }
-        if replay.current.envelope() != &envelope {
-            return Err("verified history does not reproduce the snapshot envelope".into());
+        if replay.current.envelope() != &snapshot.envelope {
+            return Err("verified history does not reproduce the snapshot envelope"
+                .to_owned()
+                .into());
         }
-        Ok((replay, tables, SignedDays { files, attestation }))
+        Ok((replay, tables, attestation))
     }
 
     /// The signed parts of a snapshot: its release and its list of history files.
@@ -1194,13 +1437,13 @@ impl StorePoller {
         &self,
         number: u64,
         newest: u64,
-        keep: bool,
         progress: &Progress,
-    ) -> Result<(ReleaseEnvelope, HistoryAttestation), String> {
+    ) -> Result<(Identity, HistoryAttestation), String> {
         let path = format!("v1/snapshots/{number}");
-        let mut file = self.snapshot(number, keep, progress).await?;
+        let mut file = self.snapshot(number, true, progress).await?;
         let policy = self.release_policy();
         let jumps = self.reader_rules().jumps;
+        let archive = self.archive.clone();
         let snapshot_path = path.clone();
         // Keep only the signed envelope and file list before replaying history.
         self.worker
@@ -1222,9 +1465,12 @@ impl StorePoller {
                         &attestation_keys,
                     ),
                 )?;
+                if let Some(bytes) = file.unsaved.take() {
+                    keep_copy(archive.as_ref(), &snapshot_path, bytes.as_slice());
+                }
                 let snapshot = file.snapshot;
                 Ok::<_, String>((
-                    snapshot.envelope,
+                    Identity::new(&snapshot.envelope, &snapshot.signatures),
                     snapshot.history_attestation.expect("checked above"),
                 ))
             })
@@ -1232,58 +1478,83 @@ impl StorePoller {
     }
 
     /// Every update adds a release file, and a quick restart never replays them.
-    /// Once many have gathered, replace them with a newer published snapshot.
-    async fn bound_archive(&self, progress: &Progress) -> Result<(), String> {
-        let Some(archive) = self.archive.clone() else {
+    /// Once many have gathered, replace them with a newer published snapshot. This
+    /// also fetches again what could not be kept.
+    async fn renew_archive(&mut self, progress: &Progress) -> Result<(), PollError> {
+        let Some((archive, proof)) = self.archive.clone().zip(self.proof.as_ref()) else {
             return Ok(());
         };
+        let releases = Arc::clone(&proof.releases);
         let (published, limit) = (self.published_snapshot, self.archive_limit);
+        let incomplete = archive.failure().is_some();
         let files = archive.clone();
         let due = self
             .worker
             .run("count local signed files", move || {
-                let kept = files.newest_snapshot(u64::MAX).unwrap_or(1);
-                Ok::<_, String>(published > kept && files.releases_after(kept) > limit)
+                Ok::<_, String>(
+                    files.releases_after(1) > limit && {
+                        let kept = files.newest_snapshot(u64::MAX).unwrap_or(1);
+                        published > kept && files.releases_after(kept) > limit
+                    },
+                )
             })
             .await?;
-        if !due {
+        if !due && !incomplete {
             return Ok(());
         }
-        let (_, attestation) = self
-            .verified_snapshot(published, 0, false, progress)
-            .await?;
+        archive.set_failure(None);
+        let (snapshot, attestation) = self.verified_snapshot(published, 0, progress).await?;
+        if let Some(applied) = at(&releases, published) {
+            if applied.envelope != snapshot.envelope {
+                note_other_version(&self.other_version, applied, snapshot);
+                return Err(two_versions(published).into());
+            }
+        }
         let (base, days) = validate_history_files(&attestation.body.history)?;
         drop(
             self.attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
                 .await?,
         );
-        let mut kept = BTreeSet::new();
         for file in days {
             let path = format!("v1/history/{}", file.file);
             drop(
                 self.attested_file(&path, file, FileKind::HistoryDay, progress)
                     .await?,
             );
-            kept.insert(file.file.clone());
         }
-        // The snapshot goes last: a full check starts from the newest one, and
-        // needs every file that it lists.
-        self.snapshot(published, true, progress).await?;
-        self.prune_archive(archive, published, kept).await
+        let later = releases.iter().filter(|release| {
+            let number = release.envelope.release;
+            number == 1 || number > published
+        });
+        for release in later {
+            let path = format!("v1/releases/{}", release.envelope.release);
+            if archive.has(&path) {
+                continue;
+            }
+            let bytes = self.download(&path, FileKind::Release).await?;
+            let bytes = bytes.bytes(progress).await?;
+            let (archive, release) = (archive.clone(), release.clone());
+            self.worker
+                .run(&path.clone(), move || {
+                    let file: SignedRelease = step(&path, serde_json::from_slice(&bytes))?;
+                    if file.envelope != release.envelope {
+                        return Err(format!("{path}: not the applied release"));
+                    }
+                    keep_copy(Some(&archive), &path, bytes.as_slice());
+                    Ok(())
+                })
+                .await?;
+        }
+        self.prune_archive(archive, published).await
     }
 
-    async fn prune_archive(
-        &self,
-        archive: Archive,
-        snapshot: u64,
-        days: BTreeSet<String>,
-    ) -> Result<(), String> {
+    async fn prune_archive(&self, archive: Archive, snapshot: u64) -> Result<(), PollError> {
         let policy = self.model_policy.as_ref();
         let cutoffs = policy.map(|policy| policy.cutoffs()).unwrap_or_default();
         self.worker
             .run("prune local signed files", move || {
-                archive.prune(snapshot, &cutoffs, &days);
-                Ok::<_, String>(())
+                archive.prune(snapshot, &cutoffs);
+                Ok(())
             })
             .await
     }
@@ -1317,8 +1588,8 @@ impl StorePoller {
             .await
     }
 
-    /// `keep` a copy only when the history files the snapshot lists follow it,
-    /// because a full check starts from the newest local snapshot.
+    /// `keep` the bytes of a download, for the caller to save once it has verified
+    /// them.
     async fn snapshot(
         &self,
         number: u64,
@@ -1327,7 +1598,7 @@ impl StorePoller {
     ) -> Result<SnapshotFile, ReplayError> {
         let path = format!("v1/snapshots/{number}");
         let local = self.local_copy(&path).await;
-        let archive = self.archive.clone().filter(|_| keep && local.is_none());
+        let unsaved = keep && self.archive.is_some() && local.is_none();
         let bytes = match local {
             Some(local) => local,
             None => {
@@ -1341,14 +1612,14 @@ impl StorePoller {
         let needs_proof = self.key_list.is_some();
         self.worker
             .run(&path, move || {
-                let file = step(&label, SnapshotFile::decode(&bytes, needs_proof))
+                let mut file = step(&label, SnapshotFile::decode(&bytes, needs_proof))
                     .map_err(ReplayError::Verification)?;
                 if file.snapshot.envelope.release != number {
                     return Err(ReplayError::Verification(format!(
                         "{label}: envelope names a different release"
                     )));
                 }
-                keep_copy(archive.as_ref(), &label, bytes.as_slice());
+                file.unsaved = unsaved.then_some(bytes);
                 Ok(file)
             })
             .await
@@ -1361,19 +1632,9 @@ impl StorePoller {
             .map_err(String::from)
     }
 
-    /// The accepted key list requires cutoff replay that has not yet verified.
-    pub fn proof_pending(&self) -> bool {
-        self.proof_pending
-    }
-
-    /// The applied prefix has been withdrawn; this does not include startup proof.
-    pub fn applied_prefix_withdrawn(&self) -> bool {
-        self.withdrawn
-    }
-
     /// Keep persisted rows behind the read gate until the restart proof runs.
     pub fn block_unproven_start(&self, signals: &Signals, release: u64) {
-        if self.key_list.is_some() && self.applied_identities.is_none() {
+        if self.key_list.is_some() && self.proof.is_none() {
             signals.set_catalog_read_refusal(Some(format!(
                 "applied release {release}: waiting for proof of stored catalog history"
             )));
@@ -1392,104 +1653,119 @@ impl StorePoller {
         // going on from there are one poll.
         for _ in 0..3 {
             match &result {
-                Err(PollError::Recheck(reason)) => {
+                Err(PollError::Recheck(_)) => {
                     // Nothing is read meanwhile: the rows may not be approved.
-                    self.applied_identities = None;
-                    if let Some(signals) = signals {
-                        signals.set_catalog_read_refusal(Some(reason.clone()));
-                    }
+                    self.proof = None;
+                    self.record_compared = false;
+                    self.retry = rebuild::Retry::default();
                 }
                 Err(PollError::Restored(release)) => {
                     if let Some(signals) = signals {
-                        signals.set_catalog_read_refusal(None);
                         adopt_release(store, signals, *release).await;
                     }
                 }
                 _ => break,
             }
+            self.report(signals, result.as_ref().err());
             result = self.poll_once(store, signals, &progress).await;
         }
-        if let Err(PollError::Restored(release)) = result {
-            result = Ok(release);
-        }
         match &result {
-            Err(error @ PollError::Withdrawn(_)) => {
-                self.proof_pending = false;
-                self.recovery = Some(error.clone());
-            }
-            Err(error @ PollError::Damaged(reason)) => {
-                self.recovery = Some(error.clone());
-                if let Some(signals) = signals {
-                    signals.set_catalog_read_refusal(Some(reason.clone()));
-                }
+            Err(PollError::Restored(release)) => result = Ok(*release),
+            Err(PollError::Recheck(_)) => self.proof = None,
+            // A proven catalog stays in use, and the next poll tries again.
+            Err(PollError::Waiting { reason, .. }) if self.proof.is_some() => {
+                result = Err(PollError::Store(reason.clone()));
             }
             // An error from an earlier try only repeats until the next one is due.
-            Err(error @ PollError::NotRebuilt { reason, needs }) if self.recovery.is_none() => {
+            Err(PollError::Waiting { reason, needs }) if self.waiting.is_none() => {
                 let wait = self.retry.failed((self.machine.now)(), *needs);
-                self.recovery = Some(error.clone());
-                if let Some(signals) = signals {
-                    signals.set_catalog_read_refusal(Some(reason.clone()));
-                    let next = crate::route::now_ms() + wait.as_millis() as i64;
-                    signals.set_catalog_fault(Some(format!(
-                        "{reason}; the next try is at {}{}",
-                        fusiform_store::utc_minute(next),
-                        needs.map_or(String::new(), |needs| {
-                            format!(", once {needs} bytes are free")
-                        })
-                    )));
-                }
-            }
-            Err(PollError::TwoVersions(found)) => {
-                self.wait_for_approved_version(found.clone(), signals);
-            }
-            Err(PollError::Unproven(reason) | PollError::Recheck(reason)) => {
-                self.applied_identities = None;
-                if let Some(signals) = signals {
-                    signals.set_catalog_read_refusal(Some(reason.clone()));
-                }
+                let next = crate::route::now_ms() + wait.as_millis() as i64;
+                self.fault = Some(format!(
+                    "{reason}; the next try is at {}{}",
+                    fusiform_store::utc_minute(next),
+                    needs.map_or(String::new(), |needs| format!(
+                        ", once {needs} bytes are free"
+                    ))
+                ));
+                self.waiting = result.as_ref().err().cloned();
             }
             _ => {}
         }
+        self.report(signals, result.as_ref().err());
         result
     }
 
-    fn wait_for_approved_version(
-        &mut self,
-        found: Box<TwoVersions>,
-        signals: Option<&Arc<Signals>>,
-    ) {
-        if let Some(signals) = signals {
-            signals.set_catalog_read_refusal(Some(found.reason()));
-            signals.set_catalog_fault(Some(found.reason()));
+    /// Open or close the catalog for reads, and say what is wrong with it. Under
+    /// a key list, only a proof opens it.
+    fn report(&self, signals: Option<&Arc<Signals>>, error: Option<&PollError>) {
+        let Some(signals) = signals.filter(|_| self.key_list.is_some()) else {
+            return;
+        };
+        let reason = match error {
+            Some(PollError::TwoVersions(found)) => Some(found.reason()),
+            Some(
+                PollError::Waiting { reason, .. }
+                | PollError::Unproven(reason)
+                | PollError::Recheck(reason),
+            ) => Some(reason.clone()),
+            _ => None,
+        };
+        if self.proof.is_some() {
+            signals.set_catalog_read_refusal(None);
+        } else if let Some(reason) = &reason {
+            signals.set_catalog_read_refusal(Some(reason.clone()));
+        } else if let Some(release) = signals.store_applied_release() {
+            self.block_unproven_start(signals, release);
         }
-        self.applied_identities = None;
-        self.conflict = true;
-        self.recovery = Some(PollError::TwoVersions(found));
+        let current = match error {
+            Some(PollError::TwoVersions(_) | PollError::Unproven(_)) => reason,
+            _ => None,
+        };
+        let copies = self.archive.as_ref().and_then(Archive::failure);
+        signals.set_catalog_fault(current.or_else(|| self.fault.clone()).or(copies));
     }
 
     async fn read_stored(&self, store: &Arc<CatalogStore>) -> Result<StoredCatalog, PollError> {
-        let unproven = self.key_list.is_some() && self.applied_identities.is_none();
         let reader = Arc::clone(store);
-        let (cursor, skips, recorded) = self
+        let (cursor, skips) = self
             .worker
             .run("read store cursor", move || {
                 let cursor = step("read store cursor", reader.latest_store_release())?;
-                let recorded = if unproven && cursor.is_some() {
-                    applied_proof::load(&reader)
-                } else {
-                    Vec::new()
-                };
                 let skips = step("read curation skip markers", reader.curation_skip_state())?;
-                Ok::<_, String>((cursor, skips, recorded))
+                Ok::<_, String>((cursor, skips))
             })
             .await?;
-        let identities = self.applied_identities.clone();
         Ok(StoredCatalog {
             store: Arc::clone(store),
             cursor,
             skips,
-            identities: identities.unwrap_or_else(|| Arc::new(recorded)),
         })
+    }
+
+    /// Prove the stored catalog with what is on this computer. The model store may
+    /// be away, and a withdrawal already on disk must not wait for it either.
+    async fn check_stored(
+        &mut self,
+        stored: &StoredCatalog,
+        link: &TrustLink,
+        progress: &Progress,
+    ) -> Result<(), PollError> {
+        let Some(reader) = &self.key_list else {
+            return Ok(());
+        };
+        let list = reader.cached(&self.worker).await;
+        let Some(list) = list.map_err(PollError::Trust)? else {
+            return Ok(());
+        };
+        self.settle_key_list(list, stored, link, progress).await?;
+        if self.proof.is_none()
+            && self.waiting.is_none()
+            && self.archive_trusted
+            && self.retry.ready(&self.machine, stored.store.path())
+        {
+            self.prove_by_files(stored, link, progress).await?;
+        }
+        Ok(())
     }
 
     async fn poll_once(
@@ -1498,122 +1774,77 @@ impl StorePoller {
         signals: Option<&Arc<Signals>>,
         progress: &Progress,
     ) -> Result<u64, PollError> {
-        if let Some(error @ PollError::Withdrawn(_)) = &self.recovery {
-            return Err(error.clone());
-        }
-        if matches!(self.recovery, Some(PollError::NotRebuilt { .. }))
-            && self.retry.ready(&self.machine, store.path())
-        {
-            self.recovery = None;
-            // The files on this computer are enough for another try.
-            self.start_checked = false;
-        }
+        let link = TrustLink::new(signals, store);
         let offer = self.ask_daemon(false).await;
-        let trust = TrustLink::new(signals, store);
-        if self.key_list.is_some() {
-            self.ensure_trust_started(&trust).await?;
-        }
-        let restart_proof = self.key_list.is_some() && self.applied_identities.is_none();
-        self.signer_probe = None;
         let mut stored = self.read_stored(store).await?;
-        let applied = stored.applied();
-        if let Some(reader) = self
-            .key_list
-            .as_ref()
-            .filter(|_| restart_proof && applied > 0)
-        {
-            if let Some(signals) = signals.filter(|_| self.recovery.is_none()) {
-                self.block_unproven_start(signals, applied);
+        // What was found before the model store answered. Unless its key list
+        // changes that, it is what this poll has to say.
+        let mut known = None;
+        if self.key_list.is_some() {
+            self.ensure_trust_started(&link, progress).await?;
+            if self.waiting.is_some() && self.retry.ready(&self.machine, store.path()) {
+                self.waiting = None;
+                // The files on this computer are enough for another try.
+                self.archive_trusted = true;
             }
-            // A failed refresh must not hide a withdrawal already on disk.
-            if let Some(list) = reader
-                .cached(&self.worker)
-                .await
-                .map_err(PollError::Trust)?
-            {
-                let keys = ModelKeys::new(list.clone()).map_err(PollError::Trust)?;
-                let known = applied_proof::known_signers(&stored.identities, &keys, applied);
-                match self.accept_key_list(&keys, &known, applied, &trust).await {
-                    Ok(_) => {
-                        if self.recovery.is_none() && !self.start_checked {
-                            let (store, list) = (Arc::clone(store), list.clone());
-                            let found = self
-                                .worker
-                                .run("read earlier release conflict", move || {
-                                    let keys = ModelKeys::new(list)?;
-                                    Ok::<_, String>(TwoVersions::load(&store, &keys, applied))
-                                })
-                                .await?;
-                            if let Some(found) = found {
-                                self.wait_for_approved_version(Box::new(found), signals);
-                            }
-                        }
-                        self.prove_stored_catalog(list, &stored, &trust, signals, progress)
-                            .await?;
-                    }
-                    // Damage must not stop the download of a list that may
-                    // withdraw the catalog. The same list reports it again below.
-                    Err(PollError::Damaged(_)) => (),
-                    Err(error) => return Err(error),
-                }
-            }
+            self.keep_conflict().await;
         }
-        if restart_proof && self.applied_identities.is_some() {
-            // The check at the start may have replaced the stored rows.
+        if self.key_list.is_some() && self.proof.is_none() {
+            match self.check_stored(&stored, &link, progress).await {
+                Ok(()) => (),
+                Err(error @ (PollError::Recheck(_) | PollError::Restored(_))) => return Err(error),
+                Err(error) => known = Some(error),
+            }
+            // The check may have replaced the stored rows.
             stored = self.read_stored(store).await?;
+            self.report(signals, known.as_ref());
         }
         // The daemon's list comes first: a withdrawal must stop reads even if the
         // model store does not answer, or still serves the older list.
         let mut judged = None;
         if let Offer::Newest(list) = &offer {
-            if self.verified_list.as_ref() != Some(list.document_digest()) {
+            if self.settled != Some(*list.document_digest()) {
                 let result = self
-                    .settle_key_list((**list).clone(), &stored, &trust, progress)
+                    .settle_key_list((**list).clone(), &stored, &link, progress)
                     .await;
-                if let Err(
-                    error @ (PollError::Withdrawn(_)
-                    | PollError::Recheck(_)
-                    | PollError::Restored(_)),
-                ) = result
-                {
-                    return Err(error);
+                match result {
+                    Err(error @ (PollError::Recheck(_) | PollError::Restored(_))) => {
+                        return Err(error)
+                    }
+                    Err(error @ PollError::Withdrawn(_)) => {
+                        judged = Some((*list.document_digest(), Err(error.clone())));
+                        known = Some(error);
+                    }
+                    result => judged = Some((*list.document_digest(), result)),
                 }
-                judged = Some((*list.document_digest(), result));
             }
         }
-        let mut settled = None;
         if let Some(reader) = &self.key_list {
             // Without an answer from the store, nothing new is taken on.
-            let list = reader
-                .fetch(&self.worker, progress)
-                .await
-                .map_err(PollError::Trust)?;
-            settled = Some(match judged {
+            let list = match reader.fetch(&self.worker, progress).await {
+                Ok(list) => list,
+                Err(error) => {
+                    return Err(known
+                        .filter(|known| !matches!(known, PollError::Store(_) | PollError::Trust(_)))
+                        .unwrap_or(PollError::Trust(error)))
+                }
+            };
+            let local = reader.local();
+            match judged {
                 Some((digest, result)) if digest == *list.document_digest() => result?,
                 _ => {
-                    self.settle_key_list(list, &stored, &trust, progress)
-                        .await?
+                    self.settle_key_list(list, &stored, &link, progress).await?;
                 }
-            });
+            }
+            if let Some(why) = local.contradiction() {
+                return Err(PollError::Trust(why));
+            }
         }
         if let Offer::Contradicts(why) = offer {
             return Err(PollError::Trust(why));
         }
-        if let Some(PollError::TwoVersions(found)) = &self.recovery {
-            let found = found.clone();
-            let policy = self.model_policy.as_ref();
-            let cutoff = policy.map_or(0, |policy| policy.approved_through());
-            // Two histories already disagree, so the head cannot tell anything.
-            let snapshot = if found.settled_by(u64::MAX, cutoff) {
-                self.head(progress).await?.latest_snapshot
-            } else {
-                0
-            };
-            if !found.settled_by(snapshot, cutoff) {
-                return Err(PollError::TwoVersions(found));
-            }
-            self.recovery = None;
-            self.archive_trusted = false;
+        if let Some(error) = self.waiting.as_ref().filter(|_| self.proof.is_none()) {
+            return Err(error.clone());
         }
         let unknown_signer = |poller: &Self| {
             let policy = poller.model_policy.as_ref();
@@ -1621,7 +1852,7 @@ impl StorePoller {
         };
         unknown_signer(self);
         let result = self
-            .check_and_apply(Target::Published, &stored, settled, &trust, progress)
+            .check_and_apply(Target::Published, &stored, &link, progress)
             .await;
         if result.is_ok() || !unknown_signer(self) {
             return result;
@@ -1630,148 +1861,33 @@ impl StorePoller {
         let current = self.model_policy.as_ref().map(|policy| policy.list().seq());
         match self.ask_daemon(true).await {
             Offer::Newest(list) if Some(list.seq()) > current => {
-                let settled = self
-                    .settle_key_list(*list, &stored, &trust, progress)
+                self.settle_key_list(*list, &stored, &link, progress)
                     .await?;
-                self.check_and_apply(Target::Published, &stored, Some(settled), &trust, progress)
+                self.check_and_apply(Target::Published, &stored, &link, progress)
                     .await
             }
             _ => result,
         }
     }
 
-    /// Judge the applied releases under `list`, save it, and check the cutoffs
-    /// it names. Withdraws or recovers the catalog accordingly.
-    async fn settle_key_list(
-        &mut self,
-        list: VerifiedKeyList,
-        stored: &StoredCatalog,
-        trust: &TrustLink,
-        progress: &Progress,
-    ) -> Result<SettledKeys, PollError> {
-        let applied = stored.applied();
-        let restart_proof = self.applied_identities.is_none();
-        let mut identities = Arc::clone(&stored.identities);
-        let seq = list.seq();
-        // Read before this list is recorded as accepted for the catalog.
-        let known_valid = trust.holds_under(seq);
-        if self.verified_list.as_ref() != Some(list.document_digest()) || restart_proof {
-            let keys = ModelKeys::new(list.clone()).map_err(PollError::Trust)?;
-            if restart_proof {
-                let known = applied_proof::known_signers(&identities, &keys, applied);
-                if !known_valid && applied_proof::last(&known) < applied {
-                    let store = Arc::clone(&stored.store);
-                    let rows = self
-                        .worker
-                        .run("read stored releases", move || {
-                            step("read stored releases", store.store_releases())
-                        })
-                        .await?;
-                    self.signer_probe = Some(Arc::new(SignerProbe::new(rows)));
-                }
-                identities = Arc::new(known);
-            }
-            let applied_needs_proof = self
-                .accept_key_list(&keys, &identities, applied, trust)
-                .await?;
-            let mut prepared = self.prepare_model_policy(keys, progress).await;
-            if self.archive.is_some()
-                && self.archive_trusted
-                && matches!(prepared, Err(ReplayError::Verification(_)))
-            {
-                // Only the published files can show that a proof is invalid.
-                self.archive_trusted = false;
-                let keys = ModelKeys::new(list).map_err(PollError::Trust)?;
-                prepared = self.prepare_model_policy(keys, progress).await;
-            }
-            if let Err(error) = prepared {
-                let invalid = matches!(error, ReplayError::Verification(_));
-                let detail = String::from(error);
-                self.withdraw_refused_signer(trust, seq).await?;
-                if invalid && applied_needs_proof && !known_valid {
-                    let reason =
-                        format!("applied release {applied}: cutoff proof failed: {detail}");
-                    // A later download may still prove the cutoff.
-                    self.withdraw(trust, seq, reason, true, None).await?;
-                }
-                return Err(PollError::Trust(detail));
-            }
-        } else {
-            self.save_judged_key_list(&list).await?;
+    /// Save a conflict that could not be saved when it was found.
+    async fn keep_conflict(&self) {
+        let Some(conflict) = self.conflict.clone() else {
+            return;
+        };
+        let local = self.local.clone();
+        let saved = self
+            .worker
+            .run("keep both versions of a release", move || {
+                let mut local = local.lock();
+                let mut record = local.known().clone();
+                record.conflict = Some(conflict);
+                local.save(record)
+            })
+            .await;
+        if let Err(error) = saved {
+            eprintln!("fusiform: could not record two versions of a release: {error}");
         }
-        let unapproved = self
-            .model_policy
-            .as_ref()
-            .and_then(|policy| policy.unapproved(&identities, applied))
-            .or_else(|| self.refused_rows.clone());
-        self.unapproved = unapproved.is_some();
-        if let Some(reason) = unapproved {
-            if known_valid {
-                return Err(PollError::Damaged(reason));
-            }
-            let settled = SettledKeys { seq, identities };
-            return self
-                .return_to_approved(settled, reason, stored, trust, progress)
-                .await;
-        }
-        // This precedes the head check, so a refused new release cannot keep
-        // a proven catalog withdrawn. After a restart, reads still wait for
-        // the proof of the stored rows.
-        self.applied_releases_hold(trust, seq, Arc::clone(&identities), applied)
-            .await?;
-        match &self.recovery {
-            // The published history may settle this one, whatever the list says.
-            None | Some(PollError::TwoVersions(_)) => (),
-            Some(error) => return Err(error.clone()),
-        }
-        Ok(SettledKeys { seq, identities })
-    }
-
-    /// Withdraw the applied releases, and replace them with the end of the
-    /// history that the list approves. If permitted releases follow that, only the
-    /// published history can lead back to them.
-    async fn return_to_approved(
-        &mut self,
-        settled: SettledKeys,
-        reason: String,
-        stored: &StoredCatalog,
-        trust: &TrustLink,
-        progress: &Progress,
-    ) -> Result<SettledKeys, PollError> {
-        self.withdraw(trust, settled.seq, reason, false, None)
-            .await?;
-        match &self.recovery {
-            None | Some(PollError::TwoVersions(_)) => self.recovery = None,
-            // A failed rebuild is tried again on its own schedule.
-            Some(error) => return Err(error.clone()),
-        }
-        self.applied_identities = None;
-        let approved = self
-            .model_policy
-            .as_ref()
-            .map_or(0, |policy| policy.approved_through());
-        if self.known_release(stored).await > approved {
-            self.archive_trusted = false;
-            return Ok(settled);
-        }
-        let target = Target::Approved { snapshot: approved };
-        let release = self
-            .check_and_apply(target, stored, Some(settled), trust, progress)
-            .await?;
-        Err(PollError::Restored(release))
-    }
-
-    /// The highest release that a rebuild must reach.
-    async fn known_release(&mut self, stored: &StoredCatalog) -> u64 {
-        let record = self.start_record().await;
-        let releases = [
-            stored.applied(),
-            record.known().map_or(0, |record| record.release),
-        ];
-        let refused = self.refused_rows.is_some();
-        self.model_policy.as_ref().map_or(releases[0], |policy| {
-            policy.known_release(&stored.identities, refused, releases)
-        })
     }
 
     /// Prove the stored releases if this process has not, then apply the ones
@@ -1780,158 +1896,163 @@ impl StorePoller {
         &mut self,
         target: Target,
         stored: &StoredCatalog,
-        settled: Option<SettledKeys>,
-        trust: &TrustLink,
+        link: &TrustLink,
         progress: &Progress,
     ) -> Result<u64, PollError> {
         let applied = stored.applied();
-        let restart_proof =
-            self.key_list.is_some() && self.applied_identities.is_none() && applied > 0;
+        let was_proven = self.proof.is_some();
         self.stale_local.store(false, Ordering::Relaxed);
-        let (seq, identities) = settled.map_or_else(
-            || (None, Arc::clone(&stored.identities)),
-            |settled| (Some(settled.seq), settled.identities),
-        );
-        let known = stored.cursor.as_ref().and_then(|cursor| {
-            self.applied_identity(cursor).or_else(|| {
-                // After a quick restart the signer record is all this process
-                // knows about the applied release.
-                applied_proof::at(self.applied_identities.as_ref()?, applied).cloned()
-            })
-        });
-        let require_archive = self.model_policy.as_ref().is_some_and(|policy| {
-            known.as_ref().is_none_or(|known| {
-                policy
-                    .release(&known.envelope, &known.signature, false)
-                    .is_err()
-            }) || (self.verified_list.as_ref() != Some(policy.list().document_digest())
-                && !self
-                    .verified_prefix
-                    .is_some_and(|prefix| policy.matches_prefix(applied, prefix)))
-        });
-        let rules = if restart_proof {
-            let record = self.start_record().await;
-            let known_release = self.known_release(stored).await;
-            let list = self.model_policy.as_ref().map(|policy| policy.list());
-            Some(rebuild::Rules::new(
-                &record,
-                known_release,
-                list.map(|list| (list.root().key_id.as_str(), list.seq())),
-                trust.accepted_seq(),
-                self.unapproved,
-                self.machine.clone(),
-            ))
-        } else {
-            None
-        };
-        let applied_head = self
-            .apply_head(
-                &stored.store,
-                Arc::clone(progress),
-                Applied {
-                    target,
-                    cursor: stored.cursor.clone(),
-                    skips: stored.skips.clone(),
-                    known,
-                    require_archive,
-                    restart_proof: rules,
-                    identities,
-                    trust: trust.clone(),
-                },
-            )
-            .await;
-        if let (Err(_), Some(seq)) = (&applied_head, seq) {
-            if self.withdraw_refused_signer(trust, seq).await? {
-                let reason = self.refused_rows.clone().unwrap_or_default();
-                return Err(PollError::Recheck(reason));
+        let mut result = self.apply_head(target, stored, link, progress).await;
+        if result.is_ok() {
+            self.publish(stored, link).await?;
+            let published = matches!(target, Target::Published);
+            let failure = self.archive.as_ref().and_then(Archive::failure);
+            let new = result.as_ref().is_ok_and(|release| *release != applied);
+            if published && self.proof.is_some() && (new || failure.is_some()) {
+                if let Err(error) = self.renew_archive(progress).await {
+                    let error = String::from(error);
+                    eprintln!("fusiform: could not renew the local signed files: {error}");
+                    if let Some((archive, failure)) = self.archive.as_ref().zip(failure) {
+                        archive.set_failure(Some(failure));
+                    }
+                }
             }
-        }
-        if applied_head.is_err() && self.stale_local.swap(false, Ordering::Relaxed) {
+        } else if self.stale_local.swap(false, Ordering::Relaxed) {
             // Releases that were dropped can leave a copy with the same number.
             self.archive_trusted = false;
         }
-        let other = self.other_version.swap(0, Ordering::Relaxed);
-        if applied_head.is_err() && other != 0 {
-            // Only the published files can show which version was approved.
+        let other = {
+            let mut other = self.other_version.lock().unwrap_or_else(|p| p.into_inner());
+            other.take()
+        };
+        let found = match &result {
+            Err(PollError::TwoVersions(found)) => Some(found.clone()),
+            _ => other,
+        };
+        if let Some(found) = found {
+            let reason = found.reason();
+            // Both versions are saved before anything else happens. Only the
+            // published files can show which one was approved.
+            self.conflict = Some(found.clone());
+            self.keep_conflict().await;
+            self.proof = None;
             self.archive_trusted = false;
-            self.conflict = true;
-            return Err(PollError::Recheck(format!(
-                "{}; checking the whole signed history",
-                applied_proof::two_versions(other)
-            )));
+            result = Err(if was_proven {
+                PollError::Recheck(reason)
+            } else {
+                PollError::TwoVersions(found)
+            });
         }
-        let release = applied_head?;
-        if let Some(seq) = seq {
-            if restart_proof {
-                self.retry = rebuild::Retry::default();
-                self.conflict = false;
-                self.unapproved = false;
-                self.refused_rows = None;
-                let (trust, rebuilt) = (trust.clone(), self.repaired.take());
-                let store = Arc::clone(&stored.store);
-                self.worker
-                    .run("report the full check", move || {
-                        TwoVersions::forget(&store);
-                        trust.full_check_done(rebuilt);
-                        Ok::<_, String>(())
-                    })
-                    .await?;
-            }
-            self.stored_catalog_holds(trust, seq).await?;
-            self.save_record(&stored.store).await;
-            if matches!(target, Target::Published) && release > applied {
-                if let Err(error) = self.bound_archive(progress).await {
-                    eprintln!("fusiform: could not renew the local signed files: {error}");
+        result
+    }
+
+    /// The signed head names other values for the applied release. Fetch that
+    /// release: if it is a second signed version, the two are in conflict.
+    async fn compare_same_release(
+        &self,
+        head: &HeadBody,
+        applied: &Identity,
+        progress: &Progress,
+    ) -> Result<PollError, PollError> {
+        #[derive(serde::Deserialize)]
+        struct Signed {
+            envelope: ReleaseEnvelope,
+            signatures: fusiform_release::Signatures,
+        }
+        let path = format!("v1/releases/{}", head.release);
+        let differs =
+            |why: String| format!("{HEAD_PATH}: same release has a different state hash: {why}");
+        let bytes = self.download(&path, FileKind::Release).await;
+        let bytes = match bytes {
+            Ok(bytes) => bytes.bytes(progress).await,
+            Err(error) => Err(error),
+        };
+        let bytes = bytes.map_err(differs)?;
+        let published: Signed =
+            serde_json::from_slice(&bytes).map_err(|error| differs(error.to_string()))?;
+        check_head(&published.envelope, head).map_err(differs)?;
+        let keys = self.release_policy();
+        let newest = head.release.get();
+        let keys = keys
+            .release(&published.envelope, &published.signatures, newest)
+            .map_err(differs)?;
+        verify_envelope(&published.envelope, &published.signatures, &keys)
+            .map_err(|error| differs(error.to_string()))?;
+        Ok(PollError::TwoVersions(Box::new(TwoVersions {
+            applied: applied.clone(),
+            published: Identity::new(&published.envelope, &published.signatures),
+            disputed: false,
+        })))
+    }
+
+    /// The head that a replay ends at.
+    async fn target_head(
+        &mut self,
+        target: Target,
+        progress: &Progress,
+    ) -> Result<HeadBody, PollError> {
+        let policy = self.model_policy.as_ref();
+        let cutoff = policy.map_or(0, |policy| policy.approved_through());
+        let local = |release: u64, snapshot: u64| {
+            Ok::<_, PollError>(HeadBody {
+                release: std::num::NonZeroU64::new(release)
+                    .ok_or_else(|| "the key list approves no release".to_owned())?,
+                latest_snapshot: snapshot,
+                // The replay ends there because of its number, not of a head.
+                state_hash: Hash::from_bytes([0; 32]),
+                published_at_ms: 0,
+            })
+        };
+        let open = |found: &TwoVersions, snapshot: u64| {
+            (!found.settled_by(snapshot, cutoff))
+                .then(|| PollError::TwoVersions(Box::new(found.clone())))
+        };
+        let head = match target {
+            Target::Stored { snapshot, release } => local(release, snapshot)?,
+            Target::Approved { snapshot } => local(snapshot, snapshot)?,
+            Target::Published => {
+                // Two histories already disagree, so the head cannot tell anything.
+                if let Some(error) = self.conflict.as_ref().and_then(|c| open(c, u64::MAX)) {
+                    return Err(error);
                 }
+                self.head(progress).await?
             }
+        };
+        // The replay that follows ends at this same head.
+        if let Some(error) = self
+            .conflict
+            .as_ref()
+            .and_then(|c| open(c, head.latest_snapshot))
+        {
+            return Err(error);
         }
-        Ok(release)
+        if matches!(target, Target::Published) {
+            self.published_snapshot = head.latest_snapshot;
+        }
+        Ok(head)
     }
 
     async fn apply_head(
         &mut self,
-        store: &Arc<CatalogStore>,
-        progress: Progress,
-        applied: Applied,
+        target: Target,
+        stored: &StoredCatalog,
+        link: &TrustLink,
+        progress: &Progress,
     ) -> Result<u64, PollError> {
-        let Applied {
-            target,
-            cursor,
-            skips,
-            known,
-            require_archive,
-            restart_proof: rebuild_rules,
-            identities,
-            trust,
-        } = applied;
-        let restart_proof = rebuild_rules.is_some();
-        let applied = cursor.as_ref().map_or(0, |cursor| cursor.release);
-        let head = match (target, &cursor) {
-            (Target::Stored { snapshot }, Some(cursor)) => HeadBody {
-                release: std::num::NonZeroU64::new(cursor.release)
-                    .ok_or_else(|| "stored release has no number".to_owned())?,
-                latest_snapshot: snapshot,
-                // Not compared for a stored release, whose own row may be damaged.
-                state_hash: cursor
-                    .state_hash
-                    .parse()
-                    .unwrap_or_else(|_| Hash::from_bytes([0; 32])),
-                published_at_ms: 0,
-            },
-            (Target::Approved { snapshot }, _) => HeadBody {
-                release: std::num::NonZeroU64::new(snapshot)
-                    .ok_or_else(|| "the key list approves no release".to_owned())?,
-                latest_snapshot: snapshot,
-                state_hash: Hash::from_bytes([0; 32]),
-                published_at_ms: 0,
-            },
-            _ => {
-                let head = self.head(&progress).await?;
-                self.published_snapshot = head.latest_snapshot;
-                head
-            }
+        let store = &stored.store;
+        let cursor = stored.cursor.clone();
+        let applied = stored.applied();
+        let head = self.target_head(target, progress).await?;
+        let head_release = head.release.get();
+        // Without a proof under a key list, everything is read and compared.
+        let fleet = self.key_list.is_some();
+        let full = if fleet && self.proof.is_none() {
+            Some(self.full_check(stored, link).await?)
+        } else {
+            None
         };
-        let rebuild = skips
+        let rebuild = stored
+            .skips
             .as_ref()
             .zip(cursor.as_ref())
             .and_then(|(skips, cursor)| {
@@ -1940,9 +2061,11 @@ impl StorePoller {
                     cursor: cursor.clone(),
                 })
             });
-        let persisted_report = skips
+        let persisted_report = stored
+            .skips
+            .as_ref()
             .filter(|_| rebuild.is_none())
-            .and_then(|skips| skips.latest_report)
+            .and_then(|skips| skips.latest_report.clone())
             .map(|report| {
                 step(
                     "decode curation skip report",
@@ -1950,46 +2073,45 @@ impl StorePoller {
                 )
             })
             .transpose()?;
-        // A full check may end before the stored releases that the list refuses.
-        let end = rebuild_rules
+        // A full check may end before stored releases that nobody approves.
+        let end = full
             .as_ref()
-            .map_or(applied, |rules| rules.known_release.min(applied));
-        if end > head.release.get() {
+            .map_or(applied, |full| full.known.bound.release);
+        if end > head_release {
             return Err(format!("{HEAD_PATH}: store head moved backwards").into());
         }
-        if applied == head.release.get() && !restart_proof {
-            if cursor
+        if applied == head_release && full.is_none() {
+            let known = self.proof.as_ref().and_then(|proof| proof.releases.last());
+            if let Some(known) = known {
+                if check_head(&known.envelope, &head).is_err() {
+                    return Err(self.compare_same_release(&head, known, progress).await?);
+                }
+            } else if cursor
                 .as_ref()
                 .is_none_or(|cursor| cursor.state_hash != head.state_hash.to_string())
             {
                 return Err(format!("{HEAD_PATH}: same release has a different state hash").into());
             }
-            if rebuild.is_none() && !require_archive {
-                if let Some(policy) = &self.model_policy {
-                    let known = known.as_ref().expect("warm signed-list cursor");
+            if rebuild.is_none() {
+                if let Some((policy, known)) = self.model_policy.as_ref().zip(known) {
                     policy.release(&known.envelope, &known.signature, true)?;
-                    self.verified_list = Some(*policy.list().document_digest());
                 }
                 self.last_skips = persisted_report;
                 return Ok(applied);
             }
         }
         let rules = self.reader_rules();
-        let head_release = head.release.get();
-        let warm = if let Some((retained, cursor)) = self
+        let retained = self
             .verified
             .as_ref()
             .zip(cursor.as_ref())
-            .filter(|(old, cursor)| {
-                !require_archive
-                    && !restart_proof
-                    && rebuild.is_none()
-                    && old.matches_cursor(cursor)
-            }) {
+            .filter(|(retained, cursor)| {
+                full.is_none() && rebuild.is_none() && retained.matches_cursor(cursor)
+            });
+        let warm = if let Some((retained, cursor)) = retained {
             let store = Arc::clone(store);
             let retained = Arc::clone(retained);
             let cursor = cursor.clone();
-            let signed_prefix = self.verified_prefix;
             let rules = rules.clone();
             let replay = self
                 .worker
@@ -2004,12 +2126,14 @@ impl StorePoller {
                         head_release,
                         None,
                     )?;
-                    replay.signed_prefix = signed_prefix;
+                    if fleet {
+                        replay.note_documents()?;
+                    }
                     Ok(replay)
                 })
                 .await;
             let warm = match replay {
-                Ok(replay) => self.suffix(replay, &head, target, &progress).await,
+                Ok(replay) => self.suffix(replay, &head, target, progress).await,
                 Err(error) => Err(error),
             };
             match warm {
@@ -2027,25 +2151,24 @@ impl StorePoller {
         } else {
             None
         };
-        let (replay, base, days) = match warm {
+        let (replay, base, attestation) = match warm {
             Some(replay) => (replay, None, None),
             None => {
-                // Under a key list, only releases this process or its vault
-                // record has proven may be skipped this way.
-                let proven = self.key_list.is_none() || !(restart_proof || require_archive);
-                let (replay, base, days) = if let Some(cursor) = cursor.as_ref().filter(|cursor| {
-                    proven && rebuild.is_none() && cursor.release >= head.latest_snapshot
-                }) {
+                let (replay, base, attestation) = if let Some(cursor) =
+                    cursor.as_ref().filter(|cursor| {
+                        full.is_none()
+                            && rebuild.is_none()
+                            && cursor.release >= head.latest_snapshot
+                    }) {
                     let snapshot = self
-                        .snapshot(head.latest_snapshot, false, &progress)
+                        .snapshot(head.latest_snapshot, false, progress)
                         .await?
                         .snapshot;
                     let policy = self.release_policy();
-                    let known = self.key_list.is_some().then(|| Arc::clone(&identities));
-                    let cursor_prefix = self.verified_prefix;
+                    let known = self.proof.as_ref().map(|proof| Arc::clone(&proof.releases));
                     let store = Arc::clone(store);
                     let cursor = cursor.clone();
-                    let stamp = Arc::clone(&progress);
+                    let stamp = Arc::clone(progress);
                     let other_version = Arc::clone(&self.other_version);
                     // Releases through the cursor rebuild the state and check
                     // its hashes; only newer releases enter the SQLite spool.
@@ -2056,24 +2179,17 @@ impl StorePoller {
                                 .release(&snapshot.envelope, &snapshot.signatures, head_release)?
                                 .into_owned();
                             let number = snapshot.envelope.release;
-                            let current = Current::from_snapshot(snapshot, &keys, &rules)?;
-                            // Its signature is checked by now. Without one, a
+                            // Its signature is checked here. Without one, a
                             // different document would say nothing.
-                            let through = known
+                            let current = Current::from_snapshot(snapshot, &keys, &rules)?;
+                            if known
                                 .as_ref()
-                                .map(|known| {
-                                    let through = applied_proof::through(known, number)
-                                        .ok_or("snapshot release has an unknown signer")?;
-                                    let same = through
-                                        .last()
-                                        .is_some_and(|last| last.envelope == *current.envelope());
-                                    if !same {
-                                        other_version.store(number, Ordering::Relaxed);
-                                        return Err(applied_proof::two_versions(number));
-                                    }
-                                    Ok::<_, String>(signed_prefix(through))
-                                })
-                                .transpose()?;
+                                .is_some_and(|known| at(known, number).is_none())
+                            {
+                                return Err("snapshot release has an unknown signer"
+                                    .to_owned()
+                                    .into());
+                            }
                             let last_observation = observation_watermark(&store)?;
                             let mut replay = Replay::new(
                                 Some(cursor),
@@ -2083,240 +2199,129 @@ impl StorePoller {
                                 head_release,
                                 None,
                             )?;
-                            if let Some(through) = through {
-                                replay.signed_prefix = through;
-                                replay.cursor_prefix = cursor_prefix;
-                                replay.known = known;
-                                replay.other_version = other_version;
-                                replay.check_cursor_prefix()?;
+                            replay.known = known;
+                            replay.other_version = other_version;
+                            if fleet {
+                                replay.note_documents()?;
                             }
                             stamp(ProgressEvent::Verified);
-                            Ok::<_, String>(replay)
+                            Ok::<_, ReplayError>(replay)
                         })
                         .await?;
                     (replay, None, None)
                 } else {
                     // Reproduce the signed archive to recover release history
                     // before the snapshot, including the first skip on upgrade.
-                    let (replay, base, days) = self
+                    let (replay, base, attestation) = self
                         .history(
                             &head,
                             target,
                             store,
                             cursor,
-                            &progress,
+                            progress,
                             rebuild.as_ref().map(|plan| plan.first_release),
-                            restart_proof,
-                            &identities,
+                            full.is_some() && applied > 0,
                         )
                         .await?;
-                    (replay, base, Some(days))
+                    (replay, base, Some(attestation))
                 };
                 let replay = self
-                    .suffix(replay, &head, target, &progress)
+                    .suffix(replay, &head, target, progress)
                     .await?
                     .ok_or_else(|| "release beyond the snapshot is missing".to_owned())?;
-                (replay, base, days)
+                (replay, base, attestation)
             }
         };
-        let store = Arc::clone(store);
-        let (release, snapshot) = (head.release.get(), head.latest_snapshot);
-        let mut fingerprint = self.fingerprint.clone();
-        let stamp = Arc::clone(&progress);
-        let policy = self.model_policy.clone();
-        let (files, attestation) = days.map(|days| (days.files, days.attestation)).unzip();
+        let read_history = attestation.is_some();
+        let was_full = full.is_some();
+        let commit = Commit {
+            store: Arc::clone(store),
+            applied,
+            release: head_release,
+            snapshot: head.latest_snapshot,
+            base,
+            attestation,
+            rebuild,
+            full,
+            proof: self.proof.clone(),
+            local: self.local.clone(),
+            link: link.clone(),
+            progress: Arc::clone(progress),
+        };
         // All network and verification work finishes before the store's
         // single-writer lock is taken, so no download waits under it. SQLite
         // then imports the verified spool in one transaction.
-        let (
-            retained,
-            skip_warnings,
-            last_skips,
-            signed_prefix,
-            applied_identities,
-            fingerprint,
-            repaired,
-        ) = self
+        let committed = self
             .worker
             .run("commit verified store history", move || {
-                let Replay {
-                    current,
-                    arrivals,
-                    skip_warnings,
-                    last_skips,
-                    signed_prefix,
-                    identities: replay_identities,
-                    proof_spool,
-                    ..
-                } = replay;
-                let retained = current.into_retained()?;
-                let mut arrivals = step("flush release replay spool", arrivals.into_inner())?;
-                step("rewind release replay spool", arrivals.rewind())?;
-                let mut base = base;
-                let mut applied = applied;
-                let mut repaired = None;
-                if let Some(proof) = proof_spool {
-                    let rules = rebuild_rules.as_ref().expect("a restart has rebuild rules");
-                    // Without the applied release, only stored rows that the key
-                    // list does not approve may be replaced.
-                    let (compared, bytes) = proof
-                        .reached
-                        .filter(|(reached, _)| {
-                            *reached == applied || rules.may_drop_after(*reached)
-                        })
-                        .ok_or_else(|| {
-                            format!("published archive omits applied release {applied}")
-                        })?;
-                    let policy = policy.as_deref().expect("a restart proof has a key list");
-                    let checked = applied_proof::verify_store(
-                        &store,
-                        &identities,
-                        &replay_identities,
-                        Extent {
-                            applied,
-                            compared,
-                            snapshot,
-                        },
-                        policy,
-                        base.take().expect("restart proof has a signed base"),
-                        BufReader::new((&mut arrivals).take(bytes)),
-                    )?;
-                    step(
-                        "seek to unapplied releases",
-                        arrivals.seek(SeekFrom::Start(bytes)),
-                    )?;
-                    match checked {
-                        Checked::Same(proven) => fingerprint = Some(proven),
-                        Checked::Different(difference) => {
-                            if difference.lost {
-                                let seq = policy.list().seq();
-                                step(
-                                    "catalog trust file",
-                                    trust.withdraw(seq, &difference.reason, false, || Ok(())),
-                                )
-                                .map_err(PollError::Trust)?;
-                            }
-                            let rebuilt = rebuild::rebuild(
-                                &store,
-                                *difference,
-                                BufReader::new(&mut arrivals),
-                                (compared, release),
-                                rules,
-                                &stamp,
-                            )?;
-                            fingerprint = Some(rebuilt.fingerprint);
-                            repaired = Some(rebuilt.fault);
-                            applied = release;
-                        }
-                    }
-                }
-                let rebuilt = rebuild.is_some() && !restart_proof;
-                if release > applied || rebuilt {
-                    let digest = match fingerprint {
-                        Some(proven) => DigestFrom::Proven(Box::new(proven)),
-                        None if signed_prefix.is_some() && applied == 0 => DigestFrom::Empty,
-                        None => DigestFrom::Unused,
-                    };
-                    let unproven = matches!(digest, DigestFrom::Unused);
-                    fingerprint = step(
-                        "commit verified store history",
-                        store.apply_spooled_store_releases(
-                            base,
-                            BufReader::new(arrivals),
-                            release,
-                            if restart_proof { None } else { rebuild },
-                            digest,
-                        ),
-                    )?;
-                    if fingerprint.is_none() && !unproven {
-                        eprintln!(
-                            "WARN fusiform: another program changed the stored catalog; \
-                             the next start checks all of it"
-                        );
-                    }
-                }
-                let applied_identities = if signed_prefix.is_some() {
-                    let mut proof = if replay_identities
-                        .first()
-                        .is_some_and(|identity| identity.envelope.release == 1)
-                    {
-                        Vec::new()
-                    } else {
-                        (*identities).clone()
-                    };
-                    // A replay from a snapshot repeats releases already known.
-                    let known = applied_proof::last(&proof);
-                    proof.extend(
-                        replay_identities
-                            .into_iter()
-                            .filter(|identity| identity.envelope.release > known),
-                    );
-                    applied_proof::save(&store, &proof).map_err(|error| {
-                        PollError::Unproven(format!("applied release {release}: {error}"))
-                    })?;
-                    if let Some(attestation) = attestation {
-                        ApprovedHistory::note(&store, attestation, &proof)?;
-                    }
-                    Some(Arc::new(proof))
-                } else {
-                    None
-                };
+                let committed = commit.run(replay);
                 crate::allocator::trim();
-                Ok::<_, PollError>((
-                    retained,
-                    skip_warnings,
-                    last_skips,
-                    signed_prefix,
-                    applied_identities,
-                    fingerprint,
-                    repaired,
-                ))
+                committed
             })
             .await?;
-        self.verified = Some(Arc::new(retained));
-        self.verified_prefix = signed_prefix;
-        self.applied_identities = applied_identities;
-        self.fingerprint = fingerprint;
-        self.repaired = repaired;
-        if let (Some(files), Some(archive)) = (files, self.archive.clone()) {
+        self.verified = Some(Arc::new(committed.retained));
+        self.proof = committed.proof;
+        if was_full {
+            self.retry = rebuild::Retry::default();
+            self.waiting = None;
+            self.conflict = None;
+            self.fault = committed.fault;
+        }
+        if let (true, Some(archive)) = (read_history, self.archive.clone()) {
             // The files of this replay are now verified local copies.
             self.archive_trusted = true;
-            if let Some(kept) = &self.applied_identities {
+            if let Some(proof) = &self.proof {
+                let kept = Arc::clone(&proof.releases);
                 let ends = matches!(target, Target::Approved { .. });
                 archive.forget_releases(|number| {
-                    if number > release {
+                    if number > head_release {
                         ends
                     } else {
-                        applied_proof::at(kept, number).is_none()
+                        at(&kept, number).is_none()
                     }
                 });
             }
-            self.prune_archive(archive, head.latest_snapshot, files)
+            self.prune_archive(archive, head.latest_snapshot).await?;
+        }
+        if committed.rebuilt {
+            let link = link.clone();
+            self.worker
+                .run("check the rebuilt store", move || {
+                    link.check_replaced_store();
+                    Ok::<_, String>(())
+                })
                 .await?;
         }
-        self.verified_list = self
-            .model_policy
-            .as_ref()
-            .map(|policy| *policy.list().document_digest());
-        for (release, count) in skip_warnings {
+        for (release, count) in committed.skip_warnings {
             eprintln!(
                 "WARN fusiform: skipped {count} unrecognized curation entries in release {release}"
             );
         }
-        self.last_skips = match last_skips {
+        self.last_skips = match committed.last_skips {
             Some(CurationSkippedWire { count: 0, .. }) => None,
             Some(report) => Some(report),
             None => persisted_report,
         };
-        Ok(release)
+        Ok(head_release)
     }
 
-    fn applied_identity(&self, cursor: &StoreRelease) -> Option<Identity> {
-        self.key_list.as_ref()?;
-        self.verified
-            .as_ref()
-            .filter(|known| known.matches_cursor(cursor))
-            .map(|known| Identity::new(&known.envelope, &known.signatures))
+    /// What a full check is measured by, and how a rebuild after it is reported.
+    async fn full_check(
+        &mut self,
+        stored: &StoredCatalog,
+        link: &TrustLink,
+    ) -> Result<FullCheck, PollError> {
+        let known = self.bound(stored, link).await;
+        let (Some(known), Some(policy)) = (known, self.model_policy.clone()) else {
+            return Err("no signing key list is in force".to_owned().into());
+        };
+        let record = self.start_record().await;
+        let unapproved = known.refused || policy.approved(&known.releases).1.is_some();
+        Ok(FullCheck {
+            rules: rebuild::Rules::new(&record, unapproved, known.whole, self.machine.clone()),
+            known,
+            policy,
+        })
     }
 
     pub async fn run(
@@ -2356,7 +2361,6 @@ impl StorePoller {
                 adopt_release(store, signals, release).await;
                 signals.store_head_checked(crate::route::now_ms());
                 signals.store_poll_result(None);
-                signals.set_catalog_read_refusal(None);
                 true
             }
             Err(PollError::Store(error)) => {
@@ -2372,17 +2376,16 @@ impl StorePoller {
             }
             // `poll_with_progress` ends such a poll itself.
             Err(PollError::Restored(_)) => false,
-            Err(PollError::NotRebuilt { .. }) => {
+            Err(PollError::Waiting { .. }) => {
                 // Health already names the reason, as a fault of the catalog.
                 signals.store_trust_poll_failure(
-                    "waiting for another try to rebuild the stored catalog".into(),
+                    "waiting for another try to check the stored catalog".into(),
                 );
                 false
             }
             Err(
                 PollError::Trust(error)
                 | PollError::Withdrawn(error)
-                | PollError::Damaged(error)
                 | PollError::Unproven(error)
                 | PollError::Recheck(error),
             ) => {

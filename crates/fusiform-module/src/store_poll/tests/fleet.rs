@@ -29,6 +29,12 @@ const ROOT: &str = "model-fixture-root";
 const LIST: &str = "/.well-known/cortexkit-keys.json";
 const DAY_TWO: &str = "/v1/history/days/2026-11-19.json";
 
+/// The local copy of a history file, by the name that its content gives it.
+fn day_copy(fixture: &Fixture, path: &str) -> String {
+    let hash = sha256(&fixture.replies.lock().unwrap()[path].body);
+    Archive::history_name(path.trim_start_matches('/'), hash)
+}
+
 const WITHDRAWN: &str = "applied release 1: its signer is no longer authorized at that release under key-list sequence 2; separately approved recovery is needed";
 const PROOF_PENDING: &str = "waiting for cutoff proof";
 const PROOF_FAILED: &str = "cutoff proof failed";
@@ -65,6 +71,14 @@ async fn assert_refused(
     };
     assert_eq!(code, "unavailable");
     assert!(message.contains(expected), "{message}");
+}
+
+fn proof_pending(signals: &Signals) -> bool {
+    signals.catalog_trust.snapshot().unwrap().proof_pending
+}
+
+fn is_withdrawn(signals: &Signals) -> bool {
+    signals.catalog_trust.snapshot().unwrap().trust.state == CatalogTrustState::Withdrawn
 }
 
 /// Remove the verified copies, so that a check has to download every file.
@@ -635,8 +649,8 @@ async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_proves_the_ap
         .remove("/v1/snapshots/3")
         .unwrap();
     assert!(!poller.poll_tick(&store, &signals).await);
-    assert!(poller.proof_pending());
-    assert!(poller.applied_prefix_withdrawn());
+    assert!(proof_pending(&signals));
+    assert!(is_withdrawn(&signals));
     assert_withdrawn(&store, &signals, b"", PROOF_PENDING).await;
 
     fixture.object("/v1/snapshots/3", checkpoint.body);
@@ -656,8 +670,8 @@ async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_proves_the_ap
     // The verified cutoff restores reads, but cannot authorize a new head
     // signed by the compromised key. The server still advertises that head.
     assert!(String::from(error).contains("is not active: compromised"));
-    assert!(!poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
+    assert!(!proof_pending(&signals));
+    assert!(!is_withdrawn(&signals));
     assert_eq!(signals.store_applied_release(), Some(2));
     assert_catalog_serves(&store, &signals).await;
 }
@@ -680,8 +694,8 @@ async fn fleet_model_retired_signer_with_cutoff_keeps_serving_during_proof() {
         .remove("/v1/snapshots/3")
         .unwrap();
     assert!(!poller.poll_tick(&store, &signals).await);
-    assert!(poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
+    assert!(proof_pending(&signals));
+    assert!(!is_withdrawn(&signals));
     assert_catalog_serves(&store, &signals).await;
 
     fixture.object("/v1/snapshots/3", checkpoint.body);
@@ -695,8 +709,8 @@ async fn fleet_model_retired_signer_with_cutoff_keeps_serving_during_proof() {
         .await
         .unwrap_err();
     assert!(String::from(error).contains("is not active: not_active"));
-    assert!(!poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
+    assert!(!proof_pending(&signals));
+    assert!(!is_withdrawn(&signals));
     assert_eq!(signals.store_applied_release(), Some(2));
     assert_catalog_serves(&store, &signals).await;
 }
@@ -713,8 +727,8 @@ async fn fleet_model_retired_signer_without_cutoff_withdraws_the_applied_catalog
     fixture.list(2, true, None);
     fixture.requests.lock().unwrap().clear();
     assert!(!poller.poll_tick(&store, &signals).await);
-    assert!(!poller.proof_pending());
-    assert!(poller.applied_prefix_withdrawn());
+    assert!(!proof_pending(&signals));
+    assert!(is_withdrawn(&signals));
     assert_withdrawn(
         &store,
         &signals,
@@ -784,16 +798,16 @@ async fn reject_corrupt_cutoff(compromised: bool, refusal: &str) {
         .await
         .unwrap_err();
     assert!(String::from(error).contains("history file does not match its attested hash"));
-    assert!(poller.proof_pending());
-    assert!(poller.applied_prefix_withdrawn());
+    assert!(proof_pending(&signals));
+    assert!(is_withdrawn(&signals));
     assert_withdrawn(&store, &signals, b"", refusal).await;
     assert_eq!(signals.store_applied_release(), Some(2));
 
     fixture.object(DAY_TWO, day);
     fixture.head(3, NEW);
     assert!(poller.poll_tick(&store, &signals).await);
-    assert!(!poller.proof_pending());
-    assert!(!poller.applied_prefix_withdrawn());
+    assert!(!proof_pending(&signals));
+    assert!(!is_withdrawn(&signals));
     assert_eq!(signals.store_applied_release(), Some(3));
     assert_catalog_serves(&store, &signals).await;
 }

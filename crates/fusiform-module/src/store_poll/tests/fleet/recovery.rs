@@ -133,24 +133,21 @@ impl Computer {
     async fn apply_through(&mut self, snapshot: u64) {
         let progress: Progress = Arc::new(|_| {});
         let trust = TrustLink::new(Some(&self.signals), &self.store);
-        self.poller.ensure_trust_started(&trust).await.unwrap();
+        let poller = &self.poller;
+        poller
+            .ensure_trust_started(&trust, &progress)
+            .await
+            .unwrap();
         let stored = self.poller.read_stored(&self.store).await.unwrap();
         let reader = self.poller.key_list.as_ref().unwrap();
         let list = reader.fetch(&self.poller.worker, &progress).await.unwrap();
-        let settled = self
-            .poller
+        self.poller
             .settle_key_list(list, &stored, &trust, &progress)
             .await
             .unwrap();
         let release = self
             .poller
-            .check_and_apply(
-                Target::Approved { snapshot },
-                &stored,
-                Some(settled),
-                &trust,
-                &progress,
-            )
+            .check_and_apply(Target::Approved { snapshot }, &stored, &trust, &progress)
             .await
             .unwrap();
         assert_eq!(release, snapshot);
@@ -196,6 +193,13 @@ impl Computer {
 
     fn archive(&self) -> Archive {
         Archive::beside(self.store.path())
+    }
+
+    /// The history file that the thief published last.
+    fn stolen_day(&self) -> String {
+        let day = "v1/history/days/2036-11-21.json";
+        let stolen = &self.recording.stages[1].1[&format!("/{day}")];
+        Archive::history_name(day, sha256(stolen))
     }
 
     fn applied(&self) -> (u64, String) {
@@ -278,16 +282,12 @@ impl Computer {
                 assert!(archive.read(&path).is_none(), "{path}");
             }
         }
-        let day = "v1/history/days/2036-11-21.json";
-        let published = &self.recording.stages[2].1[&format!("/{day}")];
-        if let Some(kept) = archive.read(day) {
-            assert_eq!(&kept, published);
-        }
+        assert!(!archive.has(&self.stolen_day()));
 
         // With the vault record and then without it, offline and then online.
         let mut computer = self;
         for recorded in [true, false] {
-            assert_eq!(computer.vault.record()["release"], 12);
+            assert_eq!(computer.vault.record()["floor"]["release"], 12);
             computer = computer.restart(recorded);
             computer.unreachable();
             assert!(!computer.tick().await);
@@ -340,8 +340,7 @@ async fn fleet_recovery_drops_everything_the_thief_published() {
     assert_eq!(computer.applied(), computer.expected(1));
     let stolen = computer.content().await;
     let id = on_disk(&computer.store).id;
-    let day = "v1/history/days/2036-11-21.json";
-    assert!(computer.archive().read(day).is_some());
+    assert!(computer.archive().has(&computer.stolen_day()));
     drain_events(&computer.signals);
     computer.serve(2);
     assert!(
@@ -374,7 +373,7 @@ async fn fleet_recovery_starts_with_the_daemons_list_while_the_store_is_away() {
     // Its own copy of the approved history is enough to serve again.
     assert_eq!(computer.applied().0, 4);
     assert_eq!(on_disk(&computer.store).state, Trusted);
-    assert_eq!(computer.vault.record()["release"], 4);
+    assert_eq!(computer.vault.record()["floor"]["release"], 4);
     computer.serve(2);
     assert!(
         computer.tick().await,

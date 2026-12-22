@@ -2,14 +2,13 @@
 
 use std::{
     collections::VecDeque,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
-use cortexkit_lease::{create_private_dir, create_private_file, durable_replace, verify_private};
+use cortexkit_lease::{create_private_dir, verify_private};
 use fusiform_core::Timestamp;
 use fusiform_protocol::{
     catalog_trust_path, read_catalog_trust, CatalogTrust, CatalogTrustEvent, CatalogTrustFormat,
@@ -19,7 +18,10 @@ use fusiform_store::CatalogStore;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::store_poll::StartCheck;
+use crate::{
+    files,
+    store_poll::{Approval, Floor, StartCheck},
+};
 
 use CatalogTrustState::{FirstReleasePending, Verified, Withdrawn};
 
@@ -36,6 +38,8 @@ pub(crate) struct KeyListJudgment {
     pub(crate) key_list_seq: u64,
     /// Whether this list was saved by an earlier run, not just bundled.
     pub(crate) list_saved: bool,
+    /// The daemon or the model store gave this list to this process.
+    pub(crate) list_fetched: bool,
     /// Why the catalog may not be used, if the list withdraws it.
     pub(crate) withdrawal: Option<String>,
     /// A retired or compromised key has a cutoff whose snapshot has not been
@@ -64,6 +68,9 @@ struct Record {
     status: CatalogTrustStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_list_root: Option<String>,
+    /// The releases last reported verified under that root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    floor: Option<Floor>,
 }
 
 #[derive(Debug)]
@@ -72,6 +79,7 @@ struct Active {
     record: PathBuf,
     status: CatalogTrustStatus,
     key_list_root: Option<String>,
+    floor: Option<Floor>,
     // Retry from the first unfinished write without changing the trust id.
     file_pending: bool,
     record_pending: bool,
@@ -86,6 +94,7 @@ impl Active {
         Record {
             status: self.status.clone(),
             key_list_root: self.key_list_root.clone(),
+            floor: self.floor.clone(),
         }
     }
 }
@@ -115,12 +124,13 @@ impl TrustManager {
             .map_or(0, |current| current.status.trust.key_list_seq)
     }
 
-    /// Whether the catalog was already found valid under this exact list, with
-    /// any cutoff proof checked.
-    pub(crate) fn holds_under(&self, key_list_seq: u64) -> bool {
-        self.current.load().as_ref().is_some_and(|current| {
-            current.key_list_root == self.root() && holds_under(&current.status, key_list_seq)
-        })
+    /// The releases last reported verified under this build's root.
+    pub(crate) fn floor(&self) -> Option<Floor> {
+        let current = self.current.load();
+        let current = current.as_ref()?;
+        (current.key_list_root == self.root())
+            .then(|| current.floor.clone())
+            .flatten()
     }
 
     pub fn record_result(&self, result: io::Result<()>) {
@@ -164,7 +174,7 @@ impl TrustManager {
         let result = self.initialize_locked(
             &mut active,
             file.clone(),
-            check.judge_stored(store),
+            |floor| check.judge_stored(store, floor),
             store,
             at_ms,
         );
@@ -181,7 +191,7 @@ impl TrustManager {
         &self,
         active: &mut Option<Active>,
         file: PathBuf,
-        judgment: Result<Option<KeyListJudgment>, String>,
+        judge: impl FnOnce(Option<&Floor>) -> Result<Option<KeyListJudgment>, String>,
         store: &CatalogStore,
         at_ms: i64,
     ) -> io::Result<()> {
@@ -200,6 +210,35 @@ impl TrustManager {
             .map_or_else(|| root.clone(), |saved| saved.key_list_root.clone());
         let same_root = previous_root == root;
         let previous = recorded.as_ref().map(|saved| saved.status.clone());
+        let floor = recorded
+            .as_ref()
+            .filter(|_| same_root)
+            .and_then(|saved| saved.floor.clone());
+        let judgment = judge(floor.as_ref());
+        // The highest sequence that either file names under this root.
+        let accepted = [previous.as_ref().map(|s| &s.trust), public.value.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|_| same_root)
+            .map(|trust| trust.key_list_seq)
+            .max()
+            .unwrap_or(0);
+        // A withdrawal that could not be written removes the public file and then
+        // saves its key list. If it stopped between the two, only a list fetched
+        // now can tell what it was about.
+        let fetched = matches!(&judgment, Ok(Some(list))
+            if list.list_fetched && list.key_list_seq >= accepted);
+        if root.is_some()
+            && !public.present
+            && !fetched
+            && previous
+                .as_ref()
+                .is_some_and(|saved| saved.trust.state != Withdrawn)
+        {
+            return Err(io::Error::other(
+                "the catalog trust file is missing; waiting for a signing key list from the daemon or the model store",
+            ));
+        }
         let has_catalog = store
             .latest_store_release()
             .map_err(io::Error::other)?
@@ -235,11 +274,14 @@ impl TrustManager {
         // withdrawal or restored record must not re-enable a catalog readers have
         // already been told to stop using. Only recovery can make it verified.
         if let Some(withdrawn) = public.value.as_ref().filter(|trust| {
-            trust.state == Withdrawn && previous.as_ref().is_none_or(|s| s.trust.state != Withdrawn)
+            trust.state == Withdrawn
+                && previous.as_ref().is_none_or(|s| {
+                    s.trust.state != Withdrawn || s.trust.key_list_seq < trust.key_list_seq
+                })
         }) {
             status.trust = withdrawn.clone();
             status.proof_pending = false;
-        } else if status.trust.state == FirstReleasePending && has_catalog {
+        } else if status.trust.state == FirstReleasePending && has_catalog && root.is_none() {
             status = next_status(Verified, at_ms, status.trust.key_list_seq, "")?;
         } else if previous.as_ref().map(|s| &s.trust) != public.value.as_ref() {
             status.trust.id = random_id()?;
@@ -250,14 +292,12 @@ impl TrustManager {
         let unjudged = match judgment {
             Ok(None) => None,
             Ok(Some(judgment)) => {
-                let known_valid = same_root
-                    && previous
-                        .as_ref()
-                        .is_some_and(|saved| holds_under(saved, judgment.key_list_seq));
-                if !known_valid {
+                // An older list than the one accepted says nothing new. The poller
+                // waits for the missing one.
+                if judgment.key_list_seq >= accepted {
                     judge_start(&mut status, same_root, judgment, at_ms)?;
+                    key_list_root = root;
                 }
-                key_list_root = root;
                 None
             }
             // Without the comparison, only an intact file can be repeated.
@@ -277,6 +317,7 @@ impl TrustManager {
         let durable = Record {
             status: status.clone(),
             key_list_root: key_list_root.clone(),
+            floor: floor.clone(),
         };
         self.current.store(Some(Arc::new(durable.clone())));
         let active = active.insert(Active {
@@ -289,6 +330,7 @@ impl TrustManager {
             record,
             status,
             key_list_root,
+            floor,
         });
         self.synchronize(active, store)?;
         unjudged.map_or(Ok(()), |reason| Err(io::Error::other(reason)))
@@ -299,7 +341,7 @@ impl TrustManager {
         if self.denied_write.lock().unwrap().as_deref() == Some(path) {
             return Err(io::Error::other("injected trust write failure"));
         }
-        write_json(path, body)
+        files::replace_json(path, body)
     }
 
     pub(crate) fn snapshot(&self) -> Option<CatalogTrustStatus> {
@@ -349,20 +391,38 @@ impl TrustManager {
         self.synchronize(active, store)
     }
 
+    fn write_public(&self, active: &Active) -> io::Result<()> {
+        let dir = active
+            .file
+            .parent()
+            .expect("initialized trust path has a parent");
+        if !dir.is_dir() {
+            create_private_dir(dir)?;
+        }
+        self.write(&active.file, &active.status.trust)
+    }
+
     fn synchronize(&self, active: &mut Active, store: &CatalogStore) -> io::Result<()> {
+        let mut unwritten = Ok(());
         if active.file_pending {
-            let dir = active
-                .file
-                .parent()
-                .expect("initialized trust path has a parent");
-            if !dir.is_dir() {
-                create_private_dir(dir)?;
+            match self.write_public(active) {
+                Ok(()) => active.file_pending = false,
+                // Programs that read only this file must not go on with the state
+                // before the withdrawal. Without the file they ask the module.
+                Err(error) if active.status.trust.state == Withdrawn => {
+                    unwritten = Err(match files::remove(&active.file) {
+                        Ok(()) => error,
+                        Err(kept) => io::Error::new(
+                            error.kind(),
+                            format!("{error}; the old file still says otherwise: {kept}"),
+                        ),
+                    });
+                }
+                Err(error) => return Err(error),
             }
-            self.write(&active.file, &active.status.trust)?;
-            active.file_pending = false;
         }
         if active.commit_pending {
-            return Ok(());
+            return unwritten;
         }
         if active.record_pending {
             self.write(&active.record, &active.durable())?;
@@ -375,10 +435,15 @@ impl TrustManager {
             active.notify_pending = None;
             self.enqueue(&active.status.trust);
         }
-        Ok(())
+        unwritten
     }
 
+    /// A pinned key verified the first release. Under a key list, only
+    /// [`Self::catalog_verified`] may say so.
     pub fn first_release_committed(&self, store: &CatalogStore) -> io::Result<()> {
+        if self.root().is_some() {
+            return Ok(());
+        }
         let mut active = self.lock();
         if let Some(active) = active
             .as_mut()
@@ -390,8 +455,7 @@ impl TrustManager {
                 active.status.trust.key_list_seq,
                 "",
             )?;
-            let root = active.key_list_root.clone();
-            self.publish_verified(active, store, status, root)?;
+            self.publish_verified(active, store, status)?;
         }
         Ok(())
     }
@@ -401,18 +465,18 @@ impl TrustManager {
         active: &mut Active,
         store: &CatalogStore,
         status: CatalogTrustStatus,
-        key_list_root: Option<String>,
     ) -> io::Result<()> {
         self.write(&active.file, &status.trust)?;
         active.status = status;
-        active.key_list_root = key_list_root;
         active.file_pending = false;
         active.commit_pending = false;
         self.publish_status(active);
         self.finish_transition(active, store)
     }
 
-    /// Publish the withdrawal, save the key list that caused it, then notify.
+    /// Publish the withdrawal, save the key list that caused it, then notify. If
+    /// the public file cannot be written, the list is saved all the same, so that
+    /// the next start derives the withdrawal from it.
     ///
     /// Repeating this for a withdrawal that did not finish completes it under
     /// the same id, so `commit_key_list` must be safe to repeat.
@@ -454,30 +518,38 @@ impl TrustManager {
         // as soon as the write is attempted.
         active.commit_pending = true;
         self.publish_status(active);
-        self.synchronize(active, store)?;
+        // Tried again, and reported, once the list is saved.
+        let _ = self.synchronize(active, store);
         commit_key_list()?;
         active.commit_pending = false;
         self.synchronize(active, store)
     }
 
-    /// End a withdrawal once the catalog is verified. A list older than the one
-    /// that withdrew the catalog under the same root cannot do so.
-    pub(crate) fn recover(
+    /// The stored catalog holds exactly the approved releases. This is the only
+    /// way to `verified` under a key list, and the only one out of a withdrawal.
+    /// A list older than the one that withdrew the catalog cannot approve it.
+    pub(crate) fn catalog_verified(
         &self,
         store: &CatalogStore,
-        key_list_seq: u64,
-        commit_verified_catalog: impl FnOnce() -> io::Result<()>,
+        approval: Approval,
     ) -> io::Result<()> {
+        let (key_list_seq, floor) = approval.into_parts();
         let mut active = self.lock();
         let active = active
             .as_mut()
             .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
-        if active.status.trust.state != Withdrawn || key_list_seq < self.accepted_seq(active) {
-            return Ok(());
+        if key_list_seq < self.accepted_seq(active) {
+            return Err(io::Error::other(
+                "a newer signing key list than the approving one was accepted",
+            ));
         }
-        commit_verified_catalog()?;
+        if active.status.trust.state == Verified {
+            return self.update(active, store, key_list_seq, false, Some(floor));
+        }
+        active.floor = Some(floor);
+        active.key_list_root = self.root();
         let status = next_status(Verified, crate::route::now_ms(), key_list_seq, "")?;
-        self.publish_verified(active, store, status, self.root())
+        self.publish_verified(active, store, status)
     }
 
     /// Record a saved key list that does not change whether the catalog may be
@@ -495,19 +567,33 @@ impl TrustManager {
         if active.commit_pending || key_list_seq < self.accepted_seq(active) {
             return Ok(());
         }
+        let floor = active.floor.clone();
+        self.update(active, store, key_list_seq, proof_pending, floor)
+    }
+
+    /// Change what does not concern readers' copies. The id stays, and the public
+    /// file is written only if its content differs.
+    fn update(
+        &self,
+        active: &mut Active,
+        store: &CatalogStore,
+        key_list_seq: u64,
+        proof_pending: bool,
+        floor: Option<Floor>,
+    ) -> io::Result<()> {
         let root = self.root();
         let mut status = active.status.clone();
         status.trust.key_list_seq = key_list_seq;
         if status.trust.state != FirstReleasePending {
             status.proof_pending = proof_pending;
         }
-        if status == active.status && root == active.key_list_root {
-            return Ok(());
+        if status != active.status || root != active.key_list_root || floor != active.floor {
+            active.record_pending = true;
         }
         active.file_pending |= status.trust != active.status.trust;
-        active.record_pending = true;
         active.status = status;
         active.key_list_root = root;
+        active.floor = floor;
         self.publish_status(active);
         self.synchronize(active, store)
     }
@@ -546,12 +632,6 @@ pub async fn run_recheck(store: Arc<CatalogStore>, signals: Arc<crate::signals::
             eprintln!("fusiform: trust file check task did not complete: {error}");
         }
     }
-}
-
-fn holds_under(status: &CatalogTrustStatus, key_list_seq: u64) -> bool {
-    status.trust.state == Verified
-        && !status.proof_pending
-        && status.trust.key_list_seq == key_list_seq
 }
 
 /// Update why the catalog is withdrawn within the same withdrawal.
@@ -681,51 +761,4 @@ mod tests;
 fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
     serde_json::from_slice(&fs::read(path)?)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
-
-fn write_json(path: &Path, body: &impl Serialize) -> io::Result<()> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::other("trust path has no file name"))?;
-    let temp = path.with_file_name(format!(".{}.{}.tmp", name.to_string_lossy(), random_id()?));
-    let result = (|| {
-        let mut file = create_private_file(&temp)?;
-        serde_json::to_writer(&mut file, body)?;
-        file.write_all(b"\n")?;
-        drop(file);
-        replace_with_sharing_retry(&temp, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result.map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
-}
-
-#[cfg(not(windows))]
-fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
-    durable_replace(temp, path)
-}
-
-/// How long to wait for a moment with no reader. Windows refuses to replace a
-/// file that any program has open, and every CortexKit program reads this one
-/// before each model request. A withdrawal must not wait for the next recheck.
-#[cfg(windows)]
-const REPLACE_WAIT: Duration = Duration::from_secs(2);
-
-#[cfg(windows)]
-fn replace_with_sharing_retry(temp: &Path, path: &Path) -> io::Result<()> {
-    let start = std::time::Instant::now();
-    loop {
-        match durable_replace(temp, path) {
-            // A reader may still have the destination open as the writer
-            // attempts to replace it.
-            Err(error)
-                if matches!(error.raw_os_error(), Some(5 | 32))
-                    && start.elapsed() < REPLACE_WAIT =>
-            {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            result => return result,
-        }
-    }
 }

@@ -2,7 +2,7 @@
 //! that covers the release says which one was approved.
 
 use super::{
-    trust::{drain_events, Module, Reads},
+    trust::{drain_events, recorded_releases, Module, Reads},
     *,
 };
 use CatalogTrustState::{Verified, Withdrawn};
@@ -78,8 +78,8 @@ pub(super) fn names(store: &CatalogStore) -> Vec<String> {
     rows.collect::<Result<_, _>>().unwrap()
 }
 
-fn marker(store: &CatalogStore) -> std::path::PathBuf {
-    store.path().with_file_name("two-signed-versions.json")
+fn recorded_conflict(store: &CatalogStore) -> Option<Box<TwoVersions>> {
+    recorded_releases(store).conflict
 }
 
 fn requested(module: &Module) -> Vec<String> {
@@ -126,9 +126,8 @@ async fn conflicting() -> (Module, Version, Version) {
 #[tokio::test]
 async fn fleet_two_versions_wait_for_a_history_that_covers_the_release() {
     let (mut module, _, other) = conflicting().await;
-    let both: Value =
-        serde_json::from_slice(&std::fs::read(marker(&module.store)).unwrap()).unwrap();
-    assert_ne!(both["applied"]["envelope"], both["published"]["envelope"]);
+    let both = recorded_conflict(&module.store).expect("both versions");
+    assert_ne!(both.applied.envelope, both.published.envelope);
     assert_eq!(names(&module.store).last().unwrap(), "\"Applied\"");
     let trust = trust::on_disk(&module.store);
 
@@ -162,7 +161,7 @@ async fn fleet_two_versions_wait_for_a_history_that_covers_the_release() {
     let fault = module.signals.catalog_fault().expect("a reported fault");
     assert!(fault.contains(CONFLICT), "{fault}");
     assert!(fault.contains("rebuilt 1 time"), "{fault}");
-    assert!(!marker(&module.store).exists());
+    assert!(recorded_conflict(&module.store).is_none());
 
     let mut module = module.restart(|_| {});
     assert!(module.tick().await);
@@ -183,7 +182,7 @@ async fn fleet_two_versions_keep_the_applied_one_if_the_history_approves_it() {
     assert!(module.store.catalog_version().unwrap() > version);
     assert_eq!(trust::on_disk(&module.store), trust);
     assert!(module.signals.catalog_fault().is_none());
-    assert!(!marker(&module.store).exists());
+    assert!(recorded_conflict(&module.store).is_none());
 }
 
 #[tokio::test]
@@ -229,7 +228,7 @@ async fn fleet_two_versions_with_one_document_are_no_conflict() {
         .assert(CatalogTrustState::Verified, false, Reads::Served)
         .await;
     assert!(module.signals.catalog_fault().is_none());
-    assert!(!marker(&module.store).exists());
+    assert!(recorded_conflict(&module.store).is_none());
 
     // The first signer is retired, and the history has the second signature.
     again.approve(&mut module.fixture);
@@ -331,12 +330,8 @@ async fn fleet_two_versions_with_the_same_rows_only_replace_the_record() {
     assert_eq!(drain_events(&module.signals), []);
     assert_eq!(module.assert(Verified, false, Reads::Served).await, trust);
     assert!(module.signals.catalog_fault().is_none());
-    let recorded = std::fs::read(trust::signer_record(&module.store)).unwrap();
-    let recorded: Value = serde_json::from_slice(&recorded).unwrap();
-    assert_eq!(
-        recorded[2]["envelope"],
-        serde_json::to_value(&later.release.envelope).unwrap()
-    );
+    let recorded = recorded_releases(&module.store);
+    assert_eq!(recorded.releases[2].envelope, later.release.envelope);
 }
 
 #[tokio::test]

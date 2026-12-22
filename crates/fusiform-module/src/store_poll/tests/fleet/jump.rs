@@ -113,7 +113,8 @@ async fn fleet_jump_uses_the_snapshot_when_the_walk_is_too_long() {
     assert!(module.tick().await, "{}", issue(&module));
     assert_eq!(cursor(&module.store), 9);
     let archive = Archive::beside(module.store.path());
-    assert_eq!(archive.read(DAY_TWO.trim_start_matches('/')), Some(day));
+    let copy = day_copy(&module.fixture, DAY_TWO);
+    assert_eq!(archive.read(&copy), Some(day));
     module.assert(Verified, false, Reads::Served).await;
 }
 

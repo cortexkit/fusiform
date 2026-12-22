@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::store_poll::local_record::{LocalRecord, RecordFile};
 
 const RECORD: &str = "catalog-trust-record.json";
 
@@ -20,20 +21,25 @@ pub(super) fn file(store: &CatalogStore) -> PathBuf {
 }
 
 pub(super) fn signer_record(store: &CatalogStore) -> PathBuf {
-    store.path().with_file_name("applied-model-releases.json")
+    store.path().with_file_name("applied-catalog.jsonl")
+}
+
+pub(super) fn recorded_releases(store: &CatalogStore) -> LocalRecord {
+    RecordFile::beside(store.path()).known().clone()
 }
 
 pub(super) fn saved_list(store: &CatalogStore) -> PathBuf {
-    store
-        .path()
-        .with_file_name("trust")
-        .join(ROOT)
-        .join("keys.json")
+    store.path().with_file_name("signing-key-list.json")
+}
+
+fn save_list(store: &CatalogStore, list: &[u8]) {
+    let saved = json!({"root_id": ROOT, "list": std::str::from_utf8(list).unwrap()});
+    std::fs::write(saved_list(store), saved.to_string()).unwrap();
 }
 
 pub(super) fn saved_seq(store: &CatalogStore) -> u64 {
-    let envelope: Value =
-        serde_json::from_slice(&std::fs::read(saved_list(store)).unwrap()).unwrap();
+    let saved: Value = serde_json::from_slice(&std::fs::read(saved_list(store)).unwrap()).unwrap();
+    let envelope: Value = serde_json::from_str(saved["list"].as_str().unwrap()).unwrap();
     let document: Value = serde_json::from_str(envelope["document"].as_str().unwrap()).unwrap();
     document["seq"].as_u64().unwrap()
 }
@@ -202,10 +208,17 @@ fn fixture_past_the_cutoff() -> Fixture {
     fixture
 }
 
-fn damage_saved_list(store: &CatalogStore) -> Vec<u8> {
+/// Put something in the way of the saved list, so that it cannot be replaced.
+fn block_saved_list(store: &CatalogStore) -> Vec<u8> {
     let saved = std::fs::read(saved_list(store)).unwrap();
-    std::fs::write(saved_list(store), b"{").unwrap();
+    std::fs::remove_file(saved_list(store)).unwrap();
+    std::fs::create_dir(saved_list(store)).unwrap();
     saved
+}
+
+fn unblock_saved_list(store: &CatalogStore, saved: &[u8]) {
+    std::fs::remove_dir(saved_list(store)).unwrap();
+    std::fs::write(saved_list(store), saved).unwrap();
 }
 
 #[tokio::test]
@@ -427,10 +440,11 @@ async fn fleet_trust_damaged_rows_leave_the_file_untouched_until_the_list_withdr
 
 /// Forge one entry, so that the record no longer names the signers.
 fn damage_signer_record(store: &CatalogStore) {
-    let mut signers: Value =
-        serde_json::from_slice(&std::fs::read(signer_record(store)).unwrap()).unwrap();
-    signers[0]["signature"]["kid"] = json!("unknown-key");
-    std::fs::write(signer_record(store), signers.to_string()).unwrap();
+    let record = std::fs::read_to_string(signer_record(store)).unwrap();
+    let kid = format!("\"kid\":\"{KID}\"");
+    let damaged = record.replacen(&kid, "\"kid\":\"unknown-key\"", 1);
+    assert_ne!(damaged, record);
+    std::fs::write(signer_record(store), damaged).unwrap();
 }
 
 fn forget_signers(store: &CatalogStore) {
@@ -452,9 +466,8 @@ async fn fleet_trust_damaged_signer_record_is_not_a_withdrawal() {
         .assert(CatalogTrustState::Verified, false, Reads::Served)
         .await;
     assert_eq!(bytes_on_disk(&module.store), before);
-    let signers: Value =
-        serde_json::from_slice(&std::fs::read(signer_record(&module.store)).unwrap()).unwrap();
-    assert_eq!(signers[0]["signature"]["kid"], KID);
+    let record = recorded_releases(&module.store);
+    assert_eq!(record.releases[0].signature.kid, KID);
 }
 
 /// Restart without a usable signer record, then learn list 2: either it is
@@ -469,7 +482,7 @@ async fn learn_list_two(
     let mut module = module.restart(|store| {
         lose_signers(store);
         if at_start {
-            std::fs::write(saved_list(store), list).unwrap();
+            save_list(store, list);
         }
     });
     if !at_start {
@@ -694,7 +707,7 @@ async fn fleet_trust_failed_fetch_and_refused_release_leave_the_file_untouched()
 #[tokio::test]
 async fn fleet_trust_withdrawal_retries_an_unsaved_key_list_under_the_same_id() {
     let mut module = Module::new(fixture()).await;
-    let saved = damage_saved_list(&module.store);
+    let saved = block_saved_list(&module.store);
     module.fixture.list(2, true, None);
     assert!(!module.tick().await);
     let withdrawn = module
@@ -707,7 +720,7 @@ async fn fleet_trust_withdrawal_retries_an_unsaved_key_list_under_the_same_id() 
     );
     assert!(drain_events(&module.signals).is_empty());
 
-    std::fs::write(saved_list(&module.store), saved).unwrap();
+    unblock_saved_list(&module.store, &saved);
     assert_eq!(saved_seq(&module.store), 1);
     assert!(!module.tick().await);
     assert_eq!(
@@ -727,7 +740,7 @@ async fn fleet_trust_withdrawal_retries_an_unsaved_key_list_under_the_same_id() 
 #[tokio::test]
 async fn fleet_trust_withdrawal_survives_a_crash_before_the_key_list_is_saved() {
     let mut module = Module::new(fixture()).await;
-    let saved = damage_saved_list(&module.store);
+    let saved = block_saved_list(&module.store);
     let list = module.fixture.list(2, true, None);
     assert!(!module.tick().await);
     let withdrawn = on_disk(&module.store);
@@ -735,7 +748,7 @@ async fn fleet_trust_withdrawal_survives_a_crash_before_the_key_list_is_saved() 
 
     // Restart offline, with the list that still authorizes the catalog.
     let mut module = module.restart(|store| {
-        std::fs::write(saved_list(store), saved).unwrap();
+        unblock_saved_list(store, &saved);
     });
     module.take(LIST);
     assert!(!module.tick().await);

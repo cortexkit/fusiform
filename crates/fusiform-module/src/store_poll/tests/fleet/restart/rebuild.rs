@@ -193,7 +193,7 @@ async fn fleet_rebuild_never_brings_back_an_older_release() {
     module.fixture.next(KID, None);
     module.fixture.head(2, KID);
     assert!(module.tick().await);
-    assert_eq!(module.vault.record()["release"], 3);
+    assert_eq!(module.vault.record()["floor"]["release"], 3);
 
     // The store and its files go back to release 2, and a row is changed.
     let online = module.fixture.replies.lock().unwrap().clone();
@@ -268,13 +268,11 @@ async fn fleet_rebuild_needs_the_newest_accepted_key_list() {
 #[tokio::test]
 async fn fleet_rebuild_needs_verified_files() {
     let module = Module::new().await;
+    let copy = day_copy(&module.fixture, "/v1/history/base.json").replace(".json", ".gz");
     module.go_offline();
     let mut module = module.restart(|store| {
         change_price(store);
-        let base = store
-            .path()
-            .with_file_name("signed-archive")
-            .join("v1/history/base.gz");
+        let base = store.path().with_file_name("signed-archive").join(copy);
         std::fs::write(base, b"damaged").unwrap();
     });
     assert!(!module.tick().await);
@@ -296,7 +294,7 @@ async fn fleet_rebuild_is_no_fault_only_when_the_vault_never_had_a_record() {
     assert!(module.fault().is_none(), "{:?}", module.fault());
     assert!(kept_copy(&module.store).exists());
     assert!(!count(&module.store).exists());
-    assert_eq!(module.vault.record()["release"], 2);
+    assert_eq!(module.vault.record()["floor"]["release"], 2);
 
     // No answer, a damaged item or an unreadable record is no such proof.
     for outage in [
@@ -449,7 +447,7 @@ async fn closed_after_a_restore(compromised: bool, signers_known: bool) -> Modul
     }
     module.fixture.head(2, KID);
     assert!(module.tick().await);
-    assert_eq!(module.vault.record()["release"], 4);
+    assert_eq!(module.vault.record()["floor"]["release"], 4);
 
     if compromised {
         module.fixture.compromised_list(cutoff);
@@ -483,7 +481,7 @@ async fn fleet_rebuild_ignores_recorded_releases_that_the_list_refuses() {
         module.assert_serves().await;
         assert_eq!(module.signals.store_applied_release(), Some(3));
         assert_eq!(price(&module.store), 2000);
-        assert_eq!(module.vault.record()["release"], 3);
+        assert_eq!(module.vault.record()["floor"]["release"], 3);
     }
 
     // Nobody suspects a retired key, so an unknown signer still counts.

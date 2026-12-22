@@ -8,13 +8,16 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use cortexkit_lease::{create_private_file, verify_private};
+use cortexkit_lease::verify_private;
 use fusiform_store::{CatalogStore, SignedRows};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use subc_client_rs::{CallError, CallOptions, ConsumerOptions, SubcConsumer};
 use subc_protocol::{BindIdentity, RouteTarget};
 use tokio::{sync::Mutex, time::Instant};
+
+use super::applied_proof::Floor;
+use crate::files;
 
 const NAME: &str = "applied-catalog";
 const FORMAT: &str = "cortexkit-applied-catalog/v1";
@@ -135,8 +138,8 @@ pub(super) struct AppliedRecord {
     pub(super) root_id: String,
     pub(super) list_seq: u64,
     pub(super) list_sha256: String,
-    pub(super) release: u64,
-    pub(super) state_hash: String,
+    /// The releases it holds.
+    pub(super) floor: Floor,
     /// How the build that wrote the rows stored releases.
     pub(super) storage_version: u32,
     pub(super) fingerprint: String,
@@ -304,11 +307,8 @@ pub(super) fn store_id(store: &CatalogStore) -> std::io::Result<String> {
     if let Some(id) = known {
         return Ok(id);
     }
-    let _ = std::fs::remove_file(&path);
     let id = crate::catalog_trust::random_id()?;
-    let mut file = create_private_file(&path)?;
-    file.write_all(id.as_bytes())?;
-    file.sync_all()?;
+    files::replace(&path, |file| file.write_all(id.as_bytes()))?;
     Ok(id)
 }
 

@@ -129,15 +129,11 @@ pub(in crate::store_poll) fn serve_list(replies: &Replies, bytes: &[u8]) {
         .insert(format!("/{PATH}"), Response::envelope(bytes));
 }
 
-fn current(state: &State) -> Result<&VerifiedKeyList, String> {
-    step(LABEL, state.current())?.ok_or_else(|| format!("{LABEL}: no verified list"))
-}
-
 impl Reader {
     /// What a poll does with a list that withdraws nothing.
     async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
         let list = self.fetch(worker, &(Arc::new(|_| {}) as Progress)).await?;
-        self.local.accept(list.envelope_bytes())?;
+        self.local.save(&list)?;
         Ok(list)
     }
 }
@@ -186,12 +182,8 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
         };
         assert_eq!(case["reader"], verdict, "{previous} -> {next}");
         let retained = envelope(if verdict == "advance" { next } else { previous });
-        assert_eq!(
-            current(&open(dir.path(), trust.clone(), &[]).unwrap())
-                .unwrap()
-                .envelope_bytes(),
-            retained
-        );
+        let saved = start(&dir, trust.clone()).local.newest().unwrap().unwrap();
+        assert_eq!(saved.list.envelope_bytes(), retained);
     }
     // The lists used by lookup vectors came through the same HTTP and durable
     // acceptance path as the poller. Only Models is consumed by the module.
@@ -235,38 +227,41 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_file_store() {
     }
     for case in group("storage") {
         let dir = tempfile::tempdir().unwrap();
-        let reader = start(&dir, trust.clone());
-        let disk = dir
-            .path()
-            .join("trust")
-            .join(&trust.key_id)
-            .join("keys.json");
+        let disk = dir.path().join(FILE);
+        let mut known = 0;
         if case["known"] == true {
             let stored = case["stored"].as_str().unwrap_or("one");
-            if verified.contains_key(stored) {
-                serve_list(&replies, envelope(stored));
-                reader.refresh(&worker).await.unwrap();
-            } else {
-                serve_list(&replies, envelope("one"));
-                reader.refresh(&worker).await.unwrap();
-                std::fs::write(&disk, envelope(stored)).unwrap();
+            let valid = verified.contains_key(stored);
+            serve_list(&replies, envelope(if valid { stored } else { "one" }));
+            let reader = start(&dir, trust.clone());
+            known = reader.refresh(&worker).await.unwrap().seq();
+            if !valid {
+                let list = text(&envelopes[stored]);
+                let saved = serde_json::json!({"root_id": trust.key_id, "list": list});
+                std::fs::write(&disk, saved.to_string()).unwrap();
             }
             if case["stored"].is_null() {
-                std::fs::remove_file(disk).unwrap();
+                std::fs::remove_file(&disk).unwrap();
             }
         }
-        let result = open(
-            dir.path(),
-            trust.clone(),
-            &[envelope(text(&case["bundle"]))],
-        );
-        match result {
-            Ok(state) => assert_eq!(
-                current(&state).unwrap().envelope_bytes(),
+        let bundle = envelope(text(&case["bundle"])).to_vec();
+        let store = dir.path().join("store.db");
+        let restarted = Reader::new(&url, trust.clone(), Some(bundle), &store).unwrap();
+        let newest = restarted.local.newest();
+        if case["expected"] == "local_state_damaged" {
+            // A missing file leaves only the bundled list. The poller compares
+            // that one with the sequence that its records say was accepted.
+            assert!(
+                newest.map_or(true, |list| list.unwrap().list.seq() <= known),
+                "{case}"
+            );
+            assert_eq!(disk.exists(), !case["stored"].is_null());
+        } else {
+            assert_eq!(
+                newest.unwrap().unwrap().list.envelope_bytes(),
                 envelope(text(&case["expected"])),
                 "{case}"
-            ),
-            Err(error) => assert!(error.ends_with(text(&case["expected"])), "{case}: {error}"),
+            );
         }
     }
     for case in group("roots") {
@@ -393,16 +388,18 @@ async fn fleet_refresh_refuses_redirects_weak_tags_and_a_damaged_304_copy() {
             body: Vec::new(),
         },
     );
-    std::fs::remove_file(
-        dir.path()
-            .join("trust")
-            .join(trust.key_id)
-            .join("keys.json"),
-    )
-    .unwrap();
+    // A damaged copy is not vouched for by its own tag. The store has to send the
+    // whole list again, which then repairs it.
+    let reader = Reader::new(&url, trust, None, &dir.path().join("store.db")).unwrap();
+    std::fs::write(dir.path().join(FILE), b"{").unwrap();
+    requests.lock().unwrap().clear();
     assert!(reader
         .refresh(&worker)
         .await
         .unwrap_err()
-        .contains("local_state_damaged"));
+        .contains("304 without a matching"));
+    assert_eq!(requests.lock().unwrap()[0].1, None);
+    serve_list(&replies, envelope);
+    reader.refresh(&worker).await.unwrap();
+    assert!(reader.local.newest().unwrap().unwrap().saved);
 }

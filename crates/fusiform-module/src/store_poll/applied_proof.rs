@@ -1,330 +1,388 @@
+//! What this process has proven about the stored catalog, and how it compares a
+//! replay of the signed releases with the stored rows and the known ones.
+
 use std::{
+    collections::BTreeMap,
     fs,
-    io::{self, Read, Seek},
+    io::{Read, Seek},
     path::Path,
-    sync::OnceLock,
+    sync::Arc,
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use fusiform_release::{verify_envelope, Hash, HistoryAttestation, ReleaseEnvelope, Signatures};
-use fusiform_store::{CatalogStore, HistoryRows, SignedFingerprint, StoreRelease};
+use fusiform_release::{sha256, Hash, HistoryAttestation};
+use fusiform_store::{CatalogStore, HistoryRows, SignedFingerprint};
 use serde::{Deserialize, Serialize};
 
-use super::{signed_prefix, step, ModelKeys, ModelPolicy, PollError};
+use super::{
+    local_record::{
+        at, history_covers, last, through, two_versions, Documents, Identity, LocalRecord,
+        TwoVersions,
+    },
+    model_keys::{Checkpoint, ModelKeys, ModelPolicy},
+    PollError,
+};
 
-const FILE: &str = "applied-model-releases.json";
-const TWO_VERSIONS_FILE: &str = "two-signed-versions.json";
-const APPROVED_FILE: &str = "approved-history.json";
 const LABEL: &str = "applied catalog proof";
 
+/// The releases last reported verified, kept where a restored catalog folder
+/// cannot take them back. Later checks have to end with these releases or with
+/// what the key list and the signed history put in their place.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub(super) struct Identity {
-    pub(super) envelope: ReleaseEnvelope,
-    pub(super) signature: Signatures,
+#[serde(deny_unknown_fields)]
+pub(crate) struct Floor {
+    pub(super) release: u64,
+    pub(super) documents: Documents,
+    /// The last release that each key signed. Together with a key list this says
+    /// which releases it still permits, also without the documents.
+    signers: BTreeMap<String, u64>,
+    /// Digest of the cutoffs that were proven for these releases.
+    cutoffs: Hash,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    covered: Option<Covered>,
 }
 
-impl Identity {
-    pub(super) fn new(envelope: &ReleaseEnvelope, signature: &Signatures) -> Self {
-        Self {
-            envelope: envelope.clone(),
-            signature: signature.clone(),
-        }
-    }
-
-    pub(super) fn matches(&self, row: &StoreRelease) -> bool {
-        self.envelope.release == row.release
-            && self.envelope.state_hash.to_string() == row.state_hash
-            && self.envelope.curation_hash.to_string() == row.curation_hash
-    }
-
-    /// The list names this signer, and the key signed this envelope. Whether
-    /// the key was allowed to sign it is a separate question.
-    fn genuine(&self, keys: &ModelKeys) -> bool {
-        verify_envelope(&self.envelope, &self.signature, keys.listed()).is_ok()
-    }
-
-    pub(super) fn unauthorized(&self, keys: &ModelKeys) -> Option<String> {
-        let release = self.envelope.release;
-        keys.bounded(&self.signature.kid, release)
-            .and_then(|eligible| verify_envelope(&self.envelope, &self.signature, &eligible).map_err(|error| error.to_string()))
-            .err().map(|_| {
-            let seq = keys.sequence();
-            let next = if keys.has_cutoff(&self.signature.kid) {
-                "it is replaced from the approved history"
-            } else {
-                "separately approved recovery is needed"
-            };
-            format!("applied release {release}: its signer is no longer authorized at that release under key-list sequence {seq}; {next}")
-        })
-    }
+/// How far a signed history named these documents, and who signed it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Covered {
+    release: u64,
+    documents: Documents,
+    signer: String,
 }
 
-/// The entry of one release. The list is ordered, but numbers can be missing.
-pub(super) fn at(releases: &[Identity], number: u64) -> Option<&Identity> {
-    let index = releases.binary_search_by_key(&number, |known| known.envelope.release);
-    releases.get(index.ok()?)
+fn cutoffs_digest(cutoffs: &[Checkpoint]) -> Hash {
+    sha256(&serde_json::to_vec(cutoffs).expect("cutoffs are JSON"))
 }
 
-/// The entries up to and including this release, or `None` if it isn't there.
-pub(super) fn through(releases: &[Identity], number: u64) -> Option<&[Identity]> {
-    let index = releases.binary_search_by_key(&number, |known| known.envelope.release);
-    releases.get(..=index.ok()?)
-}
-
-/// The number of the last release, or zero.
-pub(super) fn last(releases: &[Identity]) -> u64 {
-    releases.last().map_or(0, |known| known.envelope.release)
-}
-
-fn directory(store: &CatalogStore) -> Result<&Path, String> {
-    store
-        .path()
-        .parent()
-        .ok_or_else(|| format!("{LABEL}: store has no data directory"))
-}
-
-/// The recorded signers. A missing or unreadable record means that nobody on
-/// this computer knows who signed the applied releases.
-pub(super) fn load(store: &CatalogStore) -> Vec<Identity> {
-    read(store).unwrap_or_else(|error| {
-        eprintln!("fusiform: {error}; treating the applied signers as unknown");
-        Vec::new()
-    })
-}
-
-/// The leading applied releases with a trustworthy signer record. Anything
-/// after the first gap or damaged entry has an unknown signer.
-pub(super) fn known_signers(
-    recorded: &[Identity],
-    keys: &ModelKeys,
-    applied: u64,
-) -> Vec<Identity> {
-    recorded
-        .iter()
-        .take_while(|identity| identity.envelope.release <= applied && identity.genuine(keys))
-        .cloned()
-        .collect()
-}
-
-/// Learns from the signed archive that a stored release has a refused signer,
-/// when the local record could not name the signers.
-pub(super) struct SignerProbe {
-    rows: Vec<StoreRelease>,
-    refused: OnceLock<Refusal>,
-}
-
-#[derive(Clone)]
+/// Why the list refuses releases that only a floor describes.
 pub(super) struct Refusal {
     pub(super) reason: String,
-    /// The signer has a cutoff, so there is an approved history to return to.
+    /// There is a cutoff, and so an approved history to return to.
     pub(super) recoverable: bool,
+    /// The last release that is still permitted.
+    through: u64,
 }
 
-impl SignerProbe {
-    pub(super) fn new(rows: Vec<StoreRelease>) -> Self {
-        Self {
-            rows,
-            refused: OnceLock::new(),
-        }
+impl Floor {
+    /// Whether these are the cutoffs that were proven for the releases.
+    pub(super) fn proves(&self, cutoffs: &[Checkpoint]) -> bool {
+        self.cutoffs == cutoffs_digest(cutoffs)
     }
 
-    /// Only a genuine signature over the stored release identifies its signer.
-    /// Any other refused file says nothing about the data on this computer.
-    pub(super) fn check(
-        &self,
-        keys: &ModelKeys,
-        envelope: &ReleaseEnvelope,
-        signature: &Signatures,
-    ) {
-        let identity = Identity::new(envelope, signature);
-        if self.rows.iter().any(|row| identity.matches(row)) && identity.genuine(keys) {
-            if let Some(reason) = identity.unauthorized(keys) {
-                let recoverable = keys.has_cutoff(&signature.kid);
-                let _ = self.refused.set(Refusal {
-                    reason,
-                    recoverable,
+    /// The key that costs the most releases decides.
+    pub(super) fn refusal(&self, keys: &ModelKeys) -> Option<Refusal> {
+        let refused = self.signers.iter().filter_map(|(kid, &last)| {
+            let reason = keys.refusal(kid, last)?;
+            let cutoff = keys.cutoff(kid);
+            Some(Refusal {
+                reason,
+                recoverable: cutoff.is_some(),
+                through: cutoff.map_or(0, |cutoff| cutoff.release),
+            })
+        });
+        refused.min_by_key(|refusal| refusal.through)
+    }
+}
+
+/// Permission to report the stored catalog as verified. Only a [`Proof`] gives
+/// it, for exactly the stored rows, under the key list in force.
+#[derive(Clone)]
+pub(crate) struct Approval {
+    pub(super) list_seq: u64,
+    pub(super) root_id: String,
+    pub(super) list_sha256: String,
+    pub(super) floor: Floor,
+}
+
+impl Approval {
+    pub(crate) fn into_parts(self) -> (u64, Floor) {
+        (self.list_seq, self.floor)
+    }
+
+    /// For tests of the trust file alone, which have no key list.
+    #[cfg(test)]
+    pub(crate) fn for_tests(list_seq: u64) -> Self {
+        Self {
+            list_seq,
+            root_id: String::new(),
+            list_sha256: String::new(),
+            floor: Floor::of(&[], None, &[]),
+        }
+    }
+}
+
+impl Floor {
+    fn of(
+        releases: &[Identity],
+        history: Option<&HistoryAttestation>,
+        cutoffs: &[Checkpoint],
+    ) -> Self {
+        let mut floor = Self {
+            release: 0,
+            documents: Documents::of(&[]),
+            signers: BTreeMap::new(),
+            cutoffs: cutoffs_digest(cutoffs),
+            covered: None,
+        };
+        let covered = history.map_or(0, |history| history.body.release.get());
+        for release in releases {
+            floor.add(release);
+            if floor.release <= covered {
+                floor.covered = Some(Covered {
+                    release: floor.release,
+                    documents: floor.documents,
+                    signer: history.map_or(String::new(), |by| by.signatures.kid.clone()),
                 });
             }
         }
+        floor
     }
 
-    pub(super) fn refused(&self) -> Option<&Refusal> {
-        self.refused.get()
-    }
-}
-
-fn read(store: &CatalogStore) -> Result<Vec<Identity>, String> {
-    let file = match fs::File::open(directory(store)?.join(FILE)) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return step(LABEL, Err(error)),
-    };
-    let proof: Vec<Identity> = step(LABEL, serde_json::from_reader(io::BufReader::new(file)))?;
-    // Whether a gap is permitted depends on the key list. Here the records only
-    // have to form one chain.
-    let mut previous = None;
-    for identity in &proof {
-        if identity.envelope.parent != previous {
-            return Err(format!("{LABEL}: nonconsecutive release records"));
-        }
-        previous = Some(identity.envelope.release);
-    }
-    Ok(proof)
-}
-
-pub(super) fn save(store: &CatalogStore, proof: &[Identity]) -> Result<(), String> {
-    write_private(store, FILE, proof)
-}
-
-fn write_private(
-    store: &CatalogStore,
-    name: &str,
-    content: &(impl Serialize + ?Sized),
-) -> Result<(), String> {
-    let dir = directory(store)?;
-    let file = step(LABEL, tempfile::NamedTempFile::new_in(dir))?;
-    step(LABEL, serde_json::to_writer(file.as_file(), content))?;
-    step(LABEL, crate::enrollment::set_private(file.path()))?;
-    step(LABEL, file.as_file().sync_all())?;
-    step(LABEL, file.persist(dir.join(name)))?;
-    crate::enrollment::sync_directory(dir);
-    Ok(())
-}
-
-/// The last signed list of history files that named the releases applied here.
-/// It is what a later list has to agree with.
-#[derive(Deserialize, Serialize)]
-pub(super) struct ApprovedHistory {
-    attestation: HistoryAttestation,
-    /// The applied releases it covers, as a digest of their signed documents.
-    documents: Hash,
-}
-
-impl ApprovedHistory {
-    fn load(store: &CatalogStore) -> Option<Self> {
-        let bytes = fs::read(directory(store).ok()?.join(APPROVED_FILE)).ok()?;
-        serde_json::from_slice(&bytes).ok()
-    }
-
-    /// The last release it covers, if it is about exactly these releases.
-    fn covers(&self, applied: &[Identity]) -> Option<u64> {
-        let last = self.attestation.body.release.get();
-        let covered = through(applied, last)?;
-        (signed_prefix(covered) == Some(self.documents)).then_some(last)
-    }
-
-    /// The last applied release that a list signed by an active key names.
-    fn permitted_through(store: &CatalogStore, applied: &[Identity], policy: &ModelPolicy) -> u64 {
-        Self::load(store)
-            .and_then(|known| {
-                let last = known.covers(applied)?;
-                let release = at(applied, last)?;
-                policy
-                    .permits_history(&known.attestation, &release.envelope)
-                    .then_some(last)
-            })
-            .unwrap_or(0)
-    }
-
-    /// Remember a verified list whose history was just replayed into `applied`.
-    pub(super) fn note(
-        store: &CatalogStore,
-        attestation: HistoryAttestation,
-        applied: &[Identity],
-    ) -> Result<(), String> {
-        let last = attestation.body.release.get();
-        let known = Self::load(store).and_then(|known| known.covers(applied));
-        if known.is_some_and(|known| known > last) {
-            return Ok(());
-        }
-        let covered = through(applied, last);
-        let Some(documents) = covered.and_then(signed_prefix) else {
-            return Ok(());
-        };
-        let approved = Self {
-            attestation,
-            documents,
-        };
-        write_private(store, APPROVED_FILE, &approved)
+    fn add(&mut self, release: &Identity) {
+        self.release = release.envelope.release;
+        self.documents = self.documents.then(release);
+        self.signers
+            .insert(release.signature.kid.clone(), self.release);
     }
 }
 
-/// Two validly signed versions of one release. Nothing on this computer can tell
-/// which one was approved, only a signed history that names the document.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct TwoVersions {
-    applied: Identity,
-    published: Identity,
-    /// Each version is named by a list of history files with a permitted signer.
-    #[serde(default)]
-    disputed: bool,
+/// The stored rows are exactly those of these signed releases. A process that
+/// has no proof serves nothing.
+#[derive(Clone)]
+pub(super) struct Proof {
+    pub(super) releases: Arc<Vec<Identity>>,
+    /// Cutoffs whose approved history these releases do not contradict.
+    pub(super) cutoffs: Vec<Checkpoint>,
+    pub(super) fingerprint: SignedFingerprint,
+    floor: Floor,
+    /// The key list that was found to permit all of them.
+    approved_under: Option<[u8; 32]>,
 }
 
-impl TwoVersions {
-    pub(super) fn release(&self) -> u64 {
-        self.applied.envelope.release
-    }
-
-    pub(super) fn reason(&self) -> String {
-        let release = self.release();
-        let conflict = two_versions(release);
-        if release == 1 {
-            format!("{conflict}, and no signed history covers the first release")
-        } else if self.disputed {
-            format!("{conflict}, and two signed histories disagree; waiting for a key list that settles it")
-        } else {
-            format!("{conflict}; waiting for a signed history that covers it")
+impl Proof {
+    /// `fingerprint` comes from a comparison with these releases, or from the
+    /// commit that wrote them.
+    pub(super) fn new(record: &LocalRecord, fingerprint: SignedFingerprint) -> Self {
+        Self {
+            releases: Arc::clone(&record.releases),
+            cutoffs: record.cutoffs.clone(),
+            fingerprint,
+            floor: Floor::of(&record.releases, record.history.as_ref(), &record.cutoffs),
+            approved_under: None,
         }
     }
 
-    /// Whether the signed history of `snapshot`, or a cutoff in the key list that
-    /// approves the releases through `cutoff`, says which version is right.
-    pub(super) fn settled_by(&self, snapshot: u64, cutoff: u64) -> bool {
-        history_covers(cutoff, self.release())
-            || (!self.disputed && history_covers(snapshot, self.release()))
+    /// The same with the releases that a commit added.
+    pub(super) fn extended(
+        &self,
+        releases: &Arc<Vec<Identity>>,
+        fingerprint: SignedFingerprint,
+    ) -> Self {
+        let mut floor = self.floor.clone();
+        for added in &releases[self.releases.len()..] {
+            floor.add(added);
+        }
+        Self {
+            releases: Arc::clone(releases),
+            cutoffs: self.cutoffs.clone(),
+            fingerprint,
+            floor,
+            // The replay checked the added ones under the same list.
+            approved_under: self.approved_under,
+        }
     }
 
-    /// Both versions, so that a restart neither forgets the conflict nor loses
-    /// one of them.
-    fn save(&self, store: &CatalogStore) -> Result<(), String> {
-        write_private(store, TWO_VERSIONS_FILE, self)
+    pub(super) fn matches(&self, floor: &Floor) -> bool {
+        (self.floor.release, self.floor.documents) == (floor.release, floor.documents)
     }
 
-    /// A conflict that an earlier process found, if both signatures are genuine.
-    pub(super) fn load(store: &CatalogStore, keys: &ModelKeys, applied: u64) -> Option<Self> {
-        let bytes = fs::read(directory(store).ok()?.join(TWO_VERSIONS_FILE)).ok()?;
-        serde_json::from_slice(&bytes).ok().filter(|found: &Self| {
-            let (applied_here, published) = (&found.applied, &found.published);
-            applied_here.envelope.release == published.envelope.release
-                && applied_here.envelope != published.envelope
-                && found.release() <= applied
-                && applied_here.genuine(keys)
-                && published.genuine(keys)
+    /// Judge the releases under the key list in force, unless that was done.
+    pub(super) fn approval(&mut self, policy: &ModelPolicy) -> Result<Approval, String> {
+        let list = policy.list();
+        if self.approved_under != Some(*list.document_digest()) {
+            if let (_, Some(why)) = policy.approved(&self.releases) {
+                return Err(why);
+            }
+            self.approved_under = Some(*list.document_digest());
+            self.cutoffs = policy.keys().cutoffs();
+            self.floor.cutoffs = cutoffs_digest(&self.cutoffs);
+        }
+        Ok(Approval {
+            list_seq: list.seq(),
+            root_id: list.root().key_id.clone(),
+            list_sha256: list.document_digest_hex().into(),
+            floor: self.floor.clone(),
         })
     }
+}
 
-    pub(super) fn forget(store: &CatalogStore) {
-        if let Ok(dir) = directory(store) {
-            let _ = fs::remove_file(dir.join(TWO_VERSIONS_FILE));
+/// The release that a full check has to contain, as far as the key list permits
+/// what this computer had.
+#[derive(Clone)]
+pub(super) struct Bound {
+    pub(super) release: u64,
+    /// Set if only their digest says which documents they were.
+    unnamed: Option<Floor>,
+}
+
+impl Bound {
+    pub(super) fn is_unnamed(&self) -> bool {
+        self.unnamed.is_some()
+    }
+
+    /// The releases that are stored here and have a known, permitted signer.
+    pub(super) fn stored(policy: &ModelPolicy, stored: &[Identity]) -> Self {
+        Self {
+            release: last(policy.approved(stored).0),
+            unnamed: None,
+        }
+    }
+
+    pub(super) fn recorded(policy: &ModelPolicy, floor: &Floor, known: &[Identity]) -> Self {
+        let named =
+            through(known, floor.release).filter(|named| Documents::of(named) == floor.documents);
+        if let Some(named) = named {
+            return Self::stored(policy, named);
+        }
+        match floor.refusal(policy.keys()) {
+            // The approved history up to the cutoff takes their place.
+            Some(refusal) => Self {
+                release: refusal.through,
+                unnamed: None,
+            },
+            None => Self {
+                release: floor.release,
+                unnamed: Some(floor.clone()),
+            },
         }
     }
 }
 
-pub(super) fn two_versions(release: u64) -> String {
-    format!("release {release} has two signed versions")
+/// The verified releases of a full check.
+pub(super) struct Replayed<'a> {
+    pub(super) releases: &'a [Identity],
+    /// The last one whose document a verified signed history names.
+    pub(super) snapshot: u64,
 }
 
-/// Whether the signed history of `snapshot` names the document of this release.
-/// It lists day files by hash, and those start with release 2.
-pub(super) fn history_covers(snapshot: u64, release: u64) -> bool {
-    (2..=snapshot).contains(&release)
+/// Releases that were reported verified here and were never approved.
+pub(super) struct Lost {
+    /// The first of them, as far as it is known.
+    pub(super) release: u64,
+    pub(super) reason: String,
+}
+
+/// Compare the replayed documents with the ones this computer had. Returns which
+/// of its own were never approved, if any.
+pub(super) fn settle_versions(
+    known: &LocalRecord,
+    recorded: &[Identity],
+    replayed: &Replayed<'_>,
+    bound: &Bound,
+    policy: &ModelPolicy,
+) -> Result<Option<Lost>, PollError> {
+    let Replayed { releases, snapshot } = *replayed;
+    let cutoff = policy.approved_through();
+    // Compare the documents only: the same one can be signed twice. A release
+    // that the list refuses is no second version of an approved one.
+    let mut conflicts = policy
+        .approved(recorded)
+        .0
+        .iter()
+        .filter_map(|applied| Some((applied, at(releases, applied.envelope.release)?)))
+        .filter(|(applied, published)| applied.envelope != published.envelope)
+        .peekable();
+    let approved_here = conflicts.peek().and_then(|_| {
+        let history = known.history.as_ref()?;
+        let release = at(&known.releases, history.body.release.get())?;
+        policy
+            .permits_history(history, &release.envelope)
+            .then_some(release.envelope.release)
+    });
+    let mut lost = None;
+    for (applied, published) in conflicts {
+        let release = applied.envelope.release;
+        let found = TwoVersions {
+            applied: applied.clone(),
+            published: published.clone(),
+            disputed: approved_here.is_some_and(|here| release <= here)
+                && history_covers(snapshot, release),
+        };
+        if !found.settled_by(snapshot, cutoff) {
+            return Err(PollError::TwoVersions(Box::new(found)));
+        }
+        lost.get_or_insert_with(|| Lost {
+            release,
+            reason: format!(
+                "{}, and the signed history names the other one",
+                two_versions(release)
+            ),
+        });
+    }
+    if bound.release > 0 {
+        let Some(same) = through(releases, bound.release) else {
+            return Err(
+                format!("published archive omits applied release {}", bound.release).into(),
+            );
+        };
+        let other = bound
+            .unnamed
+            .as_ref()
+            .filter(|floor| lost.is_none() && Documents::of(same) != floor.documents);
+        if let Some(floor) = other {
+            other_chain(floor, replayed, policy)?;
+            lost = Some(Lost {
+                release: floor.release,
+                reason: format!(
+                    "the releases up to {} have two signed versions, and the signed history names other ones than were applied here",
+                    floor.release
+                ),
+            });
+        }
+    }
+    Ok(lost)
+}
+
+/// Only a digest is left of what was applied here, and the published releases
+/// are not those. Decide whether the published ones replace them.
+fn other_chain(
+    floor: &Floor,
+    replayed: &Replayed<'_>,
+    policy: &ModelPolicy,
+) -> Result<(), PollError> {
+    let (keys, cutoff) = (policy.keys(), policy.approved_through());
+    // A key that signed some of them was closed later. Its cutoff says which
+    // versions are right.
+    let closed_since =
+        !floor.proves(&keys.cutoffs()) && floor.signers.keys().any(|kid| keys.has_cutoff(kid));
+    let disputed = floor.covered.as_ref().is_some_and(|covered| {
+        keys.is_active(&covered.signer)
+            && covered.release > cutoff
+            && !closed_since
+            && through(replayed.releases, covered.release)
+                .is_none_or(|same| Documents::of(same) != covered.documents)
+    });
+    let release = floor.release;
+    let conflict = format!("the releases up to {release} have two signed versions");
+    if disputed {
+        return Err(PollError::waiting(format!(
+            "{conflict}, and two signed histories disagree; waiting for a key list that settles it"
+        )));
+    }
+    if release > replayed.snapshot.max(cutoff) {
+        return Err(PollError::waiting(format!(
+            "{conflict}; waiting for a signed history that covers them"
+        )));
+    }
+    Ok(())
 }
 
 const SCRATCH_PREFIX: &str = "catalog-proof-";
 
 /// A folder for the replay. A process that stopped during a check left its own
 /// behind, and the store lease shows that nobody uses it any more.
-fn scratch_folder(parent: &Path) -> Result<tempfile::TempDir, String> {
+fn scratch_folder(parent: &Path) -> std::io::Result<tempfile::TempDir> {
     for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
         if entry
             .file_name()
@@ -334,15 +392,12 @@ fn scratch_folder(parent: &Path) -> Result<tempfile::TempDir, String> {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
-    step(
-        LABEL,
-        tempfile::Builder::new()
-            .prefix(SCRATCH_PREFIX)
-            .tempdir_in(parent),
-    )
+    tempfile::Builder::new()
+        .prefix(SCRATCH_PREFIX)
+        .tempdir_in(parent)
 }
 
-pub(super) enum Checked {
+pub(super) enum Rows {
     /// The stored rows are exactly those of the signed releases.
     Same(SignedFingerprint),
     Different(Box<Difference>),
@@ -352,75 +407,32 @@ pub(super) enum Checked {
 /// store that holds the right ones.
 pub(super) struct Difference {
     pub(super) reason: String,
-    /// The applied version of a release was never approved.
-    pub(super) lost: bool,
     pub(super) provenance: HistoryRows,
     // Dropped in this order: Windows can't remove the folder of an open file.
     pub(super) rebuilt: CatalogStore,
     _folder: tempfile::TempDir,
 }
 
-/// Which releases a comparison is about.
-#[derive(Clone, Copy)]
-pub(super) struct Extent {
-    /// The last one in the store.
-    pub(super) applied: u64,
-    /// The last one replayed for the comparison. Any stored after it are refused.
-    pub(super) compared: u64,
-    /// The last one whose document a verified signed history names.
-    pub(super) snapshot: u64,
-}
-
-/// Compare the store with the replayed releases.
-pub(super) fn verify_store(
+/// Compare the stored rows with those of the replayed releases up to `compared`.
+/// Any stored after `compared` are refused or unknown.
+pub(super) fn compare_rows(
     store: &CatalogStore,
-    recorded: &[Identity],
     replayed: &[Identity],
-    extent: Extent,
-    policy: &ModelPolicy,
+    (applied, compared): (u64, u64),
     base: impl Read + Seek,
     spool: impl Read,
-) -> Result<Checked, PollError> {
-    // Compare the documents only: the same one can be signed twice.
-    let Extent {
-        applied: last,
-        compared: cursor,
-        snapshot,
-    } = extent;
-    let mut conflicts = recorded
-        .iter()
-        .filter_map(|applied| Some((applied, at(replayed, applied.envelope.release)?)))
-        // A release that the list refuses is no second version of an approved one.
-        .take_while(|(applied, _)| applied.envelope.release <= cursor && policy.permits(applied))
-        .filter(|(applied, published)| applied.envelope != published.envelope)
-        .peekable();
-    let approved_here = conflicts.peek().map_or(0, |_| {
-        ApprovedHistory::permitted_through(store, recorded, policy)
-    });
-    let mut settled = None;
-    for (applied, published) in conflicts {
-        let release = applied.envelope.release;
-        let found = TwoVersions {
-            applied: applied.clone(),
-            published: published.clone(),
-            disputed: release <= approved_here && history_covers(snapshot, release),
-        };
-        if !found.settled_by(snapshot, policy.approved_through()) {
-            found.save(store)?;
-            return Err(PollError::TwoVersions(Box::new(found)));
-        }
-        settled.get_or_insert(found);
-    }
+) -> Result<Rows, PollError> {
     let difference = match store.store_releases() {
         Ok(rows) => {
-            if rows.last().is_some_and(|row| row.release > last) {
-                return Err(
-                    format!("{LABEL}: store advanced during the replay of release {last}").into(),
-                );
+            if rows.last().is_some_and(|row| row.release > applied) {
+                return Err(format!(
+                    "{LABEL}: store advanced during the replay of release {applied}"
+                )
+                .into());
             }
             let published = replayed
                 .iter()
-                .take_while(|known| known.envelope.release <= cursor);
+                .take_while(|known| known.envelope.release <= compared);
             let mut published = published.peekable();
             let first = rows.iter().find_map(|row| {
                 let known = published.next_if(|known| known.matches(row));
@@ -442,49 +454,41 @@ pub(super) fn verify_store(
         }
         Err(error) => Some(format!("stored releases are not readable: {error}")),
     };
-    let folder = scratch_folder(directory(store)?)?;
+    // The replayed releases are verified. What fails here is this computer.
+    let failed = |error: &dyn std::fmt::Display| {
+        PollError::waiting(format!("could not check the stored catalog: {error}"))
+    };
+    let parent = store
+        .path()
+        .parent()
+        .ok_or_else(|| format!("{LABEL}: store has no data directory"))?;
+    let folder = scratch_folder(parent).map_err(|error| failed(&error))?;
     let path = folder.path().join("replay.db");
-    let rebuilt = step(
-        LABEL,
-        CatalogStore::open_for_store(&StorageDescriptor {
-            module_id: "fusiform".into(),
-            storage_namespace: "catalog-proof".into(),
-            isolation: Isolation::Module,
-            backend: StorageBackend::Sqlite {
-                path: path
-                    .to_str()
-                    .ok_or_else(|| format!("{LABEL}: scratch path is not UTF-8"))?
-                    .into(),
-            },
-        }),
-    )?;
-    let provenance = step(
-        LABEL,
-        rebuilt.replay_history_for_comparison(base, spool, cursor),
-    )?;
+    let rebuilt = CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "catalog-proof".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: path
+                .to_str()
+                .ok_or_else(|| format!("{LABEL}: scratch path is not UTF-8"))?
+                .into(),
+        },
+    })
+    .map_err(|error| failed(&error))?;
+    let provenance = rebuilt
+        .replay_history_for_comparison(base, spool, compared)
+        .map_err(|error| failed(&error))?;
     let reason = match difference {
         Some(reason) => reason,
-        None => match store.compare_signed_history(&rebuilt, &provenance, cursor) {
-            Ok(Ok(fingerprint)) => return Ok(Checked::Same(fingerprint)),
+        None => match store.compare_signed_history(&rebuilt, &provenance, compared) {
+            Ok(Ok(fingerprint)) => return Ok(Rows::Same(fingerprint)),
             Ok(Err(reason)) => reason,
             Err(error) => format!("stored history is not readable: {error}"),
         },
     };
-    let lost = settled.is_some();
-    let reason = match settled {
-        Some(found) => {
-            // A restart before the rows are replaced must not trust them again.
-            found.save(store)?;
-            format!(
-                "{}, and the signed history names the other one",
-                two_versions(found.release())
-            )
-        }
-        None => reason,
-    };
-    Ok(Checked::Different(Box::new(Difference {
+    Ok(Rows::Different(Box::new(Difference {
         reason,
-        lost,
         provenance,
         rebuilt,
         _folder: folder,

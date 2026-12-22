@@ -1,27 +1,26 @@
 use std::{
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
 };
 
-use cortexkit_trust::{
-    check_successor, verify, FileStore, KeyListState, TrustError, TrustRoot, VerifiedKeyList,
-};
+use cortexkit_trust::{check_successor, verify, TrustError, TrustRoot, VerifiedKeyList};
 use fusiform_release::sha256;
 use reqwest::{header, Client, StatusCode, Url};
+use serde::{Deserialize, Serialize};
 
 use super::{
     catalog_tls_config, step, ApplyWorker, Download, FileKind, Progress, CONNECT_TIMEOUT,
     READ_TIMEOUT,
 };
+use crate::files;
 
 #[cfg(test)]
 pub(super) mod tests;
 
 const PATH: &str = ".well-known/cortexkit-keys.json";
 const LABEL: &str = "store signing key list";
-
-type State = KeyListState<FileStore>;
+const FILE: &str = "signing-key-list.json";
 
 /// What a list from the daemon means next to the ones already known.
 #[derive(Clone, Debug)]
@@ -34,141 +33,254 @@ pub(super) enum Offer {
     Contradicts(String),
 }
 
-#[derive(Default)]
-struct Offered {
-    list: Option<VerifiedKeyList>,
-    /// The daemon's latest answer still gave this list.
-    current: bool,
+/// What a verified list is next to the ones known.
+enum Taken {
+    Newest(VerifiedKeyList),
+    /// Older than this known one.
+    Older(VerifiedKeyList),
+    Contradicts(String),
 }
 
-/// The key lists already on this computer: the one saved under this root, the
-/// one the build carries, and the newest one the daemon offered. A directory per
-/// root keeps a list saved under another root out of reach.
+/// The signed text of the newest list. A list of another root grants nothing.
+#[derive(Deserialize, Serialize)]
+struct Saved {
+    root_id: String,
+    list: String,
+    /// Another signed list with the same sequence. The next one has to follow
+    /// both, whichever of the two was seen first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival: Option<String>,
+}
+
+#[derive(Default)]
+struct Session {
+    /// The newest list that the daemon or the model store gave this process.
+    fetched: Option<VerifiedKeyList>,
+    rival: Option<VerifiedKeyList>,
+    /// The daemon's latest answer still gave the newest list.
+    vouched: bool,
+}
+
+/// The key lists already on this computer: the saved one, the one the build
+/// carries, and the newest one that was fetched.
 #[derive(Clone)]
 pub(super) struct Local {
     root: TrustRoot,
     bundled: Option<Arc<Vec<u8>>>,
-    data_dir: PathBuf,
-    state: Arc<Mutex<Option<State>>>,
-    offered: Arc<Mutex<Offered>>,
+    path: PathBuf,
+    session: Arc<Mutex<Session>>,
+}
+
+pub(super) struct Newest {
+    pub(super) list: VerifiedKeyList,
+    pub(super) saved: bool,
+    /// The daemon or the model store gave a list to this process.
+    pub(super) fetched: bool,
 }
 
 impl Local {
-    fn with_state<T>(
-        &self,
-        call: impl FnOnce(&mut State) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "store signing key list worker failed")?;
-        if state.is_none() {
-            *state = Some(open(&self.data_dir, self.root.clone(), &[])?);
-        }
-        call(state.as_mut().expect("key-list state is open"))
-    }
-
     pub(super) fn root_id(&self) -> &str {
         &self.root.key_id
     }
 
-    fn offered(&self) -> MutexGuard<'_, Offered> {
-        self.offered.lock().unwrap_or_else(|p| p.into_inner())
+    fn session(&self) -> MutexGuard<'_, Session> {
+        self.session.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The newest list on this computer, and whether it still has to be saved.
-    /// A bundled or offered list is judged before it is saved, like a downloaded
-    /// one.
-    pub(super) fn newest(&self) -> Result<Option<(VerifiedKeyList, bool)>, String> {
-        let known = self.saved_or_bundled()?;
-        let Some(offered) = self.offered().list.clone() else {
-            return Ok(known);
+    fn verify(&self, envelope: &[u8]) -> Result<VerifiedKeyList, String> {
+        step(LABEL, verify(envelope, &self.root))
+    }
+
+    /// The saved list and its rival.
+    fn saved(&self) -> Result<Option<(VerifiedKeyList, Option<VerifiedKeyList>)>, String> {
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return step(LABEL, Err(error)),
         };
-        Ok(match known {
-            Some((list, unsaved))
-                if list.seq() >= offered.seq() || check_successor(&list, &offered).is_err() =>
-            {
-                Some((list, unsaved))
+        let damaged = |why: String| format!("the saved signing key list is damaged: {why}");
+        let saved: Saved =
+            serde_json::from_slice(&bytes).map_err(|error| damaged(error.to_string()))?;
+        if saved.root_id != self.root.key_id {
+            return Ok(None);
+        }
+        let read = |text: &str| self.verify(text.as_bytes()).map_err(damaged);
+        Ok(Some((
+            read(&saved.list)?,
+            saved.rival.as_deref().map(read).transpose()?,
+        )))
+    }
+
+    /// The newest list on this computer. A bundled or fetched list is judged
+    /// before it is saved. In place of a damaged one, only a fetched list counts,
+    /// because the bundled one may be older.
+    pub(super) fn newest(&self) -> Result<Option<Newest>, String> {
+        let fetched = self.session().fetched.clone();
+        let was_fetched = fetched.is_some();
+        let (saved, bundled) = match self.saved() {
+            Ok(saved) => (saved, self.bundled.as_ref()),
+            Err(error) if fetched.is_none() => return Err(error),
+            Err(_) => (None, None),
+        };
+        let mut newest = saved.map(|(list, _)| (list, true));
+        let bundled = bundled
+            .map(|bundled| step("bundled signing key list", verify(bundled, &self.root)))
+            .transpose()?;
+        if let Some(bundled) = bundled {
+            let follows = newest
+                .as_ref()
+                .map_or(Ok(()), |(known, _)| check_successor(known, &bundled));
+            match follows {
+                Ok(())
+                    if newest
+                        .as_ref()
+                        .is_some_and(|(known, _)| known.seq() == bundled.seq()) => {}
+                Ok(()) => newest = Some((bundled, false)),
+                Err(TrustError::OlderList) => {}
+                Err(error) => return step("bundled signing key list", Err(error)),
             }
-            _ => Some((offered, true)),
+        }
+        if let Some(fetched) = fetched {
+            let newer = newest.as_ref().is_none_or(|(known, _)| {
+                known.seq() < fetched.seq() && check_successor(known, &fetched).is_ok()
+            });
+            if newer {
+                newest = Some((fetched, false));
+            }
+        }
+        Ok(newest.map(|(list, saved)| Newest {
+            list,
+            saved,
+            fetched: was_fetched,
+        }))
+    }
+
+    /// Another list with the same sequence as the newest one.
+    fn rival(&self, newest: &VerifiedKeyList) -> Option<VerifiedKeyList> {
+        let saved = self.saved().ok().flatten().and_then(|(_, rival)| rival);
+        [self.session().rival.clone(), saved]
+            .into_iter()
+            .flatten()
+            .find(|rival| {
+                rival.seq() == newest.seq() && rival.document_digest() != newest.document_digest()
+            })
+    }
+
+    /// Why new data has to wait, although the newest list stays in force.
+    pub(super) fn contradiction(&self) -> Option<String> {
+        let newest = self.newest().ok()??.list;
+        self.rival(&newest).map(|rival| {
+            format!(
+                "{LABEL}: two signed lists have sequence {}, {} and {}: {}; waiting for the next one",
+                newest.seq(),
+                newest.document_digest_hex(),
+                rival.document_digest_hex(),
+                TrustError::ConflictingList,
+            )
         })
     }
 
-    /// Verify the daemon's list and compare it with the newest one known.
+    /// Verify a list from the daemon or the model store and take it for the
+    /// newest if it follows the ones known. Nothing is saved: a list that
+    /// withdraws the catalog must not reach the disk before the trust file says so.
+    fn take(&self, envelope: &[u8]) -> Result<Taken, String> {
+        let list = self.verify(envelope)?;
+        let known = self.newest().ok().flatten().map(|newest| newest.list);
+        if let Some(known) = known {
+            match check_successor(&known, &list) {
+                Ok(()) => {}
+                Err(TrustError::OlderList) => return Ok(Taken::Older(known)),
+                Err(TrustError::ConflictingList) => {
+                    self.session().rival = Some(list);
+                    // The conflict is saved before anything else happens. Until
+                    // that works, every poll that meets it again tries it again.
+                    if self.saved().is_ok_and(|saved| {
+                        saved.is_some_and(|(saved, _)| saved.seq() == known.seq())
+                    }) {
+                        self.save(&known)?;
+                    }
+                    return Ok(Taken::Contradicts(self.contradiction().unwrap_or_else(
+                        || format!("{LABEL}: {}", TrustError::ConflictingList),
+                    )));
+                }
+                Err(error) => {
+                    return Ok(Taken::Contradicts(format!(
+                        "{LABEL}: list {} contradicts list {}: {error}",
+                        list.seq(),
+                        known.seq()
+                    )))
+                }
+            }
+            if let Some(rival) = self.rival(&known).filter(|_| list.seq() > known.seq()) {
+                if let Err(error) = check_successor(&rival, &list) {
+                    return Ok(Taken::Contradicts(format!(
+                        "{LABEL}: list {} contradicts one of the two lists {}: {error}",
+                        list.seq(),
+                        rival.seq()
+                    )));
+                }
+            }
+        }
+        self.session().fetched = Some(list.clone());
+        Ok(Taken::Newest(list))
+    }
+
     /// `None` means that the daemon has no list.
     pub(super) fn offer(&self, envelope: Option<&[u8]>) -> Result<Offer, String> {
         self.withdraw_offer();
         let Some(envelope) = envelope else {
             return Ok(Offer::Nothing);
         };
-        let list = step("verify", verify(envelope, &self.root))?;
-        if let Some((known, _)) = self.newest()? {
-            match check_successor(&known, &list) {
-                Ok(()) => (),
-                Err(TrustError::OlderList) => return Ok(Offer::Nothing),
-                Err(error) => {
-                    return Ok(Offer::Contradicts(format!(
-                        "the daemon's signing key list {} contradicts list {}: {error}",
-                        list.seq(),
-                        known.seq()
-                    )))
-                }
+        Ok(match self.take(envelope)? {
+            Taken::Newest(list) => {
+                self.session().vouched = true;
+                Offer::Newest(Box::new(list))
             }
-        }
-        *self.offered() = Offered {
-            list: Some(list.clone()),
-            current: true,
-        };
-        Ok(Offer::Newest(Box::new(list)))
+            Taken::Older(_) => Offer::Nothing,
+            Taken::Contradicts(why) => Offer::Contradicts(why),
+        })
     }
 
     /// The daemon no longer vouches for its list being the newest. The list
     /// itself stays known, because this computer never goes back to an older one.
     pub(super) fn withdraw_offer(&self) {
-        self.offered().current = false;
+        self.session().vouched = false;
     }
 
-    fn saved_or_bundled(&self) -> Result<Option<(VerifiedKeyList, bool)>, String> {
-        let saved = self.saved()?;
-        let Some(bundled) = &self.bundled else {
-            return Ok(saved.map(|list| (list, false)));
-        };
-        let bundled = step("bundled signing key list", verify(bundled, &self.root))?;
-        let Some(saved) = saved else {
-            return Ok(Some((bundled, true)));
-        };
-        match check_successor(&saved, &bundled) {
-            Ok(()) if saved.seq() < bundled.seq() => Ok(Some((bundled, true))),
-            Ok(()) | Err(TrustError::OlderList) => Ok(Some((saved, false))),
-            Err(error) => step("bundled signing key list", Err(error)),
+    fn candidate(&self, envelope: &[u8]) -> Result<VerifiedKeyList, String> {
+        match self.take(envelope)? {
+            Taken::Newest(list) => Ok(list),
+            // The model store may lag behind the daemon.
+            Taken::Older(known) if self.session().vouched => Ok(known),
+            Taken::Older(_) => step(LABEL, Err(TrustError::OlderList)),
+            Taken::Contradicts(why) => Err(why),
         }
     }
 
-    fn saved(&self) -> Result<Option<VerifiedKeyList>, String> {
-        self.with_state(|state| {
-            step(LABEL, state.reload())?;
-            Ok(step(LABEL, state.current())?.cloned())
-        })
-    }
-
-    /// Verify a downloaded list and that it may follow the saved one. Nothing is
-    /// saved: a list that withdraws the catalog must not reach the disk before
-    /// the trust file says so.
-    fn candidate(&self, envelope: &[u8]) -> Result<VerifiedKeyList, String> {
-        let candidate = step(LABEL, verify(envelope, &self.root))?;
-        if let Some((known, _)) = self.newest()? {
-            match check_successor(&known, &candidate) {
-                // The model store may lag behind the daemon.
-                Err(TrustError::OlderList) if self.offered().current => return Ok(known),
-                checked => step(LABEL, checked)?,
+    /// Save a list that has been judged. Repeating this for the same list also
+    /// repairs a damaged file.
+    pub(super) fn save(&self, list: &VerifiedKeyList) -> Result<(), String> {
+        let rival = self.rival(list);
+        let digest = |list: &VerifiedKeyList| *list.document_digest();
+        if let Ok(Some((saved, saved_rival))) = self.saved() {
+            if saved.seq() > list.seq() {
+                return step(LABEL, Err(TrustError::OlderList));
+            }
+            if digest(&saved) == digest(list)
+                && saved_rival.as_ref().map(digest) == rival.as_ref().map(digest)
+            {
+                return Ok(());
             }
         }
-        Ok(candidate)
-    }
-
-    /// Save a list that has been judged. Repeating this for the same list is safe.
-    pub(super) fn accept(&self, envelope: &[u8]) -> Result<(), String> {
-        self.with_state(|state| step(LABEL, state.accept(envelope)).map(drop))
+        let text = |list: &VerifiedKeyList| {
+            String::from_utf8(list.envelope_bytes().to_vec()).expect("a verified list is UTF-8")
+        };
+        let saved = Saved {
+            root_id: self.root.key_id.clone(),
+            list: text(list),
+            rival: rival.as_ref().map(text),
+        };
+        step(LABEL, files::replace_json(&self.path, &saved))
     }
 }
 
@@ -185,7 +297,6 @@ impl Reader {
         bundled: Option<Vec<u8>>,
         store_path: &Path,
     ) -> Result<Self, String> {
-        let data_dir = store_path.parent().ok_or("store has no data directory")?;
         let client = step(
             LABEL,
             Client::builder()
@@ -205,9 +316,8 @@ impl Reader {
             local: Local {
                 root,
                 bundled: bundled.map(Arc::new),
-                data_dir: data_dir.to_owned(),
-                state: Arc::default(),
-                offered: Arc::default(),
+                path: store_path.with_file_name(FILE),
+                session: Arc::default(),
             },
         })
     }
@@ -222,7 +332,7 @@ impl Reader {
     ) -> Result<Option<VerifiedKeyList>, String> {
         let local = self.local();
         worker
-            .run(LABEL, move || Ok(local.newest()?.map(|(list, _)| list)))
+            .run(LABEL, move || Ok(local.newest()?.map(|newest| newest.list)))
             .await
     }
 
@@ -232,9 +342,11 @@ impl Reader {
         worker: &ApplyWorker,
         progress: &Progress,
     ) -> Result<VerifiedKeyList, String> {
+        // A fetched list can repair a damaged one.
         let prior = self
             .cached(worker)
-            .await?
+            .await
+            .unwrap_or_default()
             .map(|list| etag(list.envelope_bytes()));
         let mut request = self.client.get(self.url.clone());
         if let Some(tag) = &prior {
@@ -257,17 +369,17 @@ impl Reader {
                 let local = self.local();
                 worker
                     .run(LABEL, move || {
-                        // Another writer may have saved a newer list meanwhile.
-                        // Saving the list again checks the durable copy itself.
-                        local
+                        let known = local
                             .newest()?
-                            .map(|(list, _)| list)
+                            .map(|newest| newest.list)
                             .filter(|list| etag(list.envelope_bytes()) == expected)
                             .ok_or_else(|| {
                                 format!(
                                     "{LABEL}: HTTP 304 no longer matches the verified local copy"
                                 )
-                            })
+                            })?;
+                        local.session().fetched = Some(known.clone());
+                        Ok(known)
                     })
                     .await
             }
@@ -292,12 +404,4 @@ impl Reader {
 
 fn etag(bytes: &[u8]) -> String {
     format!("\"{}\"", sha256(bytes))
-}
-
-fn open(data_dir: &Path, root: TrustRoot, bundle: &[&[u8]]) -> Result<State, String> {
-    let store = step(
-        LABEL,
-        FileStore::new(data_dir, root.clone(), Duration::from_secs(1)),
-    )?;
-    step(LABEL, KeyListState::open(root, store, bundle))
 }

@@ -433,6 +433,7 @@ impl StoreStartup {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
+        let uses_key_list = source.uses_key_list();
         let mut poller = source.into_poller(store.path());
         if let Ok(poller) = &mut poller {
             poller.use_vault(Arc::new(DaemonVault::default()));
@@ -489,7 +490,16 @@ impl StoreStartup {
         #[cfg(test)]
         let trust_file: Result<_, cortexkit_paths::PathsError> =
             Ok(store.path().with_file_name("catalog-trust.json"));
+        // Without its poller, nobody can say what a key list permits. A trust
+        // manager that did not start answers every request with the reason.
+        let unusable = poller.as_ref().err().filter(|_| uses_key_list).cloned();
         match trust_file {
+            Ok(_) if unusable.is_some() => {
+                let reason = format!("no signed catalog can be read: {}", unusable.unwrap());
+                self.signals
+                    .catalog_trust
+                    .record_result(Err(std::io::Error::other(reason)));
+            }
             Ok(file) => {
                 let check = poller
                     .as_ref()

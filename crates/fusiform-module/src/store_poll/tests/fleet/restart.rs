@@ -117,7 +117,7 @@ impl Module {
         let mut module = Self::start(fixture, dir, vault);
         assert!(module.tick().await);
         module.assert_serves().await;
-        assert_eq!(module.vault.record()["release"], 2);
+        assert_eq!(module.vault.record()["floor"]["release"], 2);
         module.vault.take_calls();
         module
     }
@@ -240,8 +240,10 @@ async fn fleet_restart_with_another_record_runs_the_full_check_without_a_fault()
             r["storage_version"] = json!(STORAGE_VERSION + 1);
             r["fingerprint"] = json!("0".repeat(64));
         }),
-        ("release", |r| r["release"] = json!(1)),
-        ("release hash", |r| r["state_hash"] = json!("0".repeat(64))),
+        ("release", |r| r["floor"]["release"] = json!(1)),
+        ("documents", |r| {
+            r["floor"]["documents"] = json!("0".repeat(64))
+        }),
     ];
     for (name, change) in changes {
         let module = Module::new().await;
@@ -353,7 +355,7 @@ async fn fleet_restart_finds_a_row_added_while_the_module_ran() {
             module.fixture.next(KID, None);
             module.fixture.head(2, KID);
             assert!(module.tick().await);
-            assert_eq!(module.vault.record()["release"], 2);
+            assert_eq!(module.vault.record()["floor"]["release"], 2);
         }
         let mut module = module.restart(|_| {});
         assert!(module.tick().await);
@@ -391,7 +393,7 @@ async fn fleet_restart_continues_from_the_record_without_replaying_the_history()
     module.fixture.next(KID, None);
     module.fixture.head(2, KID);
     assert!(module.tick().await);
-    assert_eq!(module.vault.record()["release"], 3);
+    assert_eq!(module.vault.record()["floor"]["release"], 3);
 
     for release in [3, 4, 5] {
         if release > 3 {
@@ -422,7 +424,7 @@ async fn fleet_restart_continues_from_the_record_without_replaying_the_history()
         } else {
             assert_eq!(calls, ["module_secret.get", "module_secret.put"]);
         }
-        assert_eq!(module.vault.record()["release"], release);
+        assert_eq!(module.vault.record()["floor"]["release"], release);
     }
 }
 
@@ -451,12 +453,8 @@ async fn fleet_restart_does_not_repeat_a_cutoff_proof_under_the_recorded_list() 
 async fn fleet_restart_downloads_a_damaged_local_file_again() {
     let module = Module::new().await;
     module.vault.outage(Some(Outage::Refused));
-    let day = |store: &CatalogStore| {
-        store
-            .path()
-            .with_file_name("signed-archive")
-            .join("v1/history/days/2026-11-19.gz")
-    };
+    let copy = day_copy(&module.fixture, DAY_TWO).replace(".json", ".gz");
+    let day = |store: &CatalogStore| store.path().with_file_name("signed-archive").join(&copy);
     let mut module = module.restart(|store| std::fs::write(day(store), b"damaged").unwrap());
     assert!(module.tick().await);
     module.assert_serves().await;
@@ -507,10 +505,10 @@ async fn fleet_record_writes_only_changes_and_survives_a_failed_write() {
     module.assert_serves().await;
     assert_eq!(module.vault.take_calls(), ["module_secret.put"]);
     module.vault.outage(None);
-    assert_eq!(module.vault.record()["release"], 2);
+    assert_eq!(module.vault.record()["floor"]["release"], 2);
     assert!(module.tick().await);
     assert_eq!(module.vault.take_calls(), ["module_secret.put"]);
-    assert_eq!(module.vault.record()["release"], 3);
+    assert_eq!(module.vault.record()["floor"]["release"], 3);
 
     // A restored vault holds another version. Read it once, then write.
     module.vault.0.lock().unwrap().item = Some((9, b"older".to_vec()));
@@ -525,7 +523,7 @@ async fn fleet_record_writes_only_changes_and_survives_a_failed_write() {
             "module_secret.put"
         ]
     );
-    assert_eq!(module.vault.record()["release"], 4);
+    assert_eq!(module.vault.record()["floor"]["release"], 4);
 }
 
 #[tokio::test]
@@ -584,7 +582,7 @@ async fn fleet_restart_does_not_serve_a_matching_record_during_a_release_conflic
     let before = module.fixture.snapshot.clone();
     version(&before, "Applied", KID).publish(&mut module.fixture);
     assert!(module.tick().await);
-    assert_eq!(module.vault.record()["release"], 3);
+    assert_eq!(module.vault.record()["floor"]["release"], 3);
 
     // The vault is away for one start, so the other version is noticed.
     module.vault.outage(Some(Outage::Refused));

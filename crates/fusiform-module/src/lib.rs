@@ -23,6 +23,7 @@ pub mod curation;
 pub mod doctor;
 pub mod enrollment;
 pub mod fact_overrides;
+mod files;
 pub mod health;
 pub mod input_audio;
 pub mod login_methods;

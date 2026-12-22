@@ -1,5 +1,5 @@
-//! Turn what a signing key list says about the applied releases into the trust
-//! state that other programs read.
+//! Put a signing key list in force: judge the applied releases under it, save
+//! it, and turn the result into the trust state that other programs read.
 //!
 //! The start check uses the lists already on this computer: the module's own saved
 //! one, and the daemon's if its answer has arrived by then.
@@ -7,12 +7,15 @@
 use std::{fmt, io, sync::Arc};
 
 use cortexkit_trust::VerifiedKeyList;
-use fusiform_protocol::{CatalogTrustState, CatalogTrustStatus};
 use fusiform_store::CatalogStore;
 
 use super::{
-    applied_proof::{self, Refusal},
-    key_list, step, Identity, ModelKeys, PollError, StorePoller,
+    applied_proof::{Approval, Floor},
+    key_list,
+    local_record::{last, LocalRecord, RecordFile},
+    model_keys::{Checkpoint, ModelPolicy},
+    step, Identity, ModelKeys, PollError, Progress, ReplayError, StorePoller, StoredCatalog,
+    Target,
 };
 use crate::{catalog_trust::KeyListJudgment, signals::Signals};
 
@@ -35,88 +38,133 @@ impl StartCheck {
         self.0.as_ref().map(key_list::Local::root_id)
     }
 
-    /// `None` means that there is no key list on this computer.
+    /// `None` means that there is no key list on this computer. `floor` is what
+    /// the trust record says about the releases last reported verified.
     pub(crate) fn judge_stored(
         &self,
         store: &CatalogStore,
+        floor: Option<&Floor>,
     ) -> Result<Option<KeyListJudgment>, String> {
         let Some(local) = &self.0 else {
             return Ok(None);
         };
-        let Some((list, unsaved)) = local.newest()? else {
+        let Some(newest) = local.newest()? else {
             return Ok(None);
         };
         let applied = step("read store cursor", store.latest_store_release())?
             .map_or(0, |cursor| cursor.release);
-        let recorded = if applied > 0 {
-            applied_proof::load(store)
-        } else {
-            Vec::new()
-        };
-        let keys = ModelKeys::new(list)?;
-        let known = applied_proof::known_signers(&recorded, &keys, applied);
+        let keys = ModelKeys::new(newest.list)?;
+        let record = RecordFile::beside(store.path());
+        let applied = Applied::of(
+            record.known(),
+            &keys,
+            applied,
+            floor.map_or(&[], std::slice::from_ref),
+        );
         Ok(Some(KeyListJudgment {
-            list_saved: !unsaved,
-            ..judge(&keys, &known, applied)
+            list_saved: newest.saved,
+            list_fetched: newest.fetched,
+            ..applied.judge(&keys)
         }))
     }
 }
 
-fn in_use(identities: &[Identity], applied: u64) -> impl Iterator<Item = &Identity> + Clone {
-    identities
-        .iter()
-        .take_while(move |identity| identity.envelope.release <= applied)
+/// What is known about the applied releases before the stored rows are proven.
+struct Applied<'a> {
+    release: u64,
+    /// The releases with a trustworthy signature.
+    known: Vec<Identity>,
+    /// The cutoffs already proven for them.
+    proven: &'a [Checkpoint],
+    /// Names the signers if the local record does not.
+    floor: Option<&'a Floor>,
 }
 
-fn signers_known(identities: &[Identity], applied: u64) -> bool {
-    applied_proof::last(identities) >= applied
-}
+impl<'a> Applied<'a> {
+    fn of(record: &'a LocalRecord, keys: &ModelKeys, release: u64, floors: &'a [Floor]) -> Self {
+        Self {
+            release,
+            known: record.known_through(keys, release),
+            proven: &record.cutoffs,
+            floor: floors
+                .iter()
+                .find(|floor| release > 0 && floor.release == release),
+        }
+    }
 
-/// Judge the applied releases from the list alone, without its cutoff proofs.
-/// `identities` holds only the releases whose signers are known.
-fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudgment {
-    let refused = |recoverable: bool| {
-        in_use(identities, applied)
-            .filter(move |identity| keys.has_cutoff(&identity.signature.kid) == recoverable)
-            .find_map(|identity| identity.unauthorized(keys))
-    };
-    // Without a cutoff there is no approved history to return to.
-    let lost = refused(false);
-    let suspect = keys
-        .suspect()
-        .filter(|_| !signers_known(identities, applied));
-    let proof_pending = lost.is_none() && (keys.has_cutoffs() || suspect.is_some());
-    // A valid signature from a compromised key does not identify which version
-    // of a release the cutoff authorizes, so even a release below it must wait.
-    let withdrawal = lost.or_else(|| refused(true)).or_else(|| {
-        in_use(identities, applied)
-            .find(|identity| {
-                keys.has_cutoff(&identity.signature.kid)
-                    && keys.is_compromised(&identity.signature.kid)
+    fn signers_known(&self) -> bool {
+        last(&self.known) >= self.release
+    }
+
+    /// Why the list refuses an applied release, and whether there is an approved
+    /// history to return to.
+    fn refused(&self, keys: &ModelKeys) -> Option<(String, bool)> {
+        let refused = |recoverable: bool| {
+            let mut known = self.known.iter();
+            known.find_map(|known| {
+                let kid = &known.signature.kid;
+                (keys.has_cutoff(kid) == recoverable)
+                    .then(|| keys.refusal(kid, known.envelope.release))
+                    .flatten()
             })
-            .map(|identity| {
+        };
+        // Without a cutoff there is no approved history to return to.
+        let by_floor = || {
+            let floor = self.floor.filter(|_| !self.signers_known())?;
+            let refusal = floor.refusal(keys)?;
+            Some((refusal.reason, refusal.recoverable))
+        };
+        refused(false)
+            .map(|reason| (reason, false))
+            .or_else(by_floor)
+            .or_else(|| refused(true).map(|reason| (reason, true)))
+    }
+
+    /// Judge the applied releases from the list alone, without its cutoff proofs.
+    fn judge(&self, keys: &ModelKeys) -> KeyListJudgment {
+        let refused = self.refused(keys);
+        let suspect = keys.suspect().filter(|_| !self.signers_known());
+        let unproven = keys
+            .cutoffs()
+            .iter()
+            .any(|cutoff| !self.proven.contains(cutoff));
+        let lost = matches!(refused, Some((_, false)));
+        // A valid signature from a compromised key does not identify which version
+        // of a release the cutoff authorizes, so even a release below it must wait.
+        let waiting = || {
+            let compromised = self.known.iter().find(|known| {
+                let kid = &known.signature.kid;
+                let cutoff = keys.cutoff(kid).filter(|_| keys.is_compromised(kid));
+                cutoff.is_some_and(|cutoff| !self.proven.contains(cutoff))
+            });
+            compromised.map(|known| {
                 format!(
                     "applied release {}: compromised signer, waiting for cutoff proof under key-list sequence {}",
-                    identity.envelope.release,
+                    known.envelope.release,
                     keys.sequence(),
                 )
             })
-            // Any release with an unknown signer may be the suspect key's.
-            .or_else(|| {
-                suspect.map(|kid| {
-                    format!(
-                        "applied releases after {}: unknown signer, which may be the closed key {kid:?} in key-list sequence {}; waiting for proof of stored catalog history",
-                        applied_proof::last(identities),
-                        keys.sequence(),
-                    )
-                })
+        };
+        // Any release with an unknown signer may be the suspect key's.
+        let unknown = || {
+            suspect.map(|kid| {
+                format!(
+                    "applied releases after {}: unknown signer, which may be the closed key {kid:?} in key-list sequence {}; waiting for proof of stored catalog history",
+                    last(&self.known),
+                    keys.sequence(),
+                )
             })
-    });
-    KeyListJudgment {
-        key_list_seq: keys.sequence(),
-        list_saved: false,
-        withdrawal,
-        proof_pending,
+        };
+        KeyListJudgment {
+            key_list_seq: keys.sequence(),
+            list_saved: false,
+            list_fetched: false,
+            proof_pending: !lost && (unproven || suspect.is_some()),
+            withdrawal: refused
+                .map(|(reason, _)| reason)
+                .or_else(waiting)
+                .or_else(unknown),
+        }
     }
 }
 
@@ -136,43 +184,24 @@ impl TrustLink {
         }
     }
 
-    fn status(&self) -> Option<CatalogTrustStatus> {
-        self.signals.as_ref()?.catalog_trust.snapshot()
-    }
-
-    pub(super) fn withdrawn(&self) -> bool {
-        self.status()
-            .is_some_and(|status| status.trust.state == CatalogTrustState::Withdrawn)
-    }
-
-    /// The catalog was already found valid under this exact list, with any
-    /// cutoff proof checked. A process start loses the proof but not this fact,
-    /// so a later mismatch is damage to local files and not a withdrawal.
-    pub(super) fn holds_under(&self, key_list_seq: u64) -> bool {
-        self.signals
-            .as_ref()
-            .is_some_and(|signals| signals.catalog_trust.holds_under(key_list_seq))
-    }
-
-    /// The full check ended with the right rows in the store. `rebuilt` is set
-    /// if they had to be replaced, with what health has to say about that.
-    pub(super) fn full_check_done(&self, rebuilt: Option<Option<String>>) {
-        let Some(signals) = &self.signals else {
-            return;
-        };
-        if rebuilt.is_some() {
-            let (at, started) = (crate::route::now_ms(), std::time::Instant::now());
-            let result = self.store.quick_check();
-            let took = started.elapsed().as_millis() as u64;
-            signals.replace_store_quick_check(result, at, took);
-        }
-        signals.set_catalog_fault(rebuilt.flatten());
+    pub(super) fn floor(&self) -> Option<Floor> {
+        self.signals.as_ref()?.catalog_trust.floor()
     }
 
     pub(super) fn accepted_seq(&self) -> u64 {
         self.signals
             .as_ref()
             .map_or(0, |signals| signals.catalog_trust.newest_accepted_seq())
+    }
+
+    /// Health shows the last check of the database file, which was replaced.
+    pub(super) fn check_replaced_store(&self) {
+        if let Some(signals) = &self.signals {
+            let (at, started) = (crate::route::now_ms(), std::time::Instant::now());
+            let result = self.store.quick_check();
+            let took = started.elapsed().as_millis() as u64;
+            signals.replace_store_quick_check(result, at, took);
+        }
     }
 
     fn ensure_started(&self) -> io::Result<()> {
@@ -210,19 +239,12 @@ impl TrustLink {
         })
     }
 
-    /// The applied releases are valid under this list. End a withdrawal, or
-    /// record that no proof is outstanding.
-    fn catalog_holds(
-        &self,
-        key_list_seq: u64,
-        commit: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
-        match self.signals.as_ref().filter(|_| self.withdrawn()) {
-            Some(signals) => signals
+    fn verified(&self, approval: Approval) -> io::Result<()> {
+        self.signals.as_ref().map_or(Ok(()), |signals| {
+            signals
                 .catalog_trust
-                .recover(&self.store, key_list_seq, commit),
-            None => self.key_list_accepted(key_list_seq, false),
-        }
+                .catalog_verified(&self.store, approval)
+        })
     }
 }
 
@@ -243,13 +265,29 @@ impl StorePoller {
             .map_err(PollError::Trust)
     }
 
-    pub(super) async fn ensure_trust_started(&self, link: &TrustLink) -> Result<(), PollError> {
-        let link = link.clone();
-        self.write_trust(move || link.ensure_started()).await
+    /// Start the trust manager if it did not start with the module. It may wait
+    /// for a list that is fetched now.
+    pub(super) async fn ensure_trust_started(
+        &self,
+        link: &TrustLink,
+        progress: &Progress,
+    ) -> Result<(), PollError> {
+        let start = || {
+            let link = link.clone();
+            self.write_trust(move || link.ensure_started())
+        };
+        if start().await.is_ok() {
+            return Ok(());
+        }
+        if let Some(reader) = &self.key_list {
+            let fetched = reader.fetch(&self.worker, progress).await;
+            fetched.map_err(PollError::Trust)?;
+        }
+        start().await
     }
 
     /// Write the withdrawal, and only then save the key list that caused it.
-    pub(super) async fn withdraw(
+    async fn withdraw(
         &mut self,
         link: &TrustLink,
         key_list_seq: u64,
@@ -257,7 +295,6 @@ impl StorePoller {
         proof_pending: bool,
         list: Option<&VerifiedKeyList>,
     ) -> Result<(), PollError> {
-        self.withdrawn = true;
         let commit = self.save_key_list(list);
         let link = link.clone();
         self.write_trust(move || link.withdraw(key_list_seq, &reason, proof_pending, commit))
@@ -272,138 +309,207 @@ impl StorePoller {
             .key_list
             .as_ref()
             .zip(list)
-            .map(|(reader, list)| (reader.local(), list.envelope_bytes().to_vec()));
+            .map(|(reader, list)| (reader.local(), list.clone()));
         move || {
-            save.map_or(Ok(()), |(local, envelope)| local.accept(&envelope))
+            save.map_or(Ok(()), |(local, list)| local.save(&list))
                 .map_err(io::Error::other)
         }
     }
 
-    /// Judge the applied releases under `keys`, then save the list. Returns
-    /// whether the releases in use still depend on a cutoff proof.
-    pub(super) async fn accept_key_list(
+    /// The one way a key list gets into force. Afterwards the applied releases
+    /// are approved under it, if they are proven, or `check_and_apply` has to
+    /// compare the stored rows with the signed history.
+    pub(super) async fn settle_key_list(
         &mut self,
-        keys: &ModelKeys,
-        identities: &[Identity],
-        applied: u64,
+        list: VerifiedKeyList,
+        stored: &StoredCatalog,
         link: &TrustLink,
-    ) -> Result<bool, PollError> {
-        let KeyListJudgment {
-            key_list_seq,
-            withdrawal,
-            proof_pending,
-            ..
-        } = judge(keys, identities, applied);
-        let known_valid = link.holds_under(key_list_seq);
-        // A verified cutoff settles the proof only for releases with known signers.
-        let proven = signers_known(identities, applied) && self.has_model_policy(keys.list());
-        self.proof_pending = proof_pending && !known_valid && !proven;
-        match withdrawal {
-            Some(reason) if !proof_pending => {
-                if known_valid {
-                    return Err(PollError::Damaged(reason));
+        progress: &Progress,
+    ) -> Result<(), PollError> {
+        if self.settled == Some(*list.document_digest()) {
+            // This also checks the saved copy.
+            self.write_trust(self.save_key_list(Some(&list))).await?;
+            return self.publish(stored, link).await;
+        }
+        let seq = list.seq();
+        let keys = Arc::new(ModelKeys::new(list.clone()).map_err(PollError::Trust)?);
+        let record = match &self.proof {
+            Some(proof) => LocalRecord {
+                releases: Arc::clone(&proof.releases),
+                cutoffs: proof.cutoffs.clone(),
+                ..LocalRecord::default()
+            },
+            None => self.local.lock().known().clone(),
+        };
+        if self.proof.is_none() && self.conflict.is_none() {
+            let known = record.conflict.clone();
+            self.conflict = known.filter(|found| found.counts(&keys, &record.releases));
+        }
+        let mut accepted = link.accepted_seq();
+        let mut floors: Vec<_> = link.floor().into_iter().collect();
+        for with_vault in [false, true] {
+            if with_vault {
+                let vault = self.start_record().await;
+                let vault = vault.known();
+                if let Some(vault) = vault.filter(|vault| vault.root_id == list.root().key_id) {
+                    accepted = accepted.max(vault.list_seq);
+                    floors.push(vault.floor.clone());
                 }
-                self.withdraw(link, key_list_seq, reason.clone(), false, Some(keys.list()))
+            }
+            // No later list can take this back, so it does not matter whether
+            // this one is the newest.
+            let applied = Applied::of(&record, &keys, stored.applied(), &floors);
+            if let Some((reason, false)) = applied.refused(&keys) {
+                self.withdraw(link, seq, reason.clone(), false, Some(&list))
                     .await?;
                 return Err(PollError::Withdrawn(reason));
             }
-            Some(reason) if self.proof_pending => {
-                self.withdraw(link, key_list_seq, reason, true, Some(keys.list()))
+        }
+        if seq < accepted {
+            return Err(PollError::Unproven(format!(
+                "the signing key list has sequence {seq}, and this computer accepted {accepted}; waiting for list {accepted} or a newer one"
+            )));
+        }
+        let applied = Applied::of(&record, &keys, stored.applied(), &floors);
+        let refused = applied.refused(&keys).map(|(reason, _)| reason);
+        if self.proof.is_none()
+            && self.conflict.is_none()
+            && refused.is_none()
+            && !std::mem::replace(&mut self.record_compared, true)
+        {
+            self.prove_by_record(&keys, stored).await;
+        }
+        let KeyListJudgment {
+            withdrawal,
+            proof_pending,
+            ..
+        } = applied.judge(&keys);
+        let needs_proof = applied.known.iter().any(|known| {
+            let cutoff = keys.cutoff(&known.signature.kid);
+            cutoff.is_some_and(|cutoff| !record.cutoffs.contains(cutoff))
+        });
+        match withdrawal {
+            Some(reason) => {
+                self.withdraw(link, seq, reason, proof_pending, Some(&list))
                     .await?;
             }
-            _ => {
-                let commit = self.save_key_list(Some(keys.list()));
-                let (link, proof_pending) = (link.clone(), self.proof_pending);
+            None => {
+                let commit = self.save_key_list(Some(&list));
+                let link = link.clone();
                 self.write_trust(move || {
                     commit()?;
-                    link.key_list_accepted(key_list_seq, proof_pending)
+                    link.key_list_accepted(seq, proof_pending)
                 })
                 .await?;
             }
         }
-        Ok(in_use(identities, applied).any(|identity| keys.has_cutoff(&identity.signature.kid)))
-    }
-
-    /// Save a list that needs no new judgment, which also checks the saved copy.
-    pub(super) async fn save_judged_key_list(
-        &self,
-        list: &VerifiedKeyList,
-    ) -> Result<(), PollError> {
-        self.write_trust(self.save_key_list(Some(list))).await
-    }
-
-    /// Every cutoff proof in the list holds and no applied signer is refused.
-    pub(super) async fn applied_releases_hold(
-        &mut self,
-        link: &TrustLink,
-        key_list_seq: u64,
-        identities: Arc<Vec<Identity>>,
-        applied: u64,
-    ) -> Result<(), PollError> {
-        let trust = link.clone();
-        // Without a signer record for every applied release, a withdrawal can
-        // only end after the stored rows are compared with the signed archive.
-        let signers_known = signers_known(&identities, applied);
-        // Valid signers do not show which of two versions was approved.
-        let conflict = self.conflict;
-        self.proof_pending &= !signers_known;
-        let proof_pending = self.proof_pending;
-        self.write_trust(move || {
-            if signers_known && !conflict && applied > 0 {
-                trust.catalog_holds(key_list_seq, || {
-                    applied_proof::save(&trust.store, &identities).map_err(io::Error::other)
-                })
-            } else {
-                trust.key_list_accepted(key_list_seq, proof_pending)
+        if let Err(error) = self.prove_cutoffs(&keys, progress).await {
+            let invalid = matches!(error, ReplayError::Verification(_));
+            let error = PollError::from(error);
+            if invalid && needs_proof {
+                let reason = format!(
+                    "applied release {}: cutoff proof failed: {}",
+                    stored.applied(),
+                    String::from(error.clone())
+                );
+                // A later download may still prove the cutoff.
+                self.withdraw(link, seq, reason, true, None).await?;
             }
-        })
-        .await?;
-        self.withdrawn = link.withdrawn();
-        Ok(())
+            return Err(match error {
+                PollError::Store(detail) => PollError::Trust(detail),
+                error => error,
+            });
+        }
+        let policy = self.model_policy.as_ref().expect("the cutoffs are proven");
+        self.conflict
+            .take_if(|found| !found.counts(&keys, &record.releases));
+        if let Some(reason) = policy.approved(&applied.known).1.or(refused) {
+            return self
+                .return_to_approved(reason, seq, stored, link, progress)
+                .await;
+        }
+        self.settled = Some(*list.document_digest());
+        self.publish(stored, link).await
     }
 
-    /// A poll finished: the store holds only releases the list authorizes.
-    pub(super) async fn stored_catalog_holds(
+    /// Read what the cutoffs in the list approve, unless it is known.
+    async fn prove_cutoffs(
         &mut self,
+        keys: &Arc<ModelKeys>,
+        progress: &Progress,
+    ) -> Result<(), ReplayError> {
+        let policy = self.model_policy.as_ref();
+        let known = policy
+            .and_then(|policy| policy.renewed(keys))
+            .or_else(|| match &self.proof {
+                Some(proof) => ModelPolicy::known(keys, &proof.releases, &proof.cutoffs),
+                None => ModelPolicy::known(keys, &[], &[]),
+            });
+        if let Some(known) = known {
+            self.model_policy = Some(Arc::new(known));
+            return Ok(());
+        }
+        let proven = self.prepare_model_policy(Arc::clone(keys), progress).await;
+        if self.archive_trusted && matches!(proven, Err(ReplayError::Verification(_))) {
+            // Only the published files can show that a proof is invalid.
+            self.archive_trusted = false;
+            return self.prepare_model_policy(Arc::clone(keys), progress).await;
+        }
+        proven
+    }
+
+    /// Withdraw the applied releases, and replace them with the end of the
+    /// history that the list approves. If permitted releases follow that, only the
+    /// published history can lead back to them.
+    async fn return_to_approved(
+        &mut self,
+        reason: String,
+        seq: u64,
+        stored: &StoredCatalog,
         link: &TrustLink,
-        key_list_seq: u64,
+        progress: &Progress,
     ) -> Result<(), PollError> {
-        let trust = link.clone();
-        self.write_trust(move || trust.catalog_holds(key_list_seq, || Ok(())))
-            .await?;
-        self.proof_pending = false;
-        self.withdrawn = link.withdrawn();
-        Ok(())
+        self.withdraw(link, seq, reason, false, None).await?;
+        self.proof = None;
+        // A failed rebuild is tried again on its own schedule.
+        if let Some(error) = &self.waiting {
+            return Err(error.clone());
+        }
+        let policy = self.model_policy.as_ref();
+        let approved = policy.map_or(0, |policy| policy.approved_through());
+        let bound = self.bound(stored, link).await;
+        if approved == 0 || bound.is_some_and(|known| known.bound.release > approved) {
+            return Ok(());
+        }
+        let target = Target::Approved { snapshot: approved };
+        let release = self.check_and_apply(target, stored, link, progress).await?;
+        Err(PollError::Restored(release))
     }
 
-    /// Withdraw if the signed archive just showed that a stored release with an
-    /// unknown signer comes from a key the list refuses. Returns whether the
-    /// approved history can replace it.
-    pub(super) async fn withdraw_refused_signer(
+    /// The one way to `verified`. It does nothing without a proof of the stored
+    /// rows, and while a release has two signed versions.
+    pub(super) async fn publish(
         &mut self,
+        stored: &StoredCatalog,
         link: &TrustLink,
-        key_list_seq: u64,
-    ) -> Result<bool, PollError> {
-        let refused = self
-            .signer_probe
-            .take()
-            .and_then(|probe| probe.refused().cloned());
-        let Some(Refusal {
-            reason,
-            recoverable,
-        }) = refused
-        else {
-            return Ok(false);
+    ) -> Result<(), PollError> {
+        let Some(proof) = self.proof.as_mut().filter(|_| self.conflict.is_none()) else {
+            return Ok(());
         };
         let policy = self.model_policy.as_ref();
-        let proven = policy.is_some_and(|policy| policy.list().seq() == key_list_seq);
-        let proof_pending = recoverable && !proven;
-        self.withdraw(link, key_list_seq, reason.clone(), proof_pending, None)
-            .await?;
-        if !recoverable {
-            return Err(PollError::Withdrawn(reason));
-        }
-        self.refused_rows = Some(reason);
-        Ok(true)
+        let policy = policy.expect("a proof is approved under a key list");
+        let approval = proof.approval(policy).map_err(PollError::Trust)?;
+        let (releases, cutoffs) = (Arc::clone(&proof.releases), proof.cutoffs.clone());
+        let (local, verified) = (self.local.clone(), approval.clone());
+        let link = link.clone();
+        self.write_trust(move || {
+            let mut local = local.lock();
+            let record = local.known().with(releases, cutoffs, None);
+            local.save(record).map_err(io::Error::other)?;
+            link.verified(verified)
+        })
+        .await?;
+        self.save_record(&stored.store, approval).await;
+        Ok(())
     }
 }
