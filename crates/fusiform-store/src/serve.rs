@@ -129,6 +129,27 @@ impl FactFilter {
                 .any(|p| key.as_str().starts_with(p.as_str())),
         }
     }
+
+    /// Key ranges that contain every fact this filter admits, plus existence,
+    /// which decides presence. `None` when a scan should read every fact.
+    fn key_ranges(&self) -> Option<Vec<(String, String)>> {
+        // A caller chooses the prefixes. Bound the SQL expression they build.
+        const MAX_RANGES: usize = 64;
+        let FactFilter::Prefixes(prefixes) = self else {
+            return None;
+        };
+        let mut wanted: Vec<&str> = prefixes.iter().map(String::as_str).collect();
+        wanted.push("existence");
+        wanted.sort_unstable();
+        // Sorted, a prefix comes directly before the longer ones it covers.
+        wanted.dedup_by(|next, kept| next.starts_with(*kept));
+        (wanted.len() <= MAX_RANGES && wanted[0] != "").then(|| {
+            wanted
+                .into_iter()
+                .map(|prefix| (prefix.to_owned(), format!("{prefix}{}", char::MAX)))
+                .collect()
+        })
+    }
 }
 
 /// What a read asks for.
@@ -301,6 +322,23 @@ pub const POINT_IN_TIME_SQL: &str = "SELECT e.provider_id, e.model_id, e.fact_ke
              AND e2.fact_key = e.fact_key \
              AND e2.boundary_at_ms <= ?2 \
        )";
+
+/// Every value recorded up to an instant, in [`CATALOG_SCAN_ORDER`], which puts
+/// the value in force first for each fact.
+///
+/// The bulk form of [`POINT_IN_TIME_SQL`]. That statement seeks each fact's
+/// newest boundary once for every row it visits. A bulk read visits the rows in
+/// index order anyway, so the seek only repeats what the order already says:
+/// on a real catalog (483,000 eras, 370,000 of them in force) it took half of
+/// the time of a whole read.
+///
+/// Public so a test can check the plan of the statement the store runs.
+pub const CATALOG_SCAN_SQL: &str = "SELECT e.provider_id, e.model_id, e.fact_key, e.value_json \
+     FROM era e WHERE e.source = ?1 AND e.boundary_at_ms <= ?2";
+
+/// The order of the `era_point_in_time` index, so SQLite does not sort.
+pub const CATALOG_SCAN_ORDER: &str =
+    " ORDER BY e.provider_id, e.model_id, e.fact_key, e.boundary_at_ms DESC";
 
 /// Facts whose value at an instant sits inside a later era's observation
 /// window, for one source.
@@ -642,7 +680,7 @@ impl CatalogStore {
         let mut withheld: Vec<WithheldFact> = Vec::new();
         let mut uncertain: Vec<UncertainFact> = Vec::new();
         self.raw_conn(|conn| {
-            let mut sql = POINT_IN_TIME_SQL.to_string();
+            let mut sql = CATALOG_SCAN_SQL.to_string();
             let source = query.source.as_str();
             let mut args: Vec<&dyn rusqlite::ToSql> = vec![&source, &resolved_at.0];
             for (value, operator) in [(&provider, "="), (&after, ">"), (&through, "<=")] {
@@ -651,13 +689,42 @@ impl CatalogStore {
                     sql.push_str(&format!(" AND e.provider_id {operator} ?{}", args.len()));
                 }
             }
-            sql.push_str(" ORDER BY e.provider_id, e.model_id, e.fact_key");
+            // Skip facts the filter drops before SQLite fetches their values. A
+            // correction or an uncertain value is disclosed even on a fact the
+            // caller did not ask for, so those reads scan every fact.
+            let ranges = (corrections.is_empty() && uncertainty.is_empty())
+                .then(|| query.facts.key_ranges())
+                .flatten()
+                .unwrap_or_default();
+            for (index, (from, before)) in ranges.iter().enumerate() {
+                args.extend([from as &dyn rusqlite::ToSql, before]);
+                sql.push_str(&format!(
+                    "{} (e.fact_key >= ?{} AND e.fact_key < ?{})",
+                    if index == 0 { " AND (" } else { " OR" },
+                    args.len() - 1,
+                    args.len()
+                ));
+            }
+            if !ranges.is_empty() {
+                sql.push(')');
+            }
+            sql.push_str(CATALOG_SCAN_ORDER);
             let mut stmt = conn.prepare(&sql)?;
             let mut rows = stmt.query(args.as_slice())?;
+            let mut newest = [String::new(), String::new(), String::new()];
             while let Some(row) = rows.next()? {
                 let provider_id = row_text(row, 0)?;
                 let model_id = row_text(row, 1)?;
-                let fact_key = FactKey::from_stored(row.get(2)?);
+                let fact_key = row_text(row, 2)?;
+                let identity = [provider_id, model_id, fact_key];
+                if newest == identity {
+                    // An older value of the fact handled last.
+                    continue;
+                }
+                for (kept, part) in newest.iter_mut().zip(identity) {
+                    part.clone_into(kept);
+                }
+                let fact_key = FactKey::from_stored(fact_key.to_owned());
                 if !corrections.is_empty() {
                     let key = (
                         provider_id.to_string(),

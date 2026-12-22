@@ -9,7 +9,9 @@ use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::normalize::normalize_models_dev;
 use fusiform_core::{BoundaryKind, ObservationOutcome, SourceId, Timestamp};
 use fusiform_store::ingest::plan_ingest;
-use fusiform_store::serve::{CatalogQuery, POINT_IN_TIME_SQL, RECENT_OBSERVATIONS_SQL};
+use fusiform_store::serve::{
+    CatalogQuery, CATALOG_SCAN_ORDER, CATALOG_SCAN_SQL, POINT_IN_TIME_SQL, RECENT_OBSERVATIONS_SQL,
+};
 use fusiform_store::{CatalogStore, FactKey, NewObservation};
 
 const FIXTURE: &str = include_str!("../../../fusiform-core/fixtures/models-dev-excerpt.json");
@@ -563,6 +565,36 @@ fn the_point_in_time_query_seeks_rather_than_scans() {
     );
 }
 
+/// The bulk read takes the first row of each fact as the one in force, so it
+/// needs the rows newest first. The index holds them in that order; sorting a
+/// whole catalog instead would cost more than the read.
+#[test]
+fn the_bulk_read_takes_its_order_from_the_index() {
+    let f = fixture();
+    seed(&f, 1_000);
+    let conn = rusqlite::Connection::open(f.dir.path().join("store.db")).unwrap();
+    for range in ["", " AND e.provider_id > 'a' AND e.provider_id <= 'b'"] {
+        let steps: Vec<String> = conn
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {CATALOG_SCAN_SQL}{range} AND \
+                 (e.fact_key >= 'rate.' AND e.fact_key < 'rate/' OR e.fact_key = 'existence') \
+                 {CATALOG_SCAN_ORDER}"
+            ))
+            .unwrap()
+            .query_map(rusqlite::params!["models.dev", 9_999i64], |r| r.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert!(steps[0].starts_with("SEARCH e USING INDEX"), "{steps:?}");
+        assert_eq!(
+            steps[0].contains("provider_id>? AND provider_id<?"),
+            !range.is_empty(),
+            "{steps:?}"
+        );
+    }
+}
+
 /// The priced count against a real store, when one is available.
 ///
 /// Runs only with FUSIFORM_LIVE_STORE pointing at a copy of a production
@@ -857,4 +889,70 @@ fn counts_distinguish_never_priced_withdrawn_and_stated_zero() {
             priced
         );
     }
+}
+
+/// The fact filter runs inside the SQL query. It must return exactly what the
+/// unfiltered read returns once the unwanted facts are taken out, and must not
+/// hide a correction on a fact the caller did not ask for.
+#[test]
+fn a_filtered_read_equals_the_whole_read_without_the_other_facts() {
+    let f = fixture();
+    seed(&f, 1_000);
+    let mut d = doc();
+    d["anthropic"]["models"]
+        .as_object_mut()
+        .unwrap()
+        .remove("claude-sonnet-4-5");
+    apply(&f, &d, 3_000);
+
+    let compare = |whole: CatalogQuery| {
+        let all = f.store.read_catalog(&whole).unwrap();
+        for prefixes in [
+            &["rate."][..],
+            &["rate.input", "rate.", "rate.output"],
+            &["limit.context"],
+            &["limit.", "exist", "model.family"],
+            &["existence"],
+            &["", "rate."],
+            &["rate/", "ratf", "\u{10FFFF}"],
+            &[],
+        ] {
+            let read = f
+                .store
+                .read_catalog(&whole.clone().with_prefixes(prefixes))
+                .unwrap();
+            let mut expected = all.models.clone();
+            for model in &mut expected {
+                model
+                    .facts
+                    .retain(|key, _| prefixes.iter().any(|p| key.as_str().starts_with(p)));
+            }
+            expected.retain(|model| !model.facts.is_empty());
+            assert_eq!(read.models, expected, "{prefixes:?}");
+            assert_eq!(read.withheld, all.withheld, "{prefixes:?}");
+            assert_eq!(read.uncertain, all.uncertain, "{prefixes:?}");
+        }
+        all
+    };
+    let current = CatalogQuery::current(SourceId::ModelsDev);
+    compare(current.clone());
+    compare(current.including_retired());
+    // At this instant the withdrawal was already under way but not yet seen.
+    let uncertain = compare(CatalogQuery::at(SourceId::ModelsDev, Timestamp(2_700)));
+    assert!(!uncertain.uncertain.is_empty());
+
+    let path = f.dir.path().join("store.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let corrected = conn
+        .execute(
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, correction_reason) \
+             SELECT source, provider_id, model_id, fact_key, value_json, 5000, 'corrected', '[]', 1000, 2000, 'test' \
+             FROM era WHERE fact_key = 'rate.input' LIMIT 1",
+            [],
+        )
+        .unwrap();
+    assert_eq!(corrected, 1);
+    let withheld = compare(CatalogQuery::at(SourceId::ModelsDev, Timestamp(1_500)));
+    assert_eq!(withheld.withheld.len(), 1);
 }
