@@ -2,9 +2,10 @@
 # Sign before packaging; the release workflow checksums only the final ZIPs.
 set -euo pipefail
 
-source_dir="${1:?usage: $0 <source-dir> <asset-dir> <darwin-target>}"
+source_dir="${1:?usage: $0 <source-dir> <asset-dir> <darwin-target> <notices-dir>}"
 asset_dir="${2:?asset directory is required}"
 target="${3:?darwin target is required}"
+notices_dir="${4:?notices directory is required}"
 case "$target" in
     darwin-arm64) ;;
     *) echo "not a supported macOS release target: $target" >&2; exit 1 ;;
@@ -27,7 +28,8 @@ fi
 for binary in ck-fusiform ck-models; do
     codesign --force --options runtime --timestamp --sign "$identity" "$source_dir/$binary"
     codesign --verify --strict --verbose=2 "$source_dir/$binary"
-    python "$(dirname "$0")/assets.py" pack "$source_dir" "$asset_dir" "$target" "$binary"
+    python "$(dirname "$0")/assets.py" pack "$source_dir" "$asset_dir" "$target" "$binary" \
+        --notices "$notices_dir/$binary/THIRD-PARTY-NOTICES.md"
     archive="$asset_dir/$binary-$target.zip"
     result=$(xcrun notarytool submit "$archive" \
         --key "$APP_STORE_CONNECT_API_KEY_PATH" \
