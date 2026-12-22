@@ -26,15 +26,14 @@ use std::{
 
 use fusiform_protocol::CurationSkippedWire;
 use fusiform_release::{
-    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash, Head,
-    HeadBody, HistoryFile, ReleaseEnvelope,
+    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash,
+    Hasher, Head, HeadBody, HistoryFile, ReleaseEnvelope,
 };
 use fusiform_store::{
     CatalogStore, CurationRebuild, CurationSkip, CurationSkipState, ReleaseArrival, StoreRelease,
 };
 use reqwest::Url;
 use serde::de::DeserializeOwned;
-use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
 use apply_worker::ApplyWorker;
@@ -492,7 +491,7 @@ impl StorePoller {
                 step("open history download spool", tempfile::tempfile())
             })
             .await?;
-        let mut digest = Sha256::new();
+        let mut digest = Hasher::default();
         // Batch streamed chunks so hashing and writing do not occupy a Tokio
         // worker or create a blocking job for every network frame.
         let mut pending = Vec::new();
@@ -515,7 +514,7 @@ impl StorePoller {
         self.worker
             .run(path, move || {
                 digest.update(&pending);
-                if Hash::from_bytes(digest.finalize().into()) != expected_hash {
+                if digest.finish() != expected_hash {
                     return Err(format!(
                         "{name}: history file does not match its attested hash"
                     ));

@@ -9,6 +9,7 @@ mod curation;
 mod hash;
 mod history;
 mod received;
+mod sha256;
 mod signing;
 mod vendor_documents;
 mod wire;
@@ -23,6 +24,7 @@ pub use received::{
     CurationSkips, ReceivedCuration, ReceivedDocuments, project_received_curation,
     validate_received,
 };
+pub use sha256::Hasher;
 pub use signing::*;
 pub use vendor_documents::VendorDocument;
 pub use wire::*;

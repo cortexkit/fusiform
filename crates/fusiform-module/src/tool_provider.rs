@@ -4,11 +4,11 @@ use std::sync::LazyLock;
 
 use cortexkit_role_tool_provider as role;
 use fusiform_module::route::{TOOLS, TOOL_GET};
+use fusiform_release::sha256;
 use role::catalog::{self, CatalogAnswer, CatalogRequest, CatalogTool};
 use role::describe::{Major, RoleDescribe};
 use role::{call, errors, ops, CallMode};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::{tool_call::ToolCallRequest, ErrorBody};
 
@@ -133,7 +133,7 @@ fn tool_catalog(arguments: Option<&Value>) -> Result<Value, ErrorBody> {
     // Hash the full encoded content before adding its identifiers. Include the
     // preset because different named presets can have identical empty lists.
     let content = serde_json::to_vec(&(preset, &answer)).expect("catalog content serializes");
-    let digest = format!("{:x}", Sha256::digest(content));
+    let digest = sha256(&content).to_string();
     if request.digest_only == Some(true) {
         return Ok(json!({"generation": digest, "catalog_digest": digest}));
     }
