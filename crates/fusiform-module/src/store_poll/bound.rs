@@ -98,6 +98,10 @@ pub(super) struct Entry {
     pub(super) rows: SignedRows,
     /// How the build that wrote the rows stored releases.
     pub(super) storage_version: u32,
+    /// A signed history approves other releases. These may never be used again, but
+    /// what replaces them must not end before them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) refuted: bool,
 }
 
 impl Entry {
@@ -107,7 +111,19 @@ impl Entry {
             fingerprint: fingerprint.hex(),
             rows: fingerprint.rows(),
             storage_version: STORAGE_VERSION,
+            refuted: false,
         }
+    }
+
+    pub(super) fn judge(&self, keys: &ModelKeys) -> Verdict {
+        let verdict = judge(&self.chain, keys);
+        if !self.refuted || verdict.withdrawal().is_some() {
+            return verdict;
+        }
+        Verdict::Refused(format!(
+            "the releases used here up to {} are not the ones that the signed history approves",
+            self.chain.release()
+        ))
     }
 }
 
@@ -256,6 +272,10 @@ impl Verdict {
         }
     }
 
+    pub(super) fn worst(verdicts: impl Iterator<Item = Self>) -> Self {
+        verdicts.max_by_key(Self::weight).unwrap_or(Self::Permitted)
+    }
+
     fn weight(&self) -> u8 {
         match self {
             Self::Permitted => 0,
@@ -267,7 +287,7 @@ impl Verdict {
     }
 }
 
-pub(super) fn judge(chain: &Summary, keys: &ModelKeys) -> Verdict {
+fn judge(chain: &Summary, keys: &ModelKeys) -> Verdict {
     let seq = keys.sequence();
     let signers = chain.signers.iter().map(|(kid, last)| {
         let release = last.release;
@@ -308,10 +328,7 @@ pub(super) fn judge(chain: &Summary, keys: &ModelKeys) -> Verdict {
             ))
         }
     });
-    signers
-        .chain(jumps)
-        .max_by_key(Verdict::weight)
-        .unwrap_or(Verdict::Permitted)
+    Verdict::worst(signers.chain(jumps))
 }
 
 /// Why verified releases may not take the place of the ones used here.
@@ -351,7 +368,9 @@ pub(super) fn acceptable(new: &Chain, bound: &Summary, keys: &ModelKeys) -> Resu
             "the model store ends at release {end}, and this computer already used release {release}; waiting for its newer releases"
         )));
     }
-    if matches!(verdict, Verdict::Suspect(_)) {
+    // The new releases were compared with every cutoff. That decides, whatever
+    // another signed history said before.
+    if matches!(verdict, Verdict::Suspect(_) | Verdict::Unchecked(_)) {
         return Ok(false);
     }
     // Only a signed history says which of two versions was approved, and only if

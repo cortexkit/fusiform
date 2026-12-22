@@ -1597,18 +1597,23 @@ stored rows match the record that this module keeps in the vault, which takes un
 second and needs no network. If they do not match, or there is no record, the module
 installs the published catalog again, raises `catalog_version`, and reports changed rows
 in health ([`backup-and-restore.md`](backup-and-restore.md) §5). The trust id stays,
-because no trust was withdrawn.
+because no trust was withdrawn. Without a record, nobody knows whether the copies of
+other programs are good, so the installed catalog gets a new id.
 
 `catalog-trust.json` says the following while data reads answer `unavailable`:
 
 | Reason | File |
 | --- | --- |
 | the rows do not match, the store sent an old copy, a new storage version, or the vault has not answered yet | unchanged |
-| a newer key list was used here and is missing now, or a write was interrupted | deleted, and `catalog.status` answers `unavailable` |
+| there is no record in the vault, and the key list names a compromised model key or one closed without a cutoff | `withdrawn` with `proof_pending: true`, until the published catalog is installed |
+| a newer key list was used here and is missing now, a write was interrupted, or the file is `verified` under another id than the module's own state | deleted, and `catalog.status` answers `unavailable` |
 
-With a key list, a start never writes `verified` anew. It repeats what was said before,
-and a withdrawn file wins over any older record. If the module's own state turns out to be
-older than its vault record, `verified` returns with a new id. With pinned keys only, the
+With a key list, only a proof writes `verified`. A start leaves the file as it is, or
+writes that the catalog is withdrawn, and `catalog.status` says the same as the file. A
+withdrawn file wins over any older record. If the file is missing, or the module's own
+state is older than the file or the vault record, `verified` returns with a new id. When a
+build brings another root, the module first sets `key_list_seq` in the file to 0, with the
+same id and state, because the old number says nothing under the new root. With pinned keys only, the
 file is checked against the durable record at a start, and a missing or mismatched file is
 repaired with a new id. A withdrawn file ahead of a not-yet-withdrawn record wins there
 too, with its id and reason. An undecodable or non-private record is repaired from a

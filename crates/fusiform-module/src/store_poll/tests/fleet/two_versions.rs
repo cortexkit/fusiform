@@ -209,32 +209,6 @@ async fn fleet_two_versions_of_the_first_release_wait_for_a_key_list() {
 }
 
 #[tokio::test]
-async fn fleet_two_versions_stay_withdrawn_until_the_losing_one_is_replaced() {
-    let (mut module, _, other) = conflicting().await;
-    let open = module.public();
-    other.approve(&mut module.fixture);
-    module.machine.set_free(0);
-    assert!(!module.tick().await);
-    let lost = module.assert(Withdrawn, true, Reads::Withdrawn).await;
-    assert_ne!(lost.id, open.id);
-    assert_eq!(module.names().last().unwrap(), "\"Applied\"");
-
-    // Permitted signers alone must not end this withdrawal, here or later.
-    let online = module.go_offline();
-    for _ in 0..2 {
-        assert!(!module.tick().await);
-        let kept = module.assert(Withdrawn, true, Reads::Withdrawn).await;
-        assert_eq!(kept, lost);
-        module = module.restart(|_| {});
-    }
-    module.go_online(online);
-    assert!(module.tick().await, "{}", module.issue());
-    module.assert_served(4).await;
-    assert_ne!(module.public().id, lost.id);
-    assert_eq!(module.names()[1..], ["\"Other\"", "\"Mini 4\""]);
-}
-
-#[tokio::test]
 async fn fleet_two_versions_that_two_histories_approve_wait_for_a_third() {
     let mut fixture = Fixture::new(KID, KID);
     let before = fixture.snapshot.clone();
@@ -276,6 +250,32 @@ async fn fleet_two_versions_that_two_histories_approve_wait_for_a_third() {
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(4).await;
     assert_eq!(module.public(), trust);
+}
+
+/// A cutoff before the conflict drops both versions, although each has a permitted
+/// signer.
+#[tokio::test]
+async fn fleet_two_versions_end_when_the_list_drops_both() {
+    let mut fixture = Fixture::new(KID, KID);
+    let before = fixture.snapshot.clone();
+    fixture.next(KID, None);
+    let third = fixture.snapshot.clone();
+    fixture.next(NEW, None);
+    fixture.head(2, NEW);
+    let mut module = Module::new(fixture).await;
+    assert_eq!(module.cursor(), 4);
+    module.fixture.snapshot = third;
+    module.fixture.snapshot.envelope.published_at_ms += 1;
+    module.fixture.next(NEW, None);
+    module.fixture.head(2, NEW);
+    assert!(!module.tick().await);
+    assert_waiting(&module, "release 4 has two signed versions").await;
+    module.fixture.close(true);
+    module.fixture.snapshot = before;
+    module.fixture.head(2, NEW);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+    assert!(module.fault().is_none());
 }
 
 /// A list that refuses one of the two versions settles the conflict.

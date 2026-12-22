@@ -26,6 +26,13 @@ use super::{
 };
 use crate::files;
 
+/// Free space that an installation needs in the data folder at its peak, for each byte
+/// of the stored database. In December 2026 it was 790 MB beside a database of 150 MB,
+/// because the new one is written through its own log first.
+const ROOM_FACTOR: u64 = 6;
+/// The same without a stored catalog.
+const FIRST_ROOM: u64 = 900_000_000;
+
 /// Minutes until an installation that failed is tried again.
 const WAITS: [u64; 5] = [1, 2, 5, 10, 30];
 
@@ -92,10 +99,8 @@ pub(super) struct Commit {
     pub(super) vault: Arc<Mutex<Vault>>,
     /// The key list under which the releases were verified.
     pub(super) list: VerifiedKeyList,
-    /// The entry of the rows that are stored now, if they are proven.
+    /// The entry of the rows that are stored now, if there is one.
     pub(super) applied: Option<Entry>,
-    /// The same, if they may not be used any more.
-    pub(super) replaced: Option<Entry>,
     pub(super) chain: Summary,
     pub(super) runtime: Handle,
 }
@@ -120,7 +125,6 @@ impl Commit {
             let new = Record {
                 applied: self.applied.clone(),
                 next: Some(next),
-                replaced: self.replaced.clone(),
                 ..Record::new(&self.list)
             };
             // The caller waits for this thread, so the runtime goes on meanwhile.
@@ -163,7 +167,6 @@ impl Commit {
         progress: &Progress,
     ) -> Committed<Replaced> {
         let head = self.chain.release();
-        let free_space = (machine.free_space)(self.store.path());
         self.write(|store, confirm| {
             let scratch = Scratch::beside(store.path())?;
             let rows = scratch
@@ -173,7 +176,7 @@ impl Commit {
             progress(ProgressEvent::Verified);
             let options = ReplaceOptions {
                 keep_old,
-                free_space,
+                free_space: (machine.free_space)(store.path()),
                 progress: &|_| progress(ProgressEvent::Verified),
             };
             let (replaced, fingerprint) =
@@ -226,13 +229,24 @@ impl Scratch {
     }
 }
 
-/// How much room an installation needs that failed for want of it. Building the new
-/// database takes about as much as the swap.
-pub(super) fn needed_room(error: &CatalogError) -> Option<u64> {
-    match error {
-        CatalogError::NoSpace { needed, .. } => Some(needed.saturating_mul(2)),
-        _ => None,
+/// The free space that an installation needs. `empty` means that no catalog is stored.
+pub(super) fn needed_room(store: &Path, empty: bool) -> u64 {
+    match fs::metadata(store) {
+        Ok(stored) if !empty => stored.len() * ROOM_FACTOR,
+        _ => FIRST_ROOM,
     }
+}
+
+/// Whether something failed for want of disk space. The errors of SQLite and of the
+/// operating systems arrive here only as text.
+pub(super) fn is_full(reason: &str) -> bool {
+    let texts = [
+        "free disk space",
+        "database or disk is full",
+        "No space left on device",
+        "not enough space on the disk",
+    ];
+    texts.iter().any(|text| reason.contains(text))
 }
 
 pub(super) type Spool = BufReader<fs::File>;

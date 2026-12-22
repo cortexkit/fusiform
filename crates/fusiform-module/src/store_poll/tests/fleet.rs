@@ -227,16 +227,27 @@ impl Fixture {
         );
     }
 
+    /// Publish as if nothing had come after this snapshot.
+    fn back_to(&mut self, release: u64) {
+        let replies = self.replies.lock().unwrap();
+        let bytes = &replies[&format!("/v1/snapshots/{release}")].body;
+        self.snapshot = serde_json::from_slice(bytes).unwrap();
+    }
+
     fn cutoff_two(&self) -> Value {
+        self.cutoff_at(2)
+    }
+
+    fn cutoff_at(&self, release: u64) -> Value {
         #[derive(serde::Deserialize)]
         struct Raw {
             history_attestation: Box<serde_json::value::RawValue>,
         }
         let replies = self.replies.lock().unwrap();
-        let bytes = &replies["/v1/snapshots/2"].body;
+        let bytes = &replies[&format!("/v1/snapshots/{release}")].body;
         let raw: Raw = serde_json::from_slice(bytes).unwrap();
         let snapshot: Snapshot = serde_json::from_slice(bytes).unwrap();
-        json!({"release": 2, "state_hash": snapshot.envelope.state_hash,
+        json!({"release": release, "state_hash": snapshot.envelope.state_hash,
             "snapshot_sha256": sha256(bytes), "history_sha256": sha256(raw.history_attestation.get().as_bytes())})
     }
 

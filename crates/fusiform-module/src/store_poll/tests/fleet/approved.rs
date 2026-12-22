@@ -81,7 +81,13 @@ async fn fleet_approved_history_waits_for_the_cutoff_and_for_disk_space() {
 
     module.fixture.object("/v1/snapshots/2", proof);
     module.machine.set_free(0);
+    module.requested();
     assert!(!module.tick().await);
+    assert_eq!(
+        module.requested(),
+        [LIST, "/v1/head"],
+        "nothing was downloaded"
+    );
     assert_eq!(module.public(), withdrawn);
     assert_eq!(module.cursor(), 4, "nothing was replaced");
     assert!(module.fault().unwrap().contains("bytes are free"));

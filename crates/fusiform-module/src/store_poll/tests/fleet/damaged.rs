@@ -11,25 +11,25 @@ use super::{
     *,
 };
 
-const VAULT: &str = "vault";
-const PLACES: [&str; 4] = [STORE, STATE, TRUST, VAULT];
+pub(super) const VAULT: &str = "vault";
+pub(super) const PLACES: [&str; 4] = [STORE, STATE, TRUST, VAULT];
 
-#[derive(Clone, Copy, Debug)]
-enum Damage {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Damage {
     Missing,
     Older,
     Damaged,
 }
-use Damage::*;
+pub(super) use Damage::*;
 
 /// The content of all four places at one time.
-struct Backup {
+pub(super) struct Backup {
     files: BTreeMap<String, Vec<u8>>,
     vault: Option<Vec<u8>>,
 }
 
 impl Backup {
-    fn read(dir: &Path, vault: &module::Vault) -> Self {
+    pub(super) fn read(dir: &Path, vault: &module::Vault) -> Self {
         let mut files = BTreeMap::new();
         for name in [STORE, STATE, TRUST] {
             for suffix in ["", "-wal", "-shm"] {
@@ -59,7 +59,7 @@ impl Backup {
     }
 }
 
-fn damage(dir: &Path, vault: &module::Vault, old: &Backup, place: &str, damage: Damage) {
+pub(super) fn damage(dir: &Path, vault: &module::Vault, old: &Backup, place: &str, damage: Damage) {
     match (damage, place) {
         (Older, _) => old.restore(dir, vault, place),
         (Missing, VAULT) => vault.set(None),

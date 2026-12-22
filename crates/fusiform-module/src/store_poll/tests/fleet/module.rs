@@ -246,6 +246,11 @@ impl Module {
         self.poller.fleet.as_ref().unwrap().installations
     }
 
+    /// This process knows that the signed history approves other releases.
+    pub(super) fn is_refuted(&self) -> bool {
+        self.poller.fleet.as_ref().unwrap().refuted
+    }
+
     pub(super) fn set_update_limit(&mut self, limit: usize) {
         self.poller.fleet.as_mut().unwrap().update_limit = limit;
     }
@@ -305,7 +310,8 @@ impl Module {
     }
 
     pub(super) fn public(&self) -> CatalogTrust {
-        fusiform_protocol::read_catalog_trust(&self.trust_file()).unwrap()
+        fusiform_protocol::read_catalog_trust(&self.trust_file())
+            .unwrap_or_else(|error| panic!("{error}: {}", self.issue()))
     }
 
     pub(super) fn state(&self) -> Value {
@@ -364,6 +370,15 @@ impl Module {
             }
             (_, read) => panic!("not {reads:?}, but {read:?}, {}", self.issue()),
         }
+    }
+
+    /// Before the first poll, nothing is proven.
+    pub(super) async fn assert_reads_wait(&self, at: &str) {
+        let read = self.read().await;
+        assert!(
+            !matches!(read, HandlerOutcome::Response(_)),
+            "{at}: {read:?}"
+        );
     }
 
     /// Reads wait, and say why. The trust file is what it was.

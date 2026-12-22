@@ -1,4 +1,5 @@
-//! Model Catalog owns the durable trust record and its reader-facing projection.
+//! Model Catalog owns the durable trust record and the public trust file that other
+//! programs read.
 //!
 //! With pinned keys, a small record beside the public file is enough. Under a
 //! signing key list, the record also holds the list itself, so that both are always
@@ -57,6 +58,10 @@ struct Record {
     /// A sequence that the public file named although its list was never saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_seq: Option<u64>,
+    /// The last sequence under the root before this one. An old copy of the public
+    /// file can still name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    old_root_seq: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conflict: Option<Box<Conflict>>,
     /// The trust period that was announced to other programs. Without a key list,
@@ -71,6 +76,7 @@ impl Record {
             status,
             keys: None,
             missing_seq: None,
+            old_root_seq: None,
             conflict: None,
             announced: None,
         }
@@ -84,7 +90,7 @@ pub struct TrustManager {
     // Readers see the last published status even while a writer commits a catalog.
     current: arc_swap::ArcSwapOption<CatalogTrustStatus>,
     events: Mutex<VecDeque<CatalogTrustEvent>>,
-    /// The last period that the bus has taken.
+    /// The last period whose event was published.
     delivered: Mutex<Option<String>>,
     changed: Notify,
     error: arc_swap::ArcSwapOption<String>,
@@ -104,12 +110,15 @@ struct Active {
     unknown: Option<String>,
     /// Only a list that arrives now can tell what an interrupted write was about.
     needs_fetch: bool,
+    /// This process knows that `verified` holds. Until then the public file and the
+    /// announcements wait, because a start proves nothing.
+    proven: bool,
     // Retry from the first unfinished write without changing the trust id.
     file_pending: bool,
     record_pending: bool,
     notify_pending: Option<Timestamp>,
-    /// The public file names this period.
-    public_id: Option<String>,
+    /// What the public file says.
+    public: Option<CatalogTrust>,
 }
 
 impl TrustManager {
@@ -218,12 +227,13 @@ impl TrustManager {
                 || verify_private(&file).is_err(),
             record_pending: previous.as_ref() != Some(&status),
             notify_pending: changed_at_boot.then_some(Timestamp(at_ms)),
-            public_id: public.value.map(|trust| trust.id),
+            public: public.value,
             file,
             path,
             record: Record::new(status),
             unknown: None,
             needs_fetch: false,
+            proven: true,
         });
         // A computed trust state can be served even when disk space or permissions
         // prevent the projection from being written. Status is the fallback.
@@ -269,14 +279,16 @@ impl TrustManager {
             }
         };
         let trust = &record.status.trust;
-        match public.value.as_ref().filter(|_| known) {
+        // After a change of the root, the public file still counts for the old one.
+        let same_root = saved_seq > 0 || !known;
+        let same_id = public.value.as_ref().map(|public| &public.id) == Some(&trust.id);
+        match &public.value {
             // The public file is written before the record. What it says about a
             // newer list, or about a withdrawal, was not finished.
-            Some(public) if public.key_list_seq > saved_seq && saved_seq > 0 => {
-                record.missing_seq = Some(public.key_list_seq);
+            Some(public) if public.key_list_seq > saved_seq && same_root => {
+                let seq = Some(public.key_list_seq);
+                record.missing_seq = seq.filter(|_| record.old_root_seq != seq);
                 needs_fetch = true;
-                // The saved state can be from before a withdrawal, and its id the one
-                // of copies that other programs have thrown away since.
                 record.status = status_of(public);
                 if public.state != Withdrawn {
                     unknown = Some(format!(
@@ -295,7 +307,17 @@ impl TrustManager {
                     "the catalog trust file is missing; waiting for a signing key list".to_owned(),
                 );
             }
+            // It may name copies that other programs were told to throw away.
+            Some(public) if public.state == Verified && trust.state == Verified && !same_id => {
+                unknown = Some("the catalog trust file is from another time".to_owned());
+            }
             _ => {}
+        }
+        if record.status.trust.state == Verified && (unknown.is_some() || !same_id) {
+            // One of the two files is from another time. Other programs may have thrown
+            // away the copies that its id stands for.
+            record.status.trust.id = random_id()?;
+            record.status.trust.since_ms = at_ms.max(1);
         }
         // A stop can have come between the files and the announcement.
         let trust = &record.status.trust;
@@ -307,12 +329,13 @@ impl TrustManager {
             record_pending: known,
             notify_pending: (known && !announced && trust.state != FirstReleasePending)
                 .then_some(Timestamp(at_ms)),
-            public_id: public.value.map(|trust| trust.id),
+            public: public.value,
             file,
             path,
             record,
             unknown,
             needs_fetch,
+            proven: false,
         });
         self.publish_status(active);
         self.synchronize(active, store)
@@ -332,8 +355,11 @@ impl TrustManager {
 
     fn publish_status(&self, active: &Active) {
         let known = active.unknown.is_none();
-        self.current
-            .store(known.then(|| Arc::new(active.record.status.clone())));
+        let mut status = active.record.status.clone();
+        if let Some(public) = active.public.as_ref().filter(|_| active.waits_for_proof()) {
+            status.trust = public.clone();
+        }
+        self.current.store(known.then(|| Arc::new(status)));
         self.unknown.store(active.unknown.clone().map(Arc::new));
     }
 
@@ -382,19 +408,20 @@ impl TrustManager {
         // The public file goes first when it says something new, so that a stop in
         // between never leaves it with the state from before. A new sequence alone
         // goes the other way: a sequence in the public file has to be explained.
-        let same_period = active.public_id.as_ref() == Some(&active.record.status.trust.id);
+        let public = active.public.as_ref().filter(|_| active.unknown.is_none());
+        let same_period = public.map(|trust| &trust.id) == Some(&active.record.status.trust.id);
         if same_period && active.record_pending && active.record.keys.is_some() {
             self.write_record(active)?;
         }
         let mut unwritten = Ok(());
         if active.unknown.is_some() {
             files::remove(&active.file)?;
-            active.public_id = None;
-        } else if active.file_pending {
+            active.public = None;
+        } else if active.file_pending && !active.waits_for_proof() {
             match self.write_public(active) {
                 Ok(()) => {
                     active.file_pending = false;
-                    active.public_id = Some(active.record.status.trust.id.clone());
+                    active.public = Some(active.record.status.trust.clone());
                 }
                 // Programs that read only this file must not go on with the state
                 // before the withdrawal. Without the file they ask the module.
@@ -413,7 +440,8 @@ impl TrustManager {
         if active.record_pending {
             self.write_record(active)?;
         }
-        if let Some(at) = active.notify_pending.filter(|_| active.unknown.is_none()) {
+        let silent = active.unknown.is_some() || active.waits_for_proof();
+        if let Some(at) = active.notify_pending.filter(|_| !silent) {
             files::point(store.path(), "catalog version")?;
             store
                 .advance_catalog_version_for_trust(at)
@@ -512,9 +540,25 @@ impl TrustManager {
     /// Save the key lists in force. This says nothing about the catalog.
     pub(crate) fn save_keys(&self, store: &CatalogStore, keys: KeyState) -> io::Result<()> {
         self.change(store, |active| {
+            self.leave_root(active, &keys)?;
             accept_keys(active, keys);
             Ok(())
         })
+    }
+
+    /// The sequence in the public file belongs to the old root. A stop after the new
+    /// root was saved must not turn it into one of the new root.
+    fn leave_root(&self, active: &mut Active, keys: &KeyState) -> io::Result<()> {
+        let old = active.record.keys.as_ref();
+        if old.is_none_or(|old| old.root_id == keys.root_id) {
+            return Ok(());
+        }
+        if let Some(public) = &mut active.public {
+            public.key_list_seq = 0;
+            self.write(&active.file, public)?;
+        }
+        active.record.status.trust.key_list_seq = 0;
+        Ok(())
     }
 
     pub(crate) fn save_conflict(
@@ -539,15 +583,22 @@ impl TrustManager {
         })
     }
 
-    /// The saved state is older than what the vault remembers, so other programs may
-    /// have thrown away the copies that its id stands for. Never use that id again.
-    pub(crate) fn outdated(&self, store: &CatalogStore) -> io::Result<()> {
+    /// Whether other programs may have copies of a catalog from here.
+    pub(crate) fn is_used(&self) -> bool {
+        self.lock().as_ref().is_some_and(|active| {
+            active.unknown.is_some() || active.record.status.trust.state != FirstReleasePending
+        })
+    }
+
+    /// Nobody can show that the next proven catalog contains the copies that other
+    /// programs made under this id, so it gets a new one. The public file stays as it
+    /// is until then.
+    pub(crate) fn renew(&self, store: &CatalogStore) -> io::Result<()> {
         self.change(store, |active| {
-            let trust = &mut active.record.status.trust;
-            if trust.state == Verified {
-                trust.id = random_id()?;
-                trust.since_ms = crate::route::now_ms();
-                active.unknown = Some("the saved trust state is older than the vault's".into());
+            if active.record.status.trust.state == Verified {
+                active.record.status.trust.id = random_id()?;
+                active.record.status.trust.since_ms = crate::route::now_ms();
+                active.proven = false;
             }
             Ok(())
         })
@@ -563,6 +614,9 @@ impl TrustManager {
         proof_pending: bool,
     ) -> io::Result<()> {
         self.change(store, |active| {
+            if active.record.status.trust.state == Withdrawn {
+                self.leave_root(active, &keys)?;
+            }
             let seq = keys.list_seq;
             accept_keys(active, keys);
             active.unknown = None;
@@ -588,6 +642,7 @@ impl TrustManager {
     ) -> io::Result<()> {
         self.change(store, |active| {
             active.unknown = None;
+            active.proven = true;
             active.record.conflict = None;
             let status = &mut active.record.status;
             if status.trust.state != Verified {
@@ -617,7 +672,17 @@ impl TrustManager {
     }
 }
 
+impl Active {
+    fn waits_for_proof(&self) -> bool {
+        self.record.status.trust.state == Verified && !self.proven
+    }
+}
+
 fn accept_keys(active: &mut Active, keys: KeyState) {
+    let old = active.record.keys.as_ref();
+    if let Some(old) = old.filter(|old| old.root_id != keys.root_id) {
+        active.record.old_root_seq = Some(old.list_seq);
+    }
     active.record.missing_seq = None;
     active.needs_fetch = false;
     active.record.keys = Some(keys);

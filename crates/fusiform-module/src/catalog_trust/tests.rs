@@ -232,8 +232,44 @@ fn catalog_trust_says_nothing_without_its_public_file_or_the_newest_list() {
         }
         f.trust().save_keys(&f.store, keys(3)).unwrap();
         f.trust().verified(&f.store, 3, false).unwrap();
-        assert_eq!((f.public().id, f.public().key_list_seq), (id, 3));
+        assert_ne!(f.public().id, id, "copies from before cannot be checked");
+        assert_eq!(f.public().key_list_seq, 3);
         assert_eq!(f.trust().needed_list(), (0, false));
+    }
+}
+
+/// Only a proof writes `verified`. A start leaves an older file as it is, and the proof
+/// then begins a new period.
+#[test]
+fn catalog_trust_start_never_improves_the_public_file() {
+    for state in [FirstReleasePending, Verified] {
+        let mut f = Fixture::fleet();
+        let saved = f.public();
+        let mut older = next_status(state, 3_000, 1, "").unwrap().trust;
+        files::replace_json(&f.file, &older).unwrap();
+        f.restart();
+        f.trust().recheck(&f.store).unwrap();
+        if state == Verified {
+            // It may name copies that were thrown away since.
+            assert!(!f.file.exists());
+            assert!(f.trust().snapshot().is_none());
+        } else {
+            assert_eq!(f.public(), older);
+            assert_eq!(f.trust().snapshot().unwrap().trust, older);
+        }
+        assert!(f.trust().next_event().is_none());
+        f.trust().verified(&f.store, 1, false).unwrap();
+        assert_eq!(f.public().state, Verified);
+        assert!(f.public().id != saved.id && f.public().id != older.id);
+        assert_eq!(f.trust().next_event().unwrap().id, f.public().id);
+
+        // The same after a sequence that only the public file has not seen.
+        older = f.public();
+        f.trust().save_keys(&f.store, keys(2)).unwrap();
+        f.restart();
+        assert_eq!(f.public(), older);
+        f.trust().verified(&f.store, 2, false).unwrap();
+        assert_eq!((f.public().id, f.public().key_list_seq), (older.id, 2));
     }
 }
 

@@ -45,6 +45,8 @@ pub(super) struct ModelKeys {
     list: VerifiedKeyList,
     cutoffs: BTreeMap<String, Checkpoint>,
     pub(super) jumps: Arc<Jumps>,
+    /// Some model key is compromised, or closed without a cutoff.
+    pub(super) suspects: bool,
     /// A signer was looked up that the list does not name.
     unknown_signer: AtomicBool,
 }
@@ -72,12 +74,16 @@ impl ModelKeys {
             serde_json::from_slice(list.document_bytes()),
         )?;
         let mut cutoffs = BTreeMap::<String, Checkpoint>::new();
+        let mut suspects = false;
         for entry in entries.keys {
             if entry.purpose == PURPOSE.as_str() {
                 step(
                     "read verified model key",
                     VerifyingKey::from_bytes(entry.public_key.as_bytes()),
                 )?;
+                suspects |= list.for_new(&PURPOSE, &entry.key_id).is_err_and(|why| {
+                    entry.cutoff.is_none() || why.kind == RefusalKind::Compromised
+                });
                 if let Some(raw) = entry.cutoff {
                     cutoffs.insert(
                         entry.key_id,
@@ -102,6 +108,7 @@ impl ModelKeys {
         .with_retired(closed(false).map(|(kid, cutoff)| (kid.clone(), cutoff.release)));
         Ok(Self {
             jumps: Arc::new(jumps),
+            suspects,
             list,
             cutoffs,
             unknown_signer: AtomicBool::new(false),

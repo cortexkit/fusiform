@@ -167,17 +167,27 @@ newest key list it knows. If all of it fits, the catalog is served, without a ne
 and in under a second. **In every other case the module installs the published catalog
 again, like a new computer.** It repairs nothing from local files, so data reads answer
 `unavailable` until there is a network. Installing takes about a minute with the
-catalog of December 2026. The data folder needs up to 830 MB more meanwhile.
+catalog of December 2026. The data folder needs up to 790 MB more meanwhile, about five times the
+size of `store.db`. The module looks for six times that size before it downloads
+anything, and for 900 MB when no catalog is stored.
 
 | What the module finds at a start | Data reads until the installation ends |
 | --- | --- |
-| no record, or one of another storage version (an update of the module) | `unavailable` |
+| a record of another storage version (an update of the module) | `unavailable` |
+| no record, for example on the first start with a key list | `unavailable`. If the list names a compromised model key, or one closed without a cutoff, `catalog_withdrawn` |
 | rows that are not the recorded ones (changed, damaged, from a backup) | `unavailable`, and health reports it until the next restart |
 | the vault does not answer | `unavailable` until it does; nothing is installed for that |
 | a key list older than the recorded one | `unavailable` until that list or a newer one arrives |
 | the key list refuses the stored releases | `catalog_withdrawn` |
 | the store has a newer daily snapshot | served as before, and the installation runs beside it |
 
+- After an installation without a record to compare with, the catalog gets a new trust
+  id, because nobody can say whether the copies of other programs are good.
+- If the signed history approves other releases than the ones used here, the record says
+  so before anything is replaced. These rows are never served again, also if the
+  installation fails or the module restarts.
+- A read of the database that fails is repeated at the next poll. If it fails again, the
+  catalog is installed anew.
 - Rows made on this computer are carried over: operator grades and marks,
   corrections, artifact marks and failed polls. A correction that does not repeat
   the value in force is dropped. If a damaged table cannot be read, health names
@@ -201,15 +211,16 @@ release applied here and the published one hold different signed documents, and 
 signers are permitted. The same document signed twice is no conflict. Only a signed
 history that covers release N names the approved document, so data reads answer
 `unavailable` until a snapshot with that history is published. If it names the applied
-version, nothing else changes. If it names the other one, the data used here was never
+version, nothing else changes. A cutoff in the key list decides too, whatever another
+signed history says. If the other version is the approved one, the data used here was never
 approved: the catalog is withdrawn, installed again and verified with a new trust id.
 If two signed histories name different documents, neither decides. A newer history that
 contains the applied releases ends that, or a key list that refuses one version. The
 history starts with release 2, so the same holds for a conflict over release 1.
 
 If the catalog is withdrawn and `catalog-trust.json` cannot be written, the module
-deletes that file, so that programs ask the module instead of reading the old state. It
-tries again every minute.
+deletes that file, so that programs ask the module instead of reading the old state. The
+module tries again every minute.
 
 After a compromised key, the release numbers of the dropped releases stay missing.
 The module follows `parent` from the published head back to the release it has
@@ -222,6 +233,9 @@ Limits:
 - Changed rows, or an update of the module that stores releases differently, on a
   computer without a network: there is no catalog until there is one.
 - A computer that is restored completely, together with its vault, does not notice.
+- A key list that arrives during an installation counts when the installation has
+  replayed all releases, about a minute later. Until then a catalog that was in use
+  before is still served.
 - Two versions of one release are noticed when the published head, a snapshot or an
   installation shows the second one. Until then the applied one is served.
 

@@ -99,7 +99,8 @@ fn decode_reply(bytes: &[u8]) -> Result<VaultReply, String> {
 /// catalog folder cannot change it.
 ///
 /// It is written before the commit that it describes. After a stop in between, the
-/// stored rows are still those of `applied`.
+/// stored rows are still those of `applied`. Once they are those of `next`, `applied`
+/// says nothing any more.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
@@ -109,8 +110,6 @@ pub(super) struct Record {
     pub(super) list_sha256: String,
     pub(super) applied: Option<Entry>,
     pub(super) next: Option<Entry>,
-    /// Rows that `next` replaces because they may not be used any more.
-    pub(super) replaced: Option<Entry>,
 }
 
 impl Record {
@@ -122,7 +121,6 @@ impl Record {
             list_sha256: list.document_digest_hex().into(),
             applied: None,
             next: None,
-            replaced: None,
         }
     }
 
@@ -131,13 +129,15 @@ impl Record {
         self.next.as_ref().or(self.applied.as_ref())
     }
 
-    /// The entries that the stored rows can be those of, and whether they may be
-    /// used then.
-    pub(super) fn entries(&self) -> impl Iterator<Item = (&Entry, bool)> {
-        let usable = self.next.iter().chain(&self.applied);
-        usable
-            .map(|entry| (entry, true))
-            .chain(self.replaced.iter().map(|entry| (entry, false)))
+    /// The entries that the stored rows can be those of, the newest first.
+    pub(super) fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.next.iter().chain(&self.applied)
+    }
+
+    pub(super) fn refute(&mut self) {
+        for entry in self.next.iter_mut().chain(&mut self.applied) {
+            entry.refuted = true;
+        }
     }
 }
 

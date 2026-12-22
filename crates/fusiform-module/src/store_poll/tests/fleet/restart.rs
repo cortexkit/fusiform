@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicUsize};
 
 use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
+use crate::files::faults::{Fault, Watch};
+
 use super::{
     super::super::{KeyListError, KeyListReply, KeyListRoute},
     module::{change_price, number, price, Outage, STATE, STORE, TRUST},
@@ -105,8 +107,13 @@ async fn fleet_restart_without_a_readable_record_installs_once_without_a_fault()
     for change in changes {
         let module = module().await;
         let (file, proven) = (module.public(), module.vault.entry());
+        let mut readable = false;
         match change {
-            Some(change) => module.vault.change(change),
+            Some(change) => {
+                module.vault.change(change);
+                readable = module.vault.record()["format"] == proven_format();
+                readable &= module.vault.record()["extra"] == Value::Null;
+            }
             None => module.vault.set(None),
         }
         let online = module.go_offline();
@@ -118,12 +125,54 @@ async fn fleet_restart_without_a_readable_record_installs_once_without_a_fault()
         module.go_online(online);
         assert!(module.tick().await, "{}", module.issue());
         module.assert_served(2).await;
-        assert_eq!(module.public(), file, "no trust changed");
-        assert!(module.events().is_empty());
+        // Without the record, nobody knows whether the copies of other programs are
+        // good.
+        assert_eq!(module.public().id == file.id, readable);
+        assert_eq!(module.events().is_empty(), readable);
         assert!(module.fault().is_none());
         assert_eq!(module.installations(), 1);
         assert_eq!(module.vault.entry(), proven);
         assert!(!module.dir.path().join(REPLACED_STORE_FILE).exists());
+    }
+}
+
+fn proven_format() -> &'static str {
+    "cortexkit-applied-catalog/v2"
+}
+
+/// The vault lost its record. What the key list says about its keys decides whether
+/// other programs may go on meanwhile.
+#[tokio::test]
+async fn fleet_restart_without_a_record_withdraws_only_for_a_suspect_key() {
+    for (state, with_cutoff) in [("retired", true), ("retired", false), ("compromised", true)] {
+        let mut module = module().await;
+        let cutoff = with_cutoff.then(|| module.fixture.cutoff_two());
+        let mut key = model_key(LATER_CUTOFF_KEY, true, cutoff);
+        key["state"] = json!(state);
+        let keys = [
+            model_key(KID, false, None),
+            model_key(NEW, false, None),
+            key,
+        ];
+        module.fixture.serve_keys(2, &keys);
+        assert!(module.tick().await, "{}", module.issue());
+        let before = module.public();
+        module.vault.set(None);
+        let online = module.go_offline();
+        let mut module = module.restart(|_| {});
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            if state == "retired" && with_cutoff {
+                module.assert(Verified, false, Reads::Unavailable).await;
+                assert_eq!(module.public(), before);
+            } else {
+                module.assert(Withdrawn, true, Reads::Withdrawn).await;
+            }
+        }
+        module.go_online(online);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+        assert_ne!(module.public().id, before.id);
     }
 }
 
@@ -151,8 +200,9 @@ async fn fleet_first_start_after_pinned_keys_serves_after_one_installation() {
     module.fixture.list(1, false, None);
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(2).await;
-    assert_eq!(module.public().id, before.id);
-    assert!(module.events().is_empty());
+    // The rows were never recorded, so the copies of other programs are not known.
+    assert_ne!(module.public().id, before.id);
+    assert_eq!(module.events(), [Verified]);
 }
 
 const FORGE_ERA: &str = "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, \
@@ -377,16 +427,16 @@ async fn fleet_installation_that_is_no_longer_needed_leaves_no_fault() {
     assert!(module.fault().is_none(), "{:?}", module.fault());
 }
 
-/// The daemon answers the second question with another list.
-struct Changing(AtomicUsize, Vec<u8>);
+/// The daemon answers each question with the next list, and then with the last one.
+struct Changing(AtomicUsize, Vec<Option<Vec<u8>>>);
 
 #[async_trait::async_trait]
 impl KeyListRoute for Changing {
     async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
         let asked = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let list = (asked > 0).then(|| String::from_utf8(self.1.clone()).unwrap());
+        let list = self.1[asked.min(self.1.len() - 1)].clone();
         Ok(KeyListReply {
-            envelope: list,
+            envelope: list.map(|list| String::from_utf8(list).unwrap()),
             refresh: None,
         })
     }
@@ -403,7 +453,7 @@ async fn fleet_installation_is_discarded_when_the_list_changes_during_it() {
     compromised["state"] = json!("compromised");
     let list = fixture.sign_keys(2, &[compromised, model_key(NEW, false, None)]);
     let mut module = Module::start(fixture, tempfile::tempdir().unwrap());
-    let daemon = Changing(AtomicUsize::new(0), list.clone());
+    let daemon = Changing(AtomicUsize::new(0), vec![None, Some(list.clone())]);
     module.poller.use_daemon_lists(Arc::new(daemon));
     assert!(!module.tick().await);
     assert_eq!(module.installations(), 1);
@@ -415,6 +465,63 @@ async fn fleet_installation_is_discarded_when_the_list_changes_during_it() {
     serve_list(&module.fixture.replies, &list);
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(2).await;
+}
+
+/// The list changes twice while the poll installs beside the catalog in use. The last
+/// one refuses that catalog, and must not wait for the next poll.
+#[tokio::test]
+async fn fleet_last_list_of_a_poll_is_always_in_force() {
+    let mut module = module().await;
+    module.fixture.next(NEW, Some("2026-11-21"));
+    module.fixture.head(3, NEW);
+    module.set_update_limit(0);
+    let list = |seq: u64, closed: bool| {
+        let keys = [model_key(KID, closed, None), model_key(NEW, false, None)];
+        Some(module.fixture.sign_keys(seq, &keys))
+    };
+    let lists = vec![None, list(2, false), list(2, false), list(3, true)];
+    let daemon = Changing(AtomicUsize::new(0), lists);
+    module.poller.use_daemon_lists(Arc::new(daemon));
+    assert!(!module.tick().await);
+    let trust = module.assert(Withdrawn, false, Reads::Withdrawn).await;
+    assert_eq!((trust.key_list_seq, module.saved_seq()), (3, 3));
+    assert_eq!(module.cursor(), 2);
+}
+
+#[tokio::test]
+async fn fleet_store_that_cannot_be_read_is_read_once_more() {
+    for failures in [1, 2] {
+        let mut module = module().await.restart(|_| {});
+        for polls in 1..=failures {
+            let plan = Some((0, Fault::Once));
+            let watch = Watch::new(module.dir.path(), plan);
+            let served = module.tick().await;
+            assert_eq!(watch.seen()[0], "read store.db");
+            assert_eq!((served, module.installations()), (polls == 2, polls - 1));
+        }
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+        assert_eq!(module.installations(), failures - 1);
+        assert_eq!(module.fault().is_some(), failures == 2);
+    }
+}
+
+/// A damaged note about skipped curation must not stand in the way of the
+/// installation that replaces it.
+#[tokio::test]
+async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
+    for note in [
+        "{",
+        r#"{"skip":{"reader_revision":1,"report":{"count":1}}}"#,
+    ] {
+        let sql = format!("UPDATE store_release SET curation_skips_json = '{note}'");
+        let module = module().await;
+        let mut module = module.restart(|dir| execute(&dir.join(STORE), &sql));
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+        module.assert_like_a_fresh_one("after a damaged note").await;
+        assert_eq!(module.installations(), 1);
+    }
 }
 
 /// The files of the store and of this computer are from before release 3. The
@@ -497,10 +604,14 @@ async fn fleet_list_below_the_recorded_one_is_never_used() {
 async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list() {
     for withdrawn in [false, true] {
         let mut module = module().await;
+        // The daemon's own copy is no newer than the one here.
+        let list = module.fixture.replies.lock().unwrap()[LIST].body.clone();
+        let old = || Arc::new(Changing(AtomicUsize::new(0), vec![Some(list.clone())]));
         let id = module.public().id;
         let online = module.go_offline();
         module = module.restart(|dir| remove(dir, TRUST));
         for _ in 0..2 {
+            module.poller.use_daemon_lists(old());
             assert!(!module.tick().await);
             module.assert_reads(Reads::Unavailable).await;
             assert!(module.status().await.is_none());
@@ -515,7 +626,7 @@ async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list()
         } else {
             assert!(module.tick().await, "{}", module.issue());
             module.assert_served(2).await;
-            assert_eq!(module.public().id, id);
+            assert_ne!(module.public().id, id);
         }
         assert_eq!(module.installations(), 0);
     }
