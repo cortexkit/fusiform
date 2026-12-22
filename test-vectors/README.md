@@ -11,3 +11,6 @@ provider vector.
 
 [`document-budget-v1/`](document-budget-v1/) holds `catalog.get` replies that
 show `limit.document_bytes_per_request`, pinned by tag for readers of that fact.
+
+[`plan-prices-trust-v1/`](plan-prices-trust-v1/) holds `plan.prices` replies
+before, during and after a withdrawal of the catalog.
