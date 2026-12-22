@@ -317,7 +317,7 @@ fn curated_history_names_the_source_without_storing_eras_or_changing_status() {
         .curated
         .unwrap()
         .source_ref
-        .contains("operator's Meta coding-plan login"));
+        .contains("a Meta coding-plan login"));
     let after = serve_status(&store, b"{}").unwrap();
     assert_eq!(after.model_count, before.model_count);
     assert_eq!(after.models_priced, before.models_priced);
