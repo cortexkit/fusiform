@@ -59,7 +59,7 @@ Your own grades and marks apply only on this computer. Replies label them as you
 - **Endpoint addresses.** The catalog states each provider's endpoint, but Model Catalog never sends anything there. Model Runner and Third-Party Harnesses send your provider keys only to the hosts the Credential Vault allows for each key, so a wrong address in the catalog cannot send a key elsewhere.
 - **Storage.** It keeps one SQLite database in its data folder, with the catalog history, the signed releases it applied, and your own grades and marks. Backup and Restore includes this database.
 - **Approvals.** It asks for none. The commands that change your own records preview by default and need `--commit`.
-- **Access.** CortexKit decides which modules may call it. It does not accept calls from automations.
+- **Access.** CortexKit decides which modules may call it. Automations can only read models.
 - **Known limits.** Prices and limits are what providers publish. A missing value means unknown, never free or unlimited. A provider can change a price before the catalog does; the change then reaches the catalog when the online catalog is next updated.
 
 ## Settings
