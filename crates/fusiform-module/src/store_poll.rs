@@ -5,6 +5,7 @@ mod applied_record;
 mod apply_worker;
 mod archive;
 mod current;
+mod daemon_list;
 mod history_day;
 mod key_list;
 mod key_trust;
@@ -46,7 +47,12 @@ use apply_worker::ApplyWorker;
 use archive::Archive;
 use cortexkit_trust::VerifiedKeyList;
 pub use current::VerifiedStoreHead;
+pub use daemon_list::{
+    request_body as key_list_request_body, EarlyList, KeyListError, KeyListReply, KeyListRoute,
+    Refresh, TRUST_KEYS_GET_OP,
+};
 pub use fusiform_release::validate_judgments;
+use key_list::Offer;
 pub use key_trust::StartCheck;
 use key_trust::TrustLink;
 use model_keys::{
@@ -415,6 +421,7 @@ pub struct StorePoller {
     url: Url,
     keys: Arc<ReleaseKeys>,
     key_list: Option<key_list::Reader>,
+    daemon: Option<daemon_list::DaemonLists>,
     model_policy: Option<Arc<ModelPolicy>>,
     verified_list: Option<[u8; 32]>,
     verified_prefix: Option<Hash>,
@@ -536,6 +543,7 @@ impl StorePoller {
             url,
             keys: Arc::new(keys),
             key_list: None,
+            daemon: None,
             model_policy: None,
             verified_list: None,
             verified_prefix: None,
@@ -1159,6 +1167,7 @@ impl StorePoller {
             // The files on this computer are enough for another try.
             self.start_checked = false;
         }
+        let offer = self.ask_daemon(false).await;
         let trust = TrustLink::new(signals, store);
         if self.key_list.is_some() {
             self.ensure_trust_started(&trust).await?;
@@ -1227,16 +1236,58 @@ impl StorePoller {
         if let Some(identities) = &self.applied_identities {
             stored.identities = Arc::clone(identities);
         }
+        // The daemon's list comes first: a withdrawal must stop reads even if the
+        // model store does not answer, or still serves the older list.
+        let mut judged = None;
+        if let Offer::Newest(list) = &offer {
+            if self.verified_list.as_ref() != Some(list.document_digest()) {
+                let result = self
+                    .settle_key_list((**list).clone(), &stored, &trust, &progress)
+                    .await;
+                if let Err(error @ PollError::Withdrawn(_)) = result {
+                    return Err(error);
+                }
+                judged = Some((*list.document_digest(), result));
+            }
+        }
         let mut settled = None;
         if let Some(reader) = &self.key_list {
+            // Without an answer from the store, nothing new is taken on.
             let list = reader.fetch(&self.worker).await.map_err(PollError::Trust)?;
-            settled = Some(
-                self.settle_key_list(list, &stored, &trust, &progress)
-                    .await?,
-            );
+            settled = Some(match judged {
+                Some((digest, result)) if digest == *list.document_digest() => result?,
+                _ => {
+                    self.settle_key_list(list, &stored, &trust, &progress)
+                        .await?
+                }
+            });
         }
-        self.check_and_apply(Target::Published, &stored, settled, &trust, &progress)
-            .await
+        if let Offer::Contradicts(why) = offer {
+            return Err(PollError::Trust(why));
+        }
+        let unknown_signer = |poller: &Self| {
+            let policy = poller.model_policy.as_ref();
+            policy.is_some_and(|policy| policy.take_unknown_signer())
+        };
+        unknown_signer(self);
+        let result = self
+            .check_and_apply(Target::Published, &stored, settled, &trust, &progress)
+            .await;
+        if result.is_ok() || !unknown_signer(self) {
+            return result;
+        }
+        // A key that neither source has listed yet may just have been added.
+        let current = self.model_policy.as_ref().map(|policy| policy.list().seq());
+        match self.ask_daemon(true).await {
+            Offer::Newest(list) if Some(list.seq()) > current => {
+                let settled = self
+                    .settle_key_list(*list, &stored, &trust, &progress)
+                    .await?;
+                self.check_and_apply(Target::Published, &stored, Some(settled), &trust, &progress)
+                    .await
+            }
+            _ => result,
+        }
     }
 
     /// Judge the applied releases under `list`, save it, and check the cutoffs
@@ -1790,7 +1841,11 @@ impl StorePoller {
         let mut install = Some(installed);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            ticks.tick().await;
+            tokio::select! {
+                _ = ticks.tick() => (),
+                // The daemon may have learned of a withdrawal meanwhile.
+                () = signals.daemon_reconnected(), if self.daemon.is_some() => (),
+            }
             if self.poll_tick(&store, &signals).await {
                 if let Some(installed) = install.take() {
                     installed();

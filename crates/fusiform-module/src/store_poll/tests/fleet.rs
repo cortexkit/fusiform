@@ -15,6 +15,7 @@ use super::{
     *,
 };
 
+mod daemon;
 mod restart;
 mod trust;
 
@@ -301,7 +302,14 @@ impl Fixture {
     /// Start a poller in the order the module does: hold back unproven rows, then
     /// judge the stored catalog, and only then let requests reach it.
     fn start(&self, store: &Arc<CatalogStore>) -> (StorePoller, Arc<Signals>) {
-        let poller = self.poller(store);
+        self.start_poller(store, self.poller(store))
+    }
+
+    fn start_poller(
+        &self,
+        store: &Arc<CatalogStore>,
+        poller: StorePoller,
+    ) -> (StorePoller, Arc<Signals>) {
         let signals = Arc::new(Signals::for_store(self.url.to_string()));
         if let Some(cursor) = store.latest_store_release().unwrap() {
             poller.block_unproven_start(&signals, cursor.release);

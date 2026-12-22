@@ -80,6 +80,7 @@ pub struct Signals {
     store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
     catalog_read_refusal: arc_swap::ArcSwapOption<String>,
+    daemon_reconnect: tokio::sync::Notify,
     /// The stored catalog disagreed with this module's own record of it.
     catalog_fault: arc_swap::ArcSwapOption<String>,
     /// When the poller last verified the published head, even if it wrote nothing.
@@ -222,6 +223,7 @@ impl Signals {
             store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
             catalog_read_refusal: arc_swap::ArcSwapOption::empty(),
+            daemon_reconnect: tokio::sync::Notify::new(),
             catalog_fault: arc_swap::ArcSwapOption::empty(),
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
@@ -314,6 +316,15 @@ impl Signals {
 
     pub fn store_poll_error(&self) -> Option<std::sync::Arc<String>> {
         self.store_poll_issue().map(|(error, _)| error)
+    }
+
+    /// The module's connection to the daemon came back.
+    pub fn record_daemon_reconnect(&self) {
+        self.daemon_reconnect.notify_one();
+    }
+
+    pub(crate) async fn daemon_reconnected(&self) {
+        self.daemon_reconnect.notified().await;
     }
 
     pub(crate) fn set_catalog_read_refusal(&self, reason: Option<String>) {

@@ -1550,6 +1550,16 @@ archive then names the signers. It either recovers the catalog, or leaves it
 withdrawn with `proof_pending: false`. A key retired with a cutoff does not
 withdraw it before that comparison, and keys of other purposes never affect it.
 
+The key list has two sources: the model store at each poll, and the daemon's
+`trust.keys_get`. The module verifies both itself and uses the higher sequence
+under its root, never an older one than it has accepted. The daemon's list is
+judged first, so a withdrawal stops reads even when the model store does not
+answer. New releases still need the model store's list, which may be older than
+the daemon's. If the two lists contradict each other, the one known first stays in
+force, new releases wait, and health reports it. An error from the daemon only
+means that it is no source at that moment. The module asks it for a refresh only
+when a release has a signer that no known list names.
+
 A withdrawal is written to the file before the key list that caused it is saved,
 and the event follows both. A recovery is written only after the verified catalog
 is saved. An interruption between two steps therefore leaves requests blocked, and
@@ -1582,8 +1592,9 @@ from the signed files, raises `catalog_version` and reports the fault in health
 no trust was withdrawn.
 
 At startup the applied releases are first compared with the newest key list on this
-computer, saved or carried by the build, so missing trust files cannot turn a withdrawn catalog into a verified
-one. With a saved key list, missing files were deleted rather than never written,
+computer: the saved one, the one carried by the build, or the daemon's if its answer
+has arrived. Missing trust files therefore cannot turn a withdrawn catalog into a
+verified one. With a saved key list, missing files were deleted rather than never written,
 so `since_ms` is not zero. If the comparison cannot be made, the file is not
 written. The file is then checked against the durable record. A missing or
 mismatched file is repaired with a new id. The exception is a withdrawn file ahead of a

@@ -1,4 +1,11 @@
-use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
@@ -40,6 +47,8 @@ pub(super) struct ModelKeys {
     list: VerifiedKeyList,
     cutoffs: BTreeMap<String, Checkpoint>,
     listed: ReleaseKeys,
+    /// A signer was looked up that the list does not name.
+    unknown_signer: AtomicBool,
 }
 
 impl ModelKeys {
@@ -88,6 +97,7 @@ impl ModelKeys {
             list,
             cutoffs,
             listed,
+            unknown_signer: AtomicBool::new(false),
         })
     }
 
@@ -95,7 +105,12 @@ impl ModelKeys {
         self.list
             .for_new(&PURPOSE, kid)
             .map(|key| ReleaseKeys::from([(kid.to_owned(), key)]))
-            .map_err(|why| format!("model signer {kid:?} is not active: {why}"))
+            .map_err(|why| {
+                if why.kind == RefusalKind::UnknownKey {
+                    self.unknown_signer.store(true, Ordering::Relaxed);
+                }
+                format!("model signer {kid:?} is not active: {why}")
+            })
     }
 
     /// Every model release key in the list, whatever its state. Use this only to
@@ -255,6 +270,11 @@ impl ModelPolicy {
 
     pub(super) fn list(&self) -> &VerifiedKeyList {
         &self.keys.list
+    }
+
+    /// Whether a signer unknown to the list was met since the last call.
+    pub(super) fn take_unknown_signer(&self) -> bool {
+        self.keys.unknown_signer.swap(false, Ordering::Relaxed)
     }
 
     fn proven(&self, release: u64) -> Option<&(Signatures, Hash)> {

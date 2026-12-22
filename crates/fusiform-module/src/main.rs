@@ -44,7 +44,7 @@ use fusiform_store::CatalogStore;
 use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
-use fusiform_module::store_poll::{DaemonVault, StartCheck, StorePoller};
+use fusiform_module::store_poll::{DaemonVault, EarlyList, KeyListRoute, StartCheck, StorePoller};
 use fusiform_module::{catalog_trust, enrollment};
 use fusiform_module::{route, serve_request};
 
@@ -158,6 +158,9 @@ struct Fusiform {
     store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
     /// Taken on the first HELLO_ACK; reconnecting must not start another poller.
     startup_source: Mutex<Option<Source>>,
+    /// Reads the signing key list from the daemon. The module client cannot send
+    /// that request yet, so production has none.
+    key_lists: Option<Arc<dyn KeyListRoute>>,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
     #[cfg(test)]
@@ -173,6 +176,7 @@ impl Fusiform {
             routes: Mutex::new(HashMap::new()),
             store: Arc::new(Mutex::new(None)),
             startup_source: Mutex::new(Some(source)),
+            key_lists: None,
             #[cfg(test)]
             after_store_check: None,
             #[cfg(test)]
@@ -273,7 +277,9 @@ impl ModuleHandler for Fusiform {
 
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {
         // Detach startup so quick_check cannot delay the daemon's first health request.
-        drop(self.boot_after_hello(ack));
+        if self.boot_after_hello(ack).is_none() {
+            self.signals.record_daemon_reconnect();
+        }
     }
 
     async fn health(&self) -> HealthReport {
@@ -293,6 +299,7 @@ impl Fusiform {
         let startup = StoreStartup {
             signals: Arc::clone(&self.signals),
             store: Arc::clone(&self.store),
+            key_lists: self.key_lists.clone(),
             #[cfg(test)]
             after_store_check: self.after_store_check,
             #[cfg(test)]
@@ -307,6 +314,7 @@ impl Fusiform {
 struct StoreStartup {
     signals: Arc<Signals>,
     store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
+    key_lists: Option<Arc<dyn KeyListRoute>>,
     #[cfg(test)]
     after_store_check: Option<fn(&CatalogStore)>,
     #[cfg(test)]
@@ -325,6 +333,11 @@ impl StoreStartup {
             eprintln!("fusiform: HELLO_ACK carried no storage descriptor; no history can be kept");
             return;
         };
+
+        let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
+        // The store takes a moment to open, so the answer is usually there when
+        // the start check runs.
+        let early = key_lists.clone().map(EarlyList::request);
 
         let descriptor: cortexkit_store_types::StorageDescriptor =
             match serde_json::from_value(descriptor_json) {
@@ -387,6 +400,12 @@ impl StoreStartup {
         let mut poller = source.into_poller(store.path());
         if let Ok(poller) = &mut poller {
             poller.use_vault(Arc::new(DaemonVault::default()));
+            if let Some(route) = key_lists {
+                poller.use_daemon_lists(route);
+            }
+            if let Some(early) = early {
+                poller.take_early_list(early).await;
+            }
         }
         let bootstrap = match store.latest_store_release() {
             Ok(Some(cursor)) => {
@@ -514,6 +533,7 @@ mod store_boot_tests {
     use super::*;
     use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
     use fusiform_core::{ObservationOutcome, SourceId, Timestamp};
+    use fusiform_module::store_poll::{KeyListError, KeyListReply};
     use fusiform_store::NewObservation;
     use subc_protocol::session::HealthStatus;
 
@@ -651,8 +671,53 @@ mod store_boot_tests {
         assert_eq!(file.state, fusiform_protocol::CatalogTrustState::Verified);
     }
 
+    struct Daemon(
+        Result<Vec<u8>, &'static str>,
+        std::sync::atomic::AtomicUsize,
+    );
+
+    #[async_trait]
+    impl KeyListRoute for Daemon {
+        async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            match &self.0 {
+                Ok(list) => Ok(KeyListReply {
+                    envelope: Some(String::from_utf8(list.clone()).unwrap()),
+                    refresh: None,
+                }),
+                Err(code) => Err(KeyListError((*code).into())),
+            }
+        }
+    }
+
     #[tokio::test]
     async fn catalog_trust_startup_applies_the_key_list_on_disk_before_writing_the_file() {
+        startup_applies_a_withdrawing_list(false).await;
+    }
+
+    #[tokio::test]
+    async fn catalog_trust_startup_applies_the_daemons_key_list_before_writing_the_file() {
+        startup_applies_a_withdrawing_list(true).await;
+    }
+
+    #[tokio::test]
+    async fn catalog_trust_startup_without_a_key_list_never_asks_the_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Arc::new(Daemon(Err("busy"), Default::default()));
+        let mut module = Fusiform::new(
+            Source::new("http://127.0.0.1:1/".into(), Source::default().keys),
+            Instant::now(),
+        );
+        module.key_lists = Some(daemon.clone());
+        module
+            .boot_after_hello(&hello_ack(store_descriptor(dir.path())))
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(daemon.1.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    async fn startup_applies_a_withdrawing_list(from_daemon: bool) {
         use ed25519_dalek::{Signer as _, SigningKey};
 
         const RELEASE: &[u8] = include_bytes!(
@@ -702,12 +767,18 @@ mod store_boot_tests {
             std::time::Duration::from_secs(1),
         )
         .unwrap();
-        cortexkit_trust::KeyListState::open(root.clone(), saved, &[&list]).unwrap();
+        let daemon = if from_daemon {
+            Ok(list)
+        } else {
+            cortexkit_trust::KeyListState::open(root.clone(), saved, &[&list]).unwrap();
+            Err("busy")
+        };
 
-        let module = Fusiform::new(
+        let mut module = Fusiform::new(
             Source::with_trust_root("http://127.0.0.1:1/".into(), root, None),
             Instant::now(),
         );
+        module.key_lists = Some(Arc::new(Daemon(daemon, Default::default())));
         module
             .boot_after_hello(&hello_ack(descriptor))
             .unwrap()

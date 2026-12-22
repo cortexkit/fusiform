@@ -1,8 +1,8 @@
 //! Turn what a signing key list says about the applied releases into the trust
 //! state that other programs read.
 //!
-//! The start check uses only the module's own saved list. The daemon also has a
-//! verified copy, which should join the comparison once modules can ask for it.
+//! The start check uses the lists already on this computer: the module's own saved
+//! one, and the daemon's if its answer has arrived by then.
 
 use std::{fmt, io, sync::Arc};
 

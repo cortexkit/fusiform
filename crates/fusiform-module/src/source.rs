@@ -52,6 +52,11 @@ impl Source {
         }
     }
 
+    /// Whether the catalog's signing keys come from a signed key list.
+    pub fn uses_key_list(&self) -> bool {
+        self.trust_root.is_some()
+    }
+
     pub fn into_poller(self, store_path: &Path) -> Result<StorePoller, String> {
         if let Some((root, bundled_list)) = self.trust_root {
             let url = validate_store_url(&self.url)?;

@@ -9,7 +9,7 @@ const RECORD: &str = "catalog-trust-record.json";
 
 /// What a data read must return.
 #[derive(Clone, Copy)]
-enum Reads {
+pub(super) enum Reads {
     Served,
     Withdrawn,
     Unavailable,
@@ -23,7 +23,7 @@ fn signer_record(store: &CatalogStore) -> PathBuf {
     store.path().with_file_name("applied-model-releases.json")
 }
 
-fn saved_list(store: &CatalogStore) -> PathBuf {
+pub(super) fn saved_list(store: &CatalogStore) -> PathBuf {
     store
         .path()
         .with_file_name("trust")
@@ -31,14 +31,14 @@ fn saved_list(store: &CatalogStore) -> PathBuf {
         .join("keys.json")
 }
 
-fn saved_seq(store: &CatalogStore) -> u64 {
+pub(super) fn saved_seq(store: &CatalogStore) -> u64 {
     let envelope: Value =
         serde_json::from_slice(&std::fs::read(saved_list(store)).unwrap()).unwrap();
     let document: Value = serde_json::from_str(envelope["document"].as_str().unwrap()).unwrap();
     document["seq"].as_u64().unwrap()
 }
 
-fn on_disk(store: &CatalogStore) -> CatalogTrust {
+pub(super) fn on_disk(store: &CatalogStore) -> CatalogTrust {
     fusiform_protocol::read_catalog_trust(&file(store)).unwrap()
 }
 
@@ -103,16 +103,16 @@ async fn assert_trust(
 }
 
 /// A started module that has applied the fixture's releases under list 1.
-struct Module {
-    fixture: Fixture,
-    dir: tempfile::TempDir,
-    store: Arc<CatalogStore>,
-    poller: StorePoller,
-    signals: Arc<Signals>,
+pub(super) struct Module {
+    pub(super) fixture: Fixture,
+    pub(super) dir: tempfile::TempDir,
+    pub(super) store: Arc<CatalogStore>,
+    pub(super) poller: StorePoller,
+    pub(super) signals: Arc<Signals>,
 }
 
 impl Module {
-    async fn new(fixture: Fixture) -> Self {
+    pub(super) async fn new(fixture: Fixture) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = fixture.store(&dir);
         let (poller, signals) = fixture.start(&store);
@@ -133,11 +133,11 @@ impl Module {
         module
     }
 
-    async fn tick(&mut self) -> bool {
+    pub(super) async fn tick(&mut self) -> bool {
         self.poller.poll_tick(&self.store, &self.signals).await
     }
 
-    async fn assert(
+    pub(super) async fn assert(
         &self,
         state: CatalogTrustState,
         proof_pending: bool,
@@ -149,7 +149,7 @@ impl Module {
     /// Stop the module, change the files it left, and start it again. Local
     /// copies of the signed files would prove the stored rows at once, and these
     /// tests look at the time before that.
-    fn restart(self, while_stopped: impl FnOnce(&CatalogStore)) -> Self {
+    pub(super) fn restart(self, while_stopped: impl FnOnce(&CatalogStore)) -> Self {
         let Self {
             fixture,
             dir,

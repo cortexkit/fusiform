@@ -1,6 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -21,15 +21,34 @@ const LABEL: &str = "store signing key list";
 
 type State = KeyListState<FileStore>;
 
-/// The key lists already on this computer: the one saved under this root, and
-/// the one the build carries. A directory per root keeps a list saved under
-/// another root out of reach.
+/// What a list from the daemon means next to the ones already known.
+#[derive(Clone, Debug)]
+pub(super) enum Offer {
+    /// The daemon has no list, or only an older one.
+    Nothing,
+    /// The newest list known here, which may already be saved.
+    Newest(Box<VerifiedKeyList>),
+    /// The root signed it, but it cannot follow the list already known.
+    Contradicts(String),
+}
+
+#[derive(Default)]
+struct Offered {
+    list: Option<VerifiedKeyList>,
+    /// The daemon's latest answer still gave this list.
+    current: bool,
+}
+
+/// The key lists already on this computer: the one saved under this root, the
+/// one the build carries, and the newest one the daemon offered. A directory per
+/// root keeps a list saved under another root out of reach.
 #[derive(Clone)]
 pub(super) struct Local {
     root: TrustRoot,
     bundled: Option<Arc<Vec<u8>>>,
     data_dir: PathBuf,
     state: Arc<Mutex<Option<State>>>,
+    offered: Arc<Mutex<Offered>>,
 }
 
 impl Local {
@@ -51,9 +70,63 @@ impl Local {
         &self.root.key_id
     }
 
+    fn offered(&self) -> MutexGuard<'_, Offered> {
+        self.offered.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// The newest list on this computer, and whether it still has to be saved.
-    /// A bundled list is judged before it is saved, like a downloaded one.
+    /// A bundled or offered list is judged before it is saved, like a downloaded
+    /// one.
     pub(super) fn newest(&self) -> Result<Option<(VerifiedKeyList, bool)>, String> {
+        let known = self.saved_or_bundled()?;
+        let Some(offered) = self.offered().list.clone() else {
+            return Ok(known);
+        };
+        Ok(match known {
+            Some((list, unsaved))
+                if list.seq() >= offered.seq() || check_successor(&list, &offered).is_err() =>
+            {
+                Some((list, unsaved))
+            }
+            _ => Some((offered, true)),
+        })
+    }
+
+    /// Verify the daemon's list and compare it with the newest one known.
+    /// `None` means that the daemon has no list.
+    pub(super) fn offer(&self, envelope: Option<&[u8]>) -> Result<Offer, String> {
+        self.withdraw_offer();
+        let Some(envelope) = envelope else {
+            return Ok(Offer::Nothing);
+        };
+        let list = step("verify", verify(envelope, &self.root))?;
+        if let Some((known, _)) = self.newest()? {
+            match check_successor(&known, &list) {
+                Ok(()) => (),
+                Err(TrustError::OlderList) => return Ok(Offer::Nothing),
+                Err(error) => {
+                    return Ok(Offer::Contradicts(format!(
+                        "the daemon's signing key list {} contradicts list {}: {error}",
+                        list.seq(),
+                        known.seq()
+                    )))
+                }
+            }
+        }
+        *self.offered() = Offered {
+            list: Some(list.clone()),
+            current: true,
+        };
+        Ok(Offer::Newest(Box::new(list)))
+    }
+
+    /// The daemon no longer vouches for its list being the newest. The list
+    /// itself stays known, because this computer never goes back to an older one.
+    pub(super) fn withdraw_offer(&self) {
+        self.offered().current = false;
+    }
+
+    fn saved_or_bundled(&self) -> Result<Option<(VerifiedKeyList, bool)>, String> {
         let saved = self.saved()?;
         let Some(bundled) = &self.bundled else {
             return Ok(saved.map(|list| (list, false)));
@@ -82,7 +155,11 @@ impl Local {
     fn candidate(&self, envelope: &[u8]) -> Result<VerifiedKeyList, String> {
         let candidate = step(LABEL, verify(envelope, &self.root))?;
         if let Some((known, _)) = self.newest()? {
-            step(LABEL, check_successor(&known, &candidate))?;
+            match check_successor(&known, &candidate) {
+                // The model store may lag behind the daemon.
+                Err(TrustError::OlderList) if self.offered().current => return Ok(known),
+                checked => step(LABEL, checked)?,
+            }
         }
         Ok(candidate)
     }
@@ -124,6 +201,7 @@ impl Reader {
                 bundled: bundled.map(Arc::new),
                 data_dir: data_dir.to_owned(),
                 state: Arc::default(),
+                offered: Arc::default(),
             },
         })
     }
