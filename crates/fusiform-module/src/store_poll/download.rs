@@ -23,8 +23,9 @@ pub(super) enum FileKind {
 
 impl FileKind {
     fn limits(self) -> (Duration, usize) {
-        // The base is already about 133 MB decoded and grows with the archive.
-        // A day can also contain many releases, so budget more than one release.
+        // The history base is about 133 MB decoded and never changes once it is
+        // published. A day file holds all releases of one day, so it gets more
+        // room than a single release.
         match self {
             Self::Head => (HEAD_TIMEOUT, 64 * 1024),
             Self::Release => (FILE_TIMEOUT, 128 * MIB),
