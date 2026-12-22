@@ -15,7 +15,7 @@ mod rebuild;
 
 /// Answers like the vault: one versioned item, compared before replacement.
 #[derive(Default)]
-struct Vault(Mutex<VaultState>);
+pub(super) struct Vault(Mutex<VaultState>);
 
 #[derive(Default)]
 struct VaultState {
@@ -77,7 +77,7 @@ impl VaultRoute for Vault {
 }
 
 impl Vault {
-    fn record(&self) -> Value {
+    pub(super) fn record(&self) -> Value {
         let state = self.0.lock().unwrap();
         serde_json::from_slice(&state.item.as_ref().expect("a stored record").1).unwrap()
     }

@@ -17,6 +17,7 @@ use super::{
 
 mod approved;
 mod daemon;
+mod jump;
 mod restart;
 mod trust;
 mod two_versions;
@@ -301,8 +302,6 @@ impl Fixture {
         .unwrap()
     }
 
-    /// Start a poller in the order the module does: hold back unproven rows, then
-    /// judge the stored catalog, and only then let requests reach it.
     fn start(&self, store: &Arc<CatalogStore>) -> (StorePoller, Arc<Signals>) {
         self.start_poller(store, self.poller(store))
     }
@@ -312,24 +311,31 @@ impl Fixture {
         store: &Arc<CatalogStore>,
         poller: StorePoller,
     ) -> (StorePoller, Arc<Signals>) {
-        let signals = Arc::new(Signals::for_store(self.url.to_string()));
-        if let Some(cursor) = store.latest_store_release().unwrap() {
-            poller.block_unproven_start(&signals, cursor.release);
-            signals.record_store_applied_release(cursor.release);
-        }
-        let _ = signals.catalog_trust.start(
-            trust::file(store),
-            poller.start_check(),
-            store,
-            crate::route::now_ms(),
-        );
-        signals.store_opened();
+        let signals = start_signals(&self.url, store, &poller);
         (poller, signals)
     }
 
     fn store(&self, dir: &tempfile::TempDir) -> Arc<CatalogStore> {
         poll_store(&descriptor(dir, "store.db"))
     }
+}
+
+/// Do what the module does at its start: hold back unproven rows, then judge the
+/// stored catalog, and only then let requests reach it.
+fn start_signals(url: &Url, store: &Arc<CatalogStore>, poller: &StorePoller) -> Arc<Signals> {
+    let signals = Arc::new(Signals::for_store(url.to_string()));
+    if let Some(cursor) = store.latest_store_release().unwrap() {
+        poller.block_unproven_start(&signals, cursor.release);
+        signals.record_store_applied_release(cursor.release);
+    }
+    let _ = signals.catalog_trust.start(
+        trust::file(store),
+        poller.start_check(),
+        store,
+        crate::route::now_ms(),
+    );
+    signals.store_opened();
+    signals
 }
 
 fn signer(kid: &str) -> SigningKey {

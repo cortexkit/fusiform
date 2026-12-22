@@ -10,6 +10,7 @@ use cortexkit_trust::VerifiedKeyList;
 use fusiform_store::{CatalogStore, StoreRelease, STORAGE_VERSION};
 
 use super::{
+    applied_proof::last,
     applied_record::{store_id, AppliedRecord, RecordKeeper, StartRecord, VaultRoute, PATIENCE},
     key_trust::TrustLink,
     model_keys::{signed_prefix, ModelPolicy},
@@ -148,7 +149,7 @@ impl StorePoller {
         let applied = cursor.release;
         let known = super::applied_proof::known_signers(&stored.identities, &keys, applied);
         // Refused releases are replaced, so there is nothing to compare.
-        if (known.len() as u64) < applied
+        if last(&known) < applied
             || known
                 .iter()
                 .any(|known| known.unauthorized(&keys).is_some())

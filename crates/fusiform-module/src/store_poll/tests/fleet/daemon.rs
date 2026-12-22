@@ -10,7 +10,7 @@ use super::{
     *,
 };
 
-struct Daemon {
+pub(super) struct Daemon {
     /// What a plain request returns: the signed text, no list, or an error code.
     local: Mutex<Result<Option<Vec<u8>>, &'static str>>,
     /// What a request with `refresh` returns.
@@ -20,7 +20,7 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             local: Mutex::new(Ok(None)),
             refreshed: Mutex::new((None, Refresh::Failed)),
@@ -29,7 +29,7 @@ impl Daemon {
         })
     }
 
-    fn offer(&self, list: &[u8]) {
+    pub(super) fn offer(&self, list: &[u8]) {
         *self.local.lock().unwrap() = Ok(Some(list.to_vec()));
     }
 

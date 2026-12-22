@@ -69,7 +69,7 @@ fn in_use(identities: &[Identity], applied: u64) -> impl Iterator<Item = &Identi
 }
 
 fn signers_known(identities: &[Identity], applied: u64) -> bool {
-    identities.len() as u64 >= applied
+    applied_proof::last(identities) >= applied
 }
 
 /// Judge the applied releases from the list alone, without its cutoff proofs.
@@ -105,8 +105,8 @@ fn judge(keys: &ModelKeys, identities: &[Identity], applied: u64) -> KeyListJudg
             .or_else(|| {
                 suspect.map(|kid| {
                     format!(
-                        "applied release {}: unknown signer, which may be the closed key {kid:?} in key-list sequence {}; waiting for proof of stored catalog history",
-                        identities.len() + 1,
+                        "applied releases after {}: unknown signer, which may be the closed key {kid:?} in key-list sequence {}; waiting for proof of stored catalog history",
+                        applied_proof::last(identities),
                         keys.sequence(),
                     )
                 })

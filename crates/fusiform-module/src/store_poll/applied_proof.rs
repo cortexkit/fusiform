@@ -59,6 +59,23 @@ impl Identity {
     }
 }
 
+/// The entry of one release. The list is ordered, but numbers can be missing.
+pub(super) fn at(releases: &[Identity], number: u64) -> Option<&Identity> {
+    let index = releases.binary_search_by_key(&number, |known| known.envelope.release);
+    releases.get(index.ok()?)
+}
+
+/// The entries up to and including this release, or `None` if it isn't there.
+pub(super) fn through(releases: &[Identity], number: u64) -> Option<&[Identity]> {
+    let index = releases.binary_search_by_key(&number, |known| known.envelope.release);
+    releases.get(..=index.ok()?)
+}
+
+/// The number of the last release, or zero.
+pub(super) fn last(releases: &[Identity]) -> u64 {
+    releases.last().map_or(0, |known| known.envelope.release)
+}
+
 fn directory(store: &CatalogStore) -> Result<&Path, String> {
     store
         .path()
@@ -143,12 +160,14 @@ fn read(store: &CatalogStore) -> Result<Vec<Identity>, String> {
         Err(error) => return step(LABEL, Err(error)),
     };
     let proof: Vec<Identity> = step(LABEL, serde_json::from_reader(io::BufReader::new(file)))?;
-    if proof
-        .iter()
-        .zip(1..)
-        .any(|(identity, number)| identity.envelope.release != number)
-    {
-        return Err(format!("{LABEL}: nonconsecutive release records"));
+    // Whether a gap is permitted depends on the key list. Here the records only
+    // have to form one chain.
+    let mut previous = None;
+    for identity in &proof {
+        if identity.envelope.parent != previous {
+            return Err(format!("{LABEL}: nonconsecutive release records"));
+        }
+        previous = Some(identity.envelope.release);
     }
     Ok(proof)
 }
@@ -190,7 +209,7 @@ impl ApprovedHistory {
     /// The last release it covers, if it is about exactly these releases.
     fn covers(&self, applied: &[Identity]) -> Option<u64> {
         let last = self.attestation.body.release.get();
-        let covered = applied.get(..usize::try_from(last).ok()?)?;
+        let covered = through(applied, last)?;
         (signed_prefix(covered) == Some(self.documents)).then_some(last)
     }
 
@@ -199,7 +218,7 @@ impl ApprovedHistory {
         Self::load(store)
             .and_then(|known| {
                 let last = known.covers(applied)?;
-                let release = &applied.get(usize::try_from(last).ok()?.checked_sub(1)?)?;
+                let release = at(applied, last)?;
                 policy
                     .permits_history(&known.attestation, &release.envelope)
                     .then_some(last)
@@ -218,9 +237,7 @@ impl ApprovedHistory {
         if known.is_some_and(|known| known > last) {
             return Ok(());
         }
-        let covered = usize::try_from(last)
-            .ok()
-            .and_then(|last| applied.get(..last));
+        let covered = through(applied, last);
         let Some(documents) = covered.and_then(signed_prefix) else {
             return Ok(());
         };
@@ -372,7 +389,7 @@ pub(super) fn verify_store(
     } = extent;
     let mut conflicts = recorded
         .iter()
-        .zip(replayed)
+        .filter_map(|applied| Some((applied, at(replayed, applied.envelope.release)?)))
         // A release that the list refuses is no second version of an approved one.
         .take_while(|(applied, _)| applied.envelope.release <= cursor && policy.permits(applied))
         .filter(|(applied, published)| applied.envelope != published.envelope)
@@ -401,24 +418,27 @@ pub(super) fn verify_store(
                     format!("{LABEL}: store advanced during the replay of release {last}").into(),
                 );
             }
-            let refused = (last > cursor)
-                .then(|| format!("release {}: not in the approved history", cursor + 1));
-            let mut rows = rows.iter().peekable();
-            let mut replayed = replayed.iter();
-            refused.or_else(|| {
-                (1..=cursor).find_map(|release| {
-                    let row = rows.next_if(|row| row.release == release);
-                    let signed = replayed.next();
-                    (!signed
-                        .zip(row)
-                        .is_some_and(|(signed, row)| signed.matches(row)))
-                    .then(|| {
-                        format!(
-                            "release {release}: stored release identity differs from signed replay"
-                        )
-                    })
-                })
-            })
+            let published = replayed
+                .iter()
+                .take_while(|known| known.envelope.release <= cursor);
+            let mut published = published.peekable();
+            let first = rows.iter().find_map(|row| {
+                let known = published.next_if(|known| known.matches(row));
+                known.is_none().then_some(row.release)
+            });
+            match (first, published.peek()) {
+                (Some(release), _) if at(replayed, release).is_none() => {
+                    Some(format!("release {release}: not in the approved history"))
+                }
+                (None, None) => None,
+                (first, missing) => {
+                    let missing = missing.map(|known| known.envelope.release);
+                    let release = first.into_iter().chain(missing).min().unwrap_or(0);
+                    Some(format!(
+                        "release {release}: stored release identity differs from signed replay"
+                    ))
+                }
+            }
         }
         Err(error) => Some(format!("stored releases are not readable: {error}")),
     };

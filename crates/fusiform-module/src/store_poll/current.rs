@@ -69,7 +69,7 @@ impl StorePoller {
         let mut documents = raw.state.curation_set.vendor_facts;
         drop(bytes);
         let signed_curation = snapshot.state.curation_set.clone();
-        let mut current = Verified::from_snapshot(snapshot, &self.keys, self.rules)?;
+        let mut current = Verified::from_snapshot(snapshot, &self.keys, &self.rules)?;
         let mut curation = authoring_curation(&signed_curation)?;
 
         // Release 1 is the one anchor whose full change is known without replaying history.
@@ -77,7 +77,7 @@ impl StorePoller {
             let release: SignedRelease = self
                 .json("v1/releases/1", FileKind::Release, &progress)
                 .await?;
-            let first = Verified::first(release, &self.keys, self.rules)?;
+            let first = Verified::first(release, &self.keys, &self.rules)?;
             if first.envelope != current.envelope {
                 return Err("release 1 does not reproduce the snapshot envelope".into());
             }
@@ -104,7 +104,7 @@ impl StorePoller {
             if release.envelope.release != number {
                 return Err(format!("{path}: wrong release number"));
             }
-            current.advance(&release, &self.keys, self.rules)?;
+            current.advance(&release, &self.keys, &self.rules)?;
             if let Some(raw) = &release.change.curation_set {
                 let next = authoring_curation(raw)?;
                 if next.vendor_facts.get("plan-prices") != curation.vendor_facts.get("plan-prices")

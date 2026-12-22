@@ -262,9 +262,9 @@ impl Current {
     pub(super) fn from_snapshot(
         mut snapshot: PackedSnapshot,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
     ) -> Result<Self, String> {
-        verify_snapshot(&mut snapshot, keys)?;
+        verify_snapshot(&mut snapshot, keys, &rules.jumps)?;
         Ok(Self {
             verified: Verified {
                 envelope: snapshot.envelope,
@@ -279,7 +279,7 @@ impl Current {
     pub(super) fn first(
         release: SignedRelease,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
         cache_hash_inputs: bool,
     ) -> Result<Self, String> {
         let signatures = release.signatures.clone();
@@ -322,7 +322,7 @@ impl Current {
         &mut self,
         release: &SignedRelease,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
     ) -> Result<Option<ReceivedCuration>, String> {
         let before = self.verified.advance(release, keys, rules)?;
         self.signatures.clone_from(&release.signatures);

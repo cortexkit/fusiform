@@ -455,6 +455,11 @@ writer transaction as the release's era rows and the local catalog version.
 The first transaction checks that every catalog data table
 is empty and preserves row IDs and foreign keys from `/v1/history/base.json`.
 The snapshot's signed history attestation covers the hash of that file.
+Release numbers follow each other without a gap, with one exception: after a
+compromised signing key was cut off, the next release has the cutoff as its parent
+and a number above all dropped ones. The poller checks that against the signing key
+list. The store has no keys, so it accepts a gap only if the poller names the verified
+parent and that parent is the cursor.
 The managed store creates these tables without importing embedded history.
 It obtains published history from verified releases. Until it applies the first
 release, which can take a minute or more on a fresh install, catalog reads and

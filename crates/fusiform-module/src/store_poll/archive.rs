@@ -127,12 +127,12 @@ impl Archive {
         numbers.filter(|&number| number > snapshot).count()
     }
 
-    /// Forget the releases after the approved history, because later downloads can
-    /// have the same numbers.
-    pub(super) fn forget_releases_after(&self, release: u64) {
+    /// Forget releases that are no longer part of the published history, so that a
+    /// copy never stands in for a later release with the same number.
+    pub(super) fn forget_releases(&self, dropped: impl Fn(u64) -> bool) {
         for name in self.names(RELEASES) {
             let number = name.strip_suffix(OTHER).unwrap_or(&name).parse::<u64>();
-            if number.is_ok_and(|number| number > release) {
+            if number.is_ok_and(&dropped) {
                 let _ = fs::remove_file(self.file(&format!("{RELEASES}/{name}")));
             }
         }

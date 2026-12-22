@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use fusiform_release::{
     apply_genesis, fact_hash, project_received_curation, state_hash, upstream_state_hash,
     validate_upstream_key, verify_envelope, ChangeOp, Hash, Jumps, ProviderFacts, ReceivedCuration,
@@ -51,14 +53,23 @@ const OVERRIDE_KEYS_AT_REVISION: &[&str] = &[
     "limit.output_video_tokens_per_second.resolution.4k",
 ];
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct ReaderRules {
+    /// The gaps in release numbers that the key list permits. None without one.
+    pub(super) jumps: Arc<Jumps>,
     #[cfg(test)]
     pub(super) unknown_override: Option<&'static str>,
 }
 
 impl ReaderRules {
-    pub(super) fn revision(self) -> u32 {
+    /// The same rules with the gaps that a key list permits.
+    pub(super) fn with_jumps(&self, jumps: &Arc<Jumps>) -> Self {
+        let mut rules = self.clone();
+        rules.jumps = Arc::clone(jumps);
+        rules
+    }
+
+    pub(super) fn revision(&self) -> u32 {
         #[cfg(test)]
         if self.unknown_override.is_some() {
             return 0;
@@ -66,7 +77,7 @@ impl ReaderRules {
         CURATION_READER_REVISION
     }
 
-    pub(super) fn project(self, raw: &Value) -> Result<ReceivedCuration, String> {
+    pub(super) fn project(&self, raw: &Value) -> Result<ReceivedCuration, String> {
         #[cfg(test)]
         let knows_override = |key: &str| self.unknown_override != Some(key);
         #[cfg(not(test))]
@@ -111,15 +122,13 @@ impl ReplayUpstream for Upstream {
 pub(super) fn verify_snapshot<U: ReplayUpstream>(
     snapshot: &mut Snapshot<Value, U>,
     keys: &ReleaseKeys,
+    jumps: &Jumps,
 ) -> Result<(), String> {
     step(
         "snapshot envelope signature",
         verify_envelope(&snapshot.envelope, &snapshot.signatures, keys),
     )?;
-    step(
-        "snapshot envelope",
-        Jumps::none().check_parent(&snapshot.envelope),
-    )?;
+    step("snapshot envelope", jumps.check_parent(&snapshot.envelope))?;
     check_state(
         &snapshot.envelope,
         || snapshot.state.upstream.hash(),
@@ -132,9 +141,9 @@ impl Verified {
     pub(super) fn from_snapshot(
         mut snapshot: SignedSnapshot,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
     ) -> Result<Self, String> {
-        verify_snapshot(&mut snapshot, keys)?;
+        verify_snapshot(&mut snapshot, keys, &rules.jumps)?;
         Ok(Self {
             envelope: snapshot.envelope,
             upstream: snapshot.state.upstream,
@@ -145,7 +154,7 @@ impl Verified {
     pub(super) fn first(
         release: SignedRelease,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
     ) -> Result<Self, String> {
         Self::first_with(
             release,
@@ -165,7 +174,7 @@ impl<U: ReplayUpstream> Verified<U> {
     pub(super) fn first_with(
         release: SignedRelease,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
         mut upstream: U,
         mut insert: impl FnMut(&mut U, &mut UpstreamHasher, String, ProviderFacts) -> Result<(), String>,
     ) -> Result<Self, String> {
@@ -173,7 +182,7 @@ impl<U: ReplayUpstream> Verified<U> {
         step(
             &name,
             (|| -> Result<Self, String> {
-                verify_change(None, &release, keys)?;
+                verify_change(None, &release, keys, &rules.jumps)?;
                 let mut digest = UpstreamHasher::default();
                 apply_genesis(release.change.upstream, |id, row| {
                     insert(&mut upstream, &mut digest, id, row)
@@ -203,12 +212,12 @@ impl<U: ReplayUpstream> Verified<U> {
         &mut self,
         release: &SignedRelease,
         keys: &ReleaseKeys,
-        rules: ReaderRules,
+        rules: &ReaderRules,
     ) -> Result<Option<ReceivedCuration>, String> {
         // The caller discards the replay on error, so there is no need to
         // clone the complete upstream just to verify the next state.
         let mut verify = || -> Result<_, String> {
-            verify_change(Some(&self.envelope), release, keys)?;
+            verify_change(Some(&self.envelope), release, keys, &rules.jumps)?;
             let raw = release.change.curation_set.as_ref();
             let previous_version = self.curation.set.version;
             let version = raw.map_or(Some(previous_version), |set| set["version"].as_u64());
@@ -265,6 +274,7 @@ fn verify_change(
     previous: Option<&ReleaseEnvelope>,
     release: &SignedRelease,
     keys: &ReleaseKeys,
+    jumps: &Jumps,
 ) -> Result<(), String> {
     let Release {
         envelope,
@@ -272,7 +282,7 @@ fn verify_change(
         signatures,
     } = release;
     verify_envelope(envelope, signatures, keys).map_err(|e| e.to_string())?;
-    Jumps::none()
+    jumps
         .check_follows(envelope, previous)
         .map_err(|e| e.to_string())?;
     if change.change_hash() != envelope.change_hash {
@@ -445,8 +455,8 @@ mod tests {
             snapshot.envelope.release = number;
             snapshot.signatures = sign_envelope(&snapshot.envelope, "test", &key).unwrap();
             for result in [
-                verify_change(Some(&first.envelope), &release, &keys),
-                verify_snapshot(&mut snapshot, &keys),
+                verify_change(Some(&first.envelope), &release, &keys, &Jumps::none()),
+                verify_snapshot(&mut snapshot, &keys, &Jumps::none()),
             ] {
                 assert_eq!(result.is_ok(), accepted, "release {number}: {result:?}");
                 if let Err(reason) = result {

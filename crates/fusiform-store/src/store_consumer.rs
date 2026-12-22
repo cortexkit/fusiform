@@ -272,6 +272,10 @@ struct SkipMarker {
 struct SpooledArrival<A> {
     arrival: A,
     skip: Option<CurationSkip>,
+    /// The release this one follows, if the numbers between them are missing.
+    /// Only a caller that verified the gap may set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent_across_gap: Option<u64>,
 }
 
 fn spooled_arrivals(
@@ -293,12 +297,26 @@ pub struct ReleaseObservation {
 
 impl ReleaseArrival {
     /// Append to an ephemeral replay spool, not to the published store format.
-    pub fn spool(&self, mut writer: impl Write, skip: Option<CurationSkip>) -> std::io::Result<()> {
+    pub fn spool(&self, writer: impl Write, skip: Option<CurationSkip>) -> std::io::Result<()> {
+        self.spool_after(writer, skip, None)
+    }
+
+    /// The same for a release whose number does not follow the one before it.
+    /// The caller has verified that this gap is permitted, and that
+    /// `parent_across_gap` is the release before it. The store has no signing
+    /// keys, so it refuses every other gap.
+    pub fn spool_after(
+        &self,
+        mut writer: impl Write,
+        skip: Option<CurationSkip>,
+        parent_across_gap: Option<u64>,
+    ) -> std::io::Result<()> {
         serde_json::to_writer(
             &mut writer,
             &SpooledArrival {
                 arrival: self,
                 skip,
+                parent_across_gap,
             },
         )?;
         writer.write_all(b"\n")
@@ -748,6 +766,7 @@ impl CatalogStore {
                 Ok(SpooledArrival {
                     arrival,
                     skip: None,
+                    parent_across_gap: None,
                 })
             }),
             None,
@@ -782,6 +801,7 @@ impl CatalogStore {
                 Ok(SpooledArrival {
                     arrival,
                     skip: None,
+                    parent_across_gap: None,
                 })
             }),
             None,
@@ -1009,14 +1029,26 @@ impl CatalogStore {
                         .ok_or_else(|| invalid(format!("curation replay has no valid high-water ID for {table}")))?;
                     tx.execute(&format!("DELETE FROM {table} WHERE id > ?1"), [id])?;
                 }
-                previous = first - 1;
+                // The release before it, which need not be the number before it.
+                let stored = i64::try_from(first)
+                    .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+                let before: i64 = tx.query_row(
+                    "SELECT COALESCE(MAX(release), 0) FROM store_release WHERE release < ?1",
+                    [stored],
+                    |row| row.get(0),
+                )?;
+                previous = before.unsigned_abs();
             }
             let mut rates_version = None;
             for entry in arrivals {
-                let SpooledArrival { arrival, skip } = entry?;
+                let SpooledArrival { arrival, skip, parent_across_gap } = entry?;
                 let arrival = arrival.borrow();
                 let release = &arrival.release;
-                if previous.checked_add(1) != Some(release.release) {
+                let follows = match parent_across_gap {
+                    Some(parent) => parent == previous && parent > 0 && parent < release.release,
+                    None => previous.checked_add(1) == Some(release.release),
+                };
+                if !follows {
                     return Err(invalid(format!("release {} does not follow {previous}", release.release)));
                 }
                 let stored_release = i64::try_from(release.release)
@@ -1167,6 +1199,64 @@ mod tests {
                 path: path.to_string_lossy().into_owned(),
             },
         }
+    }
+
+    #[test]
+    fn store_accepts_a_gap_only_with_its_verified_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&descriptor(&dir.path().join("gap.db"))).unwrap();
+        let arrival = |release: u64| ReleaseArrival {
+            published_at_ms: 2000,
+            release: StoreRelease {
+                release,
+                state_hash: format!("{release:064}"),
+                curation_hash: "a".repeat(64),
+                applied_at_ms: 2000,
+            },
+            rows: ImportedTables::new(),
+            upstream: None,
+        };
+        let skip = |count: u32| CurationSkip {
+            reader_revision: 1,
+            report: json!({"count": count}),
+        };
+        store
+            .apply_store_releases(Some(&ImportedTables::new()), &[arrival(1), arrival(2)])
+            .unwrap();
+        let apply = |parent: Option<u64>, rebuild: Option<CurationRebuild>, count: u32| {
+            let mut spool = Vec::new();
+            arrival(6)
+                .spool_after(&mut spool, Some(skip(count)), parent)
+                .unwrap();
+            arrival(7).spool(&mut spool, None).unwrap();
+            store.apply_spooled_store_releases(
+                None::<std::io::Cursor<Vec<u8>>>,
+                spool.as_slice(),
+                7,
+                rebuild,
+                DigestFrom::Unused,
+            )
+        };
+        for parent in [None, Some(1), Some(5), Some(6), Some(0)] {
+            let error = apply(parent, None, 1).unwrap_err().to_string();
+            assert!(error.contains("release 6 does not follow 2"), "{error}");
+            assert_eq!(store.latest_store_release().unwrap().unwrap().release, 2);
+        }
+        apply(Some(2), None, 1).unwrap();
+
+        // Repairing skipped curation starts again at the release after the gap.
+        let skipped = store.curation_skip_state().unwrap().unwrap();
+        assert_eq!(skipped.first_release, 6);
+        let rebuild = || {
+            Some(CurationRebuild {
+                first_release: 6,
+                cursor: store.latest_store_release().unwrap().unwrap(),
+            })
+        };
+        assert!(apply(None, rebuild(), 0).is_err());
+        apply(Some(2), rebuild(), 0).unwrap();
+        assert!(store.curation_skip_state().unwrap().is_none());
+        assert_eq!(store.latest_store_release().unwrap().unwrap().release, 7);
     }
 
     #[test]

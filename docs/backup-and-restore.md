@@ -214,6 +214,12 @@ signed versions stay in `two-signed-versions.json` beside the store, also across
 restart. The history starts with release 2, so a conflict over release 1 does not
 end by itself.
 
+After a compromised key, the release numbers of the dropped releases stay missing.
+The module follows `parent` from the published head back to the release it has
+applied, for at most 2,000 releases, and otherwise uses the newest snapshot. If the
+applied release is permitted but is not in that chain, the poll fails, and the
+catalog stays as it is.
+
 Known limit: a `store.db` that SQLite cannot open, or that has lost its release
 cursor, still stops the module at start. Restore it from a backup, or move it
 aside and start again.

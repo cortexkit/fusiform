@@ -1570,6 +1570,12 @@ until the published history reaches them. The same withdrawal and new id follow
 when a signed history shows that another version of an applied release was approved
 ([`backup-and-restore.md`](backup-and-restore.md) §5).
 
+After such a withdrawal the replacement key continues from the cutoff with a higher
+release number, so the number of the applied release can go from 1060 to 1052 and
+then to 1061. Numbers between the two are never used again. Until the first of those
+releases exists, the store names the cutoff itself as its head, signed by the
+replacement key, and the catalog is served normally.
+
 A withdrawal is written to the file before the key list that caused it is saved,
 and the event follows both. A recovery is written only after the verified catalog
 is saved. An interruption between two steps therefore leaves requests blocked, and

@@ -10,17 +10,17 @@ use std::{
 use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
     check_release_signer_bound, history_day_name, sha256, validate_history_files,
-    verify_checkpoint_state, verify_history_attestation, Hash, HistoryAttestation, ReleaseEnvelope,
-    Signatures, VerifyingKey,
+    verify_checkpoint_state, verify_history_attestation, Hash, HistoryAttestation, Jumps,
+    ReleaseEnvelope, Signatures, VerifyingKey,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    applied_proof::{known_signers, Identity, SignerProbe},
-    history_day, state, step, Current, FileKind, PackedSnapshot, Progress, ProgressEvent,
-    ReleaseKeys, ReplayError, SignedRelease, StorePoller, HISTORY_BASE_PATH,
+    applied_proof::{known_signers, last, through, Identity, SignerProbe},
+    history_day, keep_copy, state, step, Current, FileKind, PackedSnapshot, Progress,
+    ProgressEvent, ReleaseKeys, ReplayError, StorePoller, FIRST_RELEASE_PATH, HISTORY_BASE_PATH,
 };
 
 const PURPOSE: Purpose = Purpose::ModelsRelease;
@@ -48,6 +48,7 @@ pub(super) struct ModelKeys {
     list: VerifiedKeyList,
     cutoffs: BTreeMap<String, Checkpoint>,
     listed: ReleaseKeys,
+    pub(super) jumps: Arc<Jumps>,
     /// A signer was looked up that the list does not name.
     unknown_signer: AtomicBool,
 }
@@ -74,7 +75,7 @@ impl ModelKeys {
             "read verified model cutoffs",
             serde_json::from_slice(list.document_bytes()),
         )?;
-        let mut cutoffs = BTreeMap::new();
+        let mut cutoffs = BTreeMap::<String, Checkpoint>::new();
         let mut listed = ReleaseKeys::new();
         for entry in entries.keys {
             if entry.purpose == PURPOSE.as_str() {
@@ -94,7 +95,19 @@ impl ModelKeys {
                 }
             }
         }
+        let closed = |compromised: bool| {
+            let list = &list;
+            cutoffs.iter().filter(move |(kid, _)| {
+                let refusal = list.for_new(&PURPOSE, kid).err();
+                refusal.is_some_and(|why| (why.kind == RefusalKind::Compromised) == compromised)
+            })
+        };
+        let jumps = Jumps::new(
+            closed(true).map(|(kid, cutoff)| (kid.clone(), cutoff.release, cutoff.state_hash)),
+        )
+        .with_retired(closed(false).map(|(kid, cutoff)| (kid.clone(), cutoff.release)));
         Ok(Self {
+            jumps: Arc::new(jumps),
             list,
             cutoffs,
             listed,
@@ -246,10 +259,12 @@ impl ModelPolicy {
     /// cutoff lies beyond them, because its proof covers unapplied releases.
     pub(super) fn already_proven(keys: ModelKeys, applied: &[Identity]) -> Option<Self> {
         let cutoffs = keys.cutoffs.values().map(|cutoff| cutoff.release);
-        let proven = usize::try_from(cutoffs.max().unwrap_or(0)).ok()?;
+        let proven = match cutoffs.max() {
+            Some(cutoff) => through(applied, cutoff)?,
+            None => &[],
+        };
         let mut digest = None;
-        let prefix = applied
-            .get(..proven)?
+        let prefix = proven
             .iter()
             .map(|identity| {
                 let next = extend_signed_prefix(digest, &identity.envelope);
@@ -280,7 +295,32 @@ impl ModelPolicy {
 
     /// The last release of the history that the cutoffs in the list approve.
     pub(super) fn approved_through(&self) -> u64 {
-        self.prefix.len() as u64
+        let last = self.prefix.last();
+        last.map_or(0, |(release, _)| release.envelope.release)
+    }
+
+    /// Whether numbers may be missing between these two releases, because every
+    /// release past the cutoff of a compromised key was dropped.
+    pub(super) fn may_skip_between(&self, from: u64, to: u64) -> bool {
+        let mut cutoffs = self.keys.cutoffs.iter();
+        cutoffs.any(|(kid, cutoff)| {
+            (from..to).contains(&cutoff.release)
+                && cutoff.release + 1 < to
+                && self.keys.is_compromised(kid)
+        })
+    }
+
+    /// Whether the store may still name this closed release as its head: it is the
+    /// end of the history that a compromised key left, and nothing follows it yet.
+    fn ends_at(&self, release: u64) -> bool {
+        let mut cutoffs = self.keys.cutoffs.iter();
+        release == self.approved_through()
+            && cutoffs
+                .any(|(kid, cutoff)| cutoff.release == release && self.keys.is_compromised(kid))
+    }
+
+    pub(super) fn jumps(&self) -> &Arc<Jumps> {
+        &self.keys.jumps
     }
 
     /// Whether the list allows an applied release: it is in the approved history,
@@ -292,7 +332,7 @@ impl ModelPolicy {
             // compared with an approved one.
             Some(_) if release == 1 => self.keys.bounded(kid, release).is_ok(),
             Some((approved, _)) => approved.envelope == applied.envelope,
-            None => self.keys.active(kid).is_ok(),
+            None => release > self.approved_through() && self.keys.active(kid).is_ok(),
         }
     }
 
@@ -309,9 +349,8 @@ impl ModelPolicy {
     ) -> u64 {
         let recorded = known_signers(recorded, &self.keys, u64::MAX);
         let permitted = recorded.iter().take_while(|known| self.permits(known));
-        let permitted = permitted.count() as u64;
-        let doubtful =
-            rows_refused || permitted < recorded.len() as u64 || self.keys.has_compromised();
+        let permitted = permitted.last().map_or(0, |known| known.envelope.release);
+        let doubtful = rows_refused || permitted < last(&recorded) || self.keys.has_compromised();
         let [first, second] = releases.map(|release| {
             if release > permitted && doubtful {
                 permitted
@@ -334,8 +373,10 @@ impl ModelPolicy {
     }
 
     fn proven(&self, release: u64) -> Option<&(Identity, Hash)> {
-        self.prefix
-            .get(usize::try_from(release.checked_sub(1)?).ok()?)
+        let index = self
+            .prefix
+            .binary_search_by_key(&release, |(known, _)| known.envelope.release);
+        self.prefix.get(index.ok()?)
     }
 
     pub(super) fn matches_prefix(&self, release: u64, applied: Hash) -> bool {
@@ -369,10 +410,15 @@ impl ModelPolicy {
                     "release {release} does not match the proven model history"
                 ));
             }
+        } else if release <= self.approved_through() {
+            return Err(format!(
+                "release {release} is not in the proven model history"
+            ));
         } else {
             return self.keys.active(&sig.kid);
         }
-        if current {
+        // The head itself always needs an active signer.
+        if current && !self.ends_at(release) {
             self.keys.active(&sig.kid)
         } else {
             self.keys.bounded(&sig.kid, release)
@@ -547,7 +593,7 @@ impl StorePoller {
                     verify_history_attestation(attestation, envelope, &attestation_keys),
                 )
                 .map_err(ReplayError::Verification)?;
-                state::verify_snapshot(&mut file.snapshot, &release_keys)
+                state::verify_snapshot(&mut file.snapshot, &release_keys, &check_keys.jumps)
                     .map_err(ReplayError::Verification)?;
                 let history = file
                     .snapshot
@@ -562,16 +608,11 @@ impl StorePoller {
         let (base, days) = validate_history_files(&history).map_err(ReplayError::Verification)?;
         self.attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
             .await?;
-        let first: SignedRelease = self
-            .json("v1/releases/1", FileKind::Release, progress)
-            .await?;
-        if first.envelope.release != 1 {
-            return Err(ReplayError::Verification(
-                "v1/releases/1: wrong release number".into(),
-            ));
-        }
+        let (first, first_bytes) = self.first_release(progress).await?;
         let mut releases = vec![Identity::new(&first.envelope, &first.signatures)];
-        let rules = self.rules;
+        let rules = self.rules.with_jumps(&keys.jumps);
+        let first_rules = rules.clone();
+        let archive = self.archive.clone();
         let first_keys = keys
             .bounded(&first.signatures.kid, 1)
             .inspect_err(|_| {
@@ -582,7 +623,10 @@ impl StorePoller {
         let mut current = self
             .worker
             .run("verify checkpoint genesis", move || {
-                Current::first(first, &first_keys, rules, true).map_err(ReplayError::Verification)
+                let current = Current::first(first, &first_keys, &first_rules, true)
+                    .map_err(ReplayError::Verification)?;
+                keep_copy(archive.as_ref(), FIRST_RELEASE_PATH, first_bytes.as_slice());
+                Ok::<_, ReplayError>(current)
             })
             .await?;
         progress(ProgressEvent::Verified);
@@ -597,6 +641,7 @@ impl StorePoller {
             let keys = Arc::clone(&keys);
             let probe = self.signer_probe.clone();
             let progress = Arc::clone(progress);
+            let rules = rules.clone();
             let history_path = path.clone();
             (current, releases) = self
                 .worker
@@ -608,7 +653,7 @@ impl StorePoller {
                             .inspect_err(|_| {
                                 note_refusal(probe.as_deref(), &keys, envelope, signature);
                             })?;
-                        current.advance(&release, &release_keys, rules)?;
+                        current.advance(&release, &release_keys, &rules)?;
                         current.finish_release()?;
                         releases.push(Identity::new(current.envelope(), &release.signatures));
                         progress(ProgressEvent::Verified);

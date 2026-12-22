@@ -194,6 +194,13 @@ impl Rules {
     }
 }
 
+impl Rules {
+    /// Whether the stored releases after this one may be replaced.
+    pub(super) fn may_drop_after(&self, release: u64) -> bool {
+        self.known_release <= release || self.cause == Cause::Unapproved
+    }
+}
+
 /// The rebuilt store, and what health has to say about it.
 pub(super) struct Rebuilt {
     pub(super) fingerprint: SignedFingerprint,

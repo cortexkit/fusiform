@@ -1340,12 +1340,12 @@ fn store_poll_writes_the_same_model_eras_as_direct_ingest() {
             .map(|previous| previous.envelope.upstream_observed_at_ms);
         let (next, before) = if let Some(mut previous) = previous.take() {
             let before = previous
-                .advance(&release, &keys, ReaderRules::default())
+                .advance(&release, &keys, &ReaderRules::default())
                 .unwrap();
             (previous, before)
         } else {
             (
-                Verified::first(release.clone(), &keys, ReaderRules::default()).unwrap(),
+                Verified::first(release.clone(), &keys, &ReaderRules::default()).unwrap(),
                 None,
             )
         };
@@ -1764,7 +1764,7 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
     let keys = BTreeMap::from([(KID.into(), key.verifying_key())]);
     let rules = ReaderRules::default();
     let mut uncached =
-        Verified::from_snapshot(serde_json::from_slice(SNAPSHOT).unwrap(), &keys, rules).unwrap();
+        Verified::from_snapshot(serde_json::from_slice(SNAPSHOT).unwrap(), &keys, &rules).unwrap();
     let files = Arc::new(Mutex::new(archive_files(&snapshot, &key)));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let url = server_with_requests(Arc::clone(&files), Arc::clone(&requests));
@@ -1916,7 +1916,7 @@ async fn store_poll_partitioned_warm_applies_match_snapshot_replay() {
             .advance(
                 &serde_json::from_slice(&release_bytes).unwrap(),
                 &keys,
-                rules,
+                &rules,
             )
             .unwrap();
         let release_path = format!("/v1/releases/{number}");
@@ -1998,8 +1998,8 @@ fn store_poll_cached_hash_matches_the_uncached_archive_chain() {
     let keys = BTreeMap::from([(KID.into(), key.verifying_key())]);
     let rules = ReaderRules::default();
     let first: SignedRelease = serde_json::from_slice(FIRST).unwrap();
-    let mut uncached = Verified::first(first.clone(), &keys, rules).unwrap();
-    let mut cached = Current::first(first, &keys, rules, true).unwrap();
+    let mut uncached = Verified::first(first.clone(), &keys, &rules).unwrap();
+    let mut cached = Current::first(first, &keys, &rules, true).unwrap();
 
     let compare = |cached: &Current, uncached: &Verified| {
         // A successful verification means the cached calculation matched the
@@ -2013,15 +2013,15 @@ fn store_poll_cached_hash_matches_the_uncached_archive_chain() {
     };
     compare(&cached, &uncached);
     history_day::read(DAY, "2026-11-19", |release| {
-        cached.advance(&release, &keys, rules)?;
-        uncached.advance(&release, &keys, rules)?;
+        cached.advance(&release, &keys, &rules)?;
+        uncached.advance(&release, &keys, &rules)?;
         compare(&cached, &uncached);
         cached.finish_release()
     })
     .unwrap();
 
     let snapshot: PackedSnapshot = serde_json::from_slice(SNAPSHOT).unwrap();
-    let from_snapshot = Current::from_snapshot(snapshot, &keys, rules).unwrap();
+    let from_snapshot = Current::from_snapshot(snapshot, &keys, &rules).unwrap();
     assert_eq!(from_snapshot.envelope(), cached.envelope());
     compare(&from_snapshot, &uncached);
 }
