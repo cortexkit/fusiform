@@ -40,6 +40,8 @@ impl StorePoller {
             Ok(Some(release)) => {
                 if signals.store_applied_release() != Some(release) {
                     signals.set_curation_skipped(self.last_skips.clone());
+                    // Whoever sees the release must also see that its history is missing.
+                    signals.set_history_loading(true);
                     adopt_release(store, signals, release).await;
                 }
                 signals.store_head_checked(crate::route::now_ms());
