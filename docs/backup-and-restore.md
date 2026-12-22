@@ -196,10 +196,17 @@ release applied here and the published one hold different signed documents, and
 both signatures are valid. The same document signed twice is no conflict. Only a
 signed history that covers release N names the approved document, so data reads
 answer `unavailable` until a snapshot with that history is published. The module
-looks for it at each poll. It then keeps the applied version, or rebuilds the rows
-if the history names the other one. Until then both signed versions stay in
-`two-signed-versions.json` beside the store, also across a restart. The history
-starts with release 2, so a conflict over release 1 does not end by itself.
+looks for it at each poll. If it names the applied version, nothing else changes.
+If it names the other one, the data used here was never approved: the catalog is
+withdrawn, its rows are rebuilt, and it is verified again with a new trust id.
+Stored rows that are the same in both versions are kept, without a withdrawal.
+
+The module remembers the last signed history it checked, in `approved-history.json`
+beside the store. If a later one names another version of the same release, neither
+decides, and only a cutoff in the signing key list can. Until a conflict ends, both
+signed versions stay in `two-signed-versions.json` beside the store, also across a
+restart. The history starts with release 2, so a conflict over release 1 does not
+end by itself.
 
 Known limit: a `store.db` that SQLite cannot open, or that has lost its release
 cursor, still stops the module at start. Restore it from a backup, or move it

@@ -19,7 +19,7 @@ pub(super) fn file(store: &CatalogStore) -> PathBuf {
     store.path().with_file_name("catalog-trust.json")
 }
 
-fn signer_record(store: &CatalogStore) -> PathBuf {
+pub(super) fn signer_record(store: &CatalogStore) -> PathBuf {
     store.path().with_file_name("applied-model-releases.json")
 }
 
@@ -51,7 +51,7 @@ fn recorded(store: &CatalogStore) -> CatalogTrustStatus {
     serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap()
 }
 
-fn drain_events(signals: &Signals) -> Vec<CatalogTrustState> {
+pub(super) fn drain_events(signals: &Signals) -> Vec<CatalogTrustState> {
     let mut states = Vec::new();
     while let Some(event) = signals.catalog_trust.next_event() {
         states.push(event.state);
@@ -172,7 +172,7 @@ impl Module {
         }
     }
 
-    fn take(&self, path: &str) -> Vec<u8> {
+    pub(super) fn take(&self, path: &str) -> Vec<u8> {
         let mut replies = self.fixture.replies.lock().unwrap();
         replies.remove(path).unwrap().body
     }

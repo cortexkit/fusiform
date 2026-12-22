@@ -174,7 +174,7 @@ impl TrustLink {
         })
     }
 
-    fn withdraw(
+    pub(super) fn withdraw(
         &self,
         key_list_seq: u64,
         reason: &str,
@@ -335,10 +335,12 @@ impl StorePoller {
         // Without a signer record for every applied release, a withdrawal can
         // only end after the stored rows are compared with the signed archive.
         let signers_known = signers_known(&identities, applied);
+        // Valid signers do not show which of two versions was approved.
+        let conflict = self.conflict;
         self.proof_pending &= !signers_known;
         let proof_pending = self.proof_pending;
         self.write_trust(move || {
-            if signers_known && applied > 0 {
+            if signers_known && !conflict && applied > 0 {
                 trust.catalog_holds(key_list_seq, || {
                     applied_proof::save(&trust.store, &identities).map_err(io::Error::other)
                 })

@@ -232,6 +232,7 @@ impl StorePoller {
                 error @ (PollError::Withdrawn(_)
                 | PollError::Damaged(_)
                 | PollError::TwoVersions(_)
+                | PollError::Recheck(_)
                 | PollError::NotRebuilt { .. }),
             ) => Err(error),
             Err(error) => {

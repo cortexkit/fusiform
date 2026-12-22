@@ -10,8 +10,8 @@ use std::{
 use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
     check_release_signer_bound, history_day_name, sha256, validate_history_files,
-    verify_checkpoint_state, verify_history_attestation, Hash, ReleaseEnvelope, Signatures,
-    VerifyingKey,
+    verify_checkpoint_state, verify_history_attestation, Hash, HistoryAttestation, ReleaseEnvelope,
+    Signatures, VerifyingKey,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -272,6 +272,22 @@ impl ModelPolicy {
     /// Whether a signer unknown to the list was met since the last call.
     pub(super) fn take_unknown_signer(&self) -> bool {
         self.keys.unknown_signer.swap(false, Ordering::Relaxed)
+    }
+
+    /// The last release of the history that the cutoffs in the list approve.
+    pub(super) fn approved_through(&self) -> u64 {
+        self.prefix.len() as u64
+    }
+
+    /// Whether an active key signed this list of history files for `release`.
+    pub(super) fn permits_history(
+        &self,
+        attestation: &HistoryAttestation,
+        release: &ReleaseEnvelope,
+    ) -> bool {
+        self.keys
+            .active(&attestation.signatures.kid)
+            .is_ok_and(|keys| verify_history_attestation(attestation, release, &keys).is_ok())
     }
 
     fn proven(&self, release: u64) -> Option<&(Identity, Hash)> {
