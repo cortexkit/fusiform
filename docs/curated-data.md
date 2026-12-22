@@ -366,6 +366,22 @@ Other providers, excluded models and conditional audio prices remain
 unattributed. Both source documents use the same 60-day review validation;
 output tokenization is model-specific rather than a provider-wide conversion.
 
+### Announced rows
+
+A row with `model.status: "announced"` describes a model that its maker has
+priced and introduced but not opened on its API. It carries the announced
+prices and no `wire.*` fact, so there is no address to call it at. Consumers
+must treat it as a model that doesn't exist yet and may only read its prices.
+`moonshotai/kimi-k3.2-flash` is the one such row: Moonshot sells the model in
+its Kimi plan, whose usage is valued at the maker's API prices
+([`billing-planes.md`](billing-planes.md)). It serves the 5-minute cache-write
+price as `rate.cache_write`. Like every curated row, it gives way as soon as
+models.dev lists the model, and must then leave the file.
+
+The row's `established_at_ms` is the day on the maker's announcement, and its
+prices answer dated reads from that day, also when a later release brings the
+row ("Point-in-time reads" below).
+
 ### Held rows
 
 The file's top-level `held` array names rows fusiform keeps in `models` but
@@ -524,7 +540,11 @@ curated row needs a history: the price in force when the call was made, not
 today's. Every start records the file in the store's `curated_model_era` table
 (rules and schema in [`data-model.md`](data-model.md) §7a):
 
-- a row's first recorded claim is dated at its `established_at_ms`;
+- a row's first recorded claim is dated at its `established_at_ms`. When a
+  signed release brings the row, its first claim is dated at the release
+  instead, unless the row is announced (`model.status: "announced"`): plan usage
+  before the release still needs the announced price, so that claim starts at
+  `established_at_ms`;
 - a later change to its facts or `auth_methods` is dated at the start of the
   build that carries it, the instant fusiform began serving the new value.
   Re-reading a page and re-dating `established_at_ms`, `review_by_ms` or

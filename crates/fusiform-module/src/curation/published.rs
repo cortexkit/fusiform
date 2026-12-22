@@ -448,13 +448,20 @@ pub(crate) fn document_rows(
                 if old.is_none() {
                     continue;
                 }
+                let rows = out.entry(table.to_owned()).or_default();
+                if let Some(announced_at) = next
+                    .filter(|_| previous.is_none() && table == "curated_model_era")
+                    .and_then(announced_at)
+                    .filter(|announced_at| *announced_at < at)
+                {
+                    row["boundary_at_ms"] = json!(announced_at);
+                    rows.push(row.as_object().unwrap().clone());
+                }
                 row["boundary_at_ms"] = json!(at);
                 if table == "cache_lifetime_era" {
                     row["recorded_at_ms"] = json!(at);
                 }
-                out.entry(table.to_owned())
-                    .or_default()
-                    .push(row.as_object().unwrap().clone());
+                rows.push(row.as_object().unwrap().clone());
             }
         } else {
             let row = json!({"document":name,"document_json":next.map(Value::to_string),"recorded_at_ms":at});
@@ -467,6 +474,18 @@ pub(crate) fn document_rows(
 }
 
 type Claims = BTreeMap<(String, String, String), Value>;
+
+/// When the maker announced a model that isn't open yet, for a curated row that
+/// says so. Its prices value plan usage from that day on, and such calls can
+/// come before the release that brings the row. Every other row starts at its
+/// release: until then no caller could have been served its price. The claim is
+/// repeated at the release, so that an earlier withdrawal can't outlast it.
+fn announced_at(row: &Value) -> Option<i64> {
+    let facts: Value = serde_json::from_str(row["facts_json"].as_str()?).ok()?;
+    (facts["model.status"] == "announced")
+        .then(|| row["established_at_ms"].as_i64())
+        .flatten()
+}
 
 fn override_document(doc: Option<&Value>, scoped: bool) -> Option<Value> {
     let doc = doc?;
@@ -748,6 +767,89 @@ mod tests {
                 .fact_overrides
                 .is_empty());
             before = Some(current);
+        }
+    }
+
+    #[test]
+    fn a_published_announced_row_answers_from_its_announcement() {
+        const DAY: i64 = 86_400_000;
+        const ANNOUNCED: i64 = 1_797_897_600_000;
+        let bundled: Value =
+            serde_json::from_str(include_str!("../../data/curated-models.json")).unwrap();
+        let flash = bundled["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["model_id"] == "kimi-k3.2-flash")
+            .unwrap();
+        let mut open = flash.clone();
+        open["model_id"] = json!("open-model");
+        open["facts"]
+            .as_object_mut()
+            .unwrap()
+            .remove("model.status");
+        let docs = |rows: &[&Value]| {
+            Documents::from([(
+                "curated-models".into(),
+                json!({"schema":"curated-models/v1", "models":rows}),
+            )])
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        // Listed, withdrawn, and listed again, as while models.dev has it.
+        let releases = [
+            (1, ANNOUNCED - DAY, docs(&[])),
+            (2, ANNOUNCED + DAY, docs(&[flash, &open])),
+            (3, ANNOUNCED + 2 * DAY, docs(&[&open])),
+            (4, ANNOUNCED + 3 * DAY, docs(&[flash, &open])),
+        ];
+        let mut before = None;
+        for (release, at, docs) in &releases {
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, before, docs, *at).unwrap();
+            store
+                .apply_store_releases(
+                    (*release == 1).then_some(&ImportedTables::new()),
+                    &[ReleaseArrival {
+                        published_at_ms: *at,
+                        release: StoreRelease {
+                            release: *release,
+                            state_hash: "a".repeat(64),
+                            curation_hash: "b".repeat(64),
+                            applied_at_ms: *at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+            before = Some(docs);
+        }
+        let served = |model: &str, at: i64| {
+            store
+                .curated_models_at(at, Some("moonshotai"))
+                .unwrap()
+                .into_iter()
+                .any(|era| era.model_id == model && era.claim.is_some())
+        };
+        for (at, announced, open) in [
+            (ANNOUNCED - 1, false, false),
+            (ANNOUNCED, true, false),
+            (ANNOUNCED + DAY - 1, true, false),
+            (ANNOUNCED + DAY, true, true),
+            (ANNOUNCED + 2 * DAY, false, true),
+            (ANNOUNCED + 3 * DAY, true, true),
+        ] {
+            assert_eq!(served("kimi-k3.2-flash", at), announced, "announced, {at}");
+            assert_eq!(served("open-model", at), open, "open, {at}");
         }
     }
 
