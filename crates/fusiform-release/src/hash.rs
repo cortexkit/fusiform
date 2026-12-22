@@ -1,6 +1,6 @@
+use crate::Hasher;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use std::{fmt, io, str::FromStr};
 
 /// A SHA-256 digest. On the wire, it is 64 lowercase hex digits.
@@ -155,12 +155,12 @@ fn write_string(out: &mut impl io::Write, text: &str) -> io::Result<()> {
 
 /// SHA-256 of bytes, used also for fixture file checksums.
 pub fn sha256(bytes: &[u8]) -> Hash {
-    Hash(Sha256::digest(bytes).into())
+    Hasher::digest(bytes)
 }
 
 /// Hash a single upstream fact value.
 pub fn fact_hash(value: &Value) -> Hash {
-    let mut digest = DigestWriter::default();
+    let mut digest = Hasher::default();
     write_canonical_json(&mut digest, value).expect("writing to the hasher cannot fail");
     digest.finish()
 }
@@ -186,7 +186,7 @@ pub fn upstream_hash_sorted<'a>(facts: impl IntoIterator<Item = (FactKeyRef<'a>,
 
 /// Incremental upstream hashing when facts arrive in key order.
 #[derive(Default)]
-pub struct UpstreamHasher(DigestWriter);
+pub struct UpstreamHasher(Hasher);
 
 /// A provider's exact input to the upstream hash stream, not a separate digest.
 pub struct ProviderHashInput(Box<[u8]>);
@@ -248,24 +248,4 @@ fn write_fact_line(
     out.write_all(b",\"")?;
     out.write_all(&hash.hex())?;
     out.write_all(b"\"]\n")
-}
-
-#[derive(Default)]
-pub(crate) struct DigestWriter(Sha256);
-
-impl DigestWriter {
-    pub(crate) fn finish(self) -> Hash {
-        Hash(self.0.finalize().into())
-    }
-}
-
-impl io::Write for DigestWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }

@@ -32,8 +32,8 @@ use std::{
 
 use fusiform_protocol::CurationSkippedWire;
 use fusiform_release::{
-    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash, Head,
-    HeadBody, HistoryAttestation, HistoryFile, ReleaseEnvelope,
+    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash,
+    Hasher, Head, HeadBody, HistoryAttestation, HistoryFile, ReleaseEnvelope,
 };
 use fusiform_store::{
     CatalogStore, CurationRebuild, CurationSkip, CurationSkipState, DigestFrom, ReleaseArrival,
@@ -41,7 +41,6 @@ use fusiform_store::{
 };
 use reqwest::Url;
 use serde::de::DeserializeOwned;
-use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
 use applied_proof::{ApprovedHistory, Checked, Extent, Identity, SignerProbe, TwoVersions};
@@ -597,7 +596,7 @@ impl Target {
 
 struct HashingWriter<W> {
     inner: W,
-    digest: Sha256,
+    digest: Hasher,
 }
 
 impl<W: Write> Write for HashingWriter<W> {
@@ -792,11 +791,11 @@ impl StorePoller {
                     let spool = step("open history spool", tempfile::tempfile())?;
                     let mut hashing = HashingWriter {
                         inner: spool,
-                        digest: Sha256::new(),
+                        digest: Hasher::default(),
                     };
                     // A copy that does not decompress or match is downloaded.
                     if std::io::copy(&mut copy, &mut hashing).is_err()
-                        || Hash::from_bytes(hashing.digest.finalize().into()) != expected
+                        || hashing.digest.finish() != expected
                     {
                         return Ok(None);
                     }
@@ -816,7 +815,7 @@ impl StorePoller {
                 step("open history download spool", tempfile::tempfile())
             })
             .await?;
-        let mut digest = Sha256::new();
+        let mut digest = Hasher::default();
         // Batch streamed chunks so hashing and writing do not occupy a Tokio
         // worker or create a blocking job for every network frame.
         let mut pending = Vec::new();
@@ -840,7 +839,7 @@ impl StorePoller {
         self.worker
             .run(path, move || {
                 digest.update(&pending);
-                if Hash::from_bytes(digest.finalize().into()) != expected_hash {
+                if digest.finish() != expected_hash {
                     return Err(ReplayError::Verification(format!(
                         "{name}: history file does not match its attested hash"
                     )));

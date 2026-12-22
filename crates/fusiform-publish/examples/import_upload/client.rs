@@ -11,14 +11,13 @@ use std::{
 
 use async_compression::tokio::bufread::GzipEncoder;
 use fusiform_module::store_poll::catalog_tls_config;
-use fusiform_release::{Hash, Head, decode_release_public_key, verify_head};
+use fusiform_release::{Hash, Hasher, Head, decode_release_public_key, verify_head};
 use reqwest::{
     Body, Client, Response, StatusCode, Url,
     header::{AUTHORIZATION, CONTENT_ENCODING, HeaderValue},
     redirect::Policy,
 };
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use tokio::io::BufReader;
 use tokio_util::io::ReaderStream;
 
@@ -209,9 +208,9 @@ async fn upload(
     // Hash the raw file before streaming the gzip body. The receipt also catches
     // a file that changed between the two passes through the open file.
     let mut file = File::open(path)?;
-    let mut hash = Sha256::new();
+    let mut hash = Hasher::default();
     let raw_bytes = io::copy(&mut file, &mut hash)?;
-    let sha256 = format!("{:x}", hash.finalize());
+    let sha256 = hash.finish().to_string();
     file.rewind()?;
     let gzip = GzipEncoder::new(BufReader::new(tokio::fs::File::from_std(file)));
     // Await the response even if the server refuses before reading the whole

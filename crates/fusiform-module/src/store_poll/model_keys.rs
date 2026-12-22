@@ -10,12 +10,11 @@ use std::{
 use cortexkit_trust::{HistoryEvidence, Purpose, RefusalKind, VerifiedKeyList};
 use fusiform_release::{
     check_release_signer_bound, history_day_name, sha256, validate_history_files,
-    verify_checkpoint_state, verify_history_attestation, Hash, HistoryAttestation, Jumps,
+    verify_checkpoint_state, verify_history_attestation, Hash, Hasher, HistoryAttestation, Jumps,
     ReleaseEnvelope, Signatures, VerifyingKey,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use sha2::{Digest as _, Sha256};
 
 use super::{
     applied_proof::{known_signers, last, through, Identity, SignerProbe},
@@ -240,10 +239,10 @@ pub(super) struct ModelPolicy {
 /// Binds the order and content of the signed documents. Who signed them is
 /// checked separately: a document signed again by another key is the same one.
 pub(super) fn extend_signed_prefix(previous: Option<Hash>, document: &ReleaseEnvelope) -> Hash {
-    let mut digest = Sha256::new();
-    digest.update(previous.map_or([0; 32], |hash| *hash.as_bytes()));
-    digest.update(serde_json::to_vec(document).expect("a release document is JSON"));
-    Hash::from_bytes(digest.finalize().into())
+    let mut digest = Hasher::default();
+    digest.update(&previous.map_or([0; 32], |hash| *hash.as_bytes()));
+    digest.update(&serde_json::to_vec(document).expect("a release document is JSON"));
+    digest.finish()
 }
 
 /// The identity of a whole prefix of signed releases, in order.
