@@ -84,8 +84,18 @@ async fn daemon_key_list_stops_reads_while_the_model_store_is_down() {
     .await
     .expect("reads stop");
     assert_eq!(refusal.code, "catalog_withdrawn");
-    let trust = read_catalog_trust(&daemon.dir.path().join("catalog-trust.json")).unwrap();
-    assert_eq!(trust.state, CatalogTrustState::Withdrawn);
+    // Reads are refused before the file that tells other programs is replaced.
+    let file = daemon.dir.path().join("catalog-trust.json");
+    let trust = timeout(Duration::from_secs(20), async {
+        loop {
+            match read_catalog_trust(&file) {
+                Ok(trust) if trust.state == CatalogTrustState::Withdrawn => break trust,
+                _ => sleep(Duration::from_millis(5)).await,
+            }
+        }
+    })
+    .await
+    .expect("the trust file names the withdrawal");
     assert_eq!(trust.key_list_seq, 2);
     daemon.finish().await;
 }
