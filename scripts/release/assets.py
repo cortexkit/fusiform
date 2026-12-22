@@ -97,8 +97,30 @@ def check_glibc(args):
         raise ValueError(f"glibc requirement exceeds GLIBC_{floor}: {', '.join(incompatible)}")
 
 
+def check_build_paths(executable, checkout):
+    # A bare prefix or a placeholder in help text is not a machine path.
+    component = rb"(?=[^/\\\x00-\x20\x7f<>\"'])"
+    boundary = rb"(?![A-Za-z0-9._-])"
+    checkout_root = rb"[/\\]".join(re.escape(part) for part in os.fsencode(checkout.as_posix()).split(b"/"))
+    roots = (
+        ("/Users/", rb"(?<![A-Za-z]:)/Users/" + component, 0),
+        ("/home/runner", rb"/home/runner" + boundary, 0),
+        ("D:\\a\\", rb"D:[/\\]a[/\\]" + component, re.IGNORECASE),
+        ("C:\\Users\\", rb"C:[/\\]Users[/\\]" + component, re.IGNORECASE),
+        ("build checkout", checkout_root + boundary, re.IGNORECASE if checkout.drive else 0),
+    )
+    data = executable.read_bytes()
+    examples = []
+    for label, root, flags in roots:
+        if match := re.search(root + rb"[ -~]{0,120}", data, flags):
+            examples.append(f"{label}: {match[0].decode('utf-8', errors='backslashreplace')}")
+    if examples:
+        raise ValueError(f"{executable.name} contains build paths ({'; '.join(examples)})")
+
+
 def verify_target(args):
     validate_revision(args.revision)
+    checkout = Path(__file__).resolve().parents[2]
     verified = []
     for binary in BINARIES:
         path = archive_path(args.directory, args.target, binary)
@@ -110,11 +132,12 @@ def verify_target(args):
             with archive.open(member) as source, executable.open("xb") as destination:
                 shutil.copyfileobj(source, destination)
             executable.chmod(0o755)
-            if args.target.startswith("windows-"):
-                try:
+            try:
+                check_build_paths(executable, checkout)
+                if args.target.startswith("windows-"):
                     check_executable(executable)
-                except ValueError as error:
-                    raise ValueError(f"{path}: {error}") from error
+            except ValueError as error:
+                raise ValueError(f"{path}: {error}") from error
             version = probe(executable, "--version")
             reported = re.fullmatch(rf"{binary} (\S+) \({args.revision}\) schema \S+", version)
             if not reported or (binary == "ck-fusiform" and reported[1] != args.version):

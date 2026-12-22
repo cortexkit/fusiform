@@ -190,8 +190,8 @@ jobs:
           python3 scripts/check-shell-exit-guard.py --self-test
           python3 scripts/check-shell-exit-guard.py
 
-      - name: Test Windows release DLL import checks
-        run: python3 -B -m unittest discover -s scripts/release -p test_check_windows_imports.py
+      - name: Test packaged binary checks
+        run: python3 -B -m unittest discover -s scripts/release -p 'test_check_*.py'
 
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings

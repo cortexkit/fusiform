@@ -47,7 +47,42 @@ case "${1:-}" in
     ;;
   *) echo "unsupported Linux release target: $1" >&2; exit 1 ;;
 esac
-CK_BUILD_REV="$REV" cargo "${build[@]}" \
+
+# Panic locations and debug info can contain absolute source paths. Cargo home
+# may not exist yet on a fresh runner, but it still needs a remapping rule.
+repo_root=$(pwd -P)
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+rust_library="$(rustc --print sysroot | tr -d '\r')/lib/rustlib/src/rust/library"
+rustflags=()
+if [[ ${CARGO_ENCODED_RUSTFLAGS+x} ]]; then
+  IFS=$'\x1f' read -r -a rustflags <<< "$CARGO_ENCODED_RUSTFLAGS"
+elif [[ -n ${RUSTFLAGS:-} ]]; then
+  read -r -a rustflags <<< "$RUSTFLAGS"
+fi
+suffix=""
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    suffix=.exe
+    # Encoded flags replace the target rustflags in .cargo/config.toml.
+    rustflags+=(-C target-feature=+crt-static)
+    repo_root=$(cygpath -am "$repo_root")
+    cargo_home=$(cygpath -am "$cargo_home")
+    rust_library=$(cygpath -am "$rust_library")
+    export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}CARGO_ENCODED_RUSTFLAGS"
+    ;;
+esac
+remap_rust_path() {
+  rustflags+=("--remap-path-prefix=$1=$2")
+  if [[ -n "$suffix" ]]; then
+    rustflags+=("--remap-path-prefix=${1//\//\\}=$2")
+  fi
+}
+remap_rust_path "$repo_root" /fusiform
+remap_rust_path "$cargo_home" /cargo
+remap_rust_path "$rust_library" /rust/library
+# Unit separators preserve paths with spaces as single rustc arguments.
+encoded_flags=$(IFS=$'\x1f'; printf '%s' "${rustflags[*]}")
+CK_BUILD_REV="$REV" CARGO_ENCODED_RUSTFLAGS="$encoded_flags" cargo "${build[@]}" \
   -p fusiform-module -p fusiform-cli
 
 after_rev=$(git rev-parse HEAD)
@@ -79,10 +114,6 @@ on_exit() {
 }
 trap on_exit EXIT
 revision_pattern='\(([0-9a-f]{40})\)'
-suffix=""
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) suffix=.exe ;;
-esac
 paths=()
 for bin in ck-fusiform ck-models; do
   built="$release_dir/$bin$suffix"

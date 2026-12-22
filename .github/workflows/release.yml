@@ -293,7 +293,7 @@ jobs:
           msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
           archive: target/release-assets/ck-models-${{ matrix.target }}.zip
 
-      - name: Verify packaged binaries (including Windows DLL imports) and checksum final ZIPs
+      - name: Check packaged binaries for build paths and Windows DLL imports, then checksum final ZIPs
         run: python scripts/release/assets.py verify-target target/release-assets "$RELEASE_TARGET" "$RELEASE_VERSION" "$RELEASE_REVISION"
 
       - uses: actions/upload-artifact@v4
