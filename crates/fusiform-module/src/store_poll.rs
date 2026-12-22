@@ -52,8 +52,7 @@ use archive::Archive;
 use cortexkit_trust::VerifiedKeyList;
 pub use current::VerifiedStoreHead;
 pub use daemon_list::{
-    request_body as key_list_request_body, EarlyList, KeyListError, KeyListReply, KeyListRoute,
-    Refresh, TRUST_KEYS_GET_OP,
+    DaemonKeyLists, EarlyList, KeyListError, KeyListReply, KeyListRoute, Refresh,
 };
 use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
 pub use fusiform_release::validate_judgments;

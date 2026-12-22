@@ -20,7 +20,7 @@ fusiform-protocol = { path = "../fusiform-protocol" }
 fusiform-release = { path = "../fusiform-release" }
 fusiform-store = { path = "../fusiform-store" }
 
-subc-client-rs = { workspace = true }
+subc-client-rs = { workspace = true, features = ["key-list"] }
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
 cortexkit-trust = { version = "0.1", features = ["file-store"] }
