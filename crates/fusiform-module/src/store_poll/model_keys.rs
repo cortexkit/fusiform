@@ -310,15 +310,6 @@ impl ModelPolicy {
         })
     }
 
-    /// Whether the store may still name this closed release as its head: it is the
-    /// end of the history that a compromised key left, and nothing follows it yet.
-    fn ends_at(&self, release: u64) -> bool {
-        let mut cutoffs = self.keys.cutoffs.iter();
-        release == self.approved_through()
-            && cutoffs
-                .any(|(kid, cutoff)| cutoff.release == release && self.keys.is_compromised(kid))
-    }
-
     pub(super) fn jumps(&self) -> &Arc<Jumps> {
         &self.keys.jumps
     }
@@ -417,8 +408,10 @@ impl ModelPolicy {
         } else {
             return self.keys.active(&sig.kid);
         }
-        // The head itself always needs an active signer.
-        if current && !self.ends_at(release) {
+        // An active key signs the head itself. The release it names needs one too,
+        // unless it ends the approved history: after a key was closed, the store
+        // names that release until the next key publishes one.
+        if current && release != self.approved_through() {
             self.keys.active(&sig.kid)
         } else {
             self.keys.bounded(&sig.kid, release)

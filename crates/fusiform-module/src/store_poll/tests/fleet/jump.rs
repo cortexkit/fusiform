@@ -189,6 +189,17 @@ async fn fleet_jump_past_a_permitted_release_is_an_ordinary_error() {
 
 #[tokio::test]
 async fn fleet_jump_waits_at_the_cutoff_while_the_store_names_it_as_the_head() {
+    wait_at_the_cutoff(true).await;
+}
+
+/// After a planned key change the retired key's last release stays the head
+/// until the next key publishes something.
+#[tokio::test]
+async fn fleet_retired_key_leaves_its_last_release_as_the_head() {
+    wait_at_the_cutoff(false).await;
+}
+
+async fn wait_at_the_cutoff(compromised: bool) {
     for refused_releases in [0, 2] {
         let mut fixture = Fixture::new(KID, KID);
         let before = fixture.snapshot.clone();
@@ -197,7 +208,7 @@ async fn fleet_jump_waits_at_the_cutoff_while_the_store_names_it_as_the_head() {
         }
         fixture.head(2, KID);
         let mut module = Module::new(fixture).await;
-        close(&module, true);
+        close(&module, compromised);
         module.fixture.snapshot = before;
         module.fixture.head(2, NEW);
         let mut module = {
@@ -208,7 +219,12 @@ async fn fleet_jump_waits_at_the_cutoff_while_the_store_names_it_as_the_head() {
                 let health = crate::health::report(&module.signals, crate::route::now_ms());
                 assert_eq!(health.status, HealthStatus::Ok, "{:?}", health.detail);
             }
-            assert_eq!(drain_events(&module.signals), [Withdrawn, Verified]);
+            let events = drain_events(&module.signals);
+            if compromised || refused_releases > 0 {
+                assert_eq!(events, [Withdrawn, Verified]);
+            } else {
+                assert!(events.is_empty(), "{events:?}");
+            }
             module.restart(|_| {})
         };
         assert!(module.tick().await, "{}", issue(&module));
@@ -224,14 +240,24 @@ async fn fleet_jump_waits_at_the_cutoff_while_the_store_names_it_as_the_head() {
         );
         assert_eq!(cursor(&store), 2);
 
+        // Another state under the same number is still refused.
+        let approved = module.fixture.snapshot.envelope.state_hash;
+        module.fixture.snapshot.envelope.state_hash = sha256(b"another state");
+        module.fixture.head(2, NEW);
+        assert!(!module.tick().await);
+        assert!(issue(&module).contains("different state hash"));
+        module.fixture.snapshot.envelope.state_hash = approved;
+        module.fixture.head(2, NEW);
+
         // Once a release follows, the same head is a step back like any other.
         let head = module.fixture.replies.lock().unwrap()["/v1/head"]
             .body
             .clone();
-        module.fixture.jump(NEW, 6);
+        let next = if compromised { 6 } else { 3 };
+        module.fixture.jump(NEW, next);
         module.fixture.head(2, NEW);
         assert!(module.tick().await, "{}", issue(&module));
-        assert_eq!(cursor(&module.store), 6);
+        assert_eq!(cursor(&module.store), next);
         module.fixture.object("/v1/head", head);
         assert!(!module.tick().await);
         assert!(issue(&module).contains("moved backwards"));

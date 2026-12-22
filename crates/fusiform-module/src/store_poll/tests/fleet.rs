@@ -417,7 +417,7 @@ async fn fleet_model_active_head_refresh_failure_and_restart() {
 }
 
 #[tokio::test]
-async fn fleet_model_refuses_a_closed_current_head_even_at_the_checkpoint() {
+async fn fleet_model_needs_an_active_signer_for_a_head_at_the_checkpoint() {
     let fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
@@ -428,14 +428,10 @@ async fn fleet_model_refuses_a_closed_current_head_even_at_the_checkpoint() {
         .await
         .unwrap_err()
         .contains("not active"));
-    // The active head wrapper cannot promote the closed release it names.
-    fixture.head(2, NEW);
-    assert!(poller
-        .poll(&store)
-        .await
-        .unwrap_err()
-        .contains("not active"));
     assert!(store.latest_store_release().unwrap().is_none());
+    // The next key can confirm the end of the approved history as the head.
+    fixture.head(2, NEW);
+    assert_eq!(poller.poll(&store).await.unwrap(), 2);
 }
 
 #[tokio::test]
