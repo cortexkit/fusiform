@@ -31,6 +31,7 @@ mod normalization;
 pub mod output_audio;
 pub mod plan_prices;
 pub mod quota_pools;
+mod request_log;
 pub mod route;
 pub mod seed;
 pub mod signals;
@@ -124,7 +125,7 @@ pub async fn serve_request(
     if let Some(refusal) = refusal(&signals, signals.catalog_trust.snapshot().as_ref()) {
         return refusal;
     }
-    let scope = route::catalog_work(&body);
+    let (scope, label) = route::classify_request(&body);
     let work = move || {
         // Snapshot trust before reading data, so a response already in flight
         // cannot be stamped with the id of a newer, recovered catalog.
@@ -177,7 +178,7 @@ pub async fn serve_request(
         // The catalog may have been withdrawn or blocked while this was read.
         refusal(&signals, signals.catalog_trust.snapshot().as_ref()).unwrap_or(outcome)
     };
-    run_request_work(scope, work).await
+    run_request_work(scope, label, work).await
 }
 
 /// Adds the trust envelope to a rendered data or status reply.
@@ -222,15 +223,23 @@ fn response_outcome(response: Result<impl serde::Serialize, route::RouteError>) 
     }
 }
 
-async fn run_request_work<F>(scope: route::CatalogWork, work: F) -> HandlerOutcome
+async fn run_request_work<F>(
+    scope: route::CatalogWork,
+    label: request_log::RequestLabel,
+    work: F,
+) -> HandlerOutcome
 where
     F: FnOnce() -> HandlerOutcome + Send + 'static,
 {
-    if scope != route::CatalogWork::OffReader {
+    let pending = request_log::PendingRequest::new(label);
+    let work = pending.instrument(work);
+    let outcome = if scope != route::CatalogWork::OffReader {
         run_catalog_work(scope, work).await
     } else {
         run_off_reader(work).await
-    }
+    };
+    pending.finish();
+    outcome
 }
 
 // One page render at a time: two permits measured about 54 MiB of live Rust
@@ -808,12 +817,12 @@ mod admission_tests {
             br#"{"name":"catalog.get","arguments":{"paged":true}}"#,
         ] {
             assert_eq!(
-                route::catalog_work(body),
+                route::classify_request(body).0,
                 route::CatalogWork::WholeCatalogRead
             );
         }
         assert_eq!(
-            route::catalog_work(br#"{"name":"catalog.get","arguments":{"provider_id":"openai","auth_method":"chatgpt"}}"#),
+            route::classify_request(br#"{"name":"catalog.get","arguments":{"provider_id":"openai","auth_method":"chatgpt"}}"#).0,
             route::CatalogWork::Limited,
         );
         for body in [
@@ -825,7 +834,10 @@ mod admission_tests {
             br#"{"name":"quality.grades","arguments":{}}"#,
             br#"{"name":"quality.marks","arguments":{}}"#,
         ] {
-            assert_eq!(route::catalog_work(body), route::CatalogWork::OffReader);
+            assert_eq!(
+                route::classify_request(body).0,
+                route::CatalogWork::OffReader
+            );
         }
     }
 
@@ -855,7 +867,7 @@ mod admission_tests {
                 args["dry_run"] = json!(dry_run);
                 let body = serde_json::to_vec(&json!({"name": name, "arguments": args})).unwrap();
                 assert_eq!(
-                    route::catalog_work(&body),
+                    route::classify_request(&body).0,
                     route::CatalogWork::Limited,
                     "{name} {args}"
                 );

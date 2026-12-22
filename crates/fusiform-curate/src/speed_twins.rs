@@ -2,6 +2,7 @@
 //! Current reads join these claims; neither identity nor derived prices is stored.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 
 use fusiform_protocol::{ModelVariantOfWire, ServiceTier};
 
@@ -35,6 +36,40 @@ pub struct FireworksResolution {
     pub pairs: SpeedTwins,
     pub variants: FireworksVariants,
     pub notices: Vec<String>,
+}
+
+impl FireworksResolution {
+    pub fn report_notices(&mut self) {
+        static LAST_SEPARATE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+        {
+            let mut last = LAST_SEPARATE.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(count) = changed_separate_count(&mut last, &self.variants) {
+                eprintln!("fusiform: speed-twins: {count} combined or regional ids stay separate");
+            }
+        }
+        for notice in self.notices.drain(..) {
+            report(&notice);
+        }
+    }
+}
+
+fn changed_separate_count(
+    last: &mut BTreeSet<String>,
+    variants: &FireworksVariants,
+) -> Option<usize> {
+    // A router with just one level and no region stays separate only when it
+    // could not pair with a base model; those conflicts get individual notices.
+    let separate_ids = || {
+        variants
+            .iter()
+            .filter(|(_, variant)| variant.region.is_some() || variant.levels.len() > 1)
+            .map(|(id, _)| id)
+    };
+    if last.iter().eq(separate_ids()) {
+        return None;
+    }
+    *last = separate_ids().cloned().collect();
+    Some(last.len())
 }
 
 pub const FIREWORKS_PROVIDER: &str = "fireworks-ai";
@@ -155,9 +190,6 @@ impl FireworksRule {
             }
             let model_base = format!("{FIREWORKS_MODEL}{name}");
             if levels.len() != 1 || region.is_some() {
-                result.notices.push(format!(
-                    "{FIREWORKS_PROVIDER}/{twin}: combined or regional variant stays separate"
-                ));
                 result.variants.insert(
                     twin.into(),
                     ModelVariantOfWire {
@@ -437,4 +469,45 @@ pub fn overdue_at(rows: &SpeedTwins, now_ms: i64) -> Vec<String> {
     rows.values().filter(|row| row.review_by_ms < now_ms).map(|row| {
         format!("{}/{} -> {}: re-verify {} and re-date established_at_ms and review_by_ms (60 days later), or remove the speed twin", row.provider_id, row.base_model_id, row.twin_model_id, row.source_ref)
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speed_twins_summary_changes_only_when_separate_ids_change() {
+        let variant = |levels, region| ModelVariantOfWire {
+            model_id: None,
+            levels,
+            region,
+        };
+        let mut last = BTreeSet::new();
+        let mut variants = FireworksVariants::new();
+        assert_eq!(changed_separate_count(&mut last, &variants), None);
+
+        let regional = variant(vec![ServiceTier::Spot], Some("us".into()));
+        variants.insert("a-us-spot".into(), regional.clone());
+        variants.insert(
+            "b-flex-spot".into(),
+            variant(vec![ServiceTier::Flex, ServiceTier::Spot], None),
+        );
+        assert_eq!(changed_separate_count(&mut last, &variants), Some(2));
+        assert_eq!(changed_separate_count(&mut last, &variants), None);
+
+        variants.insert(
+            "conflicting-spot".into(),
+            variant(vec![ServiceTier::Spot], None),
+        );
+        assert_eq!(changed_separate_count(&mut last, &variants), None);
+
+        variants.remove("a-us-spot");
+        variants.insert("c-us-spot".into(), regional);
+        assert_eq!(changed_separate_count(&mut last, &variants), Some(2));
+        assert_eq!(changed_separate_count(&mut last, &variants), None);
+
+        variants.clear();
+        assert_eq!(changed_separate_count(&mut last, &variants), Some(0));
+        assert_eq!(changed_separate_count(&mut last, &variants), None);
+    }
 }
