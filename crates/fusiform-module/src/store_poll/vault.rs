@@ -11,7 +11,7 @@ use subc_client_rs::{CallError, CallOptions, ConsumerOptions, SubcConsumer};
 use subc_protocol::{BindIdentity, RouteTarget};
 use tokio::sync::Mutex;
 
-use super::bound::Entry;
+use super::bound::{Entry, Version};
 
 const NAME: &str = "applied-catalog";
 const FORMAT: &str = "cortexkit-applied-catalog/v2";
@@ -99,7 +99,8 @@ fn decode_reply(bytes: &[u8]) -> Result<VaultReply, String> {
 /// catalog folder cannot change it.
 ///
 /// It is written before the commit that it describes. After a stop in between, the
-/// stored rows are still those of `applied`.
+/// stored rows are still those of `applied`. Once they are those of `next`, that entry
+/// takes the place of the other.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
@@ -107,22 +108,25 @@ pub(super) struct Record {
     pub(super) root_id: String,
     pub(super) list_seq: u64,
     pub(super) list_sha256: String,
+    /// The trust period when this was written. If the trust files name another one, one
+    /// of the two is from another time.
+    pub(super) trust_id: String,
+    pub(super) refuted: Vec<Version>,
     pub(super) applied: Option<Entry>,
     pub(super) next: Option<Entry>,
-    /// Rows that `next` replaces because they may not be used any more.
-    pub(super) replaced: Option<Entry>,
 }
 
 impl Record {
-    pub(super) fn new(list: &VerifiedKeyList) -> Self {
+    pub(super) fn new(list: &VerifiedKeyList, trust_id: String, refuted: &[Version]) -> Self {
         Self {
             format: FORMAT.into(),
             root_id: list.root().key_id.clone(),
             list_seq: list.seq(),
             list_sha256: list.document_digest_hex().into(),
+            trust_id,
+            refuted: refuted.to_vec(),
             applied: None,
             next: None,
-            replaced: None,
         }
     }
 
@@ -131,13 +135,9 @@ impl Record {
         self.next.as_ref().or(self.applied.as_ref())
     }
 
-    /// The entries that the stored rows can be those of, and whether they may be
-    /// used then.
-    pub(super) fn entries(&self) -> impl Iterator<Item = (&Entry, bool)> {
-        let usable = self.next.iter().chain(&self.applied);
-        usable
-            .map(|entry| (entry, true))
-            .chain(self.replaced.iter().map(|entry| (entry, false)))
+    /// The entries that the stored rows can be those of, the newest first.
+    pub(super) fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.next.iter().chain(&self.applied)
     }
 }
 

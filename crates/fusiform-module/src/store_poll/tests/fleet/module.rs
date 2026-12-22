@@ -93,7 +93,7 @@ impl Vault {
 
     /// The entry of the stored rows.
     pub(super) fn entry(&self) -> Value {
-        self.record()["next"].clone()
+        entry(&self.record()).clone()
     }
 
     pub(super) fn release(&self) -> u64 {
@@ -153,7 +153,7 @@ impl Default for TestMachine {
 impl TestMachine {
     fn install(&self, poller: &mut StorePoller) {
         let (clock, disk) = (self.now.clone(), self.free.clone());
-        poller.fleet.as_mut().unwrap().machine = Machine {
+        poller.machine = Machine {
             now: Arc::new(move || *clock.lock().unwrap()),
             free_space: Arc::new(move |_| Some(disk.load(Ordering::Relaxed))),
         };
@@ -190,7 +190,7 @@ impl Module {
     /// A module that installed the fixture's releases under list 1.
     pub(super) async fn new(fixture: Fixture) -> Self {
         fixture.list(1, false, None);
-        let mut module = Self::start(fixture, tempfile::tempdir().unwrap());
+        let mut module = Self::start(fixture, folder());
         assert!(module.tick().await, "{}", module.issue());
         let trust = module.assert(Verified, false, Reads::Served).await;
         assert_eq!(trust.key_list_seq, 1);
@@ -305,7 +305,8 @@ impl Module {
     }
 
     pub(super) fn public(&self) -> CatalogTrust {
-        fusiform_protocol::read_catalog_trust(&self.trust_file()).unwrap()
+        fusiform_protocol::read_catalog_trust(&self.trust_file())
+            .unwrap_or_else(|error| panic!("{error}: {}", self.issue()))
     }
 
     pub(super) fn state(&self) -> Value {
@@ -366,6 +367,15 @@ impl Module {
         }
     }
 
+    /// Before the first poll, nothing is proven.
+    pub(super) async fn assert_reads_wait(&self, at: &str) {
+        let read = self.read().await;
+        assert!(
+            !matches!(read, HandlerOutcome::Response(_)),
+            "{at}: {read:?}"
+        );
+    }
+
     /// Reads wait, and say why. The trust file is what it was.
     pub(super) async fn assert_unavailable(&self, reason: &str) {
         assert_refused(&self.store, &self.signals, b"", reason).await;
@@ -378,7 +388,7 @@ impl Module {
 
     /// Everything that a fresh computer would have.
     pub(super) async fn assert_like_a_fresh_one(&self, at: &str) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = folder();
         let store = self.fixture.store(&dir);
         let (mut poller, signals) = self.fixture.start(&store);
         assert!(
@@ -386,17 +396,43 @@ impl Module {
             "{at}: a fresh one: {:?}",
             signals.store_poll_issue()
         );
-        let (here, there) = (self.vault.record(), self.fixture.vault(&store).record());
-        for field in ["list_seq", "list_sha256"] {
-            assert_eq!(here[field], there[field], "{at}: {field}");
-        }
-        for field in ["/fingerprint", "/rows", "/chain/documents", "/chain/last"] {
-            assert_eq!(
-                here["next"].pointer(field),
-                there["next"].pointer(field),
-                "{at}: {field}"
-            );
-        }
+        assert_same_record(
+            &self.vault.record(),
+            &self.fixture.vault(&store).record(),
+            at,
+        );
+    }
+}
+
+/// Both computers have proven the same rows of the same releases.
+pub(super) fn assert_same_record(here: &Value, there: &Value, at: &str) {
+    for field in ["list_seq", "list_sha256"] {
+        assert_eq!(here[field], there[field], "{at}: {field}");
+    }
+    for field in ["/fingerprint", "/rows", "/chain/documents", "/chain/last"] {
+        let [here, there] = [here, there].map(|record| entry(record).pointer(field));
+        assert_eq!(here, there, "{at}: {field}");
+    }
+}
+
+/// What the record says about the newest rows.
+fn entry(record: &Value) -> &Value {
+    let next = &record["next"];
+    if next.is_null() {
+        &record["applied"]
+    } else {
+        next
+    }
+}
+
+/// A folder for one computer. The interruption tests write thousands of small files and
+/// wait for each to be on the disk, so they use memory where Linux offers it.
+pub(super) fn folder() -> tempfile::TempDir {
+    let memory = Path::new("/dev/shm");
+    if cfg!(target_os = "linux") && memory.is_dir() {
+        tempfile::tempdir_in(memory).unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
     }
 }
 

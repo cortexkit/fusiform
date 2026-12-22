@@ -1,6 +1,8 @@
 //! The key list drives the trust file that other programs read, also when a build
 //! brings another root or a newer list.
 
+use crate::files::faults::{Fault, Watch};
+
 use super::*;
 
 #[tokio::test]
@@ -156,4 +158,31 @@ async fn fleet_trust_newer_bundled_list_is_judged_before_anything_is_served() {
     let withdrawn = module.assert(Withdrawn, false, Reads::Withdrawn).await;
     assert_eq!(withdrawn.key_list_seq, 2);
     assert_eq!(module.saved_seq(), 2);
+}
+
+/// A missing file stops every program that reads it. A build with another root must
+/// not cause that, wherever it is interrupted.
+#[tokio::test]
+async fn fleet_trust_new_root_keeps_the_file_at_every_stop() {
+    for number in 0.. {
+        let mut module = Module::at_sequence_five()
+            .await
+            .change_root(1, &keys(false));
+        let id = module.public().id;
+        let plan = Some((number, Fault::Stop));
+        module.vault.watch(module.dir.path());
+        let watch = Watch::new(module.dir.path(), plan);
+        assert!(!module.tick().await);
+        let written = watch.seen().len();
+        drop(watch);
+        let mut module = module.restart(|_| {});
+        assert_eq!(module.public().id, id, "stop at write {number}");
+        assert!(!module.tick().await);
+        module.assert_served(2).await;
+        assert_eq!((module.public().id, module.public().key_list_seq), (id, 1));
+        if written <= number {
+            assert!(number > 3, "{number} writes");
+            break;
+        }
+    }
 }

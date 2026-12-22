@@ -24,6 +24,7 @@ fn keys(seq: u64) -> KeyState {
         list_seq: seq,
         list: Some(format!("list {seq}")),
         rival: None,
+        refuted: Vec::new(),
     }
 }
 
@@ -232,8 +233,83 @@ fn catalog_trust_says_nothing_without_its_public_file_or_the_newest_list() {
         }
         f.trust().save_keys(&f.store, keys(3)).unwrap();
         f.trust().verified(&f.store, 3, false).unwrap();
-        assert_eq!((f.public().id, f.public().key_list_seq), (id, 3));
+        assert_ne!(f.public().id, id, "copies from before cannot be checked");
+        assert_eq!(f.public().key_list_seq, 3);
         assert_eq!(f.trust().needed_list(), (0, false));
+    }
+}
+
+/// Only a proof writes `verified`. A start leaves an older pending file as it is. A
+/// verified one of another period is removed, and the proof begins a new period.
+#[test]
+fn catalog_trust_start_never_improves_the_public_file() {
+    for state in [FirstReleasePending, Verified] {
+        let mut f = Fixture::fleet();
+        let saved = f.public();
+        let mut older = next_status(state, 3_000, 1, "").unwrap().trust;
+        files::replace_json(&f.file, &older).unwrap();
+        f.restart();
+        f.trust().recheck(&f.store).unwrap();
+        if state == Verified {
+            // It may name copies that were thrown away since.
+            assert!(!f.file.exists());
+            assert!(f.trust().snapshot().is_none());
+        } else {
+            assert_eq!(f.public(), older);
+            assert_eq!(f.trust().snapshot().unwrap().trust, older);
+        }
+        assert!(f.trust().next_event().is_none());
+        f.trust().verified(&f.store, 1, false).unwrap();
+        assert_eq!(f.public().state, Verified);
+        assert_ne!(f.public().id, older.id);
+        assert_eq!(f.public().id == saved.id, state == FirstReleasePending);
+
+        // The same after a sequence that only the public file has not seen.
+        older = f.public();
+        f.trust().save_keys(&f.store, keys(2)).unwrap();
+        f.restart();
+        assert_eq!(f.public(), older);
+        f.trust().verified(&f.store, 2, false).unwrap();
+        assert_eq!((f.public().id, f.public().key_list_seq), (older.id, 2));
+    }
+}
+
+/// The sequence in a restored public file can be from any earlier root. It must neither
+/// become a limit under this one nor be ignored.
+#[test]
+fn catalog_trust_sequence_of_an_earlier_root_only_asks_for_a_fresh_list() {
+    let mut f = Fixture::fleet();
+    let restored = |f: &Fixture, seq: u64| {
+        let mut trust = f.public();
+        trust.key_list_seq = seq;
+        files::replace_json(&f.file, &trust).unwrap();
+    };
+    f.trust().save_keys(&f.store, keys(5)).unwrap();
+    f.trust().verified(&f.store, 5, false).unwrap();
+    for root in ["second-root", "third-root"] {
+        let signals = Signals::for_store("https://example.test/".into());
+        f.signals = Arc::new(signals);
+        let started = f
+            .trust()
+            .start(f.file.clone(), Some(root.into()), &f.store, 5_000);
+        started.unwrap();
+        let mut list = keys(if root == "second-root" { 2 } else { 1 });
+        list.root_id = root.into();
+        f.trust().save_keys(&f.store, list).unwrap();
+        f.trust().verified(&f.store, 1, false).unwrap();
+    }
+    for (seq, needed) in [(5, 0), (3, 0), (2, 0), (6, 6)] {
+        restored(&f, seq);
+        let file = fs::read(&f.record).unwrap();
+        f.signals = Arc::new(Signals::for_store("https://example.test/".into()));
+        let root = Some("third-root".to_owned());
+        f.trust()
+            .start(f.file.clone(), root, &f.store, 6_000)
+            .unwrap();
+        assert_eq!(f.trust().needed_list(), (needed, true), "{seq}");
+        // Only the public file was restored.
+        fs::write(&f.record, file).unwrap();
+        files::replace_json(&f.file, &f.durable().trust).unwrap();
     }
 }
 

@@ -5,8 +5,11 @@ use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicUsize};
 
 use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
+use crate::files::faults::{Fault, Watch};
+
 use super::{
     super::super::{KeyListError, KeyListReply, KeyListRoute},
+    damaged::Backup,
     module::{change_price, number, price, Outage, STATE, STORE, TRUST},
     *,
 };
@@ -98,15 +101,20 @@ async fn fleet_restart_without_a_readable_record_installs_once_without_a_fault()
         Some(|record| record["format"] = json!("later/v9")),
         Some(|record| record["extra"] = json!(1)),
         Some(|record| {
-            record["next"]["storage_version"] = json!(STORAGE_VERSION + 1);
-            record["next"]["fingerprint"] = json!("0".repeat(64));
+            record["applied"]["storage_version"] = json!(STORAGE_VERSION + 1);
+            record["applied"]["fingerprint"] = json!("0".repeat(64));
         }),
     ];
     for change in changes {
         let module = module().await;
         let (file, proven) = (module.public(), module.vault.entry());
+        let mut readable = false;
         match change {
-            Some(change) => module.vault.change(change),
+            Some(change) => {
+                module.vault.change(change);
+                readable = module.vault.record()["format"] == proven_format();
+                readable &= module.vault.record()["extra"] == Value::Null;
+            }
             None => module.vault.set(None),
         }
         let online = module.go_offline();
@@ -118,12 +126,54 @@ async fn fleet_restart_without_a_readable_record_installs_once_without_a_fault()
         module.go_online(online);
         assert!(module.tick().await, "{}", module.issue());
         module.assert_served(2).await;
-        assert_eq!(module.public(), file, "no trust changed");
-        assert!(module.events().is_empty());
+        // Without the record, nobody knows whether the copies of other programs are
+        // good.
+        assert_eq!(module.public().id == file.id, readable);
+        assert_eq!(module.events().is_empty(), readable);
         assert!(module.fault().is_none());
         assert_eq!(module.installations(), 1);
         assert_eq!(module.vault.entry(), proven);
         assert!(!module.dir.path().join(REPLACED_STORE_FILE).exists());
+    }
+}
+
+fn proven_format() -> &'static str {
+    "cortexkit-applied-catalog/v2"
+}
+
+/// The vault lost its record. What the key list says about its keys decides whether
+/// other programs may go on meanwhile.
+#[tokio::test]
+async fn fleet_restart_without_a_record_withdraws_only_for_a_suspect_key() {
+    for (state, with_cutoff) in [("retired", true), ("retired", false), ("compromised", true)] {
+        let mut module = module().await;
+        let cutoff = with_cutoff.then(|| module.fixture.cutoff_two());
+        let mut key = model_key(LATER_CUTOFF_KEY, true, cutoff);
+        key["state"] = json!(state);
+        let keys = [
+            model_key(KID, false, None),
+            model_key(NEW, false, None),
+            key,
+        ];
+        module.fixture.serve_keys(2, &keys);
+        assert!(module.tick().await, "{}", module.issue());
+        let before = module.public();
+        module.vault.set(None);
+        let online = module.go_offline();
+        let mut module = module.restart(|_| {});
+        for _ in 0..2 {
+            assert!(!module.tick().await);
+            if state == "retired" && with_cutoff {
+                module.assert(Verified, false, Reads::Unavailable).await;
+                assert_eq!(module.public(), before);
+            } else {
+                module.assert(Withdrawn, true, Reads::Withdrawn).await;
+            }
+        }
+        module.go_online(online);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+        assert_ne!(module.public().id, before.id);
     }
 }
 
@@ -151,8 +201,9 @@ async fn fleet_first_start_after_pinned_keys_serves_after_one_installation() {
     module.fixture.list(1, false, None);
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(2).await;
-    assert_eq!(module.public().id, before.id);
-    assert!(module.events().is_empty());
+    // The rows were never recorded, so the copies of other programs are not known.
+    assert_ne!(module.public().id, before.id);
+    assert_eq!(module.events(), [Verified]);
 }
 
 const FORGE_ERA: &str = "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, \
@@ -285,7 +336,13 @@ async fn fleet_restart_continues_from_the_record_without_the_history() {
         let requested = module.requested();
         assert!(!requested.iter().any(|path| path.contains("history")));
         let calls = module.vault.take_calls();
-        assert_eq!(calls, ["module_secret.get", "module_secret.put"]);
+        // One write before the commit, and one when the new rows are there.
+        let expected = [
+            "module_secret.get",
+            "module_secret.put",
+            "module_secret.put",
+        ];
+        assert_eq!(calls, expected);
         assert_eq!(module.vault.release(), release);
     }
     // Nothing changed, so nothing is written.
@@ -360,6 +417,59 @@ async fn fleet_installation_that_fails_is_tried_less_and_less_often() {
     module.assert_served(3).await;
 }
 
+/// A disk that was full although the estimate said otherwise needs clearly more room
+/// than it had. Trying again with the same room would only download everything again.
+#[tokio::test]
+async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
+    let mut writes = Vec::new();
+    for number in 0.. {
+        let mut module = module().await.restart(change_price);
+        let free = 2_000_000_000;
+        module.machine.set_free(free);
+        module.vault.watch(module.dir.path());
+        let watch = Watch::new(module.dir.path(), Some((number, Fault::Full)));
+        let served = module.tick().await;
+        let seen = watch.seen();
+        drop(watch);
+        let Some(write) = seen.get(number) else { break };
+        writes.push(write.clone());
+        if !["scratch store.db", "commit store.db"].contains(&write.as_str()) {
+            continue;
+        }
+        assert!(!served);
+        for _ in 0..2 {
+            module.machine.pass(60);
+            assert!(!module.tick().await);
+            assert_eq!(module.installations(), 1, "{write}");
+            let fault = module.fault().unwrap();
+            assert!(fault.contains("it needs 2500000000 bytes"), "{fault}");
+        }
+        module.machine.set_free(free * 5 / 4);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+    }
+    for expected in ["scratch store.db", "commit store.db"] {
+        assert!(writes.iter().any(|write| write == expected), "{writes:?}");
+    }
+}
+
+/// An installation that was killed left its files, and they take the room of the next.
+#[tokio::test]
+async fn fleet_installation_removes_leftovers_before_it_looks_for_room() {
+    let left = "catalog-install-killed";
+    let mut module = module().await.restart(|dir| {
+        change_price(dir);
+        std::fs::create_dir(dir.join(left)).unwrap();
+        std::fs::write(dir.join(left).join("new.db"), b"unfinished").unwrap();
+    });
+    module.poller.machine.free_space = Arc::new(move |store| {
+        let taken = store.with_file_name(left).exists();
+        Some(if taken { 0 } else { u64::MAX })
+    });
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+}
+
 /// Single releases can lead to the head after an installation failed. Its fault must
 /// end then.
 #[tokio::test]
@@ -377,16 +487,16 @@ async fn fleet_installation_that_is_no_longer_needed_leaves_no_fault() {
     assert!(module.fault().is_none(), "{:?}", module.fault());
 }
 
-/// The daemon answers the second question with another list.
-struct Changing(AtomicUsize, Vec<u8>);
+/// The daemon answers each question with the next list, and then with the last one.
+struct Changing(AtomicUsize, Vec<Option<Vec<u8>>>);
 
 #[async_trait::async_trait]
 impl KeyListRoute for Changing {
     async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
         let asked = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let list = (asked > 0).then(|| String::from_utf8(self.1.clone()).unwrap());
+        let list = self.1[asked.min(self.1.len() - 1)].clone();
         Ok(KeyListReply {
-            envelope: list,
+            envelope: list.map(|list| String::from_utf8(list).unwrap()),
             refresh: None,
         })
     }
@@ -403,7 +513,7 @@ async fn fleet_installation_is_discarded_when_the_list_changes_during_it() {
     compromised["state"] = json!("compromised");
     let list = fixture.sign_keys(2, &[compromised, model_key(NEW, false, None)]);
     let mut module = Module::start(fixture, tempfile::tempdir().unwrap());
-    let daemon = Changing(AtomicUsize::new(0), list.clone());
+    let daemon = Changing(AtomicUsize::new(0), vec![None, Some(list.clone())]);
     module.poller.use_daemon_lists(Arc::new(daemon));
     assert!(!module.tick().await);
     assert_eq!(module.installations(), 1);
@@ -415,6 +525,157 @@ async fn fleet_installation_is_discarded_when_the_list_changes_during_it() {
     serve_list(&module.fixture.replies, &list);
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(2).await;
+}
+
+/// The list changes twice while the poll installs beside the catalog in use. The last
+/// one refuses that catalog, and must not wait for the next poll.
+#[tokio::test]
+async fn fleet_last_list_of_a_poll_is_always_in_force() {
+    let mut module = module().await;
+    module.fixture.next(NEW, Some("2026-11-21"));
+    module.fixture.head(3, NEW);
+    module.set_update_limit(0);
+    let list = |seq: u64, closed: bool| {
+        let keys = [model_key(KID, closed, None), model_key(NEW, false, None)];
+        Some(module.fixture.sign_keys(seq, &keys))
+    };
+    let lists = vec![None, list(2, false), list(2, false), list(3, true)];
+    let daemon = Changing(AtomicUsize::new(0), lists);
+    module.poller.use_daemon_lists(Arc::new(daemon));
+    assert!(!module.tick().await);
+    let trust = module.assert(Withdrawn, false, Reads::Withdrawn).await;
+    assert_eq!((trust.key_list_seq, module.saved_seq()), (3, 3));
+    assert_eq!(module.cursor(), 2);
+}
+
+/// Hands out a refusing list with the second answer. From then on, the model store
+/// answers nothing until `release` is dropped.
+struct Stalling {
+    asked: AtomicUsize,
+    list: Vec<u8>,
+    replies: Replies,
+    release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+#[async_trait::async_trait]
+impl KeyListRoute for Stalling {
+    async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
+        let asked = self
+            .asked
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if asked == 1 {
+            let release = self.release.lock().unwrap().take().unwrap();
+            let (replies, (stalled, ready)) = (self.replies.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || {
+                let _replies = replies.lock().unwrap();
+                stalled.send(()).unwrap();
+                let _ = release.recv();
+            });
+            ready.recv().unwrap();
+        }
+        let list = (asked > 0).then(|| String::from_utf8(self.list.clone()).unwrap());
+        Ok(KeyListReply {
+            envelope: list,
+            refresh: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn fleet_list_from_the_daemon_never_waits_for_a_stalled_store() {
+    let mut module = module().await;
+    module.fixture.next(NEW, Some("2026-11-21"));
+    module.fixture.head(3, NEW);
+    module.set_update_limit(0);
+    let keys = [model_key(KID, true, None), model_key(NEW, false, None)];
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    module.poller.use_daemon_lists(Arc::new(Stalling {
+        asked: AtomicUsize::new(0),
+        list: module.fixture.sign_keys(2, &keys),
+        replies: module.fixture.replies.clone(),
+        release: Mutex::new(Some(wait)),
+    }));
+    let file = module.trust_file();
+    let pause = std::time::Duration::from_millis(5);
+    let withdrawn = async {
+        while !fusiform_protocol::read_catalog_trust(&file)
+            .is_ok_and(|trust| trust.state == Withdrawn)
+        {
+            tokio::time::sleep(pause).await;
+        }
+    };
+    tokio::select! {
+        _ = module.poller.poll_tick(&module.store, &module.signals) => {
+            panic!("the store did not answer")
+        }
+        () = withdrawn => {}
+        () = tokio::time::sleep(std::time::Duration::from_secs(20)) => {
+            panic!("the list waited for the model store")
+        }
+    }
+    module.assert_reads(Reads::Withdrawn).await;
+    drop(release);
+}
+
+/// The database can be locked for a moment, at a start and later.
+#[tokio::test]
+async fn fleet_store_that_cannot_be_read_is_read_once_more() {
+    let rename = |module: &Module, from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+        execute(module.store.path(), &sql);
+    };
+    for (restarted, failures) in [(true, 1), (true, 2), (false, 1), (false, 2)] {
+        let mut module = module().await;
+        if restarted {
+            module = module.restart(|_| {});
+        } else {
+            rename(&module, "store_release", "hidden");
+        }
+        let before = module.installations();
+        for polls in 1..=failures {
+            let plan = restarted.then_some((0, Fault::Once));
+            let _watch = Watch::new(module.dir.path(), plan);
+            let served = module.tick().await;
+            let installed = module.installations() - before;
+            assert_eq!((served, installed), (polls == 2, polls - 1));
+        }
+        if !restarted && failures == 1 {
+            rename(&module, "hidden", "store_release");
+        }
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+        assert_eq!(module.installations() - before, failures - 1);
+    }
+}
+
+/// The store notes which curated entries this build could not read. A damaged note must
+/// not stand in the way of the installation that replaces it.
+#[tokio::test]
+async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
+    for decodes in [false, true] {
+        let mut module = module().await;
+        let revision = module.poller.rules.revision();
+        let note = json!({
+            "skip": {"reader_revision": revision, "report": {"count": 1}},
+            "high_water": {},
+        });
+        let unreadable = json!({"skip": {"report": {"count": 1}}});
+        let note = if decodes { note } else { unreadable };
+        let sql = format!("UPDATE store_release SET curation_skips_json = '{note}'");
+        for restarted in [true, false] {
+            if restarted {
+                module = module.restart(|dir| execute(&dir.join(STORE), &sql));
+            } else {
+                execute(module.store.path(), &sql);
+                assert!(!module.tick().await, "it is read once more");
+            }
+            let before = module.installations();
+            assert!(module.tick().await, "{}", module.issue());
+            assert_eq!(module.installations(), before + 1);
+            module.assert_served(2).await;
+        }
+        module.assert_like_a_fresh_one("after a damaged note").await;
+    }
 }
 
 /// The files of the store and of this computer are from before release 3. The
@@ -497,10 +758,14 @@ async fn fleet_list_below_the_recorded_one_is_never_used() {
 async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list() {
     for withdrawn in [false, true] {
         let mut module = module().await;
+        // The daemon's own copy is no newer than the one here.
+        let list = module.fixture.replies.lock().unwrap()[LIST].body.clone();
+        let old = || Arc::new(Changing(AtomicUsize::new(0), vec![Some(list.clone())]));
         let id = module.public().id;
         let online = module.go_offline();
         module = module.restart(|dir| remove(dir, TRUST));
         for _ in 0..2 {
+            module.poller.use_daemon_lists(old());
             assert!(!module.tick().await);
             module.assert_reads(Reads::Unavailable).await;
             assert!(module.status().await.is_none());
@@ -515,10 +780,40 @@ async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list()
         } else {
             assert!(module.tick().await, "{}", module.issue());
             module.assert_served(2).await;
-            assert_eq!(module.public().id, id);
+            assert_ne!(module.public().id, id);
         }
         assert_eq!(module.installations(), 0);
     }
+}
+
+/// The vault knows list 2, everything else is from before it. A replica that lags behind
+/// sends list 1, and then the daemon hands out its own copy of list 2. A withdrawal by
+/// a third list may have been interrupted, so only a fresh list 2 is an answer.
+#[tokio::test]
+async fn fleet_fetched_list_counts_only_if_it_is_new_enough() {
+    let mut module = module().await;
+    let mut old = None;
+    let vault = Arc::clone(&module.vault);
+    module = module.restart(|dir| old = Some(Backup::read(dir, &vault)));
+    let first = module.fixture.replies.lock().unwrap()[LIST].body.clone();
+    let second = module.fixture.list(2, false, None);
+    assert!(module.tick().await);
+    serve_list(&module.fixture.replies, &first);
+    module = module.restart(|dir| {
+        old.unwrap().restore(dir, &vault, STATE);
+        remove(dir, TRUST);
+    });
+    assert!(!module.tick().await);
+    module.assert_reads(Reads::Unavailable).await;
+    let daemon = Changing(AtomicUsize::new(0), vec![Some(second.clone())]);
+    module.poller.use_daemon_lists(Arc::new(daemon));
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+        module.assert_reads(Reads::Unavailable).await;
+    }
+    serve_list(&module.fixture.replies, &second);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
 }
 
 #[tokio::test]

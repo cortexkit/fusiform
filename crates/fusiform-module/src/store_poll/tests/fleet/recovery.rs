@@ -136,8 +136,8 @@ impl Computer {
             published_at_ms: snapshot.envelope.published_at_ms,
         };
         let progress: Progress = Arc::new(|_| {});
-        let stored = self.poller.read_stored(&self.store).await.unwrap();
-        let installed = self.poller.install(&stored, &old, "", &progress).await;
+        let installed = self.poller.install(&self.store, &old, "", &progress);
+        let installed = installed.await;
         assert_eq!(installed.unwrap(), number);
         adopt_release(&self.store, &self.signals, number).await;
         self.replies.lock().unwrap().insert("/v1/head".into(), head);

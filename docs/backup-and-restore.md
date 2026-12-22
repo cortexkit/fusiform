@@ -163,26 +163,41 @@ to expect after restoring an older copy.
 This applies only with a signing-key list configured. The module keeps a record of
 the catalog it last proved in the vault (`module_secret`, name `applied-catalog`): a
 fingerprint of the stored rows, a digest of the signed releases they came from, the
-last release of each signing key, and the newest key list it has used. Beside the
-store, `catalog-state.json` holds the key list itself, the trust state and an open
-conflict.
+last release of each signing key, the newest key list it has used, and the id of the
+trust state. Beside the store, `catalog-state.json` holds the key list itself, the trust
+state and an open conflict. Both also hold which release versions were refuted.
 
 At a start the module compares the rows with that record, and the releases with the
 newest key list it knows. If all of it fits, the catalog is served, without a network
 and in under a second. **In every other case the module installs the published catalog
 again, like a new computer.** It repairs nothing from local files, so data reads answer
 `unavailable` until there is a network. Installing takes about a minute with the
-catalog of December 2026. The data folder needs up to 830 MB more meanwhile.
+catalog of December 2026. The data folder needs up to 790 MB more meanwhile, about five
+times the size of `store.db`. The module first deletes what an interrupted installation
+left behind (`catalog-install-*`). Then it looks for six times the size of `store.db`, or
+for 900 MB when no catalog is stored, before it downloads anything.
 
 | What the module finds at a start | Data reads until the installation ends |
 | --- | --- |
-| no record, or one of another storage version (an update of the module) | `unavailable` |
+| a record of another storage version (an update of the module) | `unavailable` |
+| no record, for example on the first start with a key list | `unavailable`. If the list names a compromised model key, or one closed without a cutoff, `catalog_withdrawn` |
 | rows that are not the recorded ones (changed, damaged, from a backup) | `unavailable`, and health reports it until the next restart |
 | the vault does not answer | `unavailable` until it does; nothing is installed for that |
 | a key list older than the recorded one | `unavailable` until that list or a newer one arrives |
 | the key list refuses the stored releases | `catalog_withdrawn` |
 | the store has a newer daily snapshot | served as before, and the installation runs beside it |
 
+- After an installation without a record to compare with, the catalog gets a new trust
+  id, because nobody can say whether the copies of other programs are good.
+- If the signed history or the key list approves other releases than the ones used here,
+  the version used here is refuted. Both places have to hold that before anything is
+  replaced, and one of them is enough later. A refuted version is never served or
+  installed again, also not from a replica of the store that lags behind. Only a cutoff in
+  the key list that names that version or a later one overrules this. A new root ends it.
+- The catalog gets a new trust id too if the trust files do not name the id in the vault,
+  for example because both were restored from one backup.
+- A read of the database that fails is repeated at the next poll. If it fails again, the
+  catalog is installed anew.
 - Rows made on this computer are carried over: operator grades and marks,
   corrections, artifact marks and failed polls. A correction that does not repeat
   the value in force is dropped. If a damaged table cannot be read, health names
@@ -192,29 +207,33 @@ catalog of December 2026. The data folder needs up to 830 MB more meanwhile.
   only and can be deleted.
 - An installation that fails is tried again after 1, 2, 5, 10 and then every 30
   minutes, and at once when a newer release or key list appears or the store answers
-  again. If disk space was missing, it also waits until there is enough. Health names
-  the reason.
+  again. If the disk was full although the estimate said otherwise, the next try waits
+  until a quarter more is free than before. Health names the reason.
 - The published releases have to contain the ones used here before, unless the key
   list refuses those. A store that ends earlier is an old copy: the module waits for
   its newer releases.
 - The record is written before the database. If the module stops in between, the rows
-  are still the ones of the entry before, which the record keeps. An update that the
-  vault does not take is postponed, and the catalog goes on being served.
+  are still the ones of the entry before, which the record keeps until the new rows are
+  there. An update that the vault does not take is postponed, and the catalog goes on
+  being served.
 
 One case waits for the publisher instead: `release N has two signed versions`. The
 release applied here and the published one hold different signed documents, and both
 signers are permitted. The same document signed twice is no conflict. Only a signed
 history that covers release N names the approved document, so data reads answer
 `unavailable` until a snapshot with that history is published. If it names the applied
-version, nothing else changes. If it names the other one, the data used here was never
+version, nothing else changes. A cutoff in the key list decides too, whatever another
+signed history says. If it names another version of the release applied here, the catalog
+is withdrawn at once. If the other version is the approved one, the data used here was never
 approved: the catalog is withdrawn, installed again and verified with a new trust id.
 If two signed histories name different documents, neither decides. A newer history that
 contains the applied releases ends that, or a key list that refuses one version. The
-history starts with release 2, so the same holds for a conflict over release 1.
+history starts with release 2, so a conflict over release 1 waits for a key list that
+closes a key.
 
 If the catalog is withdrawn and `catalog-trust.json` cannot be written, the module
-deletes that file, so that programs ask the module instead of reading the old state. It
-tries again every minute.
+deletes that file, so that programs ask the module instead of reading the old state. The
+module tries again every minute.
 
 After a compromised key, the release numbers of the dropped releases stay missing.
 The module follows `parent` from the published head back to the release it has
@@ -227,6 +246,15 @@ Limits:
 - Changed rows, or an update of the module that stores releases differently, on a
   computer without a network: there is no catalog until there is one.
 - A computer that is restored completely, together with its vault, does not notice.
+- A withdrawal that this computer could save nowhere, or only in a trust file that it then
+  lost, is learned again from the next key list. Until a replica of the store that lags
+  behind has that list, the withdrawn catalog can be served again. The same holds if only
+  the public file names that list, and `catalog-state.json` is missing or the number can
+  also be one of an earlier root.
+- A second version below the applied release is found only when the history is replayed.
+- A key list that arrives during an installation counts when the installation has
+  replayed all releases, about a minute later. Until then a catalog that was in use
+  before is still served.
 - Two versions of one release are noticed when the published head, a snapshot or an
   installation shows the second one. Until then the applied one is served.
 
