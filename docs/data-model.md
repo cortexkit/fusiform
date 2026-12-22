@@ -76,19 +76,33 @@ reader that does not know the new schema, restore the pre-migration database cop
 
 ## 2. Observations
 
-One `observation` row is written per poll, whatever happened. Columns:
+An `observation` row records one upstream observation. The module never polls
+models.dev and writes no observation for its own checks of the signed store.
+Its `observation` rows come from two places:
+
+- the signed history base (`/v1/history/base.json`), imported on first install:
+  these are the publisher's recorded observations of models.dev, which can
+  carry `not_modified` and `failed` outcomes and their validators and timings;
+- release replay (`crates/fusiform-module/src/store_poll/translate.rs`): a
+  release that carries upstream changes writes one row with `outcome`
+  `changed`, `observed_at_ms` set to the release's `upstream_observed_at_ms`
+  and `normalized_hash` set to `upstream_hash`, with no `raw_hash`, `etag`,
+  `failure_class` or `duration_ms`. A release with no upstream changes, an
+  unchanged signed head and a failed head check write no row.
+
+Columns:
 
 | Column | Meaning |
 | --- | --- |
 | `source` | the upstream; `models.dev` is the only source |
-| `observed_at_ms` | when the poll happened |
-| `outcome` | `changed`, `unchanged`, `not_modified`, `failed` or `seeded` |
-| `failure_class` | set only for `failed`: `network`, `http_status`, `parse`, `implausible` or `transient` |
+| `observed_at_ms` | when the upstream observation happened (the release's `upstream_observed_at_ms` on release-derived rows) |
+| `outcome` | `changed`, `unchanged`, `not_modified`, `failed` or `seeded`; release-derived rows are always `changed` |
+| `failure_class` | set only for `failed` on imported publisher observations: `network`, `http_status`, `parse`, `implausible` or `transient` |
 | `detail` | producer detail for diagnostics; consumers do not branch on it |
 | `normalized_hash` | hash of normalized upstream claims, plus the facts and price schedules the parser had to refuse as unreadable |
-| `raw_hash` | hash of the fetched bytes; moves when the upstream reformats |
-| `etag` | the upstream's validator, sent as `If-None-Match` on the next poll |
-| `duration_ms` | how long the fetch took |
+| `raw_hash` | hash of the publisher's fetched bytes where imported; moves when the upstream reformats. Null on release-derived rows |
+| `etag` | the publisher's upstream validator on imported observations where recorded; null on release-derived rows. The module never sends it: it does not poll models.dev |
+| `duration_ms` | how long the publisher's fetch took; null on release-derived rows |
 
 The rules:
 
@@ -158,7 +172,7 @@ newest row. Corrections in the signed history base are never touched
 
 | Kind | Meaning | `prior_observation_at_ms` |
 | --- | --- | --- |
-| `observed` | a poll saw the value change | required: the previous confirming observation |
+| `observed` | an upstream observation or an applied release recorded the value changed | required: the previous confirming observation (release replay writes the previous release's `upstream_observed_at_ms`) |
 | `asserted` | the source stated the effective instant | absent |
 | `seed` | the start of known history, not an observed change | absent; `observation_id` must also be absent |
 | `corrected` | fusiform's own record was wrong over a window | absent; the four correction columns of §5 are required |
@@ -192,20 +206,25 @@ values keep their original boundaries while readable siblings still land. A new
 model has no previous value to keep. If a later poll actually omits the claim,
 the usual withdrawal rules apply. When it becomes readable again, ingest writes
 an era only if the claim differs from the one in force. Refused scopes are part
-of the poll digest so a genuine omission cannot compare equal to an unreadable
-claim. The poll logs the refusal and exposes counts in `catalog.status`.
+of the catalog digest so a genuine omission cannot compare equal to an unreadable
+claim. Only the publisher's normalizer produces these refusals, and it logs
+them as findings; the module replays the release's resulting state and never
+parses models.dev itself.
 
-Store mode, where fusiform reads signed releases from the curated store instead
-of polling models.dev, decides eras with the same planner a poll uses (it
-compares each fact with the era in force, through `upstream_claim_of`). It runs
-that planner over the verified state the release produces, for the models the
-release touches. The release's individual operations rebuild that state; they
-are not era boundaries. The comparison sees earlier stored eras, including those
-written by previous releases in the same transaction, so a model that returns
-with unchanged facts gets no new eras for them, and a withdrawn model gets one
-`existence: absent` era, as a poll would write. A release covers the net change
-since the previous release, so polls in between can record intermediate values
-that the release does not.
+Applying a signed release from the curated store decides eras with the same
+planner a poll uses (it compares each fact with the era in force, through
+`upstream_claim_of`). It runs that planner over the verified state the release
+produces, for the models the release touches, at the release's
+`upstream_observed_at_ms`, and stamps each written era's
+`prior_observation_at_ms` with the previous release's `upstream_observed_at_ms`
+(`crates/fusiform-store/src/store_consumer.rs`, `write_upstream_eras`). The
+release's individual operations rebuild that state; each changed fact gets one
+era at the release's observation instant, not one per operation. The comparison
+sees earlier stored eras, including those written by previous releases in the
+same transaction, so a model that returns with unchanged facts gets no new eras
+for them, and a withdrawn model gets one `existence: absent` era. A release
+carries the net upstream change it publishes, so intermediate upstream values
+that no release recorded are not stored as separate eras.
 
 Order matters only where the upstream's order is meaningful: reordering a
 modality list is not a change, reordering reasoning option values is
@@ -230,13 +249,17 @@ and the current value is never uncertain
 
 ## 4. The catalog version
 
-`catalog_version` is a single row. Each poll that writes eras advances it to
-`max(now_ms, current + 1)` in the transaction that writes the eras. Committed
-corrections, quality grades and withdrawals use the same advancement function
-in the transaction that appends their rows. Previews, and the one-time import
-of compiled-in grades when schema v8 first moved grades into the store, do not
-advance it. The version row's `observation_id` is null for corrections and
-grade writes, which have no poll.
+`catalog_version` is a single row. Each advance sets it to
+`max(now_ms, current + 1)` in the transaction that commits the write, using
+that write's timestamp for `now_ms`. It advances when signed releases apply
+(including a release that changes only curation, and the first install's base
+and releases), when a local judgment commits (grade, withdrawal, workload
+effort, decommission mark or restoration), when a correction commits, at every
+process start, on a catalog trust transition, and on a store rebuild. Previews,
+artifact marks and their retractions, and the one-time import of frozen grades
+when schema v8 first moved grades into the store do not advance it. The version
+row's `observation_id` is null for all of these except legacy poll-ingest
+writes.
 Because the next value
 is at least the wall clock, restoring an older copy of the database cannot make
 the version go backwards (`history::a_restore_cannot_rewind_the_catalog_version`,
@@ -335,12 +358,19 @@ are:
    correction of a mistyped price is a new row at the same boundary, and the
    row in force at T is the one with the greatest `boundary_at_ms <= T`.
    If several rows share that boundary, the newest `id` wins.
-5. The curated file is applied on every start. Re-applying an unchanged file
-   writes nothing, and a change of provenance alone is not a change
-   (`schema_doc::re_applying_the_curated_file_is_a_no_op`).
-6. A key that disappears from the file is tombstoned with a refusal row whose
-   reason says the key is no longer carried, rather than left serving its old
-   price (`schema_doc::a_key_dropped_from_the_file_is_tombstoned`).
+5. Signed releases write these rows. First install imports the base's
+   `plan_price_era` rows, and each later release applies its `plan-prices`
+   document changes as described below. `CatalogStore::append_plan_prices`,
+   which diffs a whole file against stored rows and writes nothing for an
+   unchanged claim or a provenance-only change
+   (`schema_doc::re_applying_the_curated_file_is_a_no_op`), is called by tests
+   only, never at module start.
+6. A key present in the previous release's document and absent in the new one
+   gets a tombstone row at publication time with `refusal_reason` set to
+   `UNCURATED` (no longer carried by fusiform's curated plan-price file),
+   rather than left serving its old price. `append_plan_prices` tombstones a
+   dropped key the same way
+   (`schema_doc::a_key_dropped_from_the_file_is_tombstoned`).
 
 Published plan-price documents can add backfilled boundaries. If a document
 removes its latest boundary but retains an earlier one for the same tier, the
@@ -353,11 +383,12 @@ of the price claim's identity.
 
 ## 7a. Curated model rows
 
-`curated_model_era` holds the history of the hand-curated model rows in
-`crates/fusiform-module/data/curated-models.json` (rows for models models.dev
-does not list), so a point-in-time `catalog.get` can serve the curated claim
-that was in force at its instant. Current reads do not read this table: they
-serve the compiled file. The rules:
+`curated_model_era` holds the history of hand-curated model rows authored in
+`crates/fusiform-module/data/curated-models.json` and published in signed
+releases (rows for models models.dev does not list), so both current and
+point-in-time `catalog.get` serve the curated claim in force from this table.
+Neither kind of read serves a compiled file: both read claims from this table
+through `PublishedCuration` (`curation/published.rs`). The rules:
 
 1. A row is keyed `(provider_id, model_id, boundary_at_ms)` and holds the
    whole claim: `facts_json` (the row's facts as one JSON object, in the served
@@ -366,31 +397,39 @@ serve the compiled file. The rules:
    `review_by_ms`). A tombstone has no facts, no allowlist and no review date,
    and carries a `tombstone_reason` instead. `CHECK` constraints refuse every
    other combination (`schema_doc::the_curated_model_table_arrives_on_a_populated_store`).
-2. The file is applied on every start (`CatalogStore::append_curated_models`).
-   Each served row is compared with the newest stored row for its key on the
-   facts and the allowlist (as a set) only, never on provenance, so re-reading
-   a page and re-dating the row writes nothing.
-3. Dating: a key's first row is dated at the file row's `established_at_ms`,
-   its curation date. Every later row, a changed claim or a tombstone, is
-   dated at the start of the build that carries it, the instant fusiform began
-   serving the new value. `established_at_ms` cannot date a later change: it
-   records when the row was curated or last re-read, not when a fact on it
-   changed. A start whose clock is behind the key's newest boundary writes at
-   that boundary instead, so a key's history never runs backwards.
-   A signed release dates every changed claim, first ones included, at its
-   publication. The exception is the first claim of an announced model
-   (`model.status: "announced"`): it is written at `established_at_ms`, the day
-   of the maker's announcement, and again at publication, so that a withdrawal
-   in between can't outlast it.
-4. A key stored but no longer served by the file, because the row was removed
-   or is held, is tombstoned, once. A held row with no stored history is
-   tombstoned too, so releasing it later dates its first claim at the release.
-5. There is no unique key, as in `plan_price_era`: rows can share a boundary
-   (rule 3), and the row in force at T is the one with the greatest
-   `boundary_at_ms` not exceeding T, the newest `id` breaking a tie.
-6. The shipped file (five rows, none held) writes five rows on a store's
-   first start, and an unchanged file writes nothing after that. These rules
-   are tested in `crates/fusiform-module/src/route/curated_history_tests.rs`.
+2. Signed releases write this table. First install imports the base's rows
+   from `/v1/history/base.json`, which already holds their recorded boundaries.
+   Each later release that changes curation compares the `curated-models`
+   document with the previous release's (`document_rows` in
+   `crates/fusiform-module/src/curation/published.rs`) and writes each added or
+   changed unheld claim and each tombstone for a removed or newly held row at
+   the release's publication instant (`published_at_ms`). Only unheld rows
+   are compared, so a row held in both releases, or removed in both, writes
+   nothing. Reader-upgrade replay is the one exception that can rebuild a
+   curation tail (see [Published store](#published-store)).
+3. A changed claim in a release is dated at publication, never backdated to
+   `established_at_ms`. The exception is a newly added row with
+   `model.status: "announced"` whose `established_at_ms` precedes publication:
+   it is written at `established_at_ms`, the day of the maker's announcement,
+   and again at publication, so a withdrawal in between cannot outlast it
+   (`curation/published.rs`: `a_published_announced_row_answers_from_its_announcement`).
+4. Current reads take the row in force (greatest `boundary_at_ms` at or before
+   the read, newest `id` breaking a tie) and serve it when upstream does not
+   have the model present and the row is not held. A point-in-time read applies
+   the same rule at `at_ms` ([`curated-data.md`](curated-data.md) §4).
+5. There is no unique key on `(provider_id, model_id, boundary_at_ms)`: rows
+   can share a boundary, and newest `id` breaks a tie.
+6. `CatalogStore::append_curated_models` is a whole-file diff for a caller that
+   supplies a boot instant (`boot_at_ms`). It compares facts and allowlist (as
+   a set) only, ignoring provenance; a first row starts at `established_at_ms`,
+   later changes and tombstones at `boot_at_ms` clamped to the key's newest
+   boundary, and removed or held keys are tombstoned once (a held row with no
+   stored history included). The daemon never calls it at start: only the test
+   fixture loader (`curation::load_snapshot_curation`) and tests do. Its rules
+   are tested in `crates/fusiform-module/src/route/curated_history_tests.rs`
+   (`re_applying_an_unchanged_or_only_redated_file_writes_nothing`,
+   `a_changed_curated_price_opens_an_era_dated_at_the_boot_that_carries_it`,
+   `a_row_held_from_its_first_boot_is_first_served_at_its_release`).
 
 ## 7b. Operator quality grades
 
@@ -532,66 +571,90 @@ The latest mark id also participates in the page-plan cache key.
 
 ## 7c. Fact override history
 
-`fact_override_era` records the compiled `fact-overrides.json` on every boot
-through `CatalogStore::append_fact_overrides`. It is separate from upstream
-`era` rows, so `catalog.history` still reports only upstream observations.
-Current reads still use the compiled file; `at_ms` reads use the stored claim
-in force, guarded against the upstream value at that same instant.
+`fact_override_era` holds the dated history of unscoped guarded fact overrides
+authored in `crates/fusiform-module/data/fact-overrides.json` and published in
+signed releases. It is separate from upstream `era` rows, so `catalog.history`
+still reports only upstream observations. Current reads apply the claims in
+force now from this table, and `at_ms` reads apply the claim in force at `at_ms`,
+in both cases guarded against the upstream value at that instant. Neither reads
+the compiled file. Plane-scoped overrides (`auth_method` set) never enter
+`fact_override_era`: they are stored in `store_document_era` under
+`plane-fact-overrides` and apply on current plane reads only
+(`curation/published.rs`:
+`published_scoped_fact_overrides_are_current_documents_until_withdrawn`).
 
 - Identity is `(provider_id, model_id, fact_key)`. `value_json` holds the
   served claim as JSON text; `replaces_json` holds the exact upstream JSON
   value expected by a replacement, or SQL NULL for `replaces: null` (an
   addition for added fact keys, a null replacement for `model.status`).
 - Provenance is `reason`, `source_ref`, `quote`, optional `notes`,
-  `established_by`, `established_at_ms` and `review_by_ms`. The boot diff
-  compares only value and replaces for each identity. Provenance-only changes
-  write nothing and retain the original stored provenance, as curated models do.
-- Dating follows §7a: the first era starts at `established_at_ms`; a changed
-  claim, reappearance or removal starts at boot, clamped to the newest stored
-  boundary when the clock is behind. The greatest boundary not exceeding the
-  requested instant wins, with newest `id` breaking ties. Before the first
-  era there is no override, and the upstream row remains readable.
-- A removed key gets one tombstone with a `tombstone_reason`, no claim,
-  replacement, quote, notes or review date. CHECK constraints reject partial
-  claims and malformed tombstones. Claims and tombstones share one fenced
-  INSERT; no existing row is edited or deleted.
-- A failed boot write is logged and non-fatal. Historical reads retain the
-  last stored claims; current reads are unaffected.
+  `established_by`, `established_at_ms` and `review_by_ms`. Claims and
+  tombstones share one INSERT under the single-writer lease fence (§3.1). No
+  existing row is edited or deleted, and only reader-upgrade replay can
+  replace a published curation tail.
+- Signed releases write the rows. First install imports the base's
+  `fact_override_era` rows with their recorded boundaries. Each later release
+  that changes curation compares the unscoped override rows (including
+  provenance fields) with the previous release's and writes each added or
+  changed row at the release's `published_at_ms`, never backdated to
+  `established_at_ms`. A key present in the previous release and absent in the
+  new one gets a tombstone at that instant with a `tombstone_reason` and no
+  value, replacement, quote, notes or review date; a key absent in both writes
+  nothing. CHECK constraints reject partial claims and malformed tombstones.
+- The greatest `boundary_at_ms` not exceeding the read instant wins, with
+  newest `id` breaking ties. Before the first era, or after a tombstone, no
+  override is applied and the upstream row remains readable.
+- `CatalogStore::append_fact_overrides` is a whole-file boot diff called only
+  by the test fixture loader (`load_snapshot_curation`) and tests, never at
+  daemon start. It starts a first era at `established_at_ms` and later changes,
+  reappearances and removals at a supplied `boot_at_ms` (clamped to the newest
+  stored boundary when the clock is behind), and writes nothing for
+  provenance-only edits, which retain original stored provenance.
 
 ## 7d. Cache-lifetime rule history
 
-`cache_lifetime_era` records the expanded per-model rules from
-`crates/fusiform-module/data/cache-lifetimes.json`, separately from upstream
-facts. Current reads use the compiled file; dated reads apply the stored rule
-in force to the upstream facts in force at the requested instant, through the
-same guarded price calculation. Derived TTL rates are never stored as upstream
-`era` rows or reported as upstream changes by `catalog.history`.
+`cache_lifetime_era` records the expanded per-model rules published in signed
+releases from `cache-lifetimes.json` (authored at
+`crates/fusiform-module/data/cache-lifetimes.json`), separately from upstream
+facts. Current reads apply the stored rule in force from this table (selected at
+`i64::MAX` through `PublishedCuration`), and dated reads apply the stored rule
+in force at `at_ms` to the upstream facts in force at that same instant, through
+the same guarded price calculation. Neither reads the compiled file. Derived
+TTL rates are never stored as upstream `era` rows or reported as upstream
+changes by `catalog.history`.
 
 - The STRICT table holds `id`, `provider_id`, `model_id`, `boundary_at_ms`,
-  `rule_json` and `recorded_at_ms`. `rule_json` holds the rule for that model,
-  including provenance and multipliers; SQL NULL is a removal tombstone. New
-  rows list only their own model in `model_ids`. Older rows may list the whole
-  group.
+  `rule_json` and `recorded_at_ms`. `rule_json` holds the expanded per-model
+  rule, including provenance and multipliers; SQL NULL is a removal tombstone.
+  New rows list only their own model in `model_ids`. Older rows may list the
+  whole group.
 - Migration v12 imports the frozen `cache-lifetimes-v12.json` once. Initial
   rules begin at 1794089713000 (2026-11-07T22:15:13Z), except Claude Fable 5.2
   at 1794341726000 (2026-11-10T20:15:26Z). These are first-serving instants,
   not source-review dates. `recorded_at_ms` records when the import ran.
-- Every boot calls `CatalogStore::append_cache_lifetimes`. The diff compares
-  the lifetimes and multipliers for each model. Group membership and provenance
-  edits keep the existing era and its original provenance. Additions, claim
-  changes, reappearances and tombstones begin at boot, clamped to the key's
-  newest boundary if the clock moved backwards. A key's first rule with an
-  `effective_at_ms` begins there instead; a signed release writes such a rule at
-  that date and again at its publication. An unchanged restart writes
-  nothing, and a removed rule is tombstoned only once.
-- The rule in force is the greatest boundary not exceeding `at_ms`, with
-  newest `id` breaking ties. Before a key's first era, or after a tombstone,
+- Signed releases write new rows. First install imports the base's
+  `cache_lifetime_era` rows. In each later release that changes curation,
+  `document_rows` compares the expanded per-model `rule_json` with the
+  previous release's and writes each added or changed rule and each removal
+  tombstone at the release's `published_at_ms` (also stored as `recorded_at_ms`).
+  A rule unchanged between releases writes nothing, and a rule absent in both
+  releases writes no second tombstone. A first-appearing rule with an
+  `effective_at_ms` earlier than publication is written at `effective_at_ms`
+  and again at publication (`curation/published.rs`:
+  `a_published_cache_rule_answers_from_its_documented_start`). One INSERT
+  under the single-writer lease fence (§3.1) writes rules and tombstones; only
+  reader-upgrade replay can replace a published curation tail.
+- The rule in force is the greatest `boundary_at_ms` not exceeding `at_ms`,
+  with newest `id` breaking ties. Before a key's first era, or after a tombstone,
   no lifetime facts or TTL rates are added. The provider/model/boundary/id
-  index supports this lookup. One fenced INSERT writes rules and tombstones;
-  only reader-upgrade replay can replace a published curation tail.
-- A failed boot recording is logged and non-fatal: historical reads retain the
-  last stored rules, while current reads are unaffected. Billing-plane reads
-  remain current-only.
+  index supports this lookup.
+- `CatalogStore::append_cache_lifetimes` is a whole-file boot diff called only
+  by the test fixture loader and tests, never at daemon start. It compares
+  lifetimes and multipliers, ignoring group membership and provenance edits,
+  and starts additions, changes, reappearances and tombstones at a supplied
+  `boot_at_ms` clamped to the key's newest boundary (a key's first stored rule
+  with an `effective_at_ms` starts at `min(effective_at_ms, boot_at_ms)`).
+  Billing-plane views remain current-only.
 
 ## 8. What is not stored
 
@@ -606,7 +669,8 @@ upstream model eras (on a point-in-time read of a curated row, the label in
 force at that instant), or sourced in curation for a provider absent upstream.
 
 - Billing-plane rules, curated model rows, aliases and open-weight rate
-  inheritance are applied when a read is served and are never written as eras
+  inheritance are applied when a read is served and are never written as
+  upstream `era` rows
   (`ingest::ingested_eras_never_carry_serve_only_billing_states`,
   `route::billing_plane_tests::plane_views_never_change_stored_rows_or_catalog_version`
   in `crates/fusiform-module/src/route.rs`). A point-in-time read therefore

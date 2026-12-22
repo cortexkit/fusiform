@@ -16,13 +16,12 @@
 //! fixture was fetched from upstream at a known instant by the refresh script;
 //! using the test run time would change the observation window.
 //!
-//! Recording it matters beyond honesty. The first real fetch that DISAGREES
-//! with the snapshot needs a left edge for its observation window. Without a
-//! seeded observation there is none, and that fetch has to be written as
-//! another `Seed` boundary — which claims the store came into existence twice,
-//! loses the link to the observation that detected the change, and reports no
-//! window where a real one exists. That is what this module's absence produced,
-//! found by a probe before the seed was built.
+//! Recording it matters beyond honesty. When a fixture store later ingests a
+//! document that DISAGREES with the snapshot, that ingest needs a left edge for
+//! its observation window. Without a seeded observation there is none, and the
+//! ingest has to be written as another `Seed` boundary — which claims the store
+//! came into existence twice, loses the link to the observation that detected
+//! the change, and reports no window where a real one exists.
 
 use fusiform_core::normalize::{normalize_models_dev_with, NormalizedCatalog};
 use fusiform_core::{BoundaryKind, ObservationOutcome, SourceId, Timestamp};
@@ -70,8 +69,8 @@ pub enum SeedOutcome {
     },
     /// The store already held facts, so the snapshot was not applied.
     ///
-    /// Not an error and not a no-op worth hiding: an operator restarting a
-    /// module wants to know the seed did not overwrite anything.
+    /// Not an error and not a no-op worth hiding: a caller seeding a store wants
+    /// to know the snapshot did not overwrite existing rows.
     AlreadyPopulated { existing_eras: i64 },
 }
 
@@ -162,32 +161,23 @@ pub fn upstream_state() -> Result<UpstreamState, SeedError> {
     Ok(upstream)
 }
 
-/// Load the snapshot into an empty store.
+/// Load the snapshot fixture into an empty store, for tests and benchmarks.
+/// The daemon never calls this; fresh installs apply signed releases.
 ///
 /// Does nothing if the store already holds eras. The check is on the store's
 /// own content rather than on a flag or a marker file: a flag can disagree with
 /// the database it describes, and the question being asked — "does this store
 /// already know anything" — is answerable directly.
 pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
-    // "Is this a fresh install?" answered by "have I written any models.dev
-    // eras?", which is a fact about the WRITE PIPELINE standing in for a fact
-    // about the INSTALL.
+    // Ask "does this store hold no models.dev eras yet?" on the store's own
+    // rows. The seed writes its eras under `SourceId::ModelsDev`, so the rows
+    // it checks are exactly the rows it would create.
     //
-    // They coincide, and the reason is a property rather than luck: the seed
-    // writes its eras under `SourceId::ModelsDev`, so the rows it checks are
-    // exactly the rows it would create. Nothing else writes models.dev eras
-    // before the first poll.
-    //
-    // The property is worth stating because it would break QUIETLY. Add a
-    // second source, seed it, and this gate reads zero models.dev eras on a
-    // store that is not fresh at all — then re-seeds over a populated catalog
-    // with a snapshot that may be months old. The check would still be correct
-    // about what it asks and wrong about what it is being asked.
-    //
-    // ENGRAM lost nine hours to that shape on 2026-08-13: a gate asking "is my
-    // newest head registered?" used to answer "is there history to backfill?",
-    // where a head is unregistered by construction while its generation is in
-    // flight, so the check never fired.
+    // This gate would break QUIETLY if another source were seeded beside it:
+    // it could read zero models.dev eras on a store that already holds other
+    // history, then seed over a store that is not fresh at all. The check
+    // would still be correct about what it asks and wrong about what the
+    // caller meant.
     let existing = store
         .era_count(SourceId::ModelsDev)
         .map_err(SeedError::Store)?;
@@ -205,8 +195,8 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
     // their windows from a history that already contains it — the same ordering
     // the poll loop uses, for the same reason.
     //
-    // Its hash is the normalized digest of the snapshot, so the first real
-    // fetch of an unchanged document compares equal and correctly records
+    // Its hash is the normalized digest of the snapshot, so a later ingest of
+    // an unchanged document in the fixture store compares equal and records
     // `Unchanged` rather than rewriting every fact.
     let observation_id: i64 = store
         .record_observation(&NewObservation {
@@ -218,11 +208,11 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
             // FETCHES, and a seed has no predecessor to drift from. Recording
             // the snapshot's sha256 here would put a value in a column whose
             // meaning is "the bytes of the last fetch", inviting a diff against
-            // the next real fetch that would always show a change.
+            // the next fetched document that would always show a change.
             raw_hash: None,
             // No ETag: the snapshot was fetched by a script whose response
-            // headers are gone. Claiming one would make the first real poll
-            // conditional on an ETag the upstream never issued to this store.
+            // headers are gone, so this store never received a validator to
+            // claim.
             etag: None,
             duration_ms: None,
             detail: Some(format!(
@@ -241,33 +231,15 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
 
     let eras_written = store.append_eras(&plan.eras).map_err(SeedError::Store)?;
 
-    // The version advances to the snapshot's FETCH INSTANT, not to now.
-    //
-    // Without this the store served version 0 while holding a complete
-    // catalog — measured on the first live deployment, where `ck models status`
-    // reported 6,280 models, 68,026 eras and `catalog version 0`. The version
-    // is what a consumer holds as a high-water mark and refuses at or below, so
-    // a seeded catalog was indistinguishable from a store that knows nothing,
-    // and stayed that way until the first CHANGED poll — an unchanged poll
-    // advances nothing, so on a quiet upstream that is hours or days.
-    //
-    // The failure that makes it serious is the reinstall: a fresh install
-    // seeded from a NEWER snapshot also served 0, so every consumer holding a
-    // real version refused it — correctly by their own rule, and wrongly in
-    // fact, because the refused catalog was the newer one. Silent at the
-    // producer, total at the consumer: exactly the failure
-    // `advance_catalog_version` is written to prevent, reached through the one
-    // path that never called it.
-    //
-    // Fetch instant rather than now, because the version then states the
-    // VINTAGE OF THE CONTENT rather than the age of the install. Two machines
-    // installed a week apart from the same snapshot agree, and an install from
-    // a stale snapshot is correctly ordered below a consumer's newer catalog
-    // instead of claiming to supersede it.
+    // The version advances to the snapshot's FETCH INSTANT, not to now, so a
+    // seeded fixture store reports the vintage of its content rather than 0.
+    // Consumers refuse a version at or below their high-water mark, and a
+    // version of 0 looks like a store that knows nothing. Two fixture stores
+    // seeded from the same snapshot a week apart also agree on its version.
     //
     // Monotonicity is safe here: this runs only on a store with no eras, so
-    // the version it advances from is always 0, and the store's own guard
-    // rejects a non-advancing write regardless.
+    // the version it advances from is 0, and the store's own guard rejects a
+    // non-advancing write regardless.
     let version = store
         .advance_catalog_version(observation_id, fetched_at)
         .map_err(SeedError::Store)?;
@@ -280,11 +252,11 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
     })
 }
 
-/// How old the bootstrap snapshot may be before it must be refreshed.
+/// How old the seed fixture may be before it must be refreshed.
 ///
 /// # Why an age rather than a currency check
 ///
-/// Whether the seed still matches upstream is not checkable offline, and a
+/// Whether the snapshot still matches upstream is not checkable offline, and a
 /// gate that needs the network is a gate that fails on a plane. The AGE is
 /// checkable, deterministic, and the thing that actually predicts drift.
 ///
@@ -292,27 +264,23 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
 ///
 /// MEASURED, not chosen. On 2026-09-19 the seed was five weeks old and 341 of
 /// 5,669 models present in both it and live upstream had a different input
-/// rate — 6.0%, or roughly 1.2% per week. Two weeks puts a fresh install
-/// within about 2.5% of upstream on its worst fact, which is the window it
-/// occupies before its first poll lands.
+/// rate — 6.0%, or roughly 1.2% per week. Two weeks bounds how far the
+/// fixture's prices and capabilities drift from current upstream.
 ///
-/// That window matters more than it sounds, because it is exactly where a TEST
-/// RIG lives: a rig that builds, asserts and exits may never poll at all, so a
-/// fixture captured from it is a snapshot of the seed file rather than of the
-/// catalog. One such fixture sent two seats hunting a synthesis path that did
-/// not exist.
+/// Tests and benchmarks load this fixture as their models.dev input and never
+/// poll a live catalog, so a stale seed skews test fixtures and benchmark
+/// baselines toward values upstream no longer publishes.
 pub const SEED_MAX_AGE_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 
 #[cfg(test)]
 mod freshness_tests {
     use super::*;
 
-    /// The embedded snapshot is not older than `SEED_MAX_AGE_MS`.
+    /// The bundled snapshot fixture is not older than `SEED_MAX_AGE_MS`.
     ///
-    /// The second TIME-TRIGGERED gate here, and it fires the same way the plan
-    /// price review does: a date passes with nothing touched. The scheduled CI
-    /// run is what makes it work — a push-only gate is silent for exactly the
-    /// quiet stretch in which a seed goes stale.
+    /// A TIME-TRIGGERED gate: it fires when a date passes with nothing
+    /// touched, and CI's scheduled run fires it on quiet days (a push-only
+    /// gate stays silent while the seed goes stale).
     ///
     /// It cannot tell you the seed is CORRECT, only that it is recent. Stated
     /// in the failure rather than implied, because a gate that seems to promise
@@ -330,11 +298,11 @@ mod freshness_tests {
 
         assert!(
             now - meta.fetched_at_ms <= SEED_MAX_AGE_MS,
-            "\n\nNOT A BUILD FAILURE. Nothing changed; the bootstrap snapshot aged.\n\n\
-             The embedded seed was captured {age_days} days ago and the limit is \
-             {max_days}. A fresh install — every E2E rig, every new machine — \
-             serves these values until its first poll lands, and a rig that \
-             builds, asserts and exits may never poll at all.\n\n\
+            "\n\nNOT A BUILD FAILURE. Nothing changed; the seed fixture aged.\n\n\
+             The seed fixture was captured {age_days} days ago and the limit is \
+             {max_days}. Tests and benchmarks load it as their models.dev \
+             input, so a stale fixture skews test fixtures and benchmark \
+             baselines; the daemon never serves it.\n\n\
              Measured drift when this last lapsed: 6.0% of models had a \
              different input rate after five weeks.\n\n\
              Fix: ./scripts/refresh-seed.sh, then review the diff and commit \
@@ -372,10 +340,10 @@ mod freshness_tests {
 mod input_audio_tests {
     use super::*;
 
-    /// The seed normalizes with the same input-audio evidence a poll uses.
-    /// If it did not, a fresh install would serve no audio rate until its
-    /// first poll, and that poll would open an era for every audio rate on a
-    /// document that had not changed.
+    /// The seed normalizes with input-audio evidence, as publisher ingest does.
+    /// Without it, a fixture seeded from the snapshot would lack those audio
+    /// rates, and a later ingest of an unchanged document would open an era
+    /// for each of them.
     #[test]
     fn the_seed_carries_input_audio_for_an_evidenced_provider() {
         let catalog = catalog().expect("the snapshot normalizes");

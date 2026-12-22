@@ -188,8 +188,9 @@ rows is still refused.
 
 Signed-store reads use the quota-pool document in force at `resolved_at_ms`.
 Before its first publication there are no established pools. A changed list
-affects reads from its publication onward, not earlier reads. Native mode serves
-current pools only, from the compiled-in document, and does not accept `at_ms`.
+affects reads from its publication onward, not earlier reads. Every `plan.prices`
+read, current or dated, serves the pool entries in force at the read instant
+from the stored signed document (`store_document_era`).
 
 ### 5.4. Model-specific service tiers
 
@@ -248,18 +249,25 @@ Load rules (rejected rows are reported with their cell index):
 
 The shipped file has no rejects (`the_shipped_file_has_no_rejects`).
 
-Applying the file at start:
+The daemon never applies this file at start. First install imports the
+`plan_price_era` rows from the signed history base, and each later release
+writes the plan-price changes its document carries at publication (see
+[`data-model.md`](data-model.md) §7 and §5 above). Re-applying the file with a
+whole-file diff (`CatalogStore::append_plan_prices`) is a test-only helper:
 
-- an unchanged file writes nothing
+- an unchanged row writes nothing
   (`schema_doc::re_applying_the_curated_file_is_a_no_op`, in the store crate);
 - a changed price, or a price becoming a refusal, writes a new row;
 - a key that disappears from the file is tombstoned with a refusal saying it is
   no longer carried, rather than left serving its old price
   (`schema_doc::a_key_dropped_from_the_file_is_tombstoned`).
 
-To correct a mistyped price, edit the cell and keep its `boundary_at_ms`: the
-corrected row is written at the same boundary and supersedes the old one by
-insertion order.
+To correct a mistyped price, edit the cell. Keeping its `boundary_at_ms` writes
+the corrected row at that boundary in release replay. If it is the document's
+latest boundary and an earlier release already carried plan prices, replay also
+writes the corrected row at publication so it wins going forward without
+erasing intervening history (`plan_price_changes` in
+`crates/fusiform-module/src/curation/published.rs`).
 
 ## 7. Review dates
 

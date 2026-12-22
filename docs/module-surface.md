@@ -3,8 +3,10 @@
 Fusiform ships two binaries:
 
 - `ck-fusiform` (crate `fusiform-module`): the module. It runs under the
-  CortexKit supervisor (subc), polls the upstream catalog, keeps the store, and
-  answers tool calls and the `catalog.get` management query.
+  CortexKit supervisor (subc), checks signed releases from
+  `https://models.cortexkit.io` every minute, keeps their history in the store,
+  and answers tool calls and the `catalog.get` management query. It never polls
+  models.dev.
 - `ck-models` (crate `fusiform-cli`): the operator CLI, run as `ck models
   <verb>`. It is a subc consumer that calls the module's tools; it never opens
   the database. Commands are in [`operations.md`](operations.md).
@@ -249,23 +251,25 @@ started; catalog-history metrics survive a restart, while `store_open` and
 | `process_consecutive_unpersisted_polls` | process; reset when an observation is persisted, even for a failed fetch |
 | `process_attempt_age_ms` | process |
 | `process_bus_unreachable_age_ms` | elapsed milliseconds since the outage began (or publisher startup if never connected); `null` before the publisher starts or while connected |
-| `failures_ever`, `last_failure_age_ms`, `last_failure_class` | local process in signed-store mode; catalog history in direct-poll mode |
+| `failures_ever`, `last_failure_age_ms`, `last_failure_class` | local process; signed-store poll errors have no class, so `last_failure_class` is `null` |
 | `observation_age_ms`, `last_write_age_ms`, `model_count`, `models_priced` | catalog |
 | `store_open` | process state |
 | `store_quick_check` | startup observation of store pages: `{ result, checked_at_ms, duration_ms }`, or `null` before the check runs |
 
-Model counts are cached from the same catalog snapshot used by `catalog.status`,
-at startup and after each changed poll; they remain unchanged on unchanged polls.
+Model counts are cached from the same store aggregates used by `catalog.status`,
+at startup and after applying a new signed release; checks that find an
+unchanged head leave them unchanged.
 Before the first successful count, `model_count` and `models_priced` are `null`.
 An age that has never been set is `null`, not zero.
 
 Health checks that the poll loop is active and the published
 head was verified. A check that finds the same head counts as an attempt but
-does not record a poll in SQLite or refresh the catalog's observation age.
-A single failed poll does not change a healthy status; the error remains in
+does not write an `observation` row in SQLite or refresh the catalog's observation age.
+A single failed head check does not change a healthy status; the error remains in
 the detail and metrics. Signed-store poll errors count even after they recover
-but do not have a `last_failure_class`. `catalog.status` still shows the
-publisher's recorded poll history, including failures from the archive.
+but do not have a `last_failure_class`. `catalog.status` shows stored
+`observation` rows: publisher history imported from the signed base, plus
+`changed` rows written by release replay. It does not list local head checks.
 
 `store_quick_check.result` is `ok` or the first row returned by SQLite; if the
 check itself errors, it holds the error text instead. `checked_at_ms` is the

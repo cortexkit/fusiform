@@ -795,9 +795,9 @@ const CATALOG_PAGE_BYTES: usize = 3 * 1024 * 1024;
 const REPLY_FRAME_LIMIT_BYTES: usize =
     4 * 1024 * 1024 - b",\"trust_id\":\"0123456789abcdef0123456789abcdef\"".len();
 
-// Only refusals are remembered, never served responses. Curated models, aliases,
-// creators, canonical links, wire corrections and billing rules are include_str!
-// inputs fixed for this process.
+// Only refusals are remembered, never served responses. Curation comes from
+// signed releases applied to the store, which advance `catalog_version` in
+// the key below.
 // Not every era write advances `catalog_version`, yet any new era can change
 // what a dated read serves, so the key also holds the newest era id: a new era
 // makes a remembered refusal stale. The current timestamp's serialized
