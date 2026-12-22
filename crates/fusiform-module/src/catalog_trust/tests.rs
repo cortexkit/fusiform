@@ -16,21 +16,21 @@ use subc_client_rs::HandlerOutcome;
 use super::*;
 use crate::signals::Signals;
 
-impl TrustManager {
-    /// Start without a key list on disk.
-    fn initialize(&self, file: PathBuf, store: &CatalogStore, at_ms: i64) -> io::Result<()> {
-        self.initialize_locked(&mut self.lock(), file, |_| Ok(None), store, at_ms)
-    }
+const ROOT: &str = "fixture-root";
 
-    /// End a withdrawal as the poller does, once `commit` has worked.
-    fn recover(
-        &self,
-        store: &CatalogStore,
-        key_list_seq: u64,
-        commit: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
-        commit()?;
-        self.catalog_verified(store, Approval::for_tests(key_list_seq))
+fn keys(seq: u64) -> KeyState {
+    KeyState {
+        root_id: ROOT.into(),
+        list_seq: seq,
+        list: Some(format!("list {seq}")),
+        rival: None,
+    }
+}
+
+impl TrustManager {
+    /// Start with pinned keys, also a second time.
+    fn boot_pinned(&self, file: PathBuf, store: &CatalogStore, at_ms: i64) -> io::Result<()> {
+        self.initialize(&mut self.lock(), file, store, at_ms)
     }
 }
 
@@ -91,8 +91,40 @@ impl Fixture {
     fn boot(&self) {
         self.signals
             .catalog_trust
-            .initialize(self.file.clone(), &self.store, 3_000)
+            .boot_pinned(self.file.clone(), &self.store, 3_000)
             .unwrap();
+    }
+
+    /// A catalog that was verified under list 1.
+    fn fleet() -> Self {
+        let mut f = Self::new();
+        f.record = f.file.with_file_name(STATE_NAME);
+        f.install(1);
+        f.start_fleet().unwrap();
+        f.trust().save_keys(&f.store, keys(1)).unwrap();
+        f.trust().verified(&f.store, 1, false).unwrap();
+        f.trust().events.lock().unwrap().clear();
+        f
+    }
+
+    fn start_fleet(&self) -> io::Result<()> {
+        let root = Some(ROOT.to_owned());
+        self.trust()
+            .start(self.file.clone(), root, &self.store, 4_000)
+    }
+
+    /// Another process with the same files.
+    fn restart(&mut self) {
+        self.signals = Arc::new(Signals::for_store("https://example.test/".into()));
+        self.start_fleet().unwrap();
+    }
+
+    fn trust(&self) -> &TrustManager {
+        &self.signals.catalog_trust
+    }
+
+    fn deny_write(&self, path: Option<&PathBuf>) {
+        *self.trust().denied_write.lock().unwrap() = path.cloned();
     }
 
     fn public(&self) -> CatalogTrust {
@@ -124,7 +156,7 @@ impl Fixture {
     fn withdraw(&self) {
         self.signals
             .catalog_trust
-            .withdraw(&self.store, 1, "fixture signer withdrawn", false, || Ok(()))
+            .withdraw(&self.store, keys(1), "fixture signer withdrawn", false)
             .unwrap();
     }
 }
@@ -136,90 +168,94 @@ fn success(outcome: HandlerOutcome) -> Vec<u8> {
     bytes
 }
 
+/// The public file goes first. A stop before the record is written must leave the
+/// catalog withdrawn, whatever the saved list says.
 #[test]
 fn catalog_trust_withdrawal_crash_leaves_the_file_ahead_of_the_record() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
-    let manager = &f.signals.catalog_trust;
+    let mut f = Fixture::fleet();
     let before = f.public();
     let version = f.store.catalog_version().unwrap();
-    manager
-        .withdraw(&f.store, 1, "interrupted withdrawal", false, || {
-            let file = f.public();
-            assert_eq!(file.state, Withdrawn);
-            assert_ne!(file.id, before.id);
-            assert_eq!(f.durable().trust, before);
-            assert_eq!(f.store.catalog_version().unwrap(), version);
-            assert!(manager.next_event().is_none());
-            Err(io::Error::other("crash before committing withdrawal"))
-        })
-        .unwrap_err();
-
+    f.deny_write(Some(&f.record));
+    let withdraw = f.trust().withdraw(&f.store, keys(2), "interrupted", true);
+    withdraw.unwrap_err();
     let withdrawn = f.public();
-    let restarted = TrustManager::default();
-    restarted
-        .initialize(f.file.clone(), &f.store, 4_000)
-        .unwrap();
-    assert_eq!(
-        f.public(),
-        withdrawn,
-        "startup must not undo the withdrawal"
-    );
-    assert_eq!(
-        f.durable().trust,
-        withdrawn,
-        "startup completes the durable withdrawal"
-    );
+    assert_eq!(withdrawn.state, Withdrawn);
+    assert_ne!(withdrawn.id, before.id);
+    assert_eq!(f.durable().trust, before);
+    assert_eq!(f.store.catalog_version().unwrap(), version);
+    assert!(f.trust().next_event().is_none());
+
+    f.restart();
+    assert_eq!(f.public(), withdrawn, "a start must not undo it");
+    assert_eq!(f.trust().snapshot().unwrap().trust, withdrawn);
+    // The list that withdrew it was never saved, so only a new one can judge.
+    assert_eq!(f.trust().needed_list(), (2, true));
+    assert_eq!(f.trust().next_event().unwrap().id, withdrawn.id);
 }
 
 #[test]
-fn catalog_trust_recovery_crash_leaves_public_and_durable_state_withdrawn() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
+fn catalog_trust_file_of_another_time_never_undoes_a_withdrawal() {
+    let mut f = Fixture::fleet();
+    let stale = f.public();
     f.withdraw();
-    let manager = &f.signals.catalog_trust;
-    manager.event_published();
     let withdrawn = f.public();
-    manager
-        .recover(&f.store, 2, || {
-            f.install(2);
-            assert_eq!(f.public(), withdrawn);
-            assert_eq!(f.durable().trust, withdrawn);
-            assert!(manager.next_event().is_none());
-            Err(io::Error::other("crash after committing verified catalog"))
-        })
-        .unwrap_err();
-    assert_eq!(f.store.latest_store_release().unwrap().unwrap().release, 2);
+    files::replace_json(&f.file, &stale).unwrap();
+    f.restart();
     assert_eq!(f.public(), withdrawn);
-    let restarted = TrustManager::default();
-    restarted
-        .initialize(f.file.clone(), &f.store, 4_000)
-        .unwrap();
-    assert_eq!(restarted.snapshot().unwrap().trust, withdrawn);
+    assert_eq!(f.durable().trust, withdrawn);
 }
 
 #[test]
-fn catalog_trust_startup_rejects_a_verified_file_with_a_withdrawn_record() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
-    let stale_verified = f.public();
-    f.withdraw();
-    let durable_withdrawn = f.durable().trust;
-    files::replace_json(&f.file, &stale_verified).unwrap();
+fn catalog_trust_says_nothing_without_its_public_file_or_the_newest_list() {
+    type Change = fn(&Fixture);
+    let changes: [(Change, (u64, bool)); 2] = [
+        (|f| fs::remove_file(&f.file).unwrap(), (0, true)),
+        (
+            |f| {
+                let mut trust = f.public();
+                trust.key_list_seq = 3;
+                files::replace_json(&f.file, &trust).unwrap();
+            },
+            (3, true),
+        ),
+    ];
+    for (change, needed) in changes {
+        let mut f = Fixture::fleet();
+        let id = f.public().id;
+        change(&f);
+        for _ in 0..2 {
+            f.restart();
+            assert!(f.trust().snapshot().is_none());
+            assert!(f.trust().error().is_some());
+            assert!(!f.file.exists(), "other programs have to ask");
+            assert_eq!(f.trust().needed_list(), needed);
+        }
+        f.trust().save_keys(&f.store, keys(3)).unwrap();
+        f.trust().verified(&f.store, 3, false).unwrap();
+        assert_eq!((f.public().id, f.public().key_list_seq), (id, 3));
+        assert_eq!(f.trust().needed_list(), (0, false));
+    }
+}
 
-    let restarted = TrustManager::default();
-    restarted
-        .initialize(f.file.clone(), &f.store, 4_000)
+/// A period counts as announced once the bus has taken it. A stop before that
+/// repeats the version and the event.
+#[test]
+fn catalog_trust_period_is_announced_again_after_a_stop() {
+    let mut f = Fixture::fleet();
+    f.trust()
+        .withdraw(&f.store, keys(2), "withdrawn", true)
         .unwrap();
-    let repaired = f.public();
-    assert_eq!(repaired.state, Withdrawn);
-    assert_eq!(repaired.reason, durable_withdrawn.reason);
-    assert_ne!(repaired.id, durable_withdrawn.id);
-    assert_ne!(repaired.id, stale_verified.id);
-    assert_eq!(f.durable().trust, repaired);
+    let version = f.store.catalog_version().unwrap();
+    f.restart();
+    let id = f.public().id;
+    assert_eq!(f.trust().next_event().unwrap().id, id);
+    assert!(f.store.catalog_version().unwrap() > version);
+    f.trust().event_published();
+    f.trust().recheck(&f.store).unwrap();
+    let version = f.store.catalog_version().unwrap();
+    f.restart();
+    assert!(f.trust().next_event().is_none());
+    assert_eq!(f.store.catalog_version().unwrap(), version);
 }
 
 #[test]
@@ -234,7 +270,7 @@ fn catalog_trust_recheck_preserves_id_but_startup_repair_rotates_it() {
     fs::remove_file(&f.file).unwrap();
     let restarted = TrustManager::default();
     restarted
-        .initialize(f.file.clone(), &f.store, 4_000)
+        .boot_pinned(f.file.clone(), &f.store, 4_000)
         .unwrap();
     assert_ne!(f.public().id, original.id);
     assert_eq!(f.public().state, Verified);
@@ -257,7 +293,7 @@ async fn catalog_trust_startup_write_failure_serves_and_retries_the_same_repair(
     f.signals.store_head_checked(crate::route::now_ms());
     let manager = &f.signals.catalog_trust;
     *manager.denied_write.lock().unwrap() = Some(f.file.clone());
-    let result = manager.initialize(f.file.clone(), &f.store, 4_000);
+    let result = manager.boot_pinned(f.file.clone(), &f.store, 4_000);
     assert!(result.is_err());
     manager.record_result(result);
 
@@ -329,7 +365,7 @@ fn catalog_trust_startup_does_not_write_matching_private_files() {
     for path in [&f.file, &f.record] {
         *restarted.denied_write.lock().unwrap() = Some(path.clone());
         restarted
-            .initialize(f.file.clone(), &f.store, 4_000)
+            .boot_pinned(f.file.clone(), &f.store, 4_000)
             .unwrap();
         assert_eq!(restarted.snapshot().unwrap().trust, before);
         assert!(restarted.next_event().is_none());
@@ -343,13 +379,15 @@ fn catalog_trust_startup_repairs_a_truncated_record_from_the_public_file() {
         f.install(1);
         f.boot();
         if withdrawn {
-            f.withdraw();
+            // By a build that used a key list.
+            let trust = next_status(Withdrawn, 3_500, 1, "withdrawn").unwrap();
+            files::replace_json(&f.file, &trust.trust).unwrap();
         }
         let before = f.public();
         fs::write(&f.record, b"{").unwrap();
         let restarted = TrustManager::default();
         restarted
-            .initialize(f.file.clone(), &f.store, 4_000)
+            .boot_pinned(f.file.clone(), &f.store, 4_000)
             .unwrap();
         let repaired = restarted.snapshot().unwrap();
         assert_eq!(repaired.trust.state, before.state);
@@ -379,7 +417,7 @@ fn catalog_trust_startup_recovers_a_signed_catalog_when_both_files_are_damaged()
     }
     let restarted = TrustManager::default();
     restarted
-        .initialize(f.file.clone(), &f.store, 4_000)
+        .boot_pinned(f.file.clone(), &f.store, 4_000)
         .unwrap();
     let verified = restarted.snapshot().unwrap();
     assert_eq!(verified.trust.state, Verified);
@@ -404,7 +442,7 @@ fn catalog_trust_startup_replaces_a_non_private_record() {
     assert!(verify_private(&f.record).is_err());
     let restarted = TrustManager::default();
     restarted
-        .initialize(f.file.clone(), &f.store, 4_000)
+        .boot_pinned(f.file.clone(), &f.store, 4_000)
         .unwrap();
     verify_private(&f.record).unwrap();
     assert_ne!(f.public().id, old.id);
@@ -417,7 +455,7 @@ async fn catalog_trust_startup_read_error_keeps_trust_unknown() {
     f.install(1);
     fs::create_dir(&f.record).unwrap();
     let manager = &f.signals.catalog_trust;
-    let result = manager.initialize(f.file.clone(), &f.store, 4_000);
+    let result = manager.boot_pinned(f.file.clone(), &f.store, 4_000);
     assert!(result.is_err());
     manager.record_result(result);
     assert!(manager.snapshot().is_none());
@@ -429,23 +467,15 @@ async fn catalog_trust_startup_read_error_keeps_trust_unknown() {
 
 #[tokio::test]
 async fn catalog_trust_withdrawal_refuses_reads_even_if_the_file_write_fails() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
-    let manager = &f.signals.catalog_trust;
-    *manager.denied_write.lock().unwrap() = Some(f.file.clone());
-    let mut list_saved = false;
-    manager
-        .withdraw(&f.store, 1, "fixture signer withdrawn", false, || {
-            // Programs that read only the file must not find the old state.
-            assert!(!f.file.exists());
-            list_saved = true;
-            Ok(())
-        })
-        .unwrap_err();
-    assert!(list_saved, "the next start needs the list");
+    let f = Fixture::fleet();
+    f.deny_write(Some(&f.file));
+    let withdraw = f.trust().withdraw(&f.store, keys(2), "withdrawn", false);
+    withdraw.unwrap_err();
+    // Programs that read only the file must not find the old state, and the next
+    // start needs the list.
     assert!(!f.file.exists());
     assert_eq!(f.durable().trust.state, Withdrawn);
+    assert_eq!(f.trust().keys(), keys(2));
     let reply = f.call("catalog.get", json!({})).await;
     assert!(
         matches!(reply, HandlerOutcome::ErrorWithDetail { code, .. } if code == CODE_CATALOG_WITHDRAWN)
@@ -454,49 +484,26 @@ async fn catalog_trust_withdrawal_refuses_reads_even_if_the_file_write_fails() {
         serde_json::from_slice(&success(f.call("catalog.status", json!({})).await)).unwrap();
     assert_eq!(status["trust"]["state"], "withdrawn");
     // The minute check tries again until the file can be written.
-    manager.recheck(&f.store).unwrap_err();
-    *manager.denied_write.lock().unwrap() = None;
-    manager.recheck(&f.store).unwrap();
+    f.trust().recheck(&f.store).unwrap_err();
+    f.deny_write(None);
+    f.trust().recheck(&f.store).unwrap();
     assert_eq!(f.public(), f.durable().trust);
     assert_eq!(f.public().state, Withdrawn);
 }
 
 #[tokio::test]
-async fn catalog_trust_withdrawal_by_an_older_list_keeps_the_accepted_sequence() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
-    let manager = &f.signals.catalog_trust;
-    manager.key_list_accepted(&f.store, 2, false).unwrap();
-    manager
-        .withdraw(&f.store, 1, "fixture signer withdrawn", false, || Ok(()))
-        .unwrap();
-    for trust in [f.public(), f.durable().trust] {
-        assert_eq!((trust.state, trust.key_list_seq), (Withdrawn, 2));
-    }
-    assert_eq!(manager.newest_accepted_seq(), 2);
-    let approval = crate::store_poll::Approval::for_tests(1);
-    manager.catalog_verified(&f.store, approval).unwrap_err();
-    assert_eq!(f.public().state, Withdrawn);
-}
-
-#[tokio::test]
-async fn catalog_trust_reads_do_not_wait_for_a_recovery_commit() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
+async fn catalog_trust_reads_do_not_wait_for_a_writer() {
+    let f = Fixture::fleet();
     f.withdraw();
-    let (begin, begun) = tokio::sync::oneshot::channel();
-    let (resume, wait) = std::sync::mpsc::channel();
-    let store = Arc::clone(&f.store);
     let signals = Arc::clone(&f.signals);
-    let recovery = tokio::task::spawn_blocking(move || {
-        signals.catalog_trust.recover(&store, 2, || {
-            begin.send(()).unwrap();
-            wait.recv().map_err(io::Error::other)
-        })
+    let (locked, ready) = tokio::sync::oneshot::channel();
+    let (resume, wait) = std::sync::mpsc::channel::<()>();
+    let writer = tokio::task::spawn_blocking(move || {
+        let _active = signals.catalog_trust.lock();
+        locked.send(()).unwrap();
+        let _ = wait.recv();
     });
-    begun.await.unwrap();
+    ready.await.unwrap();
     let answers = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
             f.call("catalog.status", json!({})),
@@ -506,9 +513,9 @@ async fn catalog_trust_reads_do_not_wait_for_a_recovery_commit() {
     .await;
     // Release the writer even on failure, so a regression reports the timeout
     // instead of hanging while the test runtime shuts down its blocking pool.
-    resume.send(()).unwrap();
-    recovery.await.unwrap().unwrap();
-    let (status, data) = answers.expect("trust reads must not wait for the recovery writer");
+    drop(resume);
+    writer.await.unwrap();
+    let (status, data) = answers.expect("trust reads must not wait for a writer");
     let status: Value = serde_json::from_slice(&success(status)).unwrap();
     assert_eq!(status["trust"]["state"], "withdrawn");
     assert!(
@@ -517,75 +524,32 @@ async fn catalog_trust_reads_do_not_wait_for_a_recovery_commit() {
 }
 
 #[tokio::test]
-async fn catalog_trust_compromised_signer_stays_withdrawn_while_proof_is_pending() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
-    let manager = &f.signals.catalog_trust;
-    manager
-        .withdraw(
-            &f.store,
-            1,
-            "compromised signer awaiting cutoff snapshot",
-            true,
-            || Ok(()),
-        )
-        .unwrap();
-    let withdrawn = f.public();
-    assert_eq!(withdrawn.state, Withdrawn);
-    let status: Value = serde_json::from_slice(&f.status().await).unwrap();
-    assert_eq!(status["trust"]["proof_pending"], true);
-    assert!(f.durable().proof_pending);
-    assert!(serde_json::from_slice::<Value>(&fs::read(&f.file).unwrap())
-        .unwrap()
-        .get("proof_pending")
-        .is_none());
-
-    let version = f.store.catalog_version().unwrap();
-    manager.event_published();
-    *manager.denied_write.lock().unwrap() = Some(f.file.clone());
-    for pending in [false, true] {
-        manager.key_list_accepted(&f.store, 1, pending).unwrap();
+async fn catalog_trust_status_says_whether_an_installation_can_end_a_withdrawal() {
+    let f = Fixture::fleet();
+    for (seq, pending) in [(2, true), (3, false), (4, true)] {
+        let id = f.public().id;
+        let first = f.public().state == Verified;
+        let withdraw = f
+            .trust()
+            .withdraw(&f.store, keys(seq), "withdrawn", pending);
+        withdraw.unwrap();
         let status: Value = serde_json::from_slice(&f.status().await).unwrap();
         assert_eq!(status["trust"]["state"], "withdrawn");
         assert_eq!(status["trust"]["proof_pending"], pending);
-        assert_eq!(f.public(), withdrawn);
         assert_eq!(f.durable().proof_pending, pending);
-        assert_eq!(f.store.catalog_version().unwrap(), version);
-        assert!(manager.next_event().is_none());
+        assert_eq!(f.public().key_list_seq, seq);
+        assert_eq!(f.public().id != id, first, "one withdrawal has one id");
+        assert_eq!(f.trust().next_event().is_some(), first);
+        f.trust().event_published();
+        let file: Value = serde_json::from_slice(&fs::read(&f.file).unwrap()).unwrap();
+        assert!(file.get("proof_pending").is_none());
     }
-    *manager.denied_write.lock().unwrap() = None;
-    manager
-        .recover(&f.store, 2, || {
-            f.install(2);
-            Ok(())
-        })
-        .unwrap();
+    let withdrawn = f.public();
+    f.trust().verified(&f.store, 4, false).unwrap();
     let status: Value = serde_json::from_slice(&f.status().await).unwrap();
     assert_eq!(status["trust"]["state"], "verified");
     assert_eq!(status["trust"]["proof_pending"], false);
     assert_ne!(f.public().id, withdrawn.id);
-}
-
-#[tokio::test]
-async fn catalog_trust_retired_signer_without_a_cutoff_withdraws_without_a_pending_proof() {
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
-    f.signals
-        .catalog_trust
-        .withdraw(
-            &f.store,
-            1,
-            "retired signer without an authorized cutoff",
-            false,
-            || Ok(()),
-        )
-        .unwrap();
-    let status: Value = serde_json::from_slice(&f.status().await).unwrap();
-    assert_eq!(status["trust"]["state"], "withdrawn");
-    assert_eq!(status["trust"]["proof_pending"], false);
-    assert!(!f.durable().proof_pending);
 }
 
 #[test]
@@ -682,19 +646,12 @@ async fn catalog_trust_bus_publishes_all_transitions_on_the_trust_topic() {
         }
     }
 
-    let f = Fixture::new();
-    f.install(1);
-    f.boot();
+    let f = Fixture::fleet();
     let old_version = f.store.catalog_version().unwrap();
     f.withdraw();
     let withdrawn = f.public();
-    f.signals
-        .catalog_trust
-        .recover(&f.store, 2, || {
-            f.install(2);
-            Ok(())
-        })
-        .unwrap();
+    f.install(2);
+    f.trust().verified(&f.store, 2, false).unwrap();
     let verified = f.public();
 
     let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
@@ -812,12 +769,8 @@ async fn catalog_trust_samples_and_wire_reads() {
         }
     }
 
-    manager
-        .recover(&f.store, 2, || {
-            f.install(3);
-            Ok(())
-        })
-        .unwrap();
+    f.install(3);
+    manager.verified(&f.store, 2, false).unwrap();
     let recovered = f.public();
     assert_eq!(recovered.state, Verified);
     assert_ne!(recovered.id, verified.id);
@@ -837,7 +790,7 @@ async fn catalog_trust_samples_and_wire_reads() {
     samples.insert("restored-file-after.json", fs::read(&f.file).unwrap());
     samples.insert("restored-status.json", f.status().await);
 
-    manager.key_list_accepted(&f.store, 2, true).unwrap();
+    manager.verified(&f.store, 2, true).unwrap();
     assert_eq!(f.public(), repaired);
     let pending_proof = f.status().await;
     let value: Value = serde_json::from_slice(&pending_proof).unwrap();

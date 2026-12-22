@@ -1786,12 +1786,7 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
     }
     signals
         .catalog_trust
-        .start(
-            dir.path().join("catalog-trust.json"),
-            fusiform_module::store_poll::StartCheck::default(),
-            &store,
-            2000,
-        )
+        .start(dir.path().join("catalog-trust.json"), None, &store, 2000)
         .unwrap();
     signals.store_poll_result(poll_error.map(str::to_owned));
     if matches!(case, StatusCase::LegacyArchive) {

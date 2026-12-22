@@ -314,6 +314,10 @@ impl StorePoller {
         if std::mem::take(&mut self.fleet().again) {
             result = self.poll_once(store, progress).await;
         }
+        if result.is_ok() {
+            // Nothing is due any more, also if no installation ended.
+            self.fleet().waiting = None;
+        }
         self.report();
         result
     }
@@ -388,10 +392,20 @@ impl StorePoller {
         let signals = self.signals();
         let fleet = self.fleet();
         if !fleet.loaded {
-            fleet.lists.load(&signals.catalog_trust.keys());
+            let saved = signals.catalog_trust.keys();
+            fleet.lists.load(&saved);
             fleet.conflict = signals.catalog_trust.conflict();
             fleet.loaded = true;
+            let newer = fleet.record().is_some_and(|record| {
+                record.root_id == fleet.lists.root_id()
+                    && (record.root_id != saved.root_id || record.list_seq > saved.list_seq)
+            });
+            if newer {
+                self.change_trust(store, |trust, store| trust.outdated(store))
+                    .await;
+            }
         }
+        let fleet = self.fleet();
         if fleet.proof.is_none() && fleet.misfit.is_none() {
             self.prove(store).await;
         }
@@ -490,7 +504,7 @@ impl StorePoller {
                 )));
             };
             let mut why = format!("release {} is stored", cursor.release);
-            for entry in record.entries() {
+            for (entry, usable) in record.entries() {
                 if entry.storage_version != STORAGE_VERSION {
                     return Ok(Err(ordinary(
                         "another build stored the catalog in another form",
@@ -504,6 +518,11 @@ impl StorePoller {
                     store.signed_fingerprint(entry.rows),
                 )? {
                     Ok(fingerprint) if fingerprint.hex() == entry.fingerprint => {
+                        if !usable {
+                            return Ok(Err(ordinary(
+                                "the installation of the approved catalog did not end",
+                            )));
+                        }
                         let entry = entry.clone();
                         return Ok(Ok(Proof { entry, fingerprint }));
                     }
@@ -616,7 +635,12 @@ impl StorePoller {
         let Some((record, vault)) = fleet.record().zip(fleet.vault.clone()) else {
             return;
         };
-        let new = Record::new(list, record.applied.clone(), record.next.clone());
+        let new = Record {
+            applied: record.applied.clone(),
+            next: record.next.clone(),
+            replaced: record.replaced.clone(),
+            ..Record::new(list)
+        };
         if new != *record && vault.lock().await.save(&new).await.is_ok() {
             fleet.record = Some(Some(new));
         }
@@ -713,6 +737,9 @@ impl StorePoller {
         )?;
         let published = Identity::new(&published.envelope, &published.signatures);
         let conflict = Conflict::new(applied, published);
+        if !conflict.counts(&*self.fleet_ref().keys_in_force()?) {
+            return Ok(());
+        }
         self.set_conflict(store, Box::new(conflict)).await;
         Ok(())
     }
@@ -736,6 +763,10 @@ impl StorePoller {
             Ok(None) => return Ok(false),
             Err(ReplayError::OtherVersion(published)) => {
                 let applied = proof.entry.chain.last;
+                if published.envelope.release != applied.envelope.release {
+                    // They leave out the applied release.
+                    return Ok(false);
+                }
                 let conflict = Box::new(Conflict::new(applied, *published));
                 let why = conflict.reason.clone();
                 self.set_conflict(&stored.store, conflict).await;
@@ -753,7 +784,7 @@ impl StorePoller {
         if acceptable(&chain, &bound.chain, &keys) != Ok(true) {
             return Ok(false);
         }
-        let commit = self.commit(stored, chain, Some(proof.entry), &keys)?;
+        let commit = self.commit(stored, chain, (Some(proof.entry), None), &keys)?;
         let spool = done.spool;
         let committed = self.worker.run("commit verified releases", move || {
             let committed = commit.append(spool, proof.fingerprint);
@@ -778,7 +809,7 @@ impl StorePoller {
         &self,
         stored: &StoredCatalog,
         chain: Chain,
-        applied: Option<Entry>,
+        (applied, replaced): (Option<Entry>, Option<Entry>),
         keys: &ModelKeys,
     ) -> Result<Commit, String> {
         let vault = self.fleet_ref().vault.clone();
@@ -787,6 +818,7 @@ impl StorePoller {
             vault: vault.expect("the vault was read"),
             list: keys.list().clone(),
             applied,
+            replaced,
             chain: chain.into_summary()?,
             runtime: Handle::current(),
         })
@@ -817,7 +849,7 @@ impl StorePoller {
     }
 
     /// Install the published catalog, unless the last try failed a moment ago.
-    async fn install(
+    pub(super) async fn install(
         &mut self,
         stored: &StoredCatalog,
         head: &HeadBody,
@@ -945,9 +977,13 @@ impl StorePoller {
         let machine = fleet.machine.clone();
         let fault = fleet.misfit.as_ref().filter(|misfit| misfit.fault);
         let fault = fault.map(|misfit| misfit.reason.clone());
-        let applied = fleet.proof.as_ref().filter(|_| contained);
-        let applied = applied.map(|proof| proof.entry.clone());
-        let commit = self.commit(stored, chain, applied, keys)?;
+        let held = fleet.proof.as_ref().map(|proof| proof.entry.clone());
+        let held = if contained {
+            (held, None)
+        } else {
+            (None, held)
+        };
+        let commit = self.commit(stored, chain, held, keys)?;
         let base = base.ok_or_else(|| "the history base is missing".to_owned())?;
         let (spool, keep_old, stamp): (Spool, _, _) =
             (done.spool, fault.is_some(), Arc::clone(progress));

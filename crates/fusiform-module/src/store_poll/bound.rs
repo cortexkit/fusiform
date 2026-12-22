@@ -144,7 +144,9 @@ impl Chain {
     }
 
     /// Add the next release. One that is part of the chain already has to be the
-    /// same document. The caller has verified the release and what it follows.
+    /// same document, and a later one has to follow the last. The caller has
+    /// verified the release and what it follows in the replay, which can have begun
+    /// before the end of this chain.
     pub(super) fn add(&mut self, next: Identity) -> Result<(), Box<Identity>> {
         let release = next.envelope.release;
         if let Some(known) = &self.summary {
@@ -154,6 +156,9 @@ impl Chain {
             if release == known.release() {
                 let same = known.last.envelope == next.envelope;
                 return if same { Ok(()) } else { Err(Box::new(next)) };
+            }
+            if next.envelope.parent != Some(known.release()) {
+                return Err(Box::new(next));
             }
         }
         if release <= self.watched {
@@ -402,6 +407,3 @@ impl Conflict {
         (2..=snapshot).contains(&self.applied.envelope.release)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -30,7 +30,7 @@ use fusiform_store::CatalogStore;
 use serde_json::{json, value::RawValue, Value};
 use subc_client_rs::HandlerOutcome;
 
-use super::{descriptor, peak_rss_kib, rehearsal_root, Result};
+use super::{descriptor, peak_rss_kib, rehearsal_root, FileVault, Result};
 
 const KEY_LIST: &str = ".well-known/cortexkit-keys.json";
 const THIEF: (&str, u8) = ("rehearsal-thief", 8);
@@ -416,12 +416,13 @@ pub(super) async fn run(folder: &Path, data_dir: &Path, start: &str) -> Result<(
     let head = |stage: &str| plan["heads"][stage].as_u64().ok_or("unreadable plan");
     let (url, served) = serve(folder.into(), start)?;
     let store = Arc::new(open(data_dir)?);
-    let poller =
-        Source::with_trust_root(url.clone(), rehearsal_root().0, None).into_poller(store.path())?;
+    let mut poller =
+        Source::with_trust_root(url.clone(), rehearsal_root().0, None).into_poller()?;
+    poller.use_vault(FileVault::beside(data_dir));
     let signals = Arc::new(Signals::for_store(url));
     signals.catalog_trust.start(
         data_dir.join("catalog-trust.json"),
-        poller.start_check(),
+        poller.trust_root(),
         &store,
         1,
     )?;

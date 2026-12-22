@@ -94,6 +94,8 @@ pub(super) struct Commit {
     pub(super) list: VerifiedKeyList,
     /// The entry of the rows that are stored now, if they are proven.
     pub(super) applied: Option<Entry>,
+    /// The same, if they may not be used any more.
+    pub(super) replaced: Option<Entry>,
     pub(super) chain: Summary,
     pub(super) runtime: Handle,
 }
@@ -115,7 +117,12 @@ impl Commit {
         let mut record = None;
         let result = commit(&self.store, &mut |fingerprint| {
             let next = Entry::new(self.chain.clone(), fingerprint);
-            let new = Record::new(&self.list, self.applied.clone(), Some(next));
+            let new = Record {
+                applied: self.applied.clone(),
+                next: Some(next),
+                replaced: self.replaced.clone(),
+                ..Record::new(&self.list)
+            };
             // The caller waits for this thread, so the runtime goes on meanwhile.
             let saved = self
                 .runtime

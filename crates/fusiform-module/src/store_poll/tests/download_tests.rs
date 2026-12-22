@@ -202,10 +202,12 @@ async fn fetch_key_list(body: Vec<u8>, compressed: bool) -> String {
         key_id: "download-fixture-root".into(),
         public_key: SigningKey::from_bytes(&[25; 32]).verifying_key(),
     };
-    let dir = tempfile::tempdir().unwrap();
-    let reader = key_list::Reader::new(&url, root, None, &dir.path().join("store.db")).unwrap();
+    let reader = key_list::Reader::new(&url).unwrap();
+    let mut lists = key_list::Lists::new(root, None);
     let progress: Progress = Arc::new(|_| {});
-    let fetched = reader.fetch(&ApplyWorker::default(), &progress).await;
+    let fetched = reader
+        .fetch(&mut lists, &ApplyWorker::default(), &progress)
+        .await;
     fetched.expect_err("no signed list was served")
 }
 

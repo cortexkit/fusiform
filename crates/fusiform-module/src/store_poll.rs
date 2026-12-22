@@ -80,7 +80,7 @@ const INTERVAL: Duration = Duration::from_millis(POLL_INTERVAL_MS as u64);
 
 enum ReplayError {
     Verification(String),
-    /// Another signed document than the one applied here.
+    /// Another signed document than the one applied here, or one that leaves it out.
     OtherVersion(Box<Identity>),
     Other(String),
 }
@@ -563,7 +563,7 @@ impl StorePoller {
         Ok(head)
     }
 
-    /// The bytes of one release, or `None` if only the snapshot's history has it.
+    /// The bytes of one release, or `None` if only the signed history can have it.
     async fn release_file(
         &self,
         path: &str,
@@ -574,7 +574,9 @@ impl StorePoller {
         let download = self.download(path, FileKind::Release).await?;
         // Only an absent object covered by the snapshot can use the
         // archive. Malformed releases and other fetch failures stay errors.
-        if number <= head.latest_snapshot && download.missing() {
+        // Under a key list, the number can also belong to a dropped release.
+        let covered = number <= head.latest_snapshot || self.fleet.is_some();
+        if covered && download.missing() {
             return Ok(None);
         }
         Ok(Some(download.bytes(progress).await?))

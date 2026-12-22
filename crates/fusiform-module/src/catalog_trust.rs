@@ -275,9 +275,10 @@ impl TrustManager {
             Some(public) if public.key_list_seq > saved_seq && saved_seq > 0 => {
                 record.missing_seq = Some(public.key_list_seq);
                 needs_fetch = true;
-                if public.state == Withdrawn {
-                    record.status = status_of(public);
-                } else {
+                // The saved state can be from before a withdrawal, and its id the one
+                // of copies that other programs have thrown away since.
+                record.status = status_of(public);
+                if public.state != Withdrawn {
                     unknown = Some(format!(
                         "waiting for signing key list {}, which this computer already used",
                         public.key_list_seq
@@ -412,7 +413,7 @@ impl TrustManager {
         if active.record_pending {
             self.write_record(active)?;
         }
-        if let Some(at) = active.notify_pending {
+        if let Some(at) = active.notify_pending.filter(|_| active.unknown.is_none()) {
             files::point(store.path(), "catalog version")?;
             store
                 .advance_catalog_version_for_trust(at)
@@ -538,6 +539,20 @@ impl TrustManager {
         })
     }
 
+    /// The saved state is older than what the vault remembers, so other programs may
+    /// have thrown away the copies that its id stands for. Never use that id again.
+    pub(crate) fn outdated(&self, store: &CatalogStore) -> io::Result<()> {
+        self.change(store, |active| {
+            let trust = &mut active.record.status.trust;
+            if trust.state == Verified {
+                trust.id = random_id()?;
+                trust.since_ms = crate::route::now_ms();
+                active.unknown = Some("the saved trust state is older than the vault's".into());
+            }
+            Ok(())
+        })
+    }
+
     /// The list in force refuses the stored catalog. `proof_pending` means that
     /// another installation can end it.
     pub(crate) fn withdraw(
@@ -582,6 +597,11 @@ impl TrustManager {
             status.proof_pending = proof_pending;
             Ok(())
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recheck_for_tests(&self, store: &CatalogStore) {
+        self.recheck(store).unwrap();
     }
 
     fn recheck(&self, store: &CatalogStore) -> io::Result<()> {

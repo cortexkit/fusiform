@@ -5,8 +5,7 @@
 use std::time::Duration;
 
 use super::{
-    super::super::{EarlyList, KeyListError, KeyListReply, KeyListRoute, Refresh},
-    trust::{Module, Reads},
+    super::super::{KeyListError, KeyListReply, KeyListRoute, Refresh},
     *,
 };
 
@@ -73,6 +72,11 @@ fn keys(closed: bool) -> [Value; 2] {
     [model_key(KID, closed, None), model_key(NEW, false, None)]
 }
 
+fn trust_of(store: &CatalogStore) -> CatalogTrust {
+    let file = store.path().with_file_name(module::TRUST);
+    fusiform_protocol::read_catalog_trust(&file).unwrap()
+}
+
 fn problem(module: &Module) -> String {
     let health = crate::health::report(&module.signals, crate::route::now_ms());
     assert_eq!(health.status, HealthStatus::Degraded);
@@ -101,69 +105,12 @@ async fn fleet_daemon_withdrawal_stops_reads_without_the_model_store() {
             }
             daemon.offer(&module.fixture.sign_keys(2, &keys(true)));
             assert!(!module.tick().await);
-            let trust = module
-                .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
-                .await;
+            let trust = module.assert(Withdrawn, false, Reads::Withdrawn).await;
             assert_eq!(trust.key_list_seq, 2);
-            assert_eq!(trust::saved_seq(&module.store), 2);
+            assert_eq!(module.saved_seq(), 2);
             assert_eq!(daemon.take_calls(), [false]);
         }
     }
-}
-
-#[tokio::test]
-async fn fleet_daemon_list_is_judged_before_the_trust_file_is_written_at_start() {
-    let Module {
-        fixture,
-        dir,
-        store,
-        poller,
-        signals,
-    } = Module::new(Fixture::new(KID, KID)).await;
-    drop((poller, signals));
-    // Without the file, only the lists can tell that nothing may be served.
-    for name in ["catalog-trust.json", "catalog-trust-record.json"] {
-        std::fs::remove_file(store.path().with_file_name(name)).unwrap();
-    }
-    let daemon = Daemon::new();
-    daemon.offer(&fixture.sign_keys(2, &keys(true)));
-
-    let mut poller = fixture.poller(&store);
-    poller.use_daemon_lists(daemon.clone());
-    let early = EarlyList::request(daemon.clone());
-    daemon.called.notified().await;
-    tokio::task::yield_now().await;
-    poller.take_early_list(early).await;
-    let (poller, signals) = fixture.start_poller(&store, poller);
-    let module = Module {
-        fixture,
-        dir,
-        store,
-        poller,
-        signals,
-    };
-    let trust = module
-        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
-        .await;
-    assert_eq!(trust.key_list_seq, 2);
-    assert!(trust.since_ms > 0);
-}
-
-#[tokio::test]
-async fn fleet_daemon_that_never_answers_does_not_hold_up_a_start() {
-    struct Silent;
-    #[async_trait::async_trait]
-    impl KeyListRoute for Silent {
-        async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
-            std::future::pending().await
-        }
-    }
-    let (mut module, _) = module().await;
-    module.poller.use_daemon_lists(Arc::new(Silent));
-    let early = EarlyList::request(Arc::new(Silent));
-    tokio::time::timeout(Duration::from_secs(1), module.poller.take_early_list(early))
-        .await
-        .expect("a start never waits");
 }
 
 #[tokio::test]
@@ -173,15 +120,13 @@ async fn fleet_daemon_with_an_older_list_changes_nothing() {
     module.fixture.list(2, false, None);
     daemon.offer(&module.fixture.list(2, false, None));
     assert!(module.tick().await);
-    assert_eq!(trust::saved_seq(&module.store), 2);
+    assert_eq!(module.saved_seq(), 2);
 
     daemon.offer(&older);
     module.fixture.next(NEW, None);
     module.fixture.head(2, NEW);
     assert!(module.tick().await);
-    let trust = module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
+    let trust = module.assert(Verified, false, Reads::Served).await;
     assert_eq!(trust.key_list_seq, 2);
     assert_eq!(module.signals.store_applied_release(), Some(3));
 }
@@ -203,17 +148,13 @@ async fn fleet_daemon_list_without_the_roots_signature_is_ignored() {
     ] {
         daemon.offer(&forged);
         assert!(module.tick().await);
-        let trust = module
-            .assert(CatalogTrustState::Verified, false, Reads::Served)
-            .await;
+        let trust = module.assert(Verified, false, Reads::Served).await;
         assert_eq!(trust.key_list_seq, 1);
     }
     // The store's list still counts, and so does its withdrawal.
     module.fixture.serve_keys(2, &keys(true));
     assert!(!module.tick().await);
-    module
-        .assert(CatalogTrustState::Withdrawn, false, Reads::Withdrawn)
-        .await;
+    module.assert(Withdrawn, false, Reads::Withdrawn).await;
 }
 
 #[tokio::test]
@@ -229,9 +170,7 @@ async fn fleet_daemon_errors_leave_the_store_as_the_only_source() {
         module.fixture.next(KID, None);
         module.fixture.head(2, KID);
         assert!(module.tick().await, "{code}");
-        module
-            .assert(CatalogTrustState::Verified, false, Reads::Served)
-            .await;
+        module.assert(Verified, false, Reads::Served).await;
     }
     assert_eq!(module.signals.store_applied_release(), Some(6));
 }
@@ -255,16 +194,13 @@ async fn fleet_daemon_and_store_that_contradict_each_other_defer_new_releases() 
         module.fixture.head(2, NEW);
         for _ in 0..2 {
             assert!(!module.tick().await);
-            let trust = module
-                .assert(CatalogTrustState::Verified, false, Reads::Served)
-                .await;
+            let trust = module.assert(Verified, false, Reads::Served).await;
             assert_eq!(trust.key_list_seq, 2);
             assert_eq!(module.signals.store_applied_release(), Some(2));
             let problem = problem(&module);
             assert!(problem.contains("conflicting"), "{problem}");
         }
-        let saved = std::fs::read(trust::saved_list(&module.store)).unwrap();
-        let saved: Value = serde_json::from_slice(&saved).unwrap();
+        let saved = module.state()["keys"].clone();
         let text = |list: &[u8]| String::from_utf8(list.to_vec()).unwrap();
         assert_eq!(saved["list"], text(&kept));
         assert_eq!(saved["rival"], text(&other));
@@ -284,7 +220,7 @@ async fn fleet_daemon_list_is_used_while_the_store_serves_an_older_one() {
     module.fixture.head(2, LATER_CUTOFF_KEY);
     assert!(module.tick().await);
     assert_eq!(module.signals.store_applied_release(), Some(3));
-    assert_eq!(trust::saved_seq(&module.store), 2);
+    assert_eq!(module.saved_seq(), 2);
     // The list was enough, so there was no reason for a refresh.
     assert_eq!(daemon.take_calls(), [false]);
 
@@ -294,9 +230,7 @@ async fn fleet_daemon_list_is_used_while_the_store_serves_an_older_one() {
     module.fixture.head(2, KID);
     assert!(!module.tick().await);
     assert_eq!(module.signals.store_applied_release(), Some(3));
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
+    module.assert(Verified, false, Reads::Served).await;
 }
 
 #[tokio::test]
@@ -316,16 +250,14 @@ async fn fleet_daemon_refreshes_only_for_a_signer_no_list_names() {
     assert!(!module.tick().await);
     assert_eq!(daemon.take_calls(), [false, true]);
     assert_eq!(module.signals.store_applied_release(), Some(2));
-    assert_eq!(trust::saved_seq(&module.store), 1);
-    module
-        .assert(CatalogTrustState::Verified, false, Reads::Served)
-        .await;
+    assert_eq!(module.saved_seq(), 1);
+    module.assert(Verified, false, Reads::Served).await;
 
     *daemon.refreshed.lock().unwrap() = (Some(newer), Refresh::Advanced);
     assert!(module.tick().await);
     assert_eq!(daemon.take_calls(), [false, true]);
     assert_eq!(module.signals.store_applied_release(), Some(3));
-    assert_eq!(trust::saved_seq(&module.store), 2);
+    assert_eq!(module.saved_seq(), 2);
 
     // A release that is refused for another reason asks for nothing.
     let mut closed = model_key(NEW, true, None);
@@ -355,7 +287,7 @@ async fn fleet_daemon_is_asked_at_once_after_a_reconnect() {
     signals.record_daemon_reconnect();
     asked().await.expect("a poll after the reconnect");
     tokio::time::timeout(Duration::from_secs(20), async {
-        while trust::on_disk(&store).state != CatalogTrustState::Withdrawn {
+        while trust_of(&store).state != Withdrawn {
             tokio::task::yield_now().await;
         }
     })

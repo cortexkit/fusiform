@@ -784,7 +784,7 @@ async fn store_poll_replay_leaves_the_async_worker_responsive() {
 
     assert_eq!(
         poller
-            .poll_with_progress(&store, None, move |event| {
+            .poll_with_progress(&store, move |event| {
                 if event != ProgressEvent::Verified {
                     return;
                 }
@@ -864,7 +864,7 @@ async fn store_poll_restart_uses_snapshot_instead_of_full_history() {
         let stamp = Arc::clone(&progress);
         assert_eq!(
             restarted
-                .poll_with_progress(&store, None, move |event| {
+                .poll_with_progress(&store, move |event| {
                     if event == ProgressEvent::Verified {
                         stamp.fetch_add(1, Ordering::Relaxed);
                     }

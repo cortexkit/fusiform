@@ -16,7 +16,7 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use fusiform_module::{
     route::{serve_status, serve_tool_call},
     source::{validate_store, PinnedKey, Source},
-    store_poll::{StorePoller, VaultFailure, VaultRoute},
+    store_poll::{StorePoller, VaultRoute},
 };
 use fusiform_protocol::{
     TOOL_GET, TOOL_HISTORY, TOOL_PLAN_PRICES, TOOL_QUALITY_GRADES, TOOL_STATUS,
@@ -306,6 +306,13 @@ struct FileVault {
 }
 
 impl FileVault {
+    fn beside(data_dir: &Path) -> Arc<Self> {
+        Arc::new(Self {
+            path: data_dir.join("vault-record"),
+            calls: Mutex::default(),
+        })
+    }
+
     fn record(&self) -> Option<Value> {
         let value = STANDARD.decode(fs::read(&self.path).ok()?).ok()?;
         serde_json::from_slice(&value).ok()
@@ -314,8 +321,8 @@ impl FileVault {
 
 #[async_trait::async_trait]
 impl VaultRoute for FileVault {
-    async fn call(&self, body: Vec<u8>) -> std::result::Result<Vec<u8>, VaultFailure> {
-        let refused = |error: &dyn std::fmt::Display| VaultFailure::Refused(error.to_string());
+    async fn call(&self, body: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
+        let refused = |error: &dyn std::fmt::Display| error.to_string();
         let request: Value = serde_json::from_slice(&body).map_err(|e| refused(&e))?;
         let method = request["method"].as_str().unwrap_or_default();
         self.calls
@@ -342,25 +349,21 @@ async fn rehearse_key_list(url: &str, data_dir: &Path, polls: usize) -> Result<(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or("data directory name must be UTF-8")?;
-    let vault = Arc::new(FileVault {
-        path: data_dir.join("vault-record"),
-        calls: Mutex::default(),
-    });
+    let vault = FileVault::beside(data_dir);
     let started = Instant::now();
     let path = data_dir.join("catalog.db");
     let store = Arc::new(CatalogStore::open_for_store(&descriptor(
         &path,
         format!("{namespace}-key-list"),
     )?)?);
-    let mut poller =
-        Source::with_trust_root(url.into(), rehearsal_root().0, None).into_poller(store.path())?;
+    let mut poller = Source::with_trust_root(url.into(), rehearsal_root().0, None).into_poller()?;
     let route: Arc<dyn VaultRoute> = vault.clone();
     poller.use_vault(route);
     println!("Opened the store: {:.3} s", started.elapsed().as_secs_f64());
     for poll in 1..=polls {
         let before = store.latest_store_release()?.map(|cursor| cursor.release);
         if let Some(record) = vault.record().filter(|_| poll > 1) {
-            let rows = serde_json::from_value(record["signed_rows"].clone())?;
+            let rows = serde_json::from_value(record["next"]["rows"].clone())?;
             let timer = Instant::now();
             store.signed_fingerprint(rows)??;
             println!(

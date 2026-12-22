@@ -109,17 +109,20 @@ pub(super) struct Record {
     pub(super) list_sha256: String,
     pub(super) applied: Option<Entry>,
     pub(super) next: Option<Entry>,
+    /// Rows that `next` replaces because they may not be used any more.
+    pub(super) replaced: Option<Entry>,
 }
 
 impl Record {
-    pub(super) fn new(list: &VerifiedKeyList, applied: Option<Entry>, next: Option<Entry>) -> Self {
+    pub(super) fn new(list: &VerifiedKeyList) -> Self {
         Self {
             format: FORMAT.into(),
             root_id: list.root().key_id.clone(),
             list_seq: list.seq(),
             list_sha256: list.document_digest_hex().into(),
-            applied,
-            next,
+            applied: None,
+            next: None,
+            replaced: None,
         }
     }
 
@@ -128,9 +131,13 @@ impl Record {
         self.next.as_ref().or(self.applied.as_ref())
     }
 
-    /// The entries that the stored rows may be those of.
-    pub(super) fn entries(&self) -> impl Iterator<Item = &Entry> {
-        self.next.iter().chain(&self.applied)
+    /// The entries that the stored rows can be those of, and whether they may be
+    /// used then.
+    pub(super) fn entries(&self) -> impl Iterator<Item = (&Entry, bool)> {
+        let usable = self.next.iter().chain(&self.applied);
+        usable
+            .map(|entry| (entry, true))
+            .chain(self.replaced.iter().map(|entry| (entry, false)))
     }
 }
 
@@ -138,8 +145,7 @@ pub(super) struct Vault {
     route: Arc<dyn VaultRoute>,
     /// The stored bytes and version as last read or written.
     known: Option<(u64, Vec<u8>)>,
-    /// Nothing is written before the vault was read, or after another program
-    /// changed the record.
+    /// `known` is what the vault holds. Nothing is written otherwise.
     read: bool,
 }
 
@@ -202,19 +208,18 @@ impl Vault {
         if let Some((version, _)) = &self.known {
             params["expected_version"] = json!(version);
         }
+        // After an error the write may have worked all the same, or another process
+        // may have changed the record. Then it is read again first.
+        self.read = false;
         match self.request("module_secret.put", params).await? {
             VaultReply::Success(stored) => {
                 let version = stored["version"].as_u64();
                 let version = version.ok_or("the vault returned no version")?;
                 self.known = Some((version, bytes));
+                self.read = true;
                 Ok(())
             }
-            VaultReply::Error(code) => {
-                // Another process or a restored vault moved on, or an earlier write
-                // worked although its answer got lost.
-                self.read &= code != "module_secret_version_conflict";
-                Err(code)
-            }
+            VaultReply::Error(code) => Err(code),
         }
     }
 
