@@ -18,6 +18,7 @@ use super::{
 mod daemon;
 mod restart;
 mod trust;
+mod two_versions;
 
 const NEW: &str = "new-models-key";
 const LATER_CUTOFF_KEY: &str = "later-cutoff-key";
@@ -1058,7 +1059,7 @@ async fn fleet_model_restart_compares_store_release_rows_before_the_cursor() {
 }
 
 #[tokio::test]
-async fn fleet_model_revalidation_compares_more_than_the_applied_head_signature() {
+async fn fleet_model_revalidation_accepts_an_applied_release_signed_again() {
     let mut fixture = Fixture::new(KID, KID);
     let dir = tempfile::tempdir().unwrap();
     let store = fixture.store(&dir);
@@ -1067,19 +1068,13 @@ async fn fleet_model_revalidation_compares_more_than_the_applied_head_signature(
     assert_eq!(poller.poll(&store).await.unwrap(), 2);
     let before = store.catalog_version().unwrap();
 
-    // The applied release's data and signature are unchanged. Re-signing an
-    // earlier artifact still creates a different signed history.
+    // Signing the same document again changes nothing about the history.
     let mut genesis: Release = serde_json::from_slice(FIRST).unwrap();
     genesis.signatures = sign_envelope(&genesis.envelope, NEW, &signer(NEW)).unwrap();
     fixture.object("/v1/releases/1", serde_json::to_vec(&genesis).unwrap());
     let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
     fixture.head(3, NEW);
     fixture.list(2, true, Some(cutoff));
-    let error = poller.poll(&store).await.unwrap_err();
-    assert!(
-        error.contains("does not preserve the applied signed prefix"),
-        "{error}"
-    );
-    assert_eq!(store.latest_store_release().unwrap().unwrap().release, 2);
-    assert_eq!(store.catalog_version().unwrap(), before);
+    assert_eq!(poller.poll(&store).await.unwrap(), 3);
+    assert!(store.catalog_version().unwrap() > before);
 }

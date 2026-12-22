@@ -19,6 +19,8 @@ const DIR: &str = "signed-archive";
 const SNAPSHOTS: &str = "v1/snapshots";
 const RELEASES: &str = "v1/releases";
 const DAYS: &str = "v1/history/days";
+/// Follows the number in the name of a release file that another one replaced.
+const OTHER: &str = "-other";
 
 #[derive(Clone)]
 pub(super) struct Archive {
@@ -52,6 +54,7 @@ impl Archive {
 
     pub(super) fn save(&self, name: &str, mut body: impl Read) -> io::Result<()> {
         let path = self.file(name);
+        self.keep_other_version(name, &path);
         let dir = path.parent().expect("archive files are in a folder");
         self.create_dirs(dir)?;
         let temp = path.with_extension("tmp");
@@ -72,6 +75,17 @@ impl Archive {
             let _ = fs::remove_file(&temp);
         }
         result
+    }
+
+    /// A release never changes, so a different file for it may be another signed
+    /// version. Keep the first one until a signed history covers that release.
+    fn keep_other_version(&self, name: &str, path: &Path) {
+        if name.starts_with(RELEASES) && path.exists() {
+            let kept = self.file(&format!("{name}{OTHER}"));
+            if !kept.exists() {
+                let _ = fs::rename(path, kept);
+            }
+        }
     }
 
     fn create_dirs(&self, dir: &Path) -> io::Result<()> {
@@ -127,6 +141,12 @@ impl Archive {
                 let _ = fs::remove_file(self.file(&format!("{RELEASES}/{number}")));
             }
         }
+        for name in self.names(RELEASES) {
+            let number = name.strip_suffix(OTHER).and_then(|n| n.parse::<u64>().ok());
+            if number.is_some_and(|number| number <= snapshot) {
+                let _ = fs::remove_file(self.file(&format!("{RELEASES}/{name}")));
+            }
+        }
         for day in self.names(DAYS) {
             let name = format!("days/{day}.json");
             if !days.contains(&name) {
@@ -139,6 +159,22 @@ impl Archive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_keeps_both_versions_of_a_release_until_a_snapshot_covers_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::beside(&dir.path().join("store.db"));
+        for body in ["first", "second", "third"] {
+            archive.save("v1/releases/3", body.as_bytes()).unwrap();
+        }
+        assert_eq!(archive.read("v1/releases/3").unwrap(), b"third");
+        assert_eq!(archive.read("v1/releases/3-other").unwrap(), b"first");
+        assert_eq!(archive.releases_after(2), 1);
+        archive.prune(2, &BTreeSet::new(), &BTreeSet::new());
+        assert!(archive.read("v1/releases/3-other").is_some());
+        archive.prune(3, &BTreeSet::new(), &BTreeSet::new());
+        assert!(archive.read("v1/releases/3-other").is_none());
+    }
 
     #[test]
     fn archive_keeps_what_a_full_check_reads_and_treats_damage_as_missing() {

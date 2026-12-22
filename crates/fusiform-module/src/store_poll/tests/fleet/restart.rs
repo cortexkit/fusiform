@@ -575,3 +575,48 @@ async fn fixed_releases_become_the_same_rows_until_the_storage_version_changes()
         "releases are stored differently: raise STORAGE_VERSION and add a line"
     );
 }
+
+#[tokio::test]
+async fn fleet_restart_does_not_serve_a_matching_record_during_a_release_conflict() {
+    use super::two_versions::{version, CONFLICT};
+
+    let mut module = Module::new().await;
+    let before = module.fixture.snapshot.clone();
+    version(&before, "Applied", KID).publish(&mut module.fixture);
+    assert!(module.tick().await);
+    assert_eq!(module.vault.record()["release"], 3);
+
+    // The vault is away for one start, so the other version is noticed.
+    module.vault.outage(Some(Outage::Refused));
+    let mut module = module.restart(forget_local_files);
+    version(&before, "Other", KID).publish(&mut module.fixture);
+    assert!(!module.tick().await);
+    module.assert_unavailable(CONFLICT).await;
+
+    // Its record still matches the stored rows.
+    module.vault.outage(None);
+    let mut module = module.restart(|_| {});
+    assert!(!module.tick().await);
+    module.assert_unavailable(CONFLICT).await;
+}
+
+#[tokio::test]
+async fn fleet_restart_ignores_another_version_without_a_valid_signature() {
+    let mut module = Module::new().await;
+    module.fixture.next(KID, None);
+    module.fixture.head(2, KID);
+    let mut snapshot: Value =
+        serde_json::from_slice(&module.fixture.replies.lock().unwrap()["/v1/snapshots/2"].body)
+            .unwrap();
+    let published = snapshot["envelope"]["published_at_ms"].as_i64().unwrap();
+    snapshot["envelope"]["published_at_ms"] = json!(published + 1);
+    module
+        .fixture
+        .object("/v1/snapshots/2", snapshot.to_string().into_bytes());
+    let mut module = module.restart(forget_local_files);
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+        module.assert_serves().await;
+        assert!(module.fault().is_none());
+    }
+}

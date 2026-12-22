@@ -191,6 +191,16 @@ The data folder needs up to 830 MB more while it runs.
   the newest release this computer had applied, or if the key list is older than
   one it had accepted. The module then downloads what is missing.
 
+One case waits for the publisher instead: `release N has two signed versions`. The
+release applied here and the published one hold different signed documents, and
+both signatures are valid. The same document signed twice is no conflict. Only a
+signed history that covers release N names the approved document, so data reads
+answer `unavailable` until a snapshot with that history is published. The module
+looks for it at each poll. It then keeps the applied version, or rebuilds the rows
+if the history names the other one. Until then both signed versions stay in
+`two-signed-versions.json` beside the store, also across a restart. The history
+starts with release 2, so a conflict over release 1 does not end by itself.
+
 Known limit: a `store.db` that SQLite cannot open, or that has lost its release
 cursor, still stops the module at start. Restore it from a backup, or move it
 aside and start again.

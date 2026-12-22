@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::{step, ModelKeys, PollError};
 
 const FILE: &str = "applied-model-releases.json";
+const TWO_VERSIONS_FILE: &str = "two-signed-versions.json";
 const LABEL: &str = "applied catalog proof";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -135,14 +136,81 @@ fn read(store: &CatalogStore) -> Result<Vec<Identity>, String> {
 }
 
 pub(super) fn save(store: &CatalogStore, proof: &[Identity]) -> Result<(), String> {
+    write_private(store, FILE, proof)
+}
+
+fn write_private(
+    store: &CatalogStore,
+    name: &str,
+    content: &(impl Serialize + ?Sized),
+) -> Result<(), String> {
     let dir = directory(store)?;
     let file = step(LABEL, tempfile::NamedTempFile::new_in(dir))?;
-    step(LABEL, serde_json::to_writer(file.as_file(), proof))?;
+    step(LABEL, serde_json::to_writer(file.as_file(), content))?;
     step(LABEL, crate::enrollment::set_private(file.path()))?;
     step(LABEL, file.as_file().sync_all())?;
-    step(LABEL, file.persist(dir.join(FILE)))?;
+    step(LABEL, file.persist(dir.join(name)))?;
     crate::enrollment::sync_directory(dir);
     Ok(())
+}
+
+/// Two validly signed versions of one release. Nothing on this computer can tell
+/// which one was approved, only a signed history that names the document.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct TwoVersions {
+    applied: Identity,
+    published: Identity,
+}
+
+impl TwoVersions {
+    pub(super) fn release(&self) -> u64 {
+        self.applied.envelope.release
+    }
+
+    pub(super) fn reason(&self) -> String {
+        let release = self.release();
+        let conflict = two_versions(release);
+        if release == 1 {
+            format!("{conflict}, and no signed history covers the first release")
+        } else {
+            format!("{conflict}; waiting for a signed history that covers it")
+        }
+    }
+
+    /// Both versions, so that a restart neither forgets the conflict nor loses
+    /// one of them.
+    fn save(&self, store: &CatalogStore) -> Result<(), String> {
+        write_private(store, TWO_VERSIONS_FILE, self)
+    }
+
+    /// A conflict that an earlier process found, if both signatures are genuine.
+    pub(super) fn load(store: &CatalogStore, keys: &ModelKeys, applied: u64) -> Option<Self> {
+        let bytes = fs::read(directory(store).ok()?.join(TWO_VERSIONS_FILE)).ok()?;
+        serde_json::from_slice(&bytes).ok().filter(|found: &Self| {
+            let (applied_here, published) = (&found.applied, &found.published);
+            applied_here.envelope.release == published.envelope.release
+                && applied_here.envelope != published.envelope
+                && found.release() <= applied
+                && applied_here.genuine(keys)
+                && published.genuine(keys)
+        })
+    }
+
+    pub(super) fn forget(store: &CatalogStore) {
+        if let Ok(dir) = directory(store) {
+            let _ = fs::remove_file(dir.join(TWO_VERSIONS_FILE));
+        }
+    }
+}
+
+pub(super) fn two_versions(release: u64) -> String {
+    format!("release {release} has two signed versions")
+}
+
+/// Whether the signed history of `snapshot` names the document of this release.
+/// It lists day files by hash, and those start with release 2.
+pub(super) fn history_covers(snapshot: u64, release: u64) -> bool {
+    (2..=snapshot).contains(&release)
 }
 
 const SCRATCH_PREFIX: &str = "catalog-proof-";
@@ -183,20 +251,32 @@ pub(super) struct Difference {
     _folder: tempfile::TempDir,
 }
 
+/// Compare the store with the releases replayed up to `cursor`. The signed
+/// history of `snapshot` names the documents of those it covers.
 pub(super) fn verify_store(
     store: &CatalogStore,
     recorded: &[Identity],
     replayed: &[Identity],
-    cursor: u64,
+    (cursor, snapshot): (u64, u64),
     base: impl Read + Seek,
     spool: impl Read,
 ) -> Result<Checked, PollError> {
-    // Two signed versions of one release are no damage to the stored rows, and
-    // nothing here can tell which one is right.
-    for (release, (prior, archived)) in (1..).zip(recorded.iter().zip(replayed)) {
-        if release <= cursor && prior != archived {
-            return Err(mismatch(format!("release {release}: signed replay differs from the previously applied envelope or signature")));
+    // Compare the documents only: the same one can be signed twice.
+    let mut settled = None;
+    for (applied, published) in recorded.iter().zip(replayed) {
+        let release = applied.envelope.release;
+        if release > cursor || applied.envelope == published.envelope {
+            continue;
         }
+        if !history_covers(snapshot, release) {
+            let found = TwoVersions {
+                applied: applied.clone(),
+                published: published.clone(),
+            };
+            found.save(store)?;
+            return Err(PollError::TwoVersions(Box::new(found)));
+        }
+        settled.get_or_insert(release);
     }
     let difference = match store.store_releases() {
         Ok(rows) => {
@@ -249,14 +329,17 @@ pub(super) fn verify_store(
             Err(error) => format!("stored history is not readable: {error}"),
         },
     };
+    let reason = match settled {
+        Some(release) => format!(
+            "{}, and the signed history names the other one",
+            two_versions(release)
+        ),
+        None => reason,
+    };
     Ok(Checked::Different(Box::new(Difference {
         reason,
         provenance,
         rebuilt,
         _folder: folder,
     })))
-}
-
-fn mismatch(reason: String) -> PollError {
-    PollError::Damaged(format!("{reason}; separately approved recovery is needed"))
 }

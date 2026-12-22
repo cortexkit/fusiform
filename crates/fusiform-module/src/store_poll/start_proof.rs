@@ -175,7 +175,7 @@ impl StorePoller {
             }
             Comparison::Match(fingerprint) => {
                 self.fingerprint = Some(fingerprint);
-                self.verified_prefix = signed_prefix(known.iter().map(|known| &known.signature));
+                self.verified_prefix = signed_prefix(known.iter());
                 // The cutoff proofs held under this exact list when the record
                 // was written. Another list still has to prove its own.
                 if record.root_id == list.root().key_id
@@ -231,6 +231,7 @@ impl StorePoller {
             Err(
                 error @ (PollError::Withdrawn(_)
                 | PollError::Damaged(_)
+                | PollError::TwoVersions(_)
                 | PollError::NotRebuilt { .. }),
             ) => Err(error),
             Err(error) => {

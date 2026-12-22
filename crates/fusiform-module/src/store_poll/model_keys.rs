@@ -18,8 +18,9 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    applied_proof::SignerProbe, history_day, state, step, Current, PackedSnapshot, Progress,
-    ReleaseKeys, ReplayError, SignedRelease, StorePoller, HISTORY_BASE_PATH,
+    applied_proof::{Identity, SignerProbe},
+    history_day, state, step, Current, PackedSnapshot, Progress, ReleaseKeys, ReplayError,
+    SignedRelease, StorePoller, HISTORY_BASE_PATH,
 };
 
 const PURPOSE: Purpose = Purpose::ModelsRelease;
@@ -216,26 +217,22 @@ impl SnapshotFile {
 
 pub(super) struct ModelPolicy {
     keys: Arc<ModelKeys>,
-    prefix: Vec<(Signatures, Hash)>,
+    prefix: Vec<(Identity, Hash)>,
 }
 
-pub(super) fn extend_signed_prefix(previous: Option<Hash>, signature: &Signatures) -> Hash {
-    // This local identity binds both the order and exact signers of verified
-    // releases. The key-list grammar forbids NUL in a Models signing key ID.
+/// Binds the order and content of the signed documents. Who signed them is
+/// checked separately: a document signed again by another key is the same one.
+pub(super) fn extend_signed_prefix(previous: Option<Hash>, document: &ReleaseEnvelope) -> Hash {
     let mut digest = Sha256::new();
     digest.update(previous.map_or([0; 32], |hash| *hash.as_bytes()));
-    digest.update(signature.kid.as_bytes());
-    digest.update([0]);
-    digest.update(signature.sig.as_bytes());
+    digest.update(serde_json::to_vec(document).expect("a release document is JSON"));
     Hash::from_bytes(digest.finalize().into())
 }
 
-/// The identity of the whole prefix signed by `signatures`, in order.
-pub(super) fn signed_prefix<'a>(
-    signatures: impl IntoIterator<Item = &'a Signatures>,
-) -> Option<Hash> {
-    signatures.into_iter().fold(None, |previous, signature| {
-        Some(extend_signed_prefix(previous, signature))
+/// The identity of a whole prefix of signed releases, in order.
+pub(super) fn signed_prefix<'a>(releases: impl IntoIterator<Item = &'a Identity>) -> Option<Hash> {
+    releases.into_iter().fold(None, |previous, release| {
+        Some(extend_signed_prefix(previous, &release.envelope))
     })
 }
 
@@ -243,7 +240,7 @@ impl ModelPolicy {
     /// Rebuild the policy after a restart, when the cutoff proofs are known to
     /// have held for these applied releases under this exact list. `None` if a
     /// cutoff lies beyond them, because its proof covers unapplied releases.
-    pub(super) fn already_proven(keys: ModelKeys, applied: &[super::Identity]) -> Option<Self> {
+    pub(super) fn already_proven(keys: ModelKeys, applied: &[Identity]) -> Option<Self> {
         let cutoffs = keys.cutoffs.values().map(|cutoff| cutoff.release);
         let proven = usize::try_from(cutoffs.max().unwrap_or(0)).ok()?;
         let mut digest = None;
@@ -251,9 +248,9 @@ impl ModelPolicy {
             .get(..proven)?
             .iter()
             .map(|identity| {
-                let next = extend_signed_prefix(digest, &identity.signature);
+                let next = extend_signed_prefix(digest, &identity.envelope);
                 digest = Some(next);
-                (identity.signature.clone(), next)
+                (identity.clone(), next)
             })
             .collect();
         Some(Self {
@@ -277,7 +274,7 @@ impl ModelPolicy {
         self.keys.unknown_signer.swap(false, Ordering::Relaxed)
     }
 
-    fn proven(&self, release: u64) -> Option<&(Signatures, Hash)> {
+    fn proven(&self, release: u64) -> Option<&(Identity, Hash)> {
         self.prefix
             .get(usize::try_from(release.checked_sub(1)?).ok()?)
     }
@@ -287,16 +284,12 @@ impl ModelPolicy {
             .is_some_and(|(_, digest)| *digest == applied)
     }
 
-    pub(super) fn applied_mismatch(
-        &self,
-        identities: &[super::Identity],
-        applied: u64,
-    ) -> Option<String> {
+    pub(super) fn applied_mismatch(&self, identities: &[Identity], applied: u64) -> Option<String> {
         let (identity, _) = identities
             .iter()
             .take_while(|identity| identity.envelope.release <= applied)
             .zip(&self.prefix)
-            .find(|(identity, (signature, _))| &identity.signature != signature)?;
+            .find(|(identity, (proven, _))| identity.envelope != proven.envelope)?;
         let release = identity.envelope.release;
         let seq = self.list().seq();
         Some(format!("key-list sequence {seq} does not preserve the applied signed prefix at release {release}; separately approved recovery is needed"))
@@ -304,14 +297,14 @@ impl ModelPolicy {
 
     pub(super) fn release(
         &self,
-        release: u64,
+        document: &ReleaseEnvelope,
         sig: &Signatures,
         current: bool,
     ) -> Result<ReleaseKeys, String> {
-        // Rechecking a release signature also binds the matched signature to
-        // this envelope. A same-number alternative is not part of the prefix.
+        let release = document.release;
+        // A same-number alternative is not part of the prefix, whoever signed it.
         if let Some((known, _)) = self.proven(release) {
-            if sig != known {
+            if *document != known.envelope {
                 return Err(format!(
                     "release {release} does not match the proven model history"
                 ));
@@ -362,7 +355,7 @@ impl ReleasePolicy {
             Self::Fleet(policy, probe) => {
                 let number = envelope.release;
                 policy
-                    .release(number, sig, number == head)
+                    .release(envelope, sig, number == head)
                     .map(Cow::Owned)
                     .inspect_err(|_| {
                         // A verified cutoff already names the signers it covers.
@@ -425,7 +418,7 @@ impl StorePoller {
                     )));
                 }
             }
-            let (current, signatures) = self
+            let (current, releases) = self
                 .prove_checkpoint(file, Arc::clone(&keys), progress)
                 .await?;
             for (kid, expected) in bounds {
@@ -440,21 +433,24 @@ impl StorePoller {
                 )
                 .map_err(ReplayError::Verification)?;
             }
-            if !signatures.starts_with(&prefix) {
+            let extends = releases.len() >= prefix.len()
+                && std::iter::zip(&prefix, &releases)
+                    .all(|(before, now): (&Identity, &Identity)| before.envelope == now.envelope);
+            if !extends {
                 return Err(ReplayError::Verification(format!(
                     "model checkpoint {release} does not extend the earlier proven prefix"
                 )));
             }
-            prefix = signatures;
+            prefix = releases;
         }
         // Provisional keys are confined to checkpoint replay. Only a fully
         // verified prefix can authorize release ingestion or retained state.
         let prefix = prefix
             .into_iter()
-            .scan(None, |previous, sig| {
-                let digest = extend_signed_prefix(*previous, &sig);
+            .scan(None, |previous, release: Identity| {
+                let digest = extend_signed_prefix(*previous, &release.envelope);
                 *previous = Some(digest);
-                Some((sig, digest))
+                Some((release, digest))
             })
             .collect();
         self.model_policy = Some(Arc::new(ModelPolicy { keys, prefix }));
@@ -466,10 +462,10 @@ impl StorePoller {
         mut file: SnapshotFile,
         keys: Arc<ModelKeys>,
         progress: &Progress,
-    ) -> Result<(Current, Vec<Signatures>), ReplayError> {
+    ) -> Result<(Current, Vec<Identity>), ReplayError> {
         let check_keys = Arc::clone(&keys);
         let probe = self.signer_probe.clone();
-        let (envelope, snapshot_signature, history) = self
+        let (envelope, history) = self
             .worker
             .run("verify checkpoint snapshot", move || {
                 let attestation = file.snapshot.history_attestation.as_ref().ok_or_else(|| {
@@ -500,7 +496,7 @@ impl StorePoller {
                     .expect("checked above")
                     .body
                     .history;
-                Ok::<_, ReplayError>((file.snapshot.envelope, file.snapshot.signatures, history))
+                Ok::<_, ReplayError>((file.snapshot.envelope, history))
             })
             .await?;
         let (base, days) = validate_history_files(&history).map_err(ReplayError::Verification)?;
@@ -511,7 +507,7 @@ impl StorePoller {
                 "v1/releases/1: wrong release number".into(),
             ));
         }
-        let mut signatures = vec![first.signatures.clone()];
+        let mut releases = vec![Identity::new(&first.envelope, &first.signatures)];
         let rules = self.rules;
         let first_keys = keys
             .bounded(&first.signatures.kid, 1)
@@ -537,7 +533,7 @@ impl StorePoller {
             let probe = self.signer_probe.clone();
             let progress = Arc::clone(progress);
             let history_path = path.clone();
-            (current, signatures) = self
+            (current, releases) = self
                 .worker
                 .run(&path, move || {
                     history_day::read(input, &date, |release| {
@@ -549,7 +545,7 @@ impl StorePoller {
                             })?;
                         current.advance(&release, &release_keys, rules)?;
                         current.finish_release()?;
-                        signatures.push(release.signatures);
+                        releases.push(Identity::new(current.envelope(), &release.signatures));
                         progress();
                         Ok(())
                     })
@@ -561,16 +557,16 @@ impl StorePoller {
                             ReplayError::Verification(detail)
                         }
                     })?;
-                    Ok::<_, ReplayError>((current, signatures))
+                    Ok::<_, ReplayError>((current, releases))
                 })
                 .await?;
         }
-        if current.envelope() != &envelope || current.signatures() != &snapshot_signature {
+        if current.envelope() != &envelope {
             return Err(ReplayError::Verification(
                 "verified checkpoint history does not reproduce the signed snapshot envelope"
                     .into(),
             ));
         }
-        Ok((current, signatures))
+        Ok((current, releases))
     }
 }

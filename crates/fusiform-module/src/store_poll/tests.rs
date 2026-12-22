@@ -102,12 +102,17 @@ fn model_name_at(store: &CatalogStore, at_ms: i64) -> Value {
 }
 
 fn next_named_release(snapshot: &mut Snapshot, key: &SigningKey) -> Release {
+    let name = format!("Mini {}", (snapshot.envelope.release + 1) % 10);
+    next_release_with_name(snapshot, key, &name)
+}
+
+fn next_release_with_name(snapshot: &mut Snapshot, key: &SigningKey, name: &str) -> Release {
     let envelope = &mut snapshot.envelope;
     envelope.parent = Some(envelope.release);
     envelope.release += 1;
     envelope.published_at_ms += 120_000;
     envelope.upstream_observed_at_ms += 120_000;
-    let value = json!(format!("Mini {}", envelope.release % 10));
+    let value = json!(name);
     snapshot
         .state
         .upstream

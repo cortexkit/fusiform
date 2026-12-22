@@ -22,7 +22,10 @@ use std::{
     collections::BTreeSet,
     fs::File,
     io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -40,7 +43,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
-use applied_proof::{Checked, Identity, SignerProbe};
+use applied_proof::{Checked, Identity, SignerProbe, TwoVersions};
 use applied_record::RecordKeeper;
 pub use applied_record::{DaemonVault, VaultFailure, VaultRoute};
 use apply_worker::ApplyWorker;
@@ -103,6 +106,8 @@ enum PollError {
     Withdrawn(String),
     /// Local catalog data does not match its signed history. Signing keys are not involved.
     Damaged(String),
+    /// The applied release and the published one differ, and both are signed.
+    TwoVersions(Box<TwoVersions>),
     /// The stored catalog could not be replaced, and is still refused.
     NotRebuilt {
         reason: String,
@@ -127,6 +132,7 @@ impl From<PollError> for String {
             | PollError::Damaged(detail)
             | PollError::NotRebuilt { reason: detail, .. }
             | PollError::Unproven(detail) => detail,
+            PollError::TwoVersions(found) => found.reason(),
         }
     }
 }
@@ -189,7 +195,7 @@ struct Applied {
     target: Target,
     cursor: Option<StoreRelease>,
     skips: Option<CurationSkipState>,
-    known_signature: Option<fusiform_release::Signatures>,
+    known: Option<Identity>,
     require_archive: bool,
     /// Set after a restart, when the stored rows still have to be proven.
     restart_proof: Option<rebuild::Rules>,
@@ -206,6 +212,10 @@ struct Replay {
     cursor: Option<StoreRelease>,
     cursor_prefix: Option<Hash>,
     signed_prefix: Option<Hash>,
+    /// The releases applied here, to compare with the ones replayed.
+    known: Option<Arc<Vec<Identity>>>,
+    /// Set to the number of a release whose replayed document is another one.
+    other_version: Arc<AtomicU64>,
     identities: Vec<Identity>,
     proof_spool: Option<ProofSpool>,
     rebuild_from: Option<u64>,
@@ -237,6 +247,8 @@ impl Replay {
             cursor,
             cursor_prefix: None,
             signed_prefix: None,
+            known: None,
+            other_version: Arc::default(),
             identities: Vec::new(),
             proof_spool: None,
             rebuild_from,
@@ -267,7 +279,8 @@ impl Replay {
     }
 
     fn start_signed_prefix(&mut self, applied: Option<Hash>) -> Result<(), String> {
-        self.signed_prefix = Some(extend_signed_prefix(None, self.current.signatures()));
+        self.check_document()?;
+        self.signed_prefix = Some(extend_signed_prefix(None, self.current.envelope()));
         self.identities.push(Identity::new(
             self.current.envelope(),
             self.current.signatures(),
@@ -287,6 +300,20 @@ impl Replay {
                 self.arrivals.stream_position(),
             )?);
             self.last_observation = self.last_observation.max(proof.live_observation);
+        }
+        Ok(())
+    }
+
+    fn check_document(&self) -> Result<(), String> {
+        let document = self.current.envelope();
+        let known = self.known.as_ref().and_then(|known| {
+            let index = usize::try_from(document.release.checked_sub(1)?).ok()?;
+            known.get(index)
+        });
+        if known.is_some_and(|known| known.envelope != *document) {
+            self.other_version
+                .store(document.release, Ordering::Relaxed);
+            return Err(applied_proof::two_versions(document.release));
         }
         Ok(())
     }
@@ -328,12 +355,13 @@ impl Replay {
             .current
             .advance(&release, keys, self.rules)
             .map_err(ReplayError::Verification)?;
+        self.check_document().map_err(ReplayError::Verification)?;
         Self::check_cursor(self.cursor.as_ref(), self.current.envelope())
             .map_err(ReplayError::Verification)?;
         if self.signed_prefix.is_some() {
             self.signed_prefix = Some(extend_signed_prefix(
                 self.signed_prefix,
-                &release.signatures,
+                self.current.envelope(),
             ));
             self.identities
                 .push(Identity::new(self.current.envelope(), &release.signatures));
@@ -430,6 +458,8 @@ pub struct StorePoller {
     proof_pending: bool,
     withdrawn: bool,
     signer_probe: Option<Arc<SignerProbe>>,
+    /// See the field of the same name in `Replay`.
+    other_version: Arc<AtomicU64>,
     archive: Option<Archive>,
     /// Cleared when a check from the local files failed, until a download
     /// replaced them.
@@ -552,6 +582,7 @@ impl StorePoller {
             proof_pending: false,
             withdrawn: false,
             signer_probe: None,
+            other_version: Arc::default(),
             archive: None,
             archive_trusted: true,
             archive_limit: 100,
@@ -812,11 +843,12 @@ impl StorePoller {
         progress: &Progress,
         rebuild_from: Option<u64>,
         restart_proof: bool,
+        identities: &Arc<Vec<Identity>>,
     ) -> Result<(Replay, Option<BufReader<File>>, BTreeSet<String>), String> {
         let newest = target.newest(head);
         let snapshot_number = head.latest_snapshot;
         let head_release = head.release.get();
-        let (envelope, snapshot_signature, history) = self
+        let (envelope, history) = self
             .verified_snapshot(snapshot_number, newest, true)
             .await?;
         let (first, first_bytes) = self.first_release().await?;
@@ -848,6 +880,8 @@ impl StorePoller {
             .as_ref()
             .filter(|_| !restart_proof)
             .and(self.verified_prefix);
+        let known = (fleet && !restart_proof).then(|| Arc::clone(identities));
+        let other_version = Arc::clone(&self.other_version);
         let store = Arc::clone(store);
         let (mut replay, tables) = self
             .worker
@@ -881,6 +915,8 @@ impl StorePoller {
                     if restart_proof { None } else { rebuild_from },
                 )?;
                 replay.proof_spool = proof;
+                replay.known = known;
+                replay.other_version = other_version;
                 replay.capture_proof_boundary()?;
                 if fleet {
                     replay.start_signed_prefix(cursor_prefix)?;
@@ -919,29 +955,19 @@ impl StorePoller {
         if replay.current.envelope().release != snapshot_number {
             return Err("snapshot history does not end at the attested release".into());
         }
-        if replay.current.envelope() != &envelope
-            || (self.key_list.is_some() && replay.current.signatures() != &snapshot_signature)
-        {
+        if replay.current.envelope() != &envelope {
             return Err("verified history does not reproduce the snapshot envelope".into());
         }
         Ok((replay, tables, files))
     }
 
-    /// The signed parts of a snapshot: its release, that release's signature and
-    /// the history files it lists.
+    /// The signed parts of a snapshot: its release and the history files it lists.
     async fn verified_snapshot(
         &self,
         number: u64,
         newest: u64,
         keep: bool,
-    ) -> Result<
-        (
-            ReleaseEnvelope,
-            fusiform_release::Signatures,
-            Vec<HistoryFile>,
-        ),
-        String,
-    > {
+    ) -> Result<(ReleaseEnvelope, Vec<HistoryFile>), String> {
         let path = format!("v1/snapshots/{number}");
         let mut file = self.snapshot(number, keep).await?;
         let policy = self.release_policy();
@@ -969,7 +995,6 @@ impl StorePoller {
                 let snapshot = file.snapshot;
                 Ok::<_, String>((
                     snapshot.envelope,
-                    snapshot.signatures,
                     snapshot
                         .history_attestation
                         .expect("checked above")
@@ -998,7 +1023,7 @@ impl StorePoller {
         if !due {
             return Ok(());
         }
-        let (_, _, history) = self.verified_snapshot(published, 0, false).await?;
+        let (_, history) = self.verified_snapshot(published, 0, false).await?;
         let (base, days) = validate_history_files(&history)?;
         drop(self.attested_file(HISTORY_BASE_PATH, base).await?);
         let mut kept = BTreeSet::new();
@@ -1139,6 +1164,9 @@ impl StorePoller {
                     )));
                 }
             }
+            Err(PollError::TwoVersions(found)) => {
+                self.wait_for_approved_version(found.clone(), signals);
+            }
             Err(PollError::Unproven(reason)) => {
                 self.applied_identities = None;
                 if let Some(signals) = signals {
@@ -1148,6 +1176,19 @@ impl StorePoller {
             _ => {}
         }
         result
+    }
+
+    fn wait_for_approved_version(
+        &mut self,
+        found: Box<TwoVersions>,
+        signals: Option<&Arc<Signals>>,
+    ) {
+        if let Some(signals) = signals {
+            signals.set_catalog_read_refusal(Some(found.reason()));
+            signals.set_catalog_fault(Some(found.reason()));
+        }
+        self.applied_identities = None;
+        self.recovery = Some(PollError::TwoVersions(found));
     }
 
     async fn poll_once(
@@ -1223,6 +1264,19 @@ impl StorePoller {
                 let known = applied_proof::known_signers(&stored.identities, &keys, applied);
                 match self.accept_key_list(&keys, &known, applied, &trust).await {
                     Ok(_) => {
+                        if self.recovery.is_none() && !self.start_checked {
+                            let (store, list) = (Arc::clone(store), list.clone());
+                            let found = self
+                                .worker
+                                .run("read earlier release conflict", move || {
+                                    let keys = ModelKeys::new(list)?;
+                                    Ok::<_, String>(TwoVersions::load(&store, &keys, applied))
+                                })
+                                .await?;
+                            if let Some(found) = found {
+                                self.wait_for_approved_version(Box::new(found), signals);
+                            }
+                        }
                         self.prove_stored_catalog(list, &stored, &trust, signals, &progress)
                             .await?;
                     }
@@ -1264,6 +1318,15 @@ impl StorePoller {
         }
         if let Offer::Contradicts(why) = offer {
             return Err(PollError::Trust(why));
+        }
+        if let Some(PollError::TwoVersions(found)) = &self.recovery {
+            let found = found.clone();
+            let snapshot = self.head().await?.latest_snapshot;
+            if !applied_proof::history_covers(snapshot, found.release()) {
+                return Err(PollError::TwoVersions(found));
+            }
+            self.recovery = None;
+            self.archive_trusted = false;
         }
         let unknown_signer = |poller: &Self| {
             let policy = poller.model_policy.as_ref();
@@ -1366,8 +1429,10 @@ impl StorePoller {
         // the proof of the stored rows.
         self.applied_releases_hold(trust, seq, Arc::clone(&identities), applied)
             .await?;
-        if let Some(error) = &self.recovery {
-            return Err(error.clone());
+        match &self.recovery {
+            // The published history may settle this one, whatever the list says.
+            None | Some(PollError::TwoVersions(_)) => (),
+            Some(error) => return Err(error.clone()),
         }
         Ok(SettledKeys { seq, identities })
     }
@@ -1389,24 +1454,23 @@ impl StorePoller {
             || (None, Arc::clone(&stored.identities)),
             |settled| (Some(settled.seq), settled.identities),
         );
-        let known_signature = stored.cursor.as_ref().and_then(|cursor| {
-            self.applied_signature(cursor).or_else(|| {
+        let known = stored.cursor.as_ref().and_then(|cursor| {
+            self.applied_identity(cursor).or_else(|| {
                 // After a quick restart the signer record is all this process
                 // knows about the applied release.
                 let last = usize::try_from(applied).ok()?.checked_sub(1)?;
-                let known = self.applied_identities.as_ref()?.get(last)?;
-                Some(known.signature.clone())
+                self.applied_identities.as_ref()?.get(last).cloned()
             })
         });
         let require_archive = self.model_policy.as_ref().is_some_and(|policy| {
-            known_signature.is_none()
-                || known_signature
-                    .as_ref()
-                    .is_some_and(|signature| policy.release(applied, signature, false).is_err())
-                || (self.verified_list.as_ref() != Some(policy.list().document_digest())
-                    && !self
-                        .verified_prefix
-                        .is_some_and(|prefix| policy.matches_prefix(applied, prefix)))
+            known.as_ref().is_none_or(|known| {
+                policy
+                    .release(&known.envelope, &known.signature, false)
+                    .is_err()
+            }) || (self.verified_list.as_ref() != Some(policy.list().document_digest())
+                && !self
+                    .verified_prefix
+                    .is_some_and(|prefix| policy.matches_prefix(applied, prefix)))
         });
         let rules = if restart_proof {
             let record = self.start_record().await;
@@ -1429,7 +1493,7 @@ impl StorePoller {
                     target,
                     cursor: stored.cursor.clone(),
                     skips: stored.skips.clone(),
-                    known_signature,
+                    known,
                     require_archive,
                     restart_proof: rules,
                     identities,
@@ -1439,13 +1503,24 @@ impl StorePoller {
         if let (Err(_), Some(seq)) = (&applied_head, seq) {
             self.withdraw_refused_signer(trust, seq).await?;
         }
+        let other = self.other_version.swap(0, Ordering::Relaxed);
+        if applied_head.is_err() && other != 0 {
+            // Only the published files can show which version was approved.
+            self.archive_trusted = false;
+            return Err(PollError::Unproven(format!(
+                "{}; checking the whole signed history",
+                applied_proof::two_versions(other)
+            )));
+        }
         let release = applied_head?;
         if let Some(seq) = seq {
             if restart_proof {
                 self.retry = rebuild::Retry::default();
                 let (trust, rebuilt) = (trust.clone(), self.repaired.take());
+                let store = Arc::clone(&stored.store);
                 self.worker
                     .run("report the full check", move || {
+                        TwoVersions::forget(&store);
                         trust.full_check_done(rebuilt);
                         Ok::<_, String>(())
                     })
@@ -1472,7 +1547,7 @@ impl StorePoller {
             target,
             cursor,
             skips,
-            known_signature,
+            known,
             require_archive,
             restart_proof: rebuild_rules,
             identities,
@@ -1528,11 +1603,8 @@ impl StorePoller {
             }
             if rebuild.is_none() && !require_archive {
                 if let Some(policy) = &self.model_policy {
-                    policy.release(
-                        applied,
-                        known_signature.as_ref().expect("warm signed-list cursor"),
-                        true,
-                    )?;
+                    let known = known.as_ref().expect("warm signed-list cursor");
+                    policy.release(&known.envelope, &known.signature, true)?;
                     self.verified_list = Some(*policy.list().document_digest());
                 }
                 self.last_skips = persisted_report;
@@ -1607,6 +1679,7 @@ impl StorePoller {
                     let store = Arc::clone(store);
                     let cursor = cursor.clone();
                     let stamp = Arc::clone(&progress);
+                    let other_version = Arc::clone(&self.other_version);
                     // Releases through the cursor rebuild the state and check
                     // its hashes; only newer releases enter the SQLite spool.
                     let replay = self
@@ -1616,8 +1689,26 @@ impl StorePoller {
                                 .release(&snapshot.envelope, &snapshot.signatures, head_release)?
                                 .into_owned();
                             let number = snapshot.envelope.release;
-                            let signature = snapshot.signatures.clone();
                             let current = Current::from_snapshot(snapshot, &keys, rules)?;
+                            // Its signature is checked by now. Without one, a
+                            // different document would say nothing.
+                            let through = known
+                                .as_ref()
+                                .map(|known| {
+                                    let through = usize::try_from(number)
+                                        .ok()
+                                        .and_then(|number| known.get(..number))
+                                        .ok_or("snapshot release has an unknown signer")?;
+                                    let same = through
+                                        .last()
+                                        .is_some_and(|last| last.envelope == *current.envelope());
+                                    if !same {
+                                        other_version.store(number, Ordering::Relaxed);
+                                        return Err(applied_proof::two_versions(number));
+                                    }
+                                    Ok::<_, String>(signed_prefix(through))
+                                })
+                                .transpose()?;
                             let last_observation = observation_watermark(&store)?;
                             let mut replay = Replay::new(
                                 Some(cursor),
@@ -1627,17 +1718,11 @@ impl StorePoller {
                                 head_release,
                                 None,
                             )?;
-                            if let Some(known) = known {
-                                let through = usize::try_from(number)
-                                    .ok()
-                                    .and_then(|number| known.get(..number))
-                                    .filter(|known| {
-                                        known.last().is_some_and(|last| last.signature == signature)
-                                    })
-                                    .ok_or("snapshot signer differs from the applied release")?;
-                                replay.signed_prefix =
-                                    signed_prefix(through.iter().map(|known| &known.signature));
+                            if let Some(through) = through {
+                                replay.signed_prefix = through;
                                 replay.cursor_prefix = cursor_prefix;
+                                replay.known = known;
+                                replay.other_version = other_version;
                                 replay.check_cursor_prefix()?;
                             }
                             stamp();
@@ -1657,6 +1742,7 @@ impl StorePoller {
                             &progress,
                             rebuild.as_ref().map(|plan| plan.first_release),
                             restart_proof,
+                            &identities,
                         )
                         .await?;
                     (replay, base, Some(days))
@@ -1669,7 +1755,7 @@ impl StorePoller {
             }
         };
         let store = Arc::clone(store);
-        let release = head.release.get();
+        let (release, snapshot) = (head.release.get(), head.latest_snapshot);
         let mut fingerprint = self.fingerprint.clone();
         let stamp = Arc::clone(&progress);
         // All network and verification work finishes before the store's
@@ -1710,7 +1796,7 @@ impl StorePoller {
                         &store,
                         &identities,
                         &replay_identities,
-                        proof.cursor,
+                        (proof.cursor, snapshot),
                         base.take().expect("restart proof has a signed base"),
                         BufReader::new((&mut arrivals).take(bytes)),
                     )?;
@@ -1823,12 +1909,12 @@ impl StorePoller {
         Ok(release)
     }
 
-    fn applied_signature(&self, cursor: &StoreRelease) -> Option<fusiform_release::Signatures> {
+    fn applied_identity(&self, cursor: &StoreRelease) -> Option<Identity> {
         self.key_list.as_ref()?;
         self.verified
             .as_ref()
             .filter(|known| known.matches_cursor(cursor))
-            .map(|known| known.signatures.clone())
+            .map(|known| Identity::new(&known.envelope, &known.signatures))
     }
 
     pub async fn run(
@@ -1888,6 +1974,13 @@ impl StorePoller {
             }
             Err(PollError::Store(error)) => {
                 signals.store_poll_result(Some(error));
+                false
+            }
+            Err(PollError::TwoVersions(found)) => {
+                signals.store_trust_poll_failure(format!(
+                    "no signed history covers release {} yet",
+                    found.release()
+                ));
                 false
             }
             Err(PollError::NotRebuilt { .. }) => {
