@@ -21,6 +21,7 @@ NOTICES = "THIRD-PARTY-NOTICES.md"
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
 MODULE_PAGE_ASSET = "module-fusiform.md"
+STORE_SCHEMA = Path("crates/fusiform-store/src/schema.rs")
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
 GLIBC_FLOOR = (2, 28)
 TRIPLET = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -167,6 +168,14 @@ def core_floor(dry_run):
     return floor
 
 
+def store_formats(source):
+    """The databases that `ck upgrade` copies first, with their schema numbers."""
+    versions = [int(number) for number in re.findall(r"^\s+version: ([0-9]+),$", source, re.MULTILINE)]
+    if not versions or versions != list(range(1, len(versions) + 1)):
+        raise ValueError(f"{STORE_SCHEMA}: expected consecutive migration versions, found {versions}")
+    return {"store.db": versions[-1]}
+
+
 def assemble(args):
     validate_revision(args.revision)
     floor = core_floor(args.dry_run)
@@ -197,7 +206,10 @@ def assemble(args):
         raise ValueError(f"{MODULE_PAGE}: the module page is empty")
     (args.output / f"{MODULE_PAGE_ASSET}.sha256").write_bytes(checksum(page))
 
-    manifest: dict[str, object] = {"binaries": {binary: {"reports": args.revision} for binary in BINARIES}}
+    manifest: dict[str, object] = {
+        "binaries": {binary: {"reports": args.revision} for binary in BINARIES},
+        "stores": store_formats(STORE_SCHEMA.read_text(encoding="utf-8")),
+    }
     if floor is not None:
         manifest["requires_core"] = floor
     (args.output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
