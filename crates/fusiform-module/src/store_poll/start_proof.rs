@@ -10,7 +10,7 @@ use cortexkit_trust::VerifiedKeyList;
 use fusiform_store::{CatalogStore, StoreRelease, STORAGE_VERSION};
 
 use super::{
-    applied_record::{store_id, AppliedRecord, RecordKeeper, VaultRoute, PATIENCE},
+    applied_record::{store_id, AppliedRecord, RecordKeeper, StartRecord, VaultRoute, PATIENCE},
     key_trust::TrustLink,
     model_keys::{signed_prefix, ModelPolicy},
     step, Identity, ModelKeys, PollError, Progress, StorePoller, StoredCatalog, Target,
@@ -115,20 +115,19 @@ impl StorePoller {
     }
 
     /// The vault record that a restarted module finds, read once.
-    pub(super) async fn start_record(&mut self) -> Option<AppliedRecord> {
-        if self.start_record.is_none() {
-            let loaded = match &mut self.record {
-                Some(keeper) => keeper.load().await.unwrap_or_else(|why| {
-                    eprintln!(
-                        "fusiform: vault record not available ({why}); running the full check"
-                    );
-                    None
-                }),
-                None => None,
-            };
-            self.start_record = Some(loaded);
+    pub(super) async fn start_record(&mut self) -> StartRecord {
+        if let Some(known) = &self.start_record {
+            return known.clone();
         }
-        self.start_record.clone().flatten()
+        let loaded = match &mut self.record {
+            Some(keeper) => keeper.load().await.unwrap_or_else(|why| {
+                eprintln!("fusiform: vault record not available ({why}); running the full check");
+                StartRecord::Unknown
+            }),
+            None => StartRecord::Unknown,
+        };
+        self.start_record = Some(loaded.clone());
+        loaded
     }
 
     async fn matches_record(
@@ -137,7 +136,7 @@ impl StorePoller {
         stored: &StoredCatalog,
         signals: Option<&Arc<Signals>>,
     ) -> bool {
-        let Some(record) = self.start_record().await else {
+        let StartRecord::Known(record) = self.start_record().await else {
             return false;
         };
         let Ok(keys) = ModelKeys::new(list.clone()) else {
@@ -188,6 +187,10 @@ impl StorePoller {
                     }
                 }
                 self.applied_identities = Some(known);
+                // A rebuild that failed only in its last step did replace the rows.
+                if let Some(signals) = signals {
+                    signals.set_catalog_fault(None);
+                }
                 true
             }
         }
@@ -225,7 +228,11 @@ impl StorePoller {
         .await;
         match result {
             Ok(_) => Ok(true),
-            Err(error @ (PollError::Withdrawn(_) | PollError::Damaged(_))) => Err(error),
+            Err(
+                error @ (PollError::Withdrawn(_)
+                | PollError::Damaged(_)
+                | PollError::NotRebuilt { .. }),
+            ) => Err(error),
             Err(error) => {
                 eprintln!(
                     "fusiform: could not check the catalog from local files: {}; downloading them",
@@ -271,7 +278,7 @@ impl StorePoller {
                     signed_rows: rows,
                 };
                 let saved = keeper.save(&record).await;
-                self.start_record = Some(Some(record));
+                self.start_record = Some(StartRecord::Known(record));
                 saved
             }
             Err(error) => Err(error),

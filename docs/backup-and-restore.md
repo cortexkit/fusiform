@@ -180,6 +180,13 @@ The data folder needs up to 830 MB more while it runs.
   diagnosis only and can be deleted.
 - A build that stores releases differently rebuilds the rows the same way on its
   first start. That is no fault, so there is no copy and no count.
+- The same holds when the vault answers that this computer never recorded a
+  verified catalog, except that the old database is kept once. An older build
+  most likely stored the rows differently.
+- If replacing fails, for example on a full disk, reads stay `unavailable` and
+  health names the reason. The module tries again after ten minutes and then
+  once an hour. If only disk space was missing, a due try waits until there is
+  enough, and starts within a minute of that.
 - Nothing is replaced if the signed files cannot be verified, if they end before
   the newest release this computer had applied, or if the key list is older than
   one it had accepted. The module then downloads what is missing.

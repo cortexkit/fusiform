@@ -97,6 +97,12 @@ enum PollError {
     Withdrawn(String),
     /// Local catalog data does not match its signed history. Signing keys are not involved.
     Damaged(String),
+    /// The stored catalog could not be replaced, and is still refused.
+    NotRebuilt {
+        reason: String,
+        /// Free bytes that another try needs, if there was too little room.
+        needs: Option<u64>,
+    },
     Unproven(String),
 }
 
@@ -113,6 +119,7 @@ impl From<PollError> for String {
             | PollError::Trust(detail)
             | PollError::Withdrawn(detail)
             | PollError::Damaged(detail)
+            | PollError::NotRebuilt { reason: detail, .. }
             | PollError::Unproven(detail) => detail,
         }
     }
@@ -426,11 +433,13 @@ pub struct StorePoller {
     published_snapshot: u64,
     record: Option<RecordKeeper>,
     fingerprint: Option<SignedFingerprint>,
-    /// The vault record this process started from, or saved since. The outer
-    /// `None` means that it was not read yet.
-    start_record: Option<Option<applied_record::AppliedRecord>>,
-    /// What the last full check had to repair.
-    repaired: Option<String>,
+    /// The vault record this process started from, or saved since.
+    start_record: Option<applied_record::StartRecord>,
+    /// Set when the last full check replaced the stored rows, with the fault to
+    /// report for it.
+    repaired: Option<Option<String>>,
+    retry: rebuild::Retry,
+    machine: rebuild::Machine,
     /// The checks that need no network ran once in this process.
     start_checked: bool,
     recovery: Option<PollError>,
@@ -543,6 +552,8 @@ impl StorePoller {
             fingerprint: None,
             start_record: None,
             repaired: None,
+            retry: rebuild::Retry::default(),
+            machine: rebuild::Machine::default(),
             start_checked: false,
             recovery: None,
             rules: ReaderRules::default(),
@@ -1104,6 +1115,22 @@ impl StorePoller {
                     signals.set_catalog_read_refusal(Some(reason.clone()));
                 }
             }
+            // An error from an earlier try only repeats until the next one is due.
+            Err(error @ PollError::NotRebuilt { reason, needs }) if self.recovery.is_none() => {
+                let wait = self.retry.failed((self.machine.now)(), *needs);
+                self.recovery = Some(error.clone());
+                if let Some(signals) = signals {
+                    signals.set_catalog_read_refusal(Some(reason.clone()));
+                    let next = crate::route::now_ms() + wait.as_millis() as i64;
+                    signals.set_catalog_fault(Some(format!(
+                        "{reason}; the next try is at {}{}",
+                        fusiform_store::utc_minute(next),
+                        needs.map_or(String::new(), |needs| {
+                            format!(", once {needs} bytes are free")
+                        })
+                    )));
+                }
+            }
             Err(PollError::Unproven(reason)) => {
                 self.applied_identities = None;
                 if let Some(signals) = signals {
@@ -1124,6 +1151,13 @@ impl StorePoller {
         let progress: Progress = Arc::new(progress);
         if let Some(error @ PollError::Withdrawn(_)) = &self.recovery {
             return Err(error.clone());
+        }
+        if matches!(self.recovery, Some(PollError::NotRebuilt { .. }))
+            && self.retry.ready(&self.machine, store.path())
+        {
+            self.recovery = None;
+            // The files on this computer are enough for another try.
+            self.start_checked = false;
         }
         let trust = TrustLink::new(signals, store);
         if self.key_list.is_some() {
@@ -1327,10 +1361,11 @@ impl StorePoller {
             let record = self.start_record().await;
             let list = self.model_policy.as_ref().map(|policy| policy.list());
             Some(rebuild::Rules::new(
-                record.as_ref(),
+                &record,
                 applied,
                 list.map(|list| (list.root().key_id.as_str(), list.seq())),
                 trust.accepted_seq(),
+                self.machine.clone(),
             ))
         } else {
             None
@@ -1356,10 +1391,11 @@ impl StorePoller {
         let release = applied_head?;
         if let Some(seq) = seq {
             if restart_proof {
-                let (trust, fault) = (trust.clone(), self.repaired.take());
+                self.retry = rebuild::Retry::default();
+                let (trust, rebuilt) = (trust.clone(), self.repaired.take());
                 self.worker
                     .run("report the full check", move || {
-                        trust.full_check_done(fault);
+                        trust.full_check_done(rebuilt);
                         Ok::<_, String>(())
                     })
                     .await?;
@@ -1643,7 +1679,7 @@ impl StorePoller {
                                 &stamp,
                             )?;
                             fingerprint = Some(rebuilt.fingerprint);
-                            repaired = rebuilt.fault;
+                            repaired = Some(rebuilt.fault);
                             applied = release;
                         }
                     }
@@ -1797,6 +1833,13 @@ impl StorePoller {
             }
             Err(PollError::Store(error)) => {
                 signals.store_poll_result(Some(error));
+                false
+            }
+            Err(PollError::NotRebuilt { .. }) => {
+                // Health already names the reason, as a fault of the catalog.
+                signals.store_trust_poll_failure(
+                    "waiting for another try to rebuild the stored catalog".into(),
+                );
                 false
             }
             Err(

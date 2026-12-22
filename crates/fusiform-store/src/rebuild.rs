@@ -271,7 +271,8 @@ impl CatalogStore {
     ) -> Result<Replaced, CatalogError> {
         let mut result = Replaced::default();
         let failed = |error: CatalogError| invalid(error.to_string());
-        let version = self.inner.with_conn_mut(|live| {
+        let mut short = None;
+        let replaced = self.inner.with_conn_mut(|live| {
             let epoch = self.inner.epoch();
             if fence_epoch(live).is_some_and(|newest| newest > epoch) {
                 return Err(invalid("a newer writer owns the store"));
@@ -297,9 +298,8 @@ impl CatalogStore {
             let needed = new.1 * (new.0 + 24);
             let free = options.free_space.unwrap_or(u64::MAX);
             if free < needed {
-                return Err(invalid(format!(
-                    "rebuilding the store needs {needed} bytes of free disk space, and {free} are free"
-                )));
+                short = Some((needed, free));
+                return Err(invalid("not enough free disk space"));
             }
             if options.keep_old {
                 let kept = if free - needed < old_pages * old_page {
@@ -327,7 +327,11 @@ impl CatalogStore {
                 eprintln!("fusiform: the write-ahead log of the rebuilt store shrinks later: {checkpoint:?}");
             }
             Ok(version)
-        })?;
+        });
+        if let Some((needed, free)) = short {
+            return Err(CatalogError::NoSpace { needed, free });
+        }
+        let version = replaced?;
         *self.aggregates.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // Rows can have changed without a higher id, as after a curation replay.
         self.curation_replay_version

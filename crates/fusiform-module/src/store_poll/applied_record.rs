@@ -149,11 +149,33 @@ impl AppliedRecord {
     }
 }
 
+/// What a restarted module knows from its record.
+#[derive(Clone, Debug)]
+pub(super) enum StartRecord {
+    Known(AppliedRecord),
+    /// The vault answered that this computer never recorded a catalog. A program
+    /// that can write only the catalog folder cannot cause that answer.
+    Never,
+    /// There is no answer, or no record this build can read.
+    Unknown,
+}
+
+impl StartRecord {
+    pub(super) fn known(&self) -> Option<&AppliedRecord> {
+        match self {
+            Self::Known(record) => Some(record),
+            Self::Never | Self::Unknown => None,
+        }
+    }
+}
+
 pub(super) struct RecordKeeper {
     vault: Arc<dyn VaultRoute>,
     patience: Duration,
     /// The stored bytes and version as last read or written.
     known: Option<(u64, Vec<u8>)>,
+    /// The vault holds an item it cannot read back.
+    corrupt: bool,
 }
 
 impl RecordKeeper {
@@ -162,12 +184,12 @@ impl RecordKeeper {
             vault,
             patience,
             known: None,
+            corrupt: false,
         }
     }
 
     /// The stored record, waiting a while for a vault that is still starting.
-    /// `None` when there is none, or none this build can read.
-    pub(super) async fn load(&mut self) -> Result<Option<AppliedRecord>, String> {
+    pub(super) async fn load(&mut self) -> Result<StartRecord, String> {
         let started = Instant::now();
         loop {
             match self.read().await {
@@ -179,11 +201,17 @@ impl RecordKeeper {
                 Err(VaultFailure::Unreachable(_)) => tokio::time::sleep(RETRY).await,
             }
         }
-        Ok(self
-            .known
-            .as_ref()
-            .and_then(|(_, bytes)| serde_json::from_slice::<AppliedRecord>(bytes).ok())
-            .filter(|record| record.format == FORMAT))
+        let Some((_, bytes)) = &self.known else {
+            return Ok(if self.corrupt {
+                StartRecord::Unknown
+            } else {
+                StartRecord::Never
+            });
+        };
+        Ok(serde_json::from_slice::<AppliedRecord>(bytes)
+            .ok()
+            .filter(|record| record.format == FORMAT)
+            .map_or(StartRecord::Unknown, StartRecord::Known))
     }
 
     async fn read(&mut self) -> Result<(), VaultFailure> {
@@ -192,10 +220,11 @@ impl RecordKeeper {
             version: u64,
             value: String,
         }
-        self.known = match self
+        let reply = self
             .request("module_secret.get", json!({ "name": NAME }))
-            .await?
-        {
+            .await?;
+        self.corrupt = matches!(&reply, VaultReply::Error(code) if code == "corrupt");
+        self.known = match reply {
             VaultReply::Success(item) => {
                 let item: Item = serde_json::from_value(item)
                     .map_err(|_| VaultFailure::Refused("unreadable vault item".into()))?;

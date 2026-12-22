@@ -282,3 +282,139 @@ async fn fleet_rebuild_needs_verified_files() {
     assert_eq!(price(&module.store), 1, "nothing was replaced");
     assert!(module.fault().is_some());
 }
+
+#[tokio::test]
+async fn fleet_rebuild_is_no_fault_only_when_the_vault_never_had_a_record() {
+    let count = |store: &CatalogStore| store.path().with_file_name("catalog-rebuilds.json");
+    let module = Module::new().await;
+    module.vault.0.lock().unwrap().item = None;
+    module.go_offline();
+    let mut module = module.restart(change_price);
+    assert!(!module.tick().await);
+    module.assert_serves().await;
+    assert_eq!(price(&module.store), 2000);
+    assert!(module.fault().is_none(), "{:?}", module.fault());
+    assert!(kept_copy(&module.store).exists());
+    assert!(!count(&module.store).exists());
+    assert_eq!(module.vault.record()["release"], 2);
+
+    // No answer, a damaged item or an unreadable record is no such proof.
+    for outage in [
+        Some(Outage::Unreachable),
+        Some(Outage::Refused),
+        Some(Outage::Code("corrupt", "permanent")),
+        None,
+    ] {
+        let module = Module::new().await;
+        module.vault.outage(outage);
+        module.vault.0.lock().unwrap().item = Some((1, b"not a record".to_vec()));
+        module.go_offline();
+        let mut module = module.restart(change_price);
+        assert!(!module.tick().await);
+        module.assert_serves().await;
+        let fault = module.fault().expect("a reported fault");
+        assert!(fault.contains("rebuilt 1 time"), "{fault}");
+        assert!(count(&module.store).exists());
+    }
+}
+
+impl Module {
+    /// Like `restart`, for changes that need the database to be closed.
+    fn restart_closed(self, while_stopped: impl FnOnce(&std::path::Path)) -> Self {
+        let Self {
+            fixture,
+            dir,
+            vault,
+            store,
+            poller,
+            signals,
+        } = self;
+        let path = store.path().to_owned();
+        drop((poller, signals, store));
+        while_stopped(&path);
+        Self::start(fixture, dir, vault)
+    }
+}
+
+/// A clock and a disk size that the test sets.
+#[derive(Clone)]
+struct TestMachine {
+    now: Arc<Mutex<std::time::Instant>>,
+    free: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl TestMachine {
+    fn install(module: &mut Module, free: u64) -> Self {
+        let machine = Self {
+            now: Arc::new(Mutex::new(std::time::Instant::now())),
+            free: Arc::new(free.into()),
+        };
+        let (clock, disk) = (machine.now.clone(), machine.free.clone());
+        module.poller.machine = super::super::super::super::rebuild::Machine {
+            now: Arc::new(move || *clock.lock().unwrap()),
+            free_space: Arc::new(move |_| Some(disk.load(std::sync::atomic::Ordering::Relaxed))),
+        };
+        machine
+    }
+
+    fn pass(&self, minutes: u64) {
+        *self.now.lock().unwrap() += Duration::from_secs(minutes * 60);
+    }
+}
+
+#[tokio::test]
+async fn fleet_rebuild_that_fails_is_tried_after_ten_minutes_then_hourly() {
+    let module = Module::new().await;
+    module.go_offline();
+    // The swap refuses a database with another page size every time.
+    let mut module = module.restart_closed(|path| {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch(
+            "UPDATE plan_price_era SET minor_units = 1 WHERE id = 1; \
+             PRAGMA journal_mode = DELETE; PRAGMA page_size = 8192; VACUUM;",
+        )
+        .unwrap();
+    });
+    let machine = TestMachine::install(&mut module, u64::MAX);
+    for (minutes, tries) in [(0, 1), (9, 1), (1, 2), (59, 2), (1, 3), (59, 3), (1, 4)] {
+        machine.pass(minutes);
+        assert!(!module.tick().await);
+        assert_eq!(module.poller.retry.failures, tries);
+        module.assert_unavailable("page size is 8192").await;
+        let fault = module.fault().expect("the reason");
+        assert!(fault.contains("page size is 8192"), "{fault}");
+        assert!(fault.contains("the next try is at 20"), "{fault}");
+        let health = crate::health::report(&module.signals, crate::route::now_ms());
+        assert_eq!(health.status, HealthStatus::Degraded);
+        assert!(health.detail.unwrap().contains("page size is 8192"));
+    }
+    assert_eq!(price(&module.store), 1, "nothing was replaced");
+}
+
+#[tokio::test]
+async fn fleet_rebuild_waits_for_disk_space_without_repeating_the_check() {
+    let module = Module::new().await;
+    module.go_offline();
+    let mut module = module.restart(change_price);
+    let machine = TestMachine::install(&mut module, 4096);
+    assert!(!module.tick().await);
+    module.assert_unavailable("bytes of free disk space").await;
+    let fault = module.fault().expect("the reason");
+    assert!(fault.contains(" bytes are free"), "{fault}");
+
+    // Due, but there is still no room.
+    for _ in 0..3 {
+        machine.pass(10);
+        assert!(!module.tick().await);
+        assert_eq!(module.poller.retry.failures, 1);
+        module.assert_unavailable("bytes of free disk space").await;
+    }
+    machine
+        .free
+        .store(u64::MAX, std::sync::atomic::Ordering::Relaxed);
+    assert!(!module.tick().await, "the poll itself has no network");
+    module.assert_serves().await;
+    assert_eq!(price(&module.store), 2000);
+    let fault = module.fault().expect("a reported fault");
+    assert!(fault.contains("rebuilt 1 time,"), "{fault}");
+}

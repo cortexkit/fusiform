@@ -125,6 +125,11 @@ pub enum CatalogError {
         observed_at: Timestamp,
         correction_at: Timestamp,
     },
+    /// The disk has no room to replace the stored catalog. Nothing was changed.
+    NoSpace {
+        needed: u64,
+        free: u64,
+    },
     /// A read or write violated a domain invariant the schema could not express.
     Invariant(String),
     /// A value in the database did not round-trip back to the domain.
@@ -159,6 +164,10 @@ impl std::fmt::Display for CatalogError {
                 f,
                 "poll at {} ms was overtaken by a correction recorded at {} ms; retrying on the next poll",
                 observed_at.0, correction_at.0
+            ),
+            CatalogError::NoSpace { needed, free } => write!(
+                f,
+                "rebuilding the store needs {needed} bytes of free disk space, and {free} are free"
             ),
             CatalogError::Invariant(msg) => write!(f, "invariant violated: {msg}"),
             CatalogError::Decode { column, value } => {
