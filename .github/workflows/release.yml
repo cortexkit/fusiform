@@ -196,7 +196,7 @@ jobs:
 
       # The release build uses Cargo's default features for both packages.
       - name: Generate ck-fusiform third-party notices
-        uses: &third-party-notices cortexkit/commons/.github/actions/third-party-notices@f2b7e501a87a7f6d119086b331c7743406807ded
+        uses: &third-party-notices cortexkit/commons/.github/actions/third-party-notices@b8c9cef42b81dba891102af55617177ae4618d07
         with:
           manifest-paths: crates/fusiform-module/Cargo.toml
           target: ${{ steps.build.outputs.notices-target }}
