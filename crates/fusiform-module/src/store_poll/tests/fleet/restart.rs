@@ -510,12 +510,15 @@ async fn fleet_store_that_cannot_be_read_is_read_once_more() {
 /// installation that replaces it.
 #[tokio::test]
 async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
-    for note in [
-        "{",
-        r#"{"skip":{"reader_revision":1,"report":{"count":1}}}"#,
-    ] {
-        let sql = format!("UPDATE store_release SET curation_skips_json = '{note}'");
+    for decodes in [false, true] {
         let module = module().await;
+        let revision = module.poller.rules.revision();
+        let note = json!({
+            "skip": {"reader_revision": revision, "report": {"count": 1}},
+            "high_water": {},
+        });
+        let note = if decodes { note } else { json!({}) };
+        let sql = format!("UPDATE store_release SET curation_skips_json = '{note}'");
         let mut module = module.restart(|dir| execute(&dir.join(STORE), &sql));
         assert!(module.tick().await, "{}", module.issue());
         module.assert_served(2).await;
