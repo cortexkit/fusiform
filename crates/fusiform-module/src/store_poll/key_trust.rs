@@ -145,6 +145,13 @@ impl TrustLink {
             .is_some_and(|signals| signals.catalog_trust.holds_under(key_list_seq))
     }
 
+    /// The stored rows passed the full check.
+    pub(super) fn clear_fault(&self) {
+        if let Some(signals) = &self.signals {
+            signals.set_catalog_fault(None);
+        }
+    }
+
     fn ensure_started(&self) -> io::Result<()> {
         self.signals.as_ref().map_or(Ok(()), |signals| {
             signals

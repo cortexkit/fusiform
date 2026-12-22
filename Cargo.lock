@@ -940,6 +940,7 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "async-trait",
+ "base64",
  "blake3",
  "cortexkit-bus-client",
  "cortexkit-doctor",
@@ -950,6 +951,7 @@ dependencies = [
  "cortexkit-store-types",
  "cortexkit-trust",
  "ed25519-dalek",
+ "flate2",
  "fusiform-core",
  "fusiform-curate",
  "fusiform-protocol",

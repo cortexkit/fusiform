@@ -15,6 +15,7 @@ use super::{
     *,
 };
 
+mod restart;
 mod trust;
 
 const NEW: &str = "new-models-key";
@@ -59,6 +60,11 @@ async fn assert_refused(
     };
     assert_eq!(code, "unavailable");
     assert!(message.contains(expected), "{message}");
+}
+
+/// Remove the verified copies, so that a check has to download every file.
+fn forget_local_files(store: &CatalogStore) {
+    let _ = std::fs::remove_dir_all(store.path().with_file_name("signed-archive"));
 }
 
 async fn assert_withdrawn(
@@ -750,6 +756,7 @@ async fn reject_corrupt_cutoff(compromised: bool, refusal: &str) {
     } else {
         fixture.list(2, true, Some(cutoff));
     }
+    forget_local_files(&store);
     let day = fixture.replies.lock().unwrap()[DAY_TWO].body.clone();
     let mut altered = day.clone();
     altered.push(b' ');

@@ -37,6 +37,12 @@ Not declared, deliberately:
   into the snapshot; copying the files separately could capture a torn pair.
 - The lease file. It names a writer on this machine; a restored store takes a
   fresh lease when the module opens it.
+- With a signing-key list configured, the files that prove the store:
+  `applied-model-releases.json`, `catalog-store-id`, the `trust` and
+  `signed-archive` folders, and `catalog-trust.json`. A restored store must be
+  proven again, so none of them may come back with it. `signed-archive` holds
+  compressed copies of the signed files (about 13 MB in December 2026), and the
+  module downloads what is missing.
 
 Engram reads the descriptor from the module's data directory, not from the
 repository. A data directory without one is not captured.

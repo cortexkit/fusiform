@@ -63,7 +63,10 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             report.status = HealthStatus::Degraded;
         }
     }
-    if let Some(error) = signals.catalog_trust.error() {
+    for error in [signals.catalog_fault(), signals.catalog_trust.error()]
+        .into_iter()
+        .flatten()
+    {
         report.detail = Some(match report.detail.take() {
             Some(detail) => format!("{detail}; also, {error}"),
             None => error.to_string(),

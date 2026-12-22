@@ -215,7 +215,44 @@ pub(super) fn extend_signed_prefix(previous: Option<Hash>, signature: &Signature
     Hash::from_bytes(digest.finalize().into())
 }
 
+/// The identity of the whole prefix signed by `signatures`, in order.
+pub(super) fn signed_prefix<'a>(
+    signatures: impl IntoIterator<Item = &'a Signatures>,
+) -> Option<Hash> {
+    signatures.into_iter().fold(None, |previous, signature| {
+        Some(extend_signed_prefix(previous, signature))
+    })
+}
+
 impl ModelPolicy {
+    /// Rebuild the policy after a restart, when the cutoff proofs are known to
+    /// have held for these applied releases under this exact list. `None` if a
+    /// cutoff lies beyond them, because its proof covers unapplied releases.
+    pub(super) fn already_proven(keys: ModelKeys, applied: &[super::Identity]) -> Option<Self> {
+        let cutoffs = keys.cutoffs.values().map(|cutoff| cutoff.release);
+        let proven = usize::try_from(cutoffs.max().unwrap_or(0)).ok()?;
+        let mut digest = None;
+        let prefix = applied
+            .get(..proven)?
+            .iter()
+            .map(|identity| {
+                let next = extend_signed_prefix(digest, &identity.signature);
+                digest = Some(next);
+                (identity.signature.clone(), next)
+            })
+            .collect();
+        Some(Self {
+            keys: Arc::new(keys),
+            prefix,
+        })
+    }
+
+    /// The releases whose snapshots prove a closed key's cutoff.
+    pub(super) fn cutoffs(&self) -> std::collections::BTreeSet<u64> {
+        let cutoffs = self.keys.cutoffs.values();
+        cutoffs.map(|cutoff| cutoff.release).collect()
+    }
+
     pub(super) fn list(&self) -> &VerifiedKeyList {
         &self.keys.list
     }
@@ -354,7 +391,7 @@ impl StorePoller {
         }
         let mut prefix = Vec::new();
         for (release, bounds) in checkpoints {
-            let file = self.snapshot(release).await?;
+            let file = self.snapshot(release, true).await?;
             let actual = file.checkpoint().map_err(ReplayError::Verification)?;
             for (kid, expected) in &bounds {
                 if actual.snapshot_sha256 != expected.snapshot_sha256 {

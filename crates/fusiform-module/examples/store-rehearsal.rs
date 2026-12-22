@@ -1,14 +1,22 @@
 //! Rehearse a store-mode start or compare the result with the database backup used to publish the releases.
 
 use std::{
-    collections::BTreeSet, env, fs, path::Path, process::ExitCode, sync::Arc, time::Instant,
+    collections::BTreeSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::{Arc, Mutex},
+    time::Instant,
 };
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use cortexkit_trust::{issuer, TrustRoot};
+use ed25519_dalek::{Signer as _, SigningKey};
 use fusiform_module::{
     route::{serve_status, serve_tool_call},
     source::{validate_store, PinnedKey, Source},
-    store_poll::StorePoller,
+    store_poll::{StorePoller, VaultFailure, VaultRoute},
 };
 use fusiform_protocol::{
     TOOL_GET, TOOL_HISTORY, TOOL_PLAN_PRICES, TOOL_QUALITY_GRADES, TOOL_STATUS,
@@ -49,9 +57,23 @@ async fn main() -> Result<ExitCode> {
             rehearse_start(Path::new(data_dir)).await?;
             return Ok(ExitCode::SUCCESS);
         }
+        if mode == "--write-key-list" {
+            fs::write(data_dir, rehearsal_key_list()?)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
+    if let [mode, url, data_dir, polls] = args.as_slice() {
+        if mode == "--key-list" {
+            let url = url.to_str().ok_or("base URL must be UTF-8")?;
+            let polls = polls.to_str().ok_or("poll count must be UTF-8")?.parse()?;
+            rehearse_key_list(url, Path::new(data_dir), polls).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
     }
     let [base, kid, key, source_path, work_dir] = args.try_into().map_err(|_| {
         "usage: store-rehearsal --start <data-dir>\n       \
+         store-rehearsal --write-key-list <file>\n       \
+         store-rehearsal --key-list <base-url> <data-dir> <polls>\n       \
          store-rehearsal <base-url> <kid> <public-key-b64url> <source-store.db> <work-dir>"
     })?;
     let base = base.to_str().ok_or("base URL must be UTF-8")?;
@@ -196,6 +218,123 @@ async fn rehearse_start(data_dir: &Path) -> Result<()> {
         "Catalog models: {}; history begins at {earliest} ms since Unix epoch",
         status.model_count
     );
+    Ok(())
+}
+
+/// The rehearsal's own trust root. Its private key is public, and no build
+/// trusts it. It lets a rehearsal check the production releases, which are
+/// signed by the production key, under a key list.
+fn rehearsal_root() -> (TrustRoot, SigningKey) {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let root = TrustRoot {
+        key_id: "rehearsal-root".into(),
+        public_key: key.verifying_key(),
+    };
+    (root, key)
+}
+
+/// A list that names the pinned production key as the only model release key.
+fn rehearsal_key_list() -> Result<Vec<u8>> {
+    let Source { url, keys, .. } = Source::default();
+    let (_, keys) = validate_store(&url, &keys)?;
+    let keys: Vec<_> = keys
+        .iter()
+        .map(|(kid, key)| {
+            json!({"purpose": "models-release", "key_id": kid, "state": "active",
+                "public_key": hex::encode(key.as_bytes())})
+        })
+        .collect();
+    let document = json!({"format": "cortexkit-keys/v1", "seq": 1,
+        "issued_at": "2026-12-01T00:00:00Z", "keys": keys})
+    .to_string();
+    let (root, key) = rehearsal_root();
+    let signature = key.sign(&issuer::signing_input(document.as_bytes()));
+    Ok(serde_json::to_vec(
+        &json!({"document": document, "key_id": root.key_id,
+        "signature": hex::encode(signature.to_bytes())}),
+    )?)
+}
+
+/// Stands in for the vault with one file, so that the record survives between
+/// the runs of a rehearsal. Delete the file to rehearse a start without one.
+struct FileVault {
+    path: PathBuf,
+    calls: Mutex<Vec<String>>,
+}
+
+impl FileVault {
+    fn record(&self) -> Option<Value> {
+        let value = STANDARD.decode(fs::read(&self.path).ok()?).ok()?;
+        serde_json::from_slice(&value).ok()
+    }
+}
+
+#[async_trait::async_trait]
+impl VaultRoute for FileVault {
+    async fn call(&self, body: Vec<u8>) -> std::result::Result<Vec<u8>, VaultFailure> {
+        let refused = |error: &dyn std::fmt::Display| VaultFailure::Refused(error.to_string());
+        let request: Value = serde_json::from_slice(&body).map_err(|e| refused(&e))?;
+        let method = request["method"].as_str().unwrap_or_default();
+        self.calls
+            .lock()
+            .map_err(|e| refused(&e))?
+            .push(method.to_owned());
+        let result = if method == "module_secret.put" {
+            let value = request["params"]["value"].as_str().unwrap_or_default();
+            fs::write(&self.path, value).map_err(|e| refused(&e))?;
+            json!({"name": "applied-catalog", "version": 1, "created": false})
+        } else if let Ok(value) = fs::read_to_string(&self.path) {
+            json!({"name": "applied-catalog", "version": 1, "value": value, "protected": false})
+        } else {
+            json!({"error": {"code": "not_found", "class": "permanent"}})
+        };
+        Ok(json!({ "result": result }).to_string().into_bytes())
+    }
+}
+
+/// Start under a key list and poll `polls` times. A URL that answers nothing
+/// shows how long a start takes from this computer's files alone.
+async fn rehearse_key_list(url: &str, data_dir: &Path, polls: usize) -> Result<()> {
+    let namespace = data_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("data directory name must be UTF-8")?;
+    let vault = Arc::new(FileVault {
+        path: data_dir.join("vault-record"),
+        calls: Mutex::default(),
+    });
+    let started = Instant::now();
+    let path = data_dir.join("catalog.db");
+    let store = Arc::new(CatalogStore::open_for_store(&descriptor(
+        &path,
+        format!("{namespace}-key-list"),
+    )?)?);
+    let mut poller =
+        Source::with_trust_root(url.into(), rehearsal_root().0, None).into_poller(store.path())?;
+    let route: Arc<dyn VaultRoute> = vault.clone();
+    poller.use_vault(route);
+    println!("Opened the store: {:.3} s", started.elapsed().as_secs_f64());
+    for poll in 1..=polls {
+        let before = store.latest_store_release()?.map(|cursor| cursor.release);
+        if let Some(record) = vault.record().filter(|_| poll > 1) {
+            let rows = serde_json::from_value(record["signed_rows"].clone())?;
+            let timer = Instant::now();
+            store.signed_fingerprint(rows)??;
+            println!(
+                "Digest of every signed row: {:.3} s",
+                timer.elapsed().as_secs_f64()
+            );
+        }
+        let timer = Instant::now();
+        let outcome = poller.poll(&store).await;
+        let elapsed = timer.elapsed();
+        let peak = peak_rss_kib().map_or_else(|| "unavailable".into(), |n| format!("{n} KiB"));
+        let calls = std::mem::take(&mut *vault.calls.lock().map_err(|e| e.to_string())?);
+        println!(
+            "Poll {poll} from release {before:?}: {outcome:?} after {:.3} s, process peak RSS {peak}, vault calls {calls:?}",
+            elapsed.as_secs_f64()
+        );
+    }
     Ok(())
 }
 

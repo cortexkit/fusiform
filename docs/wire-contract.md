@@ -1560,6 +1560,15 @@ the data tools refuse with `catalog_withdrawn` and `detail: {"trust": {...}}`
 with no proof field or retry time. `catalog.status` still answers. Readers must
 not fall back to built-in tables during withdrawal.
 
+After a restart with a signing-key list, data reads answer `unavailable` until the
+stored rows are proven, and `catalog-trust.json` stays as it is. The proof is quick when the
+rows match the record that this module keeps in the vault (`module_secret`,
+name `applied-catalog`), under a second. Without a vault, or when the record
+is missing or about another store, release or storage version, the module checks
+the whole signed history from its local copies, about 40 seconds, and needs no
+network for it. If the record names exactly these releases and the rows still
+differ, health also reports the fault until a full check passes.
+
 At startup the applied releases are first compared with the newest key list on this
 computer, saved or carried by the build, so missing trust files cannot turn a withdrawn catalog into a verified
 one. With a saved key list, missing files were deleted rather than never written,

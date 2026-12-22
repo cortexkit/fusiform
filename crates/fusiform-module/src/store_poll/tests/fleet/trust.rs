@@ -146,7 +146,9 @@ impl Module {
         assert_trust(&self.store, &self.signals, state, proof_pending, reads).await
     }
 
-    /// Stop the module, change the files it left, and start it again.
+    /// Stop the module, change the files it left, and start it again. Local
+    /// copies of the signed files would prove the stored rows at once, and these
+    /// tests look at the time before that.
     fn restart(self, while_stopped: impl FnOnce(&CatalogStore)) -> Self {
         let Self {
             fixture,
@@ -156,6 +158,7 @@ impl Module {
             signals,
         } = self;
         drop((poller, signals));
+        forget_local_files(&store);
         while_stopped(&store);
         drop(store);
         let store = fixture.store(&dir);
@@ -272,6 +275,7 @@ async fn fleet_trust_invalid_proof_withdraws_until_a_retry_proves_it() {
     let before = on_disk(&module.store);
     let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
     module.fixture.list(2, true, Some(cutoff));
+    forget_local_files(&module.store);
     let day = module.take(DAY_TWO);
     let mut altered = day.clone();
     altered.push(b' ');

@@ -80,6 +80,8 @@ pub struct Signals {
     store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
     catalog_read_refusal: arc_swap::ArcSwapOption<String>,
+    /// The stored catalog disagreed with this module's own record of it.
+    catalog_fault: arc_swap::ArcSwapOption<String>,
     /// When the poller last verified the published head, even if it wrote nothing.
     last_store_head_check_ms: AtomicI64,
     last_store_replay_progress_ms: AtomicI64,
@@ -220,6 +222,7 @@ impl Signals {
             store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
             catalog_read_refusal: arc_swap::ArcSwapOption::empty(),
+            catalog_fault: arc_swap::ArcSwapOption::empty(),
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
@@ -316,6 +319,14 @@ impl Signals {
     pub(crate) fn set_catalog_read_refusal(&self, reason: Option<String>) {
         self.catalog_read_refusal
             .store(reason.map(std::sync::Arc::new));
+    }
+
+    pub(crate) fn set_catalog_fault(&self, fault: Option<String>) {
+        self.catalog_fault.store(fault.map(std::sync::Arc::new));
+    }
+
+    pub(crate) fn catalog_fault(&self) -> Option<std::sync::Arc<String>> {
+        self.catalog_fault.load_full()
     }
 
     pub(crate) fn catalog_read_refusal(&self) -> Option<std::sync::Arc<String>> {

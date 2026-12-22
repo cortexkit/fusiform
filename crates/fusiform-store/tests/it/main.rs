@@ -12,6 +12,7 @@ mod correction_never_denies_now;
 mod corrections;
 mod every_write_is_fenced;
 mod failure_class_roundtrip;
+mod fingerprint;
 mod full_ingest;
 mod history;
 mod ingest;

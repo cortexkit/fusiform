@@ -9,9 +9,13 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::fingerprint::checked_fingerprint;
 use crate::history_base::{self, Tables};
 use crate::ingest::{plan_release_ingest, TouchedModels};
-use crate::{advance_catalog_version_in, is_rate_relevant_fact, CatalogError, CatalogStore};
+use crate::{
+    advance_catalog_version_in, is_rate_relevant_fact, CatalogError, CatalogStore, DigestFrom,
+    SignedFingerprint, SignedRows,
+};
 
 /// Dependency order matters: eras and artifact events refer to observations.
 pub const STORE_HISTORY_TABLES: &[&str] = &[
@@ -47,7 +51,7 @@ const LOCAL_TABLES: &[&str] = &[
     "override_workload_effort_era",
 ];
 
-fn signed_tables() -> impl Iterator<Item = &'static str> {
+fn replayed_tables() -> impl Iterator<Item = &'static str> {
     STORE_HISTORY_TABLES.iter().copied().chain([DOCUMENT_TABLE])
 }
 
@@ -57,7 +61,7 @@ pub struct HistoryRows(BTreeMap<&'static str, Vec<(i64, u64)>>);
 
 impl HistoryRows {
     fn record(&mut self, tx: &Connection, release: u64) -> rusqlite::Result<()> {
-        for table in signed_tables() {
+        for table in replayed_tables() {
             let id: i64 = tx
                 .prepare_cached(&format!("SELECT COALESCE(MAX(id), 0) FROM {table}"))?
                 .query_row([], |row| row.get(0))?;
@@ -79,12 +83,21 @@ impl HistoryRows {
     fn base_end(&self, table: &str) -> i64 {
         self.0[table][0].0
     }
+
+    /// Where the base ends in the tables that also hold local rows.
+    fn signed_rows(&self) -> SignedRows {
+        SignedRows {
+            era: self.base_end("era"),
+            observation: self.base_end("observation"),
+            observation_artifact_event: self.base_end("observation_artifact_event"),
+        }
+    }
 }
 
 /// Rows this computer added to a table that also holds signed history may only
 /// be of kinds that cannot change what the catalog says. `era_base` and
 /// `observations` are the last ids of the signed base and the signed prefix.
-fn unsafe_local_row(
+pub(crate) fn unsafe_local_row(
     conn: &Connection,
     era_base: i64,
     observations: i64,
@@ -194,6 +207,7 @@ pub struct CurationSkip {
     pub report: Value,
 }
 
+#[derive(Clone)]
 pub struct CurationSkipState {
     pub first_release: u64,
     pub reader_revision: u32,
@@ -697,7 +711,9 @@ impl CatalogStore {
             None,
             None,
             None,
+            DigestFrom::Unused,
         )
+        .map(drop)
     }
 
     /// Read only the observation watermark needed to translate later releases.
@@ -729,24 +745,30 @@ impl CatalogStore {
             None,
             None,
             None,
+            DigestFrom::Unused,
         )
+        .map(drop)
     }
 
     /// Apply a verified spool one arrival at a time. Any read/decode error or
     /// a spool that ends before the verified head rolls back the entire batch.
+    /// Returns the digest of all signed rows after this batch. It is missing if
+    /// the rows were not the ones `digest` was taken of.
     pub fn apply_spooled_store_releases(
         &self,
         base: Option<impl Read + Seek>,
         spool: impl Read,
         head_release: u64,
         rebuild: Option<CurationRebuild>,
-    ) -> Result<(), CatalogError> {
+        digest: DigestFrom,
+    ) -> Result<Option<SignedFingerprint>, CatalogError> {
         self.apply_releases(
             base.map(|input| move |writer: &mut RowWriter<'_>| write_streamed_base(input, writer)),
             spooled_arrivals(spool),
             Some(head_release),
             rebuild,
             None,
+            digest,
         )
     }
 
@@ -764,28 +786,30 @@ impl CatalogStore {
             Some(head_release),
             None,
             Some(&mut rows),
+            DigestFrom::Unused,
         )?;
         Ok(rows)
     }
 
     /// Compare the signed history against an independently replayed store, without
-    /// loading the history tables into memory.
+    /// loading the history tables into memory. Returns the digest of exactly the
+    /// rows that were compared, or what differs.
     pub fn compare_signed_history(
         &self,
         replayed: &CatalogStore,
         provenance: &HistoryRows,
         cursor: u64,
-    ) -> Result<Option<String>, CatalogError> {
+    ) -> Result<Result<SignedFingerprint, String>, CatalogError> {
         self.with_read_snapshot(|| self.raw_conn(|actual| {
             replayed.readers.with_conn(|expected| {
-                for table in signed_tables() {
+                for table in replayed_tables() {
                     if let Some(id) = first_history_difference(actual, expected, table, provenance)? {
                         let release = provenance.release(table, id, cursor);
-                        return Ok(Some(format!("release {release}: stored {table} (row {id}) differs from signed replay")));
+                        return Ok(Err(format!("release {release}: stored {table} (row {id}) differs from signed replay")));
                     }
                 }
-                let observations = provenance.0["observation"].last().expect("base recorded").0;
-                unsafe_local_row(actual, provenance.base_end("era"), observations)
+                let last_observation = provenance.0["observation"].last().expect("base recorded").0;
+                checked_fingerprint(actual, provenance.signed_rows(), last_observation)
             }).map_err(|error| invalid(error.to_string()))
         }))?
     }
@@ -834,8 +858,9 @@ impl CatalogStore {
         head_release: Option<u64>,
         rebuild: Option<CurationRebuild>,
         mut provenance: Option<&mut HistoryRows>,
-    ) -> Result<(), CatalogError> {
-        let rates_version = self.inner.with_conn_fenced(|tx| {
+        digest: DigestFrom,
+    ) -> Result<Option<SignedFingerprint>, CatalogError> {
+        let (rates_version, digest) = self.inner.with_conn_fenced(|tx| {
             // The newest local correction once the base is in place. Corrections
             // inside the base are signed history and are imported unchanged.
             let newest_correction = std::cell::Cell::new(i64::MIN);
@@ -878,6 +903,8 @@ impl CatalogStore {
             };
             let mut writer = RowWriter::new(tx, &insert);
             let current = cursor(tx)?;
+            let digest = digest.before_commit(tx, rebuild.is_some())?;
+            let mut imported = None;
             let mut arrivals = arrivals.into_iter().peekable();
             if current.is_none() != write_base.is_some() || arrivals.peek().is_none() {
                 return Err(invalid("store bootstrap needs a base and releases; incremental apply needs an existing cursor"));
@@ -885,6 +912,14 @@ impl CatalogStore {
             if let Some(write_base) = write_base {
                 require_empty_history(tx)?;
                 write_base(&mut writer)?;
+                let last = |table: &str| {
+                    tx.query_row(&format!("SELECT COALESCE(MAX(id), 0) FROM {table}"), [], |row| row.get(0))
+                };
+                imported = Some(SignedRows {
+                    era: last("era")?,
+                    observation: last("observation")?,
+                    observation_artifact_event: last("observation_artifact_event")?,
+                });
             }
             newest_correction.set(tx.query_row(
                 "SELECT COALESCE(MAX(boundary_at_ms), ?1) FROM era WHERE boundary_kind = 'corrected'",
@@ -976,13 +1011,13 @@ impl CatalogStore {
                 // may still finish, but their measurements cannot cross it.
                 self.curation_replay_version.fetch_max(version, std::sync::atomic::Ordering::Release);
             }
-            Ok(rates_version)
+            Ok((rates_version, digest.after_commit(tx, imported, replaying)?))
         })?;
         if let Some(issued) = rates_version {
             self.record_rates_version(issued);
         }
         self.signal_catalog_changed();
-        Ok(())
+        Ok(digest)
     }
 
     pub fn store_document_at(
@@ -1215,7 +1250,13 @@ mod tests {
         let mut spool = Vec::new();
         arrival(1).spool(&mut spool, None).unwrap();
         let error = store
-            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2, None)
+            .apply_spooled_store_releases(
+                Some(input(&base)),
+                spool.as_slice(),
+                2,
+                None,
+                DigestFrom::Unused,
+            )
             .unwrap_err();
         assert!(error
             .to_string()
@@ -1223,7 +1264,13 @@ mod tests {
         assert_empty();
         spool.extend_from_slice(b"{");
         let error = store
-            .apply_spooled_store_releases(Some(input(&base)), spool.as_slice(), 2, None)
+            .apply_spooled_store_releases(
+                Some(input(&base)),
+                spool.as_slice(),
+                2,
+                None,
+                DigestFrom::Unused,
+            )
             .unwrap_err();
         assert!(error.to_string().contains("read replay spool"));
         assert_empty();

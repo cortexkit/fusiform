@@ -7,7 +7,7 @@ use std::{
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_release::{verify_envelope, ReleaseEnvelope, Signatures};
-use fusiform_store::{CatalogStore, StoreRelease};
+use fusiform_store::{CatalogStore, SignedFingerprint, StoreRelease};
 use serde::{Deserialize, Serialize};
 
 use super::{step, ModelKeys, PollError};
@@ -152,7 +152,7 @@ pub(super) fn verify_store(
     cursor: u64,
     base: impl Read + Seek,
     spool: impl Read,
-) -> Result<(), PollError> {
+) -> Result<SignedFingerprint, PollError> {
     let rows = step(LABEL, store.store_releases())?;
     let mut stored = rows.iter();
     let mut prior = recorded.iter();
@@ -199,13 +199,11 @@ pub(super) fn verify_store(
         LABEL,
         scratch.replay_history_for_comparison(base, spool, cursor),
     )?;
-    if let Some(reason) = step(
+    step(
         LABEL,
         store.compare_signed_history(&scratch, &provenance, cursor),
-    )? {
-        return Err(mismatch(reason));
-    }
-    Ok(())
+    )?
+    .map_err(mismatch)
 }
 
 fn mismatch(reason: String) -> PollError {

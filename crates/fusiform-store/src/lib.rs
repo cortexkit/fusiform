@@ -17,6 +17,10 @@ mod cache_lifetimes;
 pub mod correct;
 mod curated;
 mod fact_overrides;
+mod fingerprint;
+pub use fingerprint::{
+    signed_tables, DigestFrom, SignedFingerprint, SignedRows, NOT_SIGNED, STORAGE_VERSION,
+};
 mod history;
 mod history_base;
 pub mod ingest;
