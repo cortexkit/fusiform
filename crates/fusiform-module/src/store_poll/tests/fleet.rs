@@ -16,7 +16,7 @@ use fusiform_protocol::{
 use crate::source::Source;
 
 use super::{
-    super::key_list::tests::{http, serve_list, Replies, Requests, Response},
+    super::key_list::tests::{http, serve_list, Replies, Requests, Response, STOP},
     *,
 };
 
@@ -102,6 +102,14 @@ struct Fixture {
     root: (&'static str, u8),
     bundled: Option<Vec<u8>>,
     vaults: Vaults,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let address = ("127.0.0.1", self.url.port().unwrap());
+        let _ = std::net::TcpStream::connect(address)
+            .and_then(|mut server| server.write_all(STOP.as_bytes()));
+    }
 }
 
 impl Fixture {

@@ -31,6 +31,10 @@ impl Response {
 pub(in crate::store_poll) type Requests = Arc<Mutex<Vec<(String, Option<String>)>>>;
 pub(in crate::store_poll) type Replies = Arc<Mutex<BTreeMap<String, Response>>>;
 
+/// Ends the server when it gets this in place of a request. A test that makes one
+/// server per case would run out of threads on macOS otherwise.
+pub(in crate::store_poll) const STOP: &str = "STOP\n";
+
 pub(in crate::store_poll) fn http() -> (Url, Replies, Requests) {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = Url::parse(&format!("http://{}/", server.local_addr().unwrap())).unwrap();
@@ -43,6 +47,9 @@ pub(in crate::store_poll) fn http() -> (Url, Replies, Requests) {
             let mut input = BufReader::new(&connection);
             let mut line = String::new();
             input.read_line(&mut line).unwrap();
+            if line == STOP {
+                break;
+            }
             let path = line.split_whitespace().nth(1).unwrap().to_owned();
             let mut conditional = None;
             loop {
