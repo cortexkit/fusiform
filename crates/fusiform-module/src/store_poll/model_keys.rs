@@ -18,7 +18,7 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    applied_proof::{Identity, SignerProbe},
+    applied_proof::{known_signers, Identity, SignerProbe},
     history_day, state, step, Current, FileKind, PackedSnapshot, Progress, ProgressEvent,
     ReleaseKeys, ReplayError, SignedRelease, StorePoller, HISTORY_BASE_PATH,
 };
@@ -150,6 +150,10 @@ impl ModelKeys {
             .is_err_and(|refusal| refusal.kind == RefusalKind::Compromised)
     }
 
+    fn has_compromised(&self) -> bool {
+        self.listed.keys().any(|kid| self.is_compromised(kid))
+    }
+
     pub(super) fn bounded(&self, kid: &str, release: u64) -> Result<ReleaseKeys, String> {
         if let Ok(active) = self.active(kid) {
             return Ok(active);
@@ -277,6 +281,38 @@ impl ModelPolicy {
     /// The last release of the history that the cutoffs in the list approve.
     pub(super) fn approved_through(&self) -> u64 {
         self.prefix.len() as u64
+    }
+
+    /// Whether the list allows an applied release: it is in the approved history,
+    /// or an active key signed it after that.
+    fn permits(&self, applied: &Identity) -> bool {
+        let (release, kid) = (applied.envelope.release, &applied.signature.kid);
+        match self.proven(release) {
+            // No history file names the first release, so its document cannot be
+            // compared with an approved one.
+            Some(_) if release == 1 => self.keys.bounded(kid, release).is_ok(),
+            Some((approved, _)) => approved.envelope == applied.envelope,
+            None => self.keys.active(kid).is_ok(),
+        }
+    }
+
+    /// The highest of these releases that a rebuild must not fall behind.
+    /// `recorded` names the signers that this computer knows. What follows a
+    /// refused release builds on it, so it does not count either, and neither
+    /// does a release of an unknown signer once a key is compromised.
+    pub(super) fn known_release(&self, recorded: &[Identity], releases: [u64; 2]) -> u64 {
+        let recorded = known_signers(recorded, &self.keys, u64::MAX);
+        let permitted = recorded.iter().take_while(|known| self.permits(known));
+        let permitted = permitted.count() as u64;
+        let doubtful = permitted < recorded.len() as u64 || self.keys.has_compromised();
+        let [first, second] = releases.map(|release| {
+            if release > permitted && doubtful {
+                permitted
+            } else {
+                release
+            }
+        });
+        first.max(second)
     }
 
     /// Whether an active key signed this list of history files for `release`.

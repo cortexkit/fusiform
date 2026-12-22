@@ -134,8 +134,9 @@ fn folder_size(folder: &Path) -> u64 {
 /// What a rebuild has to reach, so that a cut or restored set of signed files
 /// can't quietly bring back an older catalog.
 pub(super) struct Rules {
-    /// The highest release this computer is known to have applied.
-    known_release: u64,
+    /// The highest release this computer is known to have applied, as far as the
+    /// key list allows it.
+    pub(super) known_release: u64,
     /// Why the key list in use is not the newest one accepted here.
     older_list: Option<String>,
     cause: Cause,
@@ -157,7 +158,7 @@ enum Cause {
 impl Rules {
     pub(super) fn new(
         record: &StartRecord,
-        applied: u64,
+        known_release: u64,
         list: Option<(&str, u64)>,
         accepted_seq: u64,
         machine: Machine,
@@ -177,7 +178,7 @@ impl Rules {
             (seq, recorded.max(accepted_seq))
         });
         Self {
-            known_release: record.map_or(0, |record| record.release).max(applied),
+            known_release,
             older_list: newest
                 .filter(|(seq, newest)| seq < newest)
                 .map(|(seq, newest)| {

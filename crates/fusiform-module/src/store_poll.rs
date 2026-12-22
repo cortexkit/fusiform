@@ -44,7 +44,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
-use applied_proof::{ApprovedHistory, Checked, Identity, SignerProbe, TwoVersions};
+use applied_proof::{ApprovedHistory, Checked, Extent, Identity, SignerProbe, TwoVersions};
 use applied_record::RecordKeeper;
 pub use applied_record::{DaemonVault, VaultFailure, VaultRoute};
 use apply_worker::ApplyWorker;
@@ -905,7 +905,8 @@ impl StorePoller {
                         cursor: cursor
                             .as_ref()
                             .expect("restart proof needs a cursor")
-                            .release,
+                            .release
+                            .min(head_release),
                         live_observation: observation_watermark(&store)?,
                         bytes: None,
                     })
@@ -1515,9 +1516,13 @@ impl StorePoller {
         let rules = if restart_proof {
             let record = self.start_record().await;
             let list = self.model_policy.as_ref().map(|policy| policy.list());
+            let releases = [applied, record.known().map_or(0, |record| record.release)];
+            let known_release = self.model_policy.as_ref().map_or(applied, |policy| {
+                policy.known_release(&stored.identities, releases)
+            });
             Some(rebuild::Rules::new(
                 &record,
-                applied,
+                known_release,
                 list.map(|list| (list.root().key_id.as_str(), list.seq())),
                 trust.accepted_seq(),
                 self.machine.clone(),
@@ -1635,7 +1640,11 @@ impl StorePoller {
                 )
             })
             .transpose()?;
-        if applied > head.release.get() {
+        // A full check may end before the stored releases that the list refuses.
+        let end = rebuild_rules
+            .as_ref()
+            .map_or(applied, |rules| rules.known_release.min(applied));
+        if end > head.release.get() {
             return Err(format!("{HEAD_PATH}: store head moved backwards").into());
         }
         if applied == head.release.get() && !restart_proof {
@@ -1846,7 +1855,11 @@ impl StorePoller {
                         &store,
                         &identities,
                         &replay_identities,
-                        (proof.cursor, snapshot),
+                        Extent {
+                            applied,
+                            compared: proof.cursor,
+                            snapshot,
+                        },
                         policy,
                         base.take().expect("restart proof has a signed base"),
                         BufReader::new((&mut arrivals).take(bytes)),

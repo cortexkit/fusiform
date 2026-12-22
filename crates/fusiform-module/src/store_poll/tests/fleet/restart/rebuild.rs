@@ -418,3 +418,106 @@ async fn fleet_rebuild_waits_for_disk_space_without_repeating_the_check() {
     let fault = module.fault().expect("a reported fault");
     assert!(fault.contains("rebuilt 1 time,"), "{fault}");
 }
+
+/// Copy the database as it is now, for a later restore.
+fn backup(store: &CatalogStore) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("store.db");
+    execute(store, &format!("VACUUM INTO '{}'", copy.to_str().unwrap()));
+    (dir, copy)
+}
+
+fn restore(copy: &std::path::Path, path: &std::path::Path) {
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    std::fs::copy(copy, path).unwrap();
+}
+
+/// The first key signs releases 3 and 4, and the vault records release 4. Then
+/// the store goes back to release 2 with a changed row, the first key is closed
+/// at release 2, and another key publishes its own release 3.
+async fn closed_after_a_restore(compromised: bool, signers_known: bool) -> Module {
+    use super::super::two_versions::version;
+
+    let mut module = Module::new().await;
+    let (_dir, copy) = backup(&module.store);
+    let before = module.fixture.snapshot.clone();
+    let cutoff = module.fixture.cutoff_two();
+    for _ in 0..2 {
+        module.fixture.next(KID, None);
+    }
+    module.fixture.head(2, KID);
+    assert!(module.tick().await);
+    assert_eq!(module.vault.record()["release"], 4);
+
+    if compromised {
+        module.fixture.compromised_list(cutoff);
+    } else {
+        module.fixture.list(2, true, Some(cutoff));
+    }
+    version(&before, "Approved", NEW).publish(&mut module.fixture);
+    let module = module.restart(|store| {
+        forget_local_files(store);
+        if !signers_known {
+            std::fs::remove_file(super::super::trust::signer_record(store)).unwrap();
+        }
+    });
+    module.restart_closed(|path| {
+        restore(&copy, path);
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute("UPDATE plan_price_era SET minor_units = 1 WHERE id = 1", [])
+            .unwrap();
+    })
+}
+
+#[tokio::test]
+async fn fleet_rebuild_ignores_recorded_releases_that_the_list_refuses() {
+    for (compromised, signers_known) in [(true, true), (false, true), (true, false)] {
+        let mut module = closed_after_a_restore(compromised, signers_known).await;
+        assert!(
+            module.tick().await,
+            "{compromised} {signers_known}: {:?}",
+            module.signals.store_poll_issue()
+        );
+        module.assert_serves().await;
+        assert_eq!(module.signals.store_applied_release(), Some(3));
+        assert_eq!(price(&module.store), 2000);
+        assert_eq!(module.vault.record()["release"], 3);
+    }
+
+    // Nobody suspects a retired key, so an unknown signer still counts.
+    let mut module = closed_after_a_restore(false, false).await;
+    assert!(!module.tick().await);
+    module.assert_unavailable("had applied release 4").await;
+    assert_eq!(price(&module.store), 1, "nothing was replaced");
+}
+
+#[tokio::test]
+async fn fleet_rebuild_ignores_an_applied_release_of_an_unknown_signer_after_a_compromise() {
+    use super::super::two_versions::{names, version};
+
+    let mut module = Module::new().await;
+    let before = module.fixture.snapshot.clone();
+    let cutoff = module.fixture.cutoff_two();
+    for _ in 0..2 {
+        module.fixture.next(KID, None);
+    }
+    module.fixture.head(2, KID);
+    assert!(module.tick().await);
+
+    module.fixture.compromised_list(cutoff);
+    version(&before, "Approved", NEW).publish(&mut module.fixture);
+    let mut module = module.restart(|store| {
+        forget_local_files(store);
+        std::fs::remove_file(super::super::trust::signer_record(store)).unwrap();
+    });
+    assert!(
+        module.tick().await,
+        "{:?}",
+        module.signals.store_poll_issue()
+    );
+    module.assert_serves().await;
+    assert_eq!(module.signals.store_applied_release(), Some(3));
+    assert_eq!(names(&module.store).last().unwrap(), "\"Approved\"");
+}

@@ -41,7 +41,7 @@ impl Version {
 
     /// Publish the snapshot whose signed history names this version, together
     /// with a later release.
-    fn approve(&self, fixture: &mut Fixture) {
+    pub(super) fn approve(&self, fixture: &mut Fixture) {
         self.publish(fixture);
         let day = json!({"day": DAY_THREE, "releases": [self.release]});
         fixture.put_snapshot(
@@ -55,7 +55,7 @@ impl Version {
     }
 
     /// A cutoff at the snapshot that approves this version.
-    fn cutoff(&self, fixture: &Fixture) -> Value {
+    pub(super) fn cutoff(&self, fixture: &Fixture) -> Value {
         #[derive(serde::Deserialize)]
         struct Raw {
             history_attestation: Box<serde_json::value::RawValue>,
@@ -69,7 +69,7 @@ impl Version {
     }
 }
 
-fn names(store: &CatalogStore) -> Vec<String> {
+pub(super) fn names(store: &CatalogStore) -> Vec<String> {
     let db = rusqlite::Connection::open(store.path()).unwrap();
     let mut query = db
         .prepare("SELECT value_json FROM era WHERE fact_key = 'model.name' ORDER BY id")

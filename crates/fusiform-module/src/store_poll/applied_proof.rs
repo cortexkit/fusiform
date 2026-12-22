@@ -326,18 +326,33 @@ pub(super) struct Difference {
     _folder: tempfile::TempDir,
 }
 
-/// Compare the store with the releases replayed up to `cursor`. The signed
-/// history of `snapshot` names the documents of those it covers.
+/// Which releases a comparison is about.
+#[derive(Clone, Copy)]
+pub(super) struct Extent {
+    /// The last one in the store.
+    pub(super) applied: u64,
+    /// The last one replayed for the comparison. Any stored after it are refused.
+    pub(super) compared: u64,
+    /// The last one whose document a verified signed history names.
+    pub(super) snapshot: u64,
+}
+
+/// Compare the store with the replayed releases.
 pub(super) fn verify_store(
     store: &CatalogStore,
     recorded: &[Identity],
     replayed: &[Identity],
-    (cursor, snapshot): (u64, u64),
+    extent: Extent,
     policy: &ModelPolicy,
     base: impl Read + Seek,
     spool: impl Read,
 ) -> Result<Checked, PollError> {
     // Compare the documents only: the same one can be signed twice.
+    let Extent {
+        applied: last,
+        compared: cursor,
+        snapshot,
+    } = extent;
     let mut conflicts = recorded
         .iter()
         .zip(replayed)
@@ -363,22 +378,27 @@ pub(super) fn verify_store(
     }
     let difference = match store.store_releases() {
         Ok(rows) => {
-            if rows.last().is_some_and(|row| row.release > cursor) {
-                return Err(format!(
-                    "{LABEL}: store advanced during the replay of release {cursor}"
-                )
-                .into());
+            if rows.last().is_some_and(|row| row.release > last) {
+                return Err(
+                    format!("{LABEL}: store advanced during the replay of release {last}").into(),
+                );
             }
+            let refused = (last > cursor)
+                .then(|| format!("release {}: not in the approved history", cursor + 1));
             let mut rows = rows.iter().peekable();
             let mut replayed = replayed.iter();
-            (1..=cursor).find_map(|release| {
-                let row = rows.next_if(|row| row.release == release);
-                let signed = replayed.next();
-                (!signed
-                    .zip(row)
-                    .is_some_and(|(signed, row)| signed.matches(row)))
-                .then(|| {
-                    format!("release {release}: stored release identity differs from signed replay")
+            refused.or_else(|| {
+                (1..=cursor).find_map(|release| {
+                    let row = rows.next_if(|row| row.release == release);
+                    let signed = replayed.next();
+                    (!signed
+                        .zip(row)
+                        .is_some_and(|(signed, row)| signed.matches(row)))
+                    .then(|| {
+                        format!(
+                            "release {release}: stored release identity differs from signed replay"
+                        )
+                    })
                 })
             })
         }

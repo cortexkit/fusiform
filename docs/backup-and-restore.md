@@ -190,6 +190,9 @@ The data folder needs up to 830 MB more while it runs.
 - Nothing is replaced if the signed files cannot be verified, if they end before
   the newest release this computer had applied, or if the key list is older than
   one it had accepted. The module then downloads what is missing.
+  Releases that the current key list refuses do not count here, and neither does
+  anything built on them. Once a model release key is compromised, a release with an
+  unknown signer does not count either.
 
 One case waits for the publisher instead: `release N has two signed versions`. The
 release applied here and the published one hold different signed documents, and
