@@ -51,6 +51,9 @@ cortexkit-doctor-conformance = "=0.4.2"
 flate2 = "1"
 fusiform-publish = { path = "../fusiform-publish" }
 subc-client-rs = { workspace = true, features = ["test-support"] }
+# Match the daemon's schema vocabulary, including hidden settings.
+subc-config = "=0.2.13"
+subc-transport = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
 fusiform-testkit = { workspace = true }
 # Only to POISON a store in a test: dropping the table an adoption read queries

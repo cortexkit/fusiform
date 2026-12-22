@@ -65,7 +65,8 @@ Your own grades and marks apply only on this computer. Replies label them as you
 ## Settings
 
 Model Catalog has no user settings. It always reads the official signed catalog
-and ignores any `fusiform.jsonc` file left by older versions.
+and ignores the old `source` entry in `fusiform.jsonc` if an earlier setup left
+one behind.
 
 ## Commands
 

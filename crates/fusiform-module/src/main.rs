@@ -16,8 +16,8 @@
 //! symptom is two databases where one is silently ignored.
 //!
 //! The HELLO_ACK callback starts store startup off the connection reader so
-//! health can answer while the database opens. Model Catalog has no settings
-//! session; the catalog source is built in.
+//! health can answer while the database opens. Settings delivery never controls
+//! startup or changes the built-in catalog source.
 
 use std::{
     collections::HashMap,
@@ -28,12 +28,15 @@ use std::{
 };
 
 #[cfg(test)]
+mod config_tests;
+#[cfg(test)]
 mod flow_tests;
 mod tool_provider;
 
 use subc_client_rs::{
-    async_trait, BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest,
-    RouteHandle,
+    async_trait,
+    config::{ConfigDeclareRequest, ConfigReviewReply, ConfigReviewRequest, ConfigView},
+    BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest, RouteHandle,
 };
 use subc_protocol::session::HealthReport;
 use subc_protocol::{ModuleHelloAckBody, RouteTarget};
@@ -274,6 +277,39 @@ impl ModuleHandler for Fusiform {
     async fn on_hello_ack(&self, ack: &ModuleHelloAckBody) {
         // Detach startup so quick_check cannot delay the daemon's first health request.
         drop(self.boot_after_hello(ack));
+    }
+
+    fn config_declaration(&self) -> Option<ConfigDeclareRequest> {
+        let file = Path::new(&cortexkit_store_types::resolve_config_home())
+            .join("cortexkit/fusiform.jsonc");
+        Some(ConfigDeclareRequest::new(
+            serde_json::json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "unevaluatedProperties": false,
+                "properties": {
+                    "source": {
+                        "description": "Written by an early setup. No longer used.",
+                        "x-ck-kind": "json",
+                        "x-ck-hidden": true,
+                        "x-ck-layers": ["user"],
+                        "x-ck-apply": "live",
+                        "x-ck-required": false
+                    }
+                }
+            }),
+            file.to_string_lossy(),
+            vec![],
+        ))
+    }
+
+    async fn config_review(&self, _request: ConfigReviewRequest) -> ConfigReviewReply {
+        // The daemon validates the compatibility entry. There is nothing to apply.
+        ConfigReviewReply::new(vec![], vec![])
+    }
+
+    async fn config_apply(&self, _view: ConfigView) -> Result<(), Vec<String>> {
+        Ok(())
     }
 
     async fn health(&self) -> HealthReport {
@@ -613,11 +649,14 @@ mod store_boot_tests {
     }
 
     #[tokio::test]
-    async fn hello_ack_starts_the_store_without_declaring_settings() {
+    async fn hello_ack_starts_the_store_with_config_declared_but_no_view() {
         let dir = tempfile::tempdir().unwrap();
         let descriptor = store_descriptor(dir.path());
         let module = start(descriptor.clone()).await;
-        assert!(module.config_declaration().is_none());
+        assert!(
+            module.config_declaration().is_some(),
+            "declare the settings schema"
+        );
         assert!(module.signals.store_is_open());
         assert!(module.boot_after_hello(&hello_ack(descriptor)).is_none());
     }
