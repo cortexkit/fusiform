@@ -25,6 +25,9 @@ use fusiform_store::CatalogStore;
 use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde_json::{json, Value};
 
+#[path = "store-rehearsal/theft.rs"]
+mod theft;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const DATED_INSTANTS_MS: [i64; 3] = [1786529249396, 1786865960643, 1793491200000];
@@ -62,6 +65,23 @@ async fn main() -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
     }
+    if let [mode, first, second] = args.as_slice() {
+        if mode == "--write-theft" {
+            let url = first.to_str().ok_or("base URL must be UTF-8")?;
+            theft::write(url, Path::new(second)).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        if mode == "--compare" {
+            return compare_computers(Path::new(first), Path::new(second));
+        }
+    }
+    if let [mode, folder, data_dir, start] = args.as_slice() {
+        if mode == "--theft" {
+            let start = start.to_str().ok_or("the start must be UTF-8")?;
+            theft::run(Path::new(folder), Path::new(data_dir), start).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
     if let [mode, url, data_dir, polls] = args.as_slice() {
         if mode == "--key-list" {
             let url = url.to_str().ok_or("base URL must be UTF-8")?;
@@ -74,6 +94,9 @@ async fn main() -> Result<ExitCode> {
         "usage: store-rehearsal --start <data-dir>\n       \
          store-rehearsal --write-key-list <file>\n       \
          store-rehearsal --key-list <base-url> <data-dir> <polls>\n       \
+         store-rehearsal --write-theft <base-url> <folder>\n       \
+         store-rehearsal --theft <folder> <data-dir> <cutoff|thief|after>\n       \
+         store-rehearsal --compare <data-dir> <data-dir>\n       \
          store-rehearsal <base-url> <kid> <public-key-b64url> <source-store.db> <work-dir>"
     })?;
     let base = base.to_str().ok_or("base URL must be UTF-8")?;
@@ -138,16 +161,41 @@ async fn main() -> Result<ExitCode> {
     println!(
         "Bytes are measured before masking. An error's byte count is its JSON code/message pair."
     );
-    let mut findings = compare_catalog(&rebuilt, &source, None)?;
+    let findings = compare_replies(&rebuilt, &source, newest)?;
+    println!("Rehearsal complete: {findings} differing replies");
+    Ok(if findings == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// Compare the replies and the signed rows of two stopped rehearsal computers.
+fn compare_computers(first: &Path, second: &Path) -> Result<ExitCode> {
+    let database = |dir: &Path| dir.join("catalog.db");
+    let mut findings = theft::compare_rows(&database(first), &database(second))?;
+    let (first, second) = (theft::open(first)?, theft::open(second)?);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    findings += compare_replies(&first, &second, i64::try_from(now.as_millis())?)?;
+    println!("Comparison complete: {findings} differences");
+    Ok(if findings == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn compare_replies(rebuilt: &CatalogStore, source: &CatalogStore, newest: i64) -> Result<usize> {
+    let mut findings = compare_catalog(rebuilt, source, None)?;
     for at in DATED_INSTANTS_MS.into_iter().chain([newest]) {
-        findings += compare_catalog(&rebuilt, &source, Some(at))?;
+        findings += compare_catalog(rebuilt, source, Some(at))?;
     }
     for (provider, model, fact) in HISTORY_PROBES {
         let args =
             json!({"provider_id": provider, "model_id": model, "fact_key": fact, "served": true});
         findings += compare_single(
-            &rebuilt,
-            &source,
+            rebuilt,
+            source,
             TOOL_HISTORY,
             &format!("{TOOL_HISTORY} {provider}/{model} {fact}"),
             &args,
@@ -158,14 +206,9 @@ async fn main() -> Result<ExitCode> {
         (TOOL_QUALITY_GRADES, json!({"prefix": "local:"})),
         (TOOL_STATUS, json!({})),
     ] {
-        findings += compare_single(&rebuilt, &source, tool, tool, &args)?;
+        findings += compare_single(rebuilt, source, tool, tool, &args)?;
     }
-    println!("Rehearsal complete: {findings} differing replies");
-    Ok(if findings == 0 {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(findings)
 }
 
 /// Start with an empty disposable data directory, then run again on it to check the persisted cursor.
@@ -389,11 +432,11 @@ fn mask(reply: &mut Reply, tool: &str, current: bool) -> Result<()> {
             if let Some(token) = fields.get_mut("next_page_token") {
                 let raw = token.as_str().ok_or("page token is not a string")?;
                 let parts: Vec<_> = raw.splitn(4, ':').collect();
-                let ["v1", _version, at, provider] = parts.as_slice() else {
+                let [form @ ("v1" | "v1-at"), _version, at, provider] = parts.as_slice() else {
                     return Err(format!("unexpected page token format: {raw:?}").into());
                 };
                 let at = if current { "<instant>" } else { *at };
-                *token = format!("v1:<version>:{at}:{provider}").into();
+                *token = format!("{form}:<version>:{at}:{provider}").into();
             }
         }
     }
