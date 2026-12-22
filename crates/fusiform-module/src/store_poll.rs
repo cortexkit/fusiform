@@ -26,8 +26,8 @@ use std::{
 
 use fusiform_protocol::CurationSkippedWire;
 use fusiform_release::{
-    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hash,
-    Hasher, Head, HeadBody, HistoryFile, ReleaseEnvelope,
+    history_day_name, validate_history_files, verify_head, verify_history_attestation, Hasher,
+    Head, HeadBody, HistoryFile, ReleaseEnvelope,
 };
 use fusiform_store::{
     CatalogStore, CurationRebuild, CurationSkip, CurationSkipState, ReleaseArrival, StoreRelease,

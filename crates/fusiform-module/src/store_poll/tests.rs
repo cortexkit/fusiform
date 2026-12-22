@@ -1176,7 +1176,7 @@ async fn store_poll_warm_catch_up_reads_only_the_missing_suffix() {
             Arc::get_mut(poller.verified.as_mut().unwrap())
                 .unwrap()
                 .envelope
-                .curation_hash = Hash::from_bytes([0; 32]);
+                .curation_hash = fusiform_release::Hash::from_bytes([0; 32]);
         }
         requests.lock().unwrap().clear();
         assert_eq!(poller.poll(&store).await.unwrap(), number);
