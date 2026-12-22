@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use super::state::{ReplayUpstream, Verified};
 
+#[derive(Clone, Copy)]
 pub(super) struct ArrivalState<'a> {
     pub envelope: &'a ReleaseEnvelope,
     pub curation: &'a ReceivedCuration,
@@ -29,6 +30,50 @@ fn add(rows: &mut ImportedTables, table: &str, row: Value) {
         unreachable!("an era row is an object");
     };
     rows.entry(table.to_owned()).or_default().push(row);
+}
+
+/// The whole state of a snapshot as one arrival, for a store without history.
+/// `nothing` is a curation without entries.
+pub(super) fn snapshot_arrival(
+    state: ArrivalState<'_>,
+    nothing: &ReceivedCuration,
+) -> Result<ReleaseArrival, String> {
+    let mut operations = Vec::new();
+    for (provider, row) in state.upstream {
+        for (fact, value) in &row.provider {
+            operations.push(ChangeOp::SetProvider {
+                provider: provider.clone(),
+                fact: fact.clone(),
+                value: value.clone(),
+            });
+        }
+        // An operation only names its model. The facts come from the state.
+        for model in row.models.keys() {
+            operations.push(ChangeOp::Set {
+                provider: provider.clone(),
+                model: model.clone(),
+                fact: "existence".into(),
+                value: "present".into(),
+            });
+        }
+    }
+    let at = state.envelope.published_at_ms;
+    let mut dated_plans = ImportedTables::new();
+    crate::curation::received_document_rows(&mut dated_plans, None, state.curation, at)?;
+    let mut whole = arrival(
+        Some(state.envelope.upstream_observed_at_ms - 1),
+        Some(nothing),
+        state,
+        &operations,
+        true,
+        &mut 0,
+    )?;
+    // Plan prices have the vendor's own dates. Compared with an empty curation, they
+    // would all seem to begin with this snapshot.
+    if let Some(plans) = dated_plans.remove("plan_price_era") {
+        whole.rows.insert("plan_price_era".into(), plans);
+    }
+    Ok(whole)
 }
 
 pub(super) fn arrival(

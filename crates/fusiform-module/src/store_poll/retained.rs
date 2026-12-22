@@ -310,6 +310,20 @@ impl Current {
         (&self.verified).into()
     }
 
+    /// Show the whole state as if this release had brought all of it.
+    pub(super) fn with_everything_arriving<T>(
+        &mut self,
+        read: impl FnOnce(ArrivalState<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let upstream = &mut self.verified.upstream;
+        for (id, blob) in &upstream.providers {
+            upstream.touched.insert(id.clone(), blob.decode()?);
+        }
+        let result = read((&self.verified).into());
+        self.verified.upstream.touched.clear();
+        result
+    }
+
     pub(super) fn envelope(&self) -> &ReleaseEnvelope {
         &self.verified.envelope
     }

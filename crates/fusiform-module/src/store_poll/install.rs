@@ -186,25 +186,30 @@ impl Commit {
 const SCRATCH_PREFIX: &str = "catalog-install-";
 
 /// A database beside the store, for one installation.
-struct Scratch {
+pub(super) struct Scratch {
     // Dropped in this order: Windows can't remove the folder of an open file.
-    store: CatalogStore,
+    pub(super) store: CatalogStore,
     _folder: tempfile::TempDir,
 }
 
 impl Scratch {
-    fn beside(store: &Path) -> Result<Self, CatalogError> {
-        let failed = |error: std::io::Error| CatalogError::Invariant(error.to_string());
-        files::point(store, "scratch").map_err(failed)?;
+    /// A process that stopped during an installation left its own behind, and the
+    /// store lease shows that nobody uses it any more.
+    pub(super) fn remove_leftovers(store: &Path) {
         let parent = store.parent().expect("the store is in a folder");
-        // A process that stopped during an installation left its own behind, and the
-        // store lease shows that nobody uses it any more.
         for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
             let name = entry.file_name();
             if name.to_string_lossy().starts_with(SCRATCH_PREFIX) {
                 let _ = fs::remove_dir_all(entry.path());
             }
         }
+    }
+
+    pub(super) fn beside(store: &Path) -> Result<Self, CatalogError> {
+        let failed = |error: std::io::Error| CatalogError::Invariant(error.to_string());
+        files::point(store, "scratch").map_err(failed)?;
+        let parent = store.parent().expect("the store is in a folder");
+        Self::remove_leftovers(store);
         let folder = tempfile::Builder::new()
             .prefix(SCRATCH_PREFIX)
             .tempdir_in(parent)

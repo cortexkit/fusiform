@@ -329,7 +329,11 @@ fn start_plan(
     let tables = inputs.tables;
     let measured_at = now_ms();
     let previous = previous.filter(|p| {
-        p.key.catalog_version <= key.catalog_version && p.key.latest_era_id <= key.latest_era_id
+        p.key.catalog_version <= key.catalog_version
+            && p.key.latest_era_id <= key.latest_era_id
+            // A replaced catalog numbers its eras anew, so the ids from before say
+            // nothing about what is new.
+            && p.key.catalog_version >= shared_watermarks.0
     });
     let changed = if previous.is_some_and(|p| p.key.latest_era_id == key.latest_era_id) {
         BTreeMap::new()
@@ -372,12 +376,10 @@ fn start_plan(
         .any(|creator| changed.contains_key(creator));
     // Marks, judgments (including overrides), and curation can change shared
     // disclosures or joins, so a change to any of them invalidates all sizes.
-    // Old replay snapshots also cannot lend measurements across the replay.
     let reusable = previous.filter(|p| {
         !creator_changed
             && p.shared_watermarks == shared_watermarks
             && p.key.latest_model_mark_id == key.latest_model_mark_id
-            && p.key.catalog_version >= shared_watermarks.0
             && p.past_all_boundaries()
             && (key.at_ms.is_some() || stable_after.is_none_or(|bound| measured_at > bound))
     });

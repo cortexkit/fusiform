@@ -42,6 +42,9 @@ const BUS_UNREACHABLE_AFTER: Duration = Duration::from_secs(60);
 const BUS_UNREACHABLE_DETAIL: &str =
     "bus_unreachable: catalog change notifications cannot reach ck-bus; catalog reads are unaffected";
 
+const HISTORY_LOADING_DETAIL: &str =
+    "the price history is still loading; current models and prices are served";
+
 /// What health says when the backup enrollment descriptor was not written.
 pub const CATALOG_WRITE_FAILED_DETAIL: &str =
     "the backup enrollment descriptor (engram-catalog.json) could not be \
@@ -62,6 +65,12 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
         if trust_blocked && report.status == HealthStatus::Ok {
             report.status = HealthStatus::Degraded;
         }
+    }
+    if signals.history_is_loading() {
+        report.detail = Some(match report.detail.take() {
+            Some(detail) => format!("{detail}; {HISTORY_LOADING_DETAIL}"),
+            None => HISTORY_LOADING_DETAIL.to_string(),
+        });
     }
     for error in [signals.catalog_fault(), signals.catalog_trust.error()]
         .into_iter()
@@ -148,7 +157,13 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
         };
     }
 
-    let checked_age = signals.store_head_check_age_ms(now_ms);
+    let mut checked_age = signals.store_head_check_age_ms(now_ms);
+    if signals.history_is_loading() {
+        // The head is not checked again while the history is replayed, which can take
+        // minutes. Each release that was verified meanwhile shows that it goes on.
+        let progress = signals.store_replay_progress_age_ms(now_ms);
+        checked_age = checked_age.map(|age| progress.map_or(age, |progress| progress.min(age)));
+    }
     let failures = signals.store_poll_failures();
     // A long catch-up can be active before the head is verified. Measure
     // silence since the most recent attempt, verified release or head.
