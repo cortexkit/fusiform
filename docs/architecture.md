@@ -2,30 +2,60 @@
 
 Fusiform is a catalog of AI models: what exists, what each model can do, and
 what it costs, with the history of each fact. A cloud publisher normalizes the
-public [models.dev](https://models.dev) catalog and signs its releases. The
-module verifies the signed store, records its history locally, and serves that
-history to other CortexKit modules over the supervisor's route.
+public [models.dev](https://models.dev) catalog, adds curated facts, and signs
+each release. The module `ck-fusiform` reads those releases from
+`https://models.cortexkit.io`, verifies them, records their history locally, and
+serves it to other CortexKit modules over the supervisor's route. The module
+never reads models.dev, has no built-in catalog to fall back on, and has no user
+settings.
 
 ## 1. Parts
 
 | Crate | Role |
 | --- | --- |
-| `fusiform-core` | the domain: identity, observations, eras, rates, money, and the normalizer that turns a models.dev document into typed facts. No I/O. |
+| `fusiform-core` | the domain: identity, observations, eras, rates, money, and the normalizer that turns a models.dev document into typed facts. No I/O. Only the publisher side and tests run the normalizer. |
 | `fusiform-curate` | the in-memory merge that produces served facts and disclosures; also builds for WebAssembly. |
-| `fusiform-store` | the SQLite store: schema and migrations, ingest (diffing a normalized document against the facts in force), point-in-time reads, corrections, artifact marks, plan-price history. |
+| `fusiform-release` | the release format: envelopes, hashes, signatures, snapshots and history files. The publisher and the module share it. |
+| `fusiform-publish` | the publisher's logic: the difference between the last published facts and a new models.dev document, and snapshots. Its examples are maintainer tools. |
+| `fusiform-publish-wasm` | the publisher's logic as a WebAssembly package. The cloud service that runs it is not in this repository. |
+| `fusiform-store` | the SQLite store: schema and migrations, release replay, point-in-time reads, corrections, artifact marks, plan-price history, quality judgments. |
 | `fusiform-protocol` | the wire types consumers compile against. Depends on `serde` and `serde_json` only. Published to crates.io. |
-| `fusiform-module` | the `ck-fusiform` binary: registration with the CortexKit daemon, signed-store polling and replay, tool routing, and health. |
+| `fusiform-module` | the `ck-fusiform` binary: registration with the CortexKit daemon, signed-store polling and verification, tool routing, and health. |
 | `fusiform-cli` | the `ck-models` binary, run as `ck models <verb>`: an operator client that calls the module's tools. |
 | `fusiform-testkit` | test helpers; never linked into a binary. |
 
-## 2. Data flow
+The files in `crates/fusiform-module/data/` are the source of the curated facts,
+and test data. Changing one changes no served fact by itself: the publisher has
+to include the new content in a release. At run time the module uses only the
+backup descriptor `engram-catalog.json` and two explanatory texts from
+`plan-prices.json` (`unit_policy` and `tier_vocabulary`), which are compiled in.
+[`curated-data.md`](curated-data.md) describes each file.
+
+## 2. Terms
+
+| Term | Meaning |
+| --- | --- |
+| fact | one statement about a model at a provider, such as `rate.input` |
+| era | a fact's value from one instant until the fact's next era |
+| observation | one recorded look at the upstream catalog, whether or not anything changed |
+| curation | hand-kept facts and judgments, such as aliases, plan prices and quality grades |
+| release | one numbered, signed change to the catalog; it names its parent release and the hash of the resulting state |
+| head | the small signed file that names the newest release and snapshot |
+| snapshot | the complete signed state at one release |
+| history files | earlier releases by day, and the base they start from; a signed list in the snapshot holds their hashes |
+| cursor | the last release that this computer has applied |
+| local judgment | a grade, workload setting or decommission mark set on this computer |
+| catalog version | a number that only grows, and tells a reader that something changed |
+| dated read | a read with `at_ms`, answered as of that instant |
+
+## 3. From the publisher to an answer
 
 ```text
-models.dev → cloud publisher → signed catalog store
-        │  module checks the signed head every minute
+models.dev + curation → cloud publisher → signed catalog store
+        │  the module checks the signed head every minute
         ▼
-  verify and replay (fusiform-module)
-        │
+  verify and replay (fusiform-module, fusiform-release)
+        │  one transaction
         ▼
   SQLite store (observation, era, catalog_version, …)
         │
@@ -41,16 +71,42 @@ models.dev → cloud publisher → signed catalog store
   route (fusiform-module) ── request filters, paging and serialization
         │
         ▼
-  tools: catalog.get / history / status / correct / mark_artifact /
-         retract_artifact, plan.prices
+  tools: catalog.*, plan.prices, quality.*
 ```
 
-The module serves current and dated claims from SQLite. The publisher curates
-subscription prices, curated models, fact overrides and cache-lifetime rules;
-the resulting store rows carry their own history. Only verified catalog data
-is eligible for serving, including on first startup.
+[`module-surface.md`](module-surface.md) §1 lists every tool.
 
-## 3. The rules that shape everything else
+### 3.1 An update
+
+1. The module downloads the head and checks its signature against the key built
+   into the module. If the head names the release already applied, the check
+   normally ends here.
+2. It downloads the missing releases. For each it checks the signature, the
+   hashes and the parent. If it no longer has the state it needs to continue, it
+   starts from the signed snapshot or the signed history files.
+3. When everything is verified, it writes the eras, the curation and the new
+   cursor in one SQLite transaction, which also advances the catalog version.
+4. It announces the new catalog version on the CortexKit message bus.
+
+If any step fails, the last applied release stays in force and the next check
+tries again. After a download the module therefore works offline.
+
+A computer with an empty database installs its first catalog from the signed
+files in the same store. Until a verified catalog is installed, catalog reads
+and writes return `unavailable`.
+
+The code also has a reader for a signed list of signing keys, which would let
+the catalog's key be replaced or revoked without a new build. It is switched
+off: the module trusts the one key built into it.
+
+### 3.2 A read
+
+A read uses one consistent view of the database. It takes the upstream facts in
+force, applies the curation from the applied releases, and then the local
+judgments, which win over the published ones. The reply names each replaced
+value. Local judgments never leave the computer.
+
+## 4. The rules that shape everything else
 
 1. **Fusiform describes; it never dispatches.** It says what a model is and
    what the upstream publishes about its endpoint (`wire.npm`, `wire.api`,
@@ -69,60 +125,57 @@ is eligible for serving, including on first startup.
 5. **History is append-only.** Nothing is updated or deleted, with two narrow
    exceptions: a reader upgrade can rebuild curation rows from verified
    releases, and a local correction's copy of the value in force follows a
-   signed change that arrives late. Withdrawals are tombstone eras, corrections are eras that mark a window, and artifact marks
-   and retractions are events ([`data-model.md`](data-model.md) §3, §5, §6).
+   signed change that arrives late. Withdrawals are tombstone eras, corrections
+   are eras that mark a window, and artifact marks and retractions are events
+   ([`data-model.md`](data-model.md) §3, §5, §6).
 6. **Historical curation is recorded separately from upstream.** Inheritance,
    aliases, lineage and billing planes remain current-only. Dated reads use
    the curated model, fact override and cache-lifetime eras in force at the
    requested instant, together with the upstream facts and judgments at that
-   instant ([`wire-contract.md`](wire-contract.md) §5.9).
+   instant ([`wire-contract.md`](wire-contract.md) §5.1).
 7. **Refuse rather than answer wrongly.** An unknown provider, an instant
    before the record begins, an undeclared billing plane, and a store that
    cannot be read are refusals with distinct codes, never an empty catalog
    ([`wire-contract.md`](wire-contract.md) §2).
 8. **The catalog version never goes backwards**, even across a restore,
    because it is derived from the wall clock ([`data-model.md`](data-model.md) §4).
-9. **Curated facts carry provenance and expire.** Every hand-curated claim
-   names its source and a review date, and the test suite fails when a date
-   passes ([`curated-data.md`](curated-data.md) §6).
+9. **Curated facts carry provenance and expire.** Claims about a vendor name
+   their source, and most carry a review date; the test suite fails when a date
+   passes ([`curated-data.md`](curated-data.md) §1 and §7).
 
-## 4. Process model
+## 5. Process model
 
 - The module connects to the supervisor first, and opens the store from the
-  descriptor the supervisor sends. It never derives the store path itself.
-- Before the first verified release, catalog reads and writes return
-  `unavailable`. Status and health report startup progress.
-- One poll loop writes; tool calls read on four separate read-only connections
-  and run off the thread that reads the supervisor connection, so health and
-  other calls stay
-  responsive. Whole-catalog reads run one at a time, so overlapping readers
-  never hold several catalog copies in memory at once.
+  descriptor the supervisor sends. It never derives the store path itself. It
+  then checks the database, writes the backup descriptor beside it, starts to
+  answer calls, and starts the poll loop
+  ([`module-surface.md`](module-surface.md) §3).
+- One poll loop applies releases. Tools that record a correction, an artifact
+  mark or a local judgment also write. All writes go through the same
+  single-writer fence, so only one process can write.
+- Tool calls read on four separate read-only connections and run off the thread
+  that reads the supervisor connection, so health and other calls stay
+  responsive. Reads of the whole catalog or of a whole provider run one at a
+  time, so overlapping readers never hold several catalog copies in memory at
+  once.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
-- One best-effort catalog publisher starts after the store's startup advance.
-  On a fresh store, it waits until the first verified release has been installed.
-  Store writes signal it only after the version transaction commits; they never
-  await the bus. The task reads the single `catalog_version` row, publishes only
-  a version newer than its last acknowledged version, and coalesces queued wakes.
-  Failed attempts retry after 1 s, doubling to a 60 s cap, or after 30 s up to
-  a 15-minute cap if the supervisor says ck-bus is not coming back. A separate
-  60 s wake checks for advances even if a write site missed its signal.
-- The publisher lazily opens a second supervisor connection using
-  `SubcConsumer::connect_default(ConsumerOptions::default())`. The SDK binds
-  fusiform's identity from the launch environment. `cortexkit-bus-client`
-  obtains the server address and credential from ck-bus through that connection;
-  fusiform reads no credential file. A failed connection or publish drops the
-  bus client and reconnects on the next attempt. The task watches the bus
-  client's connection state even when no publish is due, and keeps the outage
-  start across reconnections until it sees a connected state. This is an
-  outbound client, not another tool provider; it adds no served route.
+- One best-effort task announces changes on the CortexKit message bus. It starts
+  with the module, or after the first installation on an empty database. Store
+  writes wake it only after their transaction commits, and never wait for the
+  bus. It sends `catalog_changed` with the newest catalog version, so several
+  quick changes can become one notice, and `catalog_trust` when the catalog's
+  trust state changes. Failed attempts retry after 1 s, doubling to a 60 s cap,
+  or after 30 s up to a 15-minute cap if the supervisor says the bus is not
+  coming back. It also looks for a missed change every 60 s.
+- The task opens a second supervisor connection for the bus. It is an outbound
+  client and adds no served route.
 - Readers treat `catalog_changed` as a wake to pull the catalog, not as catalog
-  data, and retain a slow polling backstop. Bus absence affects refresh latency
-  but does not block startup or reads. Health reports `bus_unreachable` after
-  60 seconds of disconnection after the publisher starts; the publication
-  counters in `catalog.status` are separate from that live state.
+  data, and keep a slow polling backstop. A missing bus delays refreshes but
+  does not block startup or reads. Health reports `bus_unreachable` after
+  60 seconds without a connection.
 
-## 5. What fusiform does not do
+## 6. What fusiform does not do
 
 - It does not convert currencies. models.dev states no currency; its rates are
   served as USD under the policy `models-dev-usd-v1`, and every rate names that
@@ -134,11 +187,11 @@ is eligible for serving, including on first startup.
   route, subscription or contract. That is the consumer's knowledge.
 - It does not infer identity from similar names: aliases and creators are
   curated with a cited source.
-- It does not hold upstream credentials. Outbound connections are the signed store
-  and the local catalog-event bus; the bus SDK maintains its own
-  daemon-issued credential in memory.
+- It does not hold upstream credentials. Its only connection to the internet is
+  the signed store. The client for the local message bus keeps a credential
+  issued by the daemon in memory.
 
-## 6. Where to read next
+## 7. Where to read next
 
 - [`data-model.md`](data-model.md): tables, eras, observations, boundary kinds,
   corrections, artifact marks, plan-price storage.
