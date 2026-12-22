@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Refresh the embedded bootstrap snapshot.
+# Refresh the seed fixture used by tests and benchmarks.
 #
 # This is the ONLY supported way to update the seed. It writes two files that
 # must always move together, so they cannot drift:
@@ -8,11 +8,13 @@
 #   crates/fusiform-module/data/models-dev-seed.json  — the snapshot
 #   crates/fusiform-module/data/models-dev-seed.meta.json — its provenance
 #
-# The meta file's `fetched_at_ms` is load-bearing, not documentation. It becomes
-# the instant of the `seeded` observation the store records, which is the left
-# edge of the observation window for the first real fetch that disagrees with
-# the snapshot. Get it wrong and every era opened by that first fetch claims a
-# window that never happened.
+# The meta file's `fetched_at_ms` is load-bearing, not documentation. When a
+# fixture store seeds from this snapshot, it becomes the instant of the `seeded`
+# observation the store records, which is the left edge of the observation
+# window for the first later ingest that disagrees with the snapshot. Get it
+# wrong and every era opened by that ingest claims a window that never happened.
+# The daemon never loads this snapshot: fresh installs read signed releases from
+# https://models.cortexkit.io.
 #
 # Never fetched at build or run time: a build that reaches the network produces
 # a different binary depending on when it ran.
@@ -62,9 +64,8 @@ import hashlib, json, sys, datetime
 raw_path, snapshot_path, meta_path, fetched_at_ms, source_url = sys.argv[1:6]
 raw = open(raw_path, 'rb').read()
 
-# Parse before writing: a snapshot that does not parse is worse than no
-# snapshot, because it fails at install time on a machine with no network,
-# which is the exact situation the seed exists for.
+# Parse before writing: a snapshot that does not parse breaks every test and
+# benchmark that loads the fixture.
 doc = json.loads(raw)
 providers = len(doc)
 models = sum(len(p.get('models') or {}) for p in doc.values())
@@ -84,10 +85,11 @@ meta = {
     "provider_count": providers,
     "model_count": models,
     "note": (
-        "Bootstrap snapshot for a fresh install with no network. "
-        "fetched_at_ms is load-bearing: it is the instant of the recorded "
-        "`seeded` observation and the left edge of the first real fetch's "
-        "observation window. Refresh via scripts/refresh-seed.sh."
+        "Seed fixture for tests and benchmarks; the daemon never serves it. "
+        "fetched_at_ms is load-bearing: when a fixture store seeds from this "
+        "snapshot, it is the instant of the recorded `seeded` observation and "
+        "the left edge of the first disagreeing ingest's observation window. "
+        "Refresh via scripts/refresh-seed.sh."
     ),
 }
 open(meta_path, 'w').write(json.dumps(meta, indent=2, sort_keys=True) + "\n")
@@ -101,8 +103,8 @@ PY
 echo "→ wrote $snapshot"
 echo "→ wrote $meta"
 echo
-echo "Review the diff before committing. A seed refresh changes what a fresh"
-echo "install believes before its first poll."
+echo "Review the diff before committing. The module never serves this seed;"
+echo "it is input for tests, benchmarks and maintainer checks only."
 echo
 echo "Then regenerate the golden fixture, provider vector and lineage audit on the Linux runner:"
 echo "  UPDATE_GOLDEN=1 cargo test --locked -p fusiform-module --test it golden_payload::"

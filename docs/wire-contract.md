@@ -107,12 +107,14 @@ different questions (`catalog.status` carries only the second).
 1. `resolved_at_ms` is always concrete. A read without `at_ms` records the
    instant "now" resolved to, and sending that instant back as `at_ms` returns
    the same values (`served_corrections::a_read_can_be_replayed_by_the_instant_it_resolved`).
-2. `catalog_version` is `max(now_ms, previous + 1)` at each poll that writes,
-   each committed correction, each committed quality grade or withdrawal, each
-   decommission mark or restoration, and each start of the module process.
-   The start covers data compiled into the build (aliases, curated
-   rows, overrides, billing planes), which changes only with a deploy
-   (`history::a_process_start_advances_the_catalog_version_without_a_poll`).
+2. `catalog_version` is `max(now_ms, previous + 1)` at each process start
+   (`history::a_process_start_advances_the_catalog_version_without_a_poll`),
+   each applied signed release (including one that changes only curation, and
+   the first install's base and releases), each committed local judgment
+   (grade, withdrawal, workload effort, decommission mark or restoration),
+   each committed correction, each catalog trust transition and each store
+   rebuild. Advancing at start makes readers refetch after a restart even if
+   no new release applies.
    Previews, the one-time grade import, and artifact marks or their retractions do not
    advance it. (An artifact mark is an operator record, `catalog.mark_artifact`,
    that one poll's eras were fusiform rewriting its own representation rather
@@ -142,16 +144,19 @@ different questions (`catalog.status` carries only the second).
    than a current one (`served_corrections::a_historical_read_is_distinguishable_from_a_current_one`).
 7. A curated model row (one models.dev does not list; see
    [`curated-data.md`](curated-data.md) §4) is served on a point-in-time read
-   from the store's history of the curated file: the curated claim in force at
-   `at_ms`, in the same shape as a current read, with a `curated` disclosure
-   from that claim's provenance. A claim's first era begins at the row's
-   curation date and a later change begins at the start of the build that
-   carried it. Where models.dev had the model present at `at_ms`, its upstream
-   row is served instead, as on a current read. A named read before the row's
-   first era, or after fusiform stopped serving the row, is refused
-   `no_coverage` with a message saying which. A re-dated row's provenance is
-   not a change, so a disclosure on a replayed read can carry the source and
-   review date recorded with the claim rather than today's.
+   from the store's `curated_model_era` history (written by signed releases),
+   just as current reads serve the claim in force now from that table: the
+   claim in force at `at_ms`, in the same shape as a current read, with a
+   `curated` disclosure from that claim's provenance. In a release after the
+   first install's base, a changed claim or tombstone begins at the release's
+   publication instant (`published_at_ms`); only a newly added announced row
+   (`model.status: "announced"`) also starts at its `established_at_ms`. Where
+   models.dev had the model present at `at_ms`, its upstream row is served
+   instead, as on a current read. For a row with stored eras, a named read
+   before the row's first era, or after fusiform stopped serving the row, is
+   refused `no_coverage` with a message saying which. A disclosure on a
+   replayed read carries the source and review date stored on the era in force
+   at `at_ms`, which can differ from today's.
 
 ## 4. Facts
 
@@ -322,7 +327,8 @@ fall back to the package rule table.
 (`POST /v1beta/interactions`). The ElevenLabs token is verified from its
 [text-to-speech endpoint](https://elevenlabs.io/docs/api-reference/text-to-speech/convert),
 `POST /v1/text-to-speech/{voice_id}` with `xi-api-key` authentication.
-Where the package rule table applies, the compiled-in `wire-families.json`
+Where the package rule table applies, the published `wire-families` document
+(from signed releases, stored in `store_document_era`)
 matches the exact `wire.npm` package and `wire.shape` (including absence).
 Today's verification is broca's pinned `wire_family` table at
 [`d75a77db7249d4eb094ba667d1fa0d649e2e1682`](https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L19-L40).
@@ -1095,18 +1101,20 @@ against and drops them again
 (`fact_overrides::a_current_read_serves_the_documented_reasoning_default`).
 Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
 
-1. **Current claims and stored historical reads.** Current reads use the
-    current published claims (or the compiled file in fixture stores). Boot
-    records unscoped claims in
-    `fact_override_era`: the first era starts at `established_at_ms`; changes
-    and removals start at boot, clamped to the latest boundary if the clock is
-    behind. Provenance-only edits open no era and retain stored provenance.
+1. **Current claims and stored historical reads.** Both current and `at_ms`
+    reads apply unscoped claims from `fact_override_era` (the claim in force
+    now, or in force at `at_ms`), never from the compiled file. Signed releases
+    write `fact_override_era`: first install imports the base's rows, and each
+    later release appends added or changed unscoped claims and removal
+    tombstones at its publication instant (`published_at_ms`), comparing the
+    full stored claim row including provenance.
     `at_ms` reads apply and disclose the claim in force, or leave upstream
     untouched before the first era and after a tombstone. `catalog.history`
     still lists upstream eras only. For example, the golden case
     `catalog.get — dated Flash Image split rates` serves $3/M text output and
-    $60/M image output at 2026-11-11 23:36:33Z: the refreshed seed supplies the
-    text rate and the dated override history supplies the image addition.
+    $60/M image output at 2026-11-11 23:36:33Z: the seed fixture supplies the
+    text rate in that fixture store and the dated override history supplies the
+    image addition.
     Historical claims from before the text replacement was retired are tested
     by `fact_overrides::retired_flash_text_override_stays_historical_after_upstream_correction`.
 2. **Only while upstream publishes `replaces`.** When the stored upstream
@@ -1331,7 +1339,8 @@ CLI equivalents are `ck models decommission <model> --reason TEXT [--commit]`,
 `mistral`, `llama`. An unclassified row has no fact. The string `other` is never
 served; consumers may treat absence as their own other group.
 
-The compiled-in `model-lineage.json` applies exact model overrides first, then
+The published `model-lineage` document (from signed releases, stored in
+`store_document_era`) applies exact model overrides first, then
 an exact models.dev `model.family` mapping. Only a row without a family may
 fall back to the lab prefix of its served `model.canonical_id`. If both fields
 are absent, a final map of first-party providers may establish lineage; a
@@ -1442,10 +1451,12 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | `served_facts` | the served vocabulary, whether or not any model carries a key; context-tier and mode rates are discovered on models under the listed base keys (§4.1) (`route::status_names_served_keys_no_model_in_this_store_carries`) |
 | `history_begins_at_ms` | the earliest instant a point-in-time read accepts; absent on an empty store |
 | `era_count` | total stored eras |
-| `failures` | absent when no poll has ever failed; otherwise `ever`, `last_at_ms`, `polls_back` and `last_class` (`served_corrections::a_failure_older_than_the_poll_window_is_still_reported`) |
-| `recent_polls` | newest first, including 304s and failures (`route::status_reports_quiet_polls_and_failures`) |
+| `failures` | absent when no `failed` observation is stored; otherwise `ever`, `last_at_ms`, `polls_back` and `last_class` from stored `failed` observations (imported publisher history, not local signed-store poll failures) (`served_corrections::a_failure_older_than_the_poll_window_is_still_reported`) |
+| `recent_polls` | newest stored `observation` rows, newest first: publisher observations imported with the base (which can include 304s and failures) plus `changed` observations written by release replay. Local head checks never write rows here (`route::status_reports_quiet_polls_and_failures`) |
 
-`store.url` is the configured base URL. The `source` field still
+`store.url` is the signed catalog store base URL (always
+`https://models.cortexkit.io/` in the daemon; a custom URL in tests). The
+`source` field still
 names the data source, not how it was delivered. `store.release` is the latest
 applied release number, or null before the first verified release. Its
 `state_hash`, `curation_hash` and `applied_at_ms` are present once a release has
@@ -1470,24 +1481,27 @@ it if no entries were skipped. Releases that leave curation unchanged keep the
 report. The `curation_skipped_count` health metric is the same count reported by
 `catalog.status`, or zero when there is no skip report.
 
-Each poll carries `observed_at_ms`, `outcome`, and when set `failure_class`,
-`detail`, `duration_ms`, and `changes` (`eras`, `models_arrived`,
-`models_withdrawn`, `facts_changed`). Failure classes are `network`,
-`http_status`, `parse`, `implausible` and `transient`. A `transient` failure is
-a local condition that clears on the next poll, such as a correction committed
-while the poll was fetching; the change is applied on the next tick. `changes`
-is absent for a poll that wrote nothing (`route::status_reports_what_each_poll_changed`,
+Each entry in `recent_polls` carries `observed_at_ms`, `outcome`, and when set
+`failure_class`, `detail`, `duration_ms`, and `changes` (`eras`,
+`models_arrived`, `models_withdrawn`, `facts_changed`). `not_modified` and
+`failed` rows, with failure classes `network`, `http_status`, `parse`,
+`implausible` and `transient`, come from observations imported with the signed
+history base. Release-derived rows have `outcome` `changed` and no failure
+class. `changes` is absent for a stored row with no eras
+(`route::status_reports_what_each_poll_changed`,
 `route::a_poll_that_wrote_nothing_reports_no_changes`). Optional fields absent
 from an older module's response still decode
 (`deps::a_status_response_without_the_newest_fields_still_parses`).
 
 `rates_version` takes the newly issued `catalog_version` (`max(now_ms, current + 1)`)
-at each process start, so changes to compiled-in prices and curation are visible,
-and on polls that write or withdraw an era for `rate.*`, `existence`,
+at each process start, so readers refetch rates after a restart, and when a
+signed release writes or withdraws an era for `rate.*`, `existence`,
 `model.canonical_id`, `model.family`, or `model.open_weights`. A signed release
-also advances it when it touches one of those facts or changes the published
-curation hash. A batch leaves it at the version of the last such release.
-It is derived, not stored separately, and never exceeds `catalog_version`.
+also advances it when it changes the published curation hash or replaces
+releases in an upgrade replay. A batch leaves it at the version of the last
+such release. It is kept in memory per store handle (not stored in a separate
+table), starts at zero on open until set at start or by a release, and never
+exceeds `catalog_version`.
 Local writes of grades, effort grades, workload, decommission, overrides,
 corrections, and artifact marks or retractions do not advance it. Use
 `catalog_version` when an older producer does not report
@@ -1753,8 +1767,8 @@ The response may also carry a top-level `quota_pools` array. Each entry has
 `quote`, `established_at_ms` and `review_by_ms` (60 days after establishment).
 `provider_id` filters the array when supplied. The field is omitted if there are
 no matching entries. A missing entry means **membership is not established**,
-not that its model list is empty. Store reads use the signed document in force at
-`resolved_at_ms`; native reads serve only the current compiled-in document.
+not that its model list is empty. Reads use the signed `quota-pools` document in
+force at `resolved_at_ms` (`store_document_era`), whether or not `at_ms` is set.
 
 Starting with `fusiform-protocol` 0.100, every `plan.prices` reply also carries
 `charge_basis`, an array sorted by `(provider_id, auth_method, established_at_ms)`.

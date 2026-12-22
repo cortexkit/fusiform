@@ -3,9 +3,11 @@
 The same model can bill differently depending on how a caller authenticates:
 an API key usually pays list prices per token, while a subscription consumes a
 plan's quota (even if it authenticates with an API key). A billing plane is fusiform's statement of how one provider bills
-one login method. Planes are curated in
-`crates/fusiform-module/data/billing-planes.json`, compiled into the binary,
-and applied only when a read is served.
+one login method. Planes are authored in
+`crates/fusiform-module/data/billing-planes.json` and reach the module in signed
+releases from `https://models.cortexkit.io`. The module stores their history in
+`store_document_era`, applies the stored document in force when a read is
+served, and never reads the repository file or a compiled copy at run time.
 
 Unit tests named below are in `crates/fusiform-module/src/route.rs`
 (`billing_plane_tests::…`) or `crates/fusiform-module/src/billing_planes.rs`;

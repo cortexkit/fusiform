@@ -1,36 +1,46 @@
 # Curated data
 
-Most of what fusiform serves is observed: fetched from models.dev and stored
-as eras. A small set of facts is curated by hand in files under
-`crates/fusiform-module/data/`, compiled into the binary, and generally reviewed
-on a schedule. Routing lineage is an undated classification, not a dated price
-or vendor claim. This document lists those files, what each may claim, and the gates
-that keep them honest.
+Most of what fusiform serves comes from models.dev, normalized and curated by
+the cloud publisher and delivered to the module in signed releases from
+`https://models.cortexkit.io`. A smaller set of facts is curated by hand in
+files under `crates/fusiform-module/data/` and generally reviewed on a schedule.
+The publisher includes those files in signed releases; changing a repository
+file changes nothing served until a release carries it. At run time the module
+reads curated facts from the store (the replayed releases and their era tables),
+not from these files. Only two things come from files compiled into the binary:
+the backup descriptor `engram-catalog.json`, which the module writes beside
+`store.db` at start, and the `unit_policy` and `tier_vocabulary` texts served by
+`plan-prices`. Routing lineage is an undated classification, not a dated price
+or vendor claim. This document lists those files, what each may claim, and the
+gates that keep them honest.
+
+In the `Applied` column below, "at read time" means joined from the stored
+signed document or era rows when a read is served.
 
 | File | Holds | Applied |
 | --- | --- | --- |
 | `model-creators.json` | which provider published an open-weight family | at read time |
 | `model-aliases.json` | route-specific ids and the published row each one is | at read time, current reads only |
 | `speed-twins.json` | separately named servings of the same model, and exact API proxy cards for quota twins | dated mode rates use the twin's stored eras; the Fireworks rule starts at publication |
-| `curated-models.json` | provider rows models.dev does not carry | at read time on current reads; written to `curated_model_era` at start, which point-in-time reads serve (§4) |
+| `curated-models.json` | provider rows models.dev does not carry | from `curated_model_era`, written by signed releases, on both current and point-in-time reads (§4) |
 | `canonical-links.json` | sourced lab identities missing from upstream provider rows | at read time, current reads only |
-| store quality grades | operator-assigned ELO/EQ and per-kind task judgments for routing selection | at read time, current reads only (§11) |
-| `model-lineage.json` | curated routing diversity and cost-fallback groups | computed per row at read time, current reads only (§12) |
-| `wire-corrections.json` | sourced per-model endpoint corrections or withholding, and provider defaults | at read time, current reads only (§9) |
-| `wire-families.json` | verified package-and-shape request protocols | at read time, current reads only (§13) |
-| `fact-overrides.json` | guarded sourced replacements or additions to upstream facts | current claims, with unscoped claims in `fact_override_era` on point-in-time reads (§10) |
-| `billing-planes.json` | how a provider bills a login method | at read time, current reads only |
-| `cache-lifetimes.json` | first-party OpenAI, Anthropic and Moonshot prompt-cache lifetimes and exact write-price multipliers | compiled file on current reads; stored `cache_lifetime_era` rules on point-in-time reads |
+| store quality grades | operator-assigned ELO/EQ and per-kind task judgments for routing selection | at read time from `quality_grade_era`, on current and point-in-time reads (§11) |
+| `model-lineage.json` | curated routing diversity and cost-fallback groups | from the signed document in `store_document_era`, computed per row at read time on current reads only (§12) |
+| `wire-corrections.json` | sourced per-model endpoint corrections or withholding, and provider defaults | from the signed document at read time, current reads only (§9) |
+| `wire-families.json` | verified package-and-shape request protocols | from the signed document at read time (§13) |
+| `fact-overrides.json` | guarded sourced replacements or additions to upstream facts | unscoped claims from `fact_override_era` on current and point-in-time reads; plane-scoped claims from signed documents on current plane reads only (§10) |
+| `billing-planes.json` | how a provider bills a login method | from the signed document at read time, current reads only |
+| `cache-lifetimes.json` | first-party OpenAI, Anthropic and Moonshot prompt-cache lifetimes and exact write-price multipliers | stored `cache_lifetime_era` rules written by signed releases, on current and point-in-time reads |
 | `temperature-ranges.json` | documented provider-level sampling temperature bounds | current reads of the provider's own rows only, never aliases or rows with `capability.temperature: false` |
-| `input-audio-per-token.json` | providers with sourced per-token audio pricing, less excluded models, and optional documented audio tokens per second | at ingest: lets an eligible upstream `cost.input_audio` with no conditional audio price be stored as `rate.input_audio`; at read time: joins `limit.audio_tokens_per_second` onto current rows serving that rate (§8) |
-| `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
-| `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored with the dated plan eras; model groups served at the top level of `plan.prices` |
-| `quota-pools.json` | sourced model membership of subscription quota windows | compiled document on current native reads; signed curation history on store reads |
+| `input-audio-per-token.json` | providers with sourced per-token audio pricing, less excluded models, and optional documented audio tokens per second | at publisher ingest: lets an eligible upstream `cost.input_audio` with no conditional audio price be stored as `rate.input_audio`; at read time: from the signed document, joins `limit.audio_tokens_per_second` onto current rows serving that rate (§8) |
+| `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at publisher ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
+| `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored in `plan_price_era` by signed releases; model groups served at the top level of `plan.prices`; `unit_policy` and `tier_vocabulary` come from the compiled copy |
+| `quota-pools.json` | sourced model membership of subscription quota windows | signed document history in `store_document_era`; `plan.prices` serves the document in force at the read instant |
 | `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed document history; `plan.prices` cuts the latest document's timeline at the read instant |
 | `time-windows.json` | dated weekday price windows (peak hours), their exact multiplier and holiday exceptions, per provider or listed models | signed document history; `catalog.get` and `catalog.history` cut the latest document's timeline at the read instant and derive `rate.<role>.window.<name>` (§15) |
-| `models-dev-seed.json` | a copy of the upstream catalog for tests and benchmarks | never served by the daemon |
+| `models-dev-seed.json` | a copy of the upstream catalog for tests and benchmarks | never read or served by the daemon |
 | `curated-providers.json` | sourced provider identities models.dev does not list | test-side provider vector generation only; published and retained for completeness of the signed curation set, but never joined into served model rows |
-| `engram-catalog.json` | the backup enrollment descriptor | written beside `store.db` at start; not otherwise read |
+| `engram-catalog.json` | the backup enrollment descriptor | compiled in and written beside `store.db` at start; read from disk by engram, not by fusiform |
 
 Billing planes and plan prices have their own documents,
 [`billing-planes.md`](billing-planes.md) and [`plan-prices.md`](plan-prices.md).
@@ -55,8 +65,10 @@ an `effective_at_ms`, a date on which the vendor's documents show both prices in
 force; it can't be later than `established_at_ms`. The rule then starts there,
 also when a later release brings it. Moonshot's rule starts on 2026-12-22, the
 day its pages were read: they give no earlier date. Earlier reads carry neither
-lifetimes nor TTL prices. Every start records changed rules and tombstones
-removed rules; unchanged restarts write nothing. Billing planes remain current-only.
+lifetimes nor TTL prices. Signed releases record changed rules and tombstones
+for removed rules, dated at publication (with `effective_at_ms` for a first
+rule's earlier start); start never writes rules from a local file. Billing
+planes remain current-only.
 
 Moonshot's rule covers `kimi-k3`, `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` and
 `kimi-k3.2-flash`: 5 minutes at the input price and 1 hour at twice the input
@@ -141,13 +153,15 @@ the source file of the same name under `crates/fusiform-module/src/`.
 ## 1. Rules every curated file follows
 
 1. **Curated facts are never stored as observations.** Creators, aliases,
-   curated rows, canonical links, quality scores, model lineage, fact overrides and billing planes are applied when a read is served, so a
-   point-in-time read replays what the upstream published and never today's
-    curation (see [`data-model.md`](data-model.md) §8). Curated model rows and
-    fact overrides differ on point-in-time reads: their histories are recorded
-    in `curated_model_era` and `fact_override_era`, never as upstream eras, and
-    a point-in-time read serves the curated claims in force at its instant
-    (§4, "Point-in-time reads", and §10).
+   curated rows, canonical links, quality scores, model lineage, fact overrides
+   and billing planes are applied when a read is served from stored curation, so
+   a point-in-time read never applies today's curation to upstream facts from
+   an earlier instant (see [`data-model.md`](data-model.md) §8). Curated model rows,
+   fact overrides and cache-lifetime rules differ on point-in-time reads: their
+   histories are recorded in `curated_model_era`, `fact_override_era` and
+   `cache_lifetime_era`, never as upstream eras, and a point-in-time read serves
+   the curated claims and rules in force at its instant
+   (§4, "Point-in-time reads", §10 and [`data-model.md`](data-model.md) §7d).
    Among stored model facts the exception is `input-audio-per-token.json`
    (§8), whose pricing evidence adds no value of its own: it supplies evidence
    for interpreting an upstream `cost.input_audio` during normalization, and an
@@ -512,8 +526,9 @@ Serving rules, tested in `crates/fusiform-module/src/route.rs`
    A row models.dev listed and later withdrew does not suppress the curated
    row. On current reads (bulk, provider-filtered, paged, plane and named,
    with or without `include_retired`) the curated row replaces the withdrawn
-   upstream row whole: its facts are the curated file's, none of the stored
-   row's facts or disclosures are mixed in, a named read does not list the id
+   upstream row whole: its facts are the stored curated claim's (from
+   `curated_model_era`), none of the stored row's facts or disclosures are
+   mixed in, a named read does not list the id
    in `retired`, and a retired-inclusive read shows the one curated row. If
    models.dev lists the identity again, the upstream row is served again with
    no edit to the file. A point-in-time read asks the same rule at its own
@@ -531,9 +546,10 @@ Serving rules, tested in `crates/fusiform-module/src/route.rs`
 4. Provider and fact filters apply; a named read keeps the row and its
    disclosure even when the fact filter matches nothing, and a bulk read drops
    it (`curated_rows_respect_fact_and_provider_filters`).
-5. Point-in-time reads serve curated rows only from the store's recorded
-   history of the file, never from the compiled file: a store with no history
-   recorded serves none (`point_in_time_reads_serve_no_unrecorded_curated_row`).
+5. Both current and point-in-time reads serve curated rows only from the
+   store's recorded `curated_model_era` history, never from the compiled file:
+   a store with no history recorded serves none
+   (`point_in_time_reads_serve_no_unrecorded_curated_row` in `route/curated_tests.rs`).
    See "Point-in-time reads" below.
 6. `catalog.history` returns no eras and a `curated` object naming the source;
    `catalog.status` counts are unaffected
@@ -549,48 +565,57 @@ Serving rules, tested in `crates/fusiform-module/src/route.rs`
 
 A consumer pricing a call at the call's instant reads with `at_ms`, so a
 curated row needs a history: the price in force when the call was made, not
-today's. Every start records the file in the store's `curated_model_era` table
-(rules and schema in [`data-model.md`](data-model.md) §7a):
+today's. Signed releases record that history in the store's `curated_model_era`
+table (rules and schema in [`data-model.md`](data-model.md) §7a), and both
+current and point-in-time reads serve from it:
 
-- a row's first recorded claim is dated at its `established_at_ms`. When a
-  signed release brings the row, its first claim is dated at the release
-  instead, unless the row is announced (`model.status: "announced"`): plan usage
+- first install imports the `curated_model_era` rows already recorded in the
+  signed history base (`/v1/history/base.json`);
+- each later release that changes curation compares the `curated-models`
+  document with the previous release's and writes each added or changed unheld
+  claim and each tombstone for a removed or newly held row at the release's
+  publication instant (`published_at_ms`);
+- a newly added row with `model.status: "announced"` whose `established_at_ms`
+  precedes publication is also written at `established_at_ms`: plan usage
   before the release still needs the announced price, so that claim starts at
-  `established_at_ms`;
-- a later change to its facts or `auth_methods` is dated at the start of the
-  build that carries it, the instant fusiform began serving the new value.
-  Re-reading a page and re-dating `established_at_ms`, `review_by_ms` or
-  `source_ref` is not a change and writes nothing, and the stored disclosure
-  keeps the provenance recorded with the claim;
-- a row removed from the file, or held, is tombstoned at that start.
+  `established_at_ms` and is repeated at publication;
+- a row held in both releases, or removed in both, writes nothing.
 
-A `catalog.get` with `at_ms` serves, for each curated row, the claim in force
-at that instant (the newest boundary at or before it), in the same shape as a
-current read: the row's facts, its provider's upstream label in force then
-when the row states none, and a `curated` disclosure from that claim's
-provenance. Upstream wins at that instant, as on current reads. A named read
-before the row's first recorded claim, or after its tombstone, is refused
-`no_coverage` with a message saying which, and when a read would answer; a
-bulk or provider read at such an instant does not list the row. Current reads
-are unchanged: they serve the compiled file. Plane reads (`auth_method`)
-refuse `at_ms` as before, and alias rows stay current-only.
+A `catalog.get` with `at_ms` serves, for each curated row, the stored claim in
+force at that instant (the newest boundary at or before it, newest `id`
+breaking a tie), in the same shape as a current read: the row's facts, its
+provider's upstream label in force then when the row states none, and a
+`curated` disclosure from that stored claim's provenance. Upstream wins at that
+instant, as on current reads. For a row with stored eras, a named read before
+the row's first recorded claim, or after its tombstone, is refused
+`no_coverage` with a message saying which and when a read would answer; a bulk
+or provider read at such an instant does not list the row. Current reads serve
+the stored claim in force now from `curated_model_era`, not the compiled file.
+Plane reads (`auth_method`) refuse `at_ms` as before, and alias rows stay
+current-only.
 
-Tested in `route/curated_history_tests.rs`: Jev's priced input and stated-zero
-output with the disclosure after its first claim
+Tested by signed-release tests and fixture tests. Release dating, including the
+announced-row exception and its withdrawal behaviour, is tested in
+`curation/published.rs`
+(`a_published_announced_row_answers_from_its_announcement`), and reads with no
+recorded history in `route/curated_tests.rs`
+(`point_in_time_reads_serve_no_unrecorded_curated_row`). The golden case
+`catalog.get — a curated row at an instant` pins the served bytes.
+`route/curated_history_tests.rs` also tests the whole-file boot-diff helper
+`CatalogStore::append_curated_models`, which the fixture loader and tests call
+at chosen boot instants (the daemon never calls it at start): a read after the
+first era
 (`a_read_after_the_first_era_serves_jevs_recorded_rates_and_disclosure`), the
 refusal before it (`a_read_before_the_first_era_is_refused_with_the_reason`),
-a changed price dated at the start that carries it
+a changed price dated at the boot instant passed to the helper
 (`a_changed_curated_price_opens_an_era_dated_at_the_boot_that_carries_it`), an
-unchanged or re-dated file writing nothing
+unchanged or re-dated file writing nothing in that helper
 (`re_applying_an_unchanged_or_only_redated_file_writes_nothing`), removal and
-holding as tombstones
+holding as tombstones there
 (`a_removed_row_is_tombstoned_and_a_read_after_it_is_refused`,
-`a_row_held_from_its_first_boot_is_first_served_at_its_release`), upstream
+`a_row_held_from_its_first_boot_is_first_served_at_its_release`), and upstream
 winning at the instant
-(`a_historical_read_where_upstream_had_the_model_serves_the_upstream_row`),
-and current reads ignoring the stored history
-(`a_current_read_serves_the_compiled_file_not_the_stored_history`). The golden
-case `catalog.get — a curated row at an instant` pins the served bytes.
+(`a_historical_read_where_upstream_had_the_model_serves_the_upstream_row`).
 
 The decision and extraction rows (the vendors call them "System One"
 models: they return typed decisions or values, never replies) are covered on
@@ -857,13 +882,14 @@ models whose `input_audio` differs from its `input`, check that the page's
 explicit audio row gives that number; exclude any model the page does not
 support, with the reason.
 
-The pricing evidence is applied at ingest rather than at read time (§1, rule 1):
-it adds no price of its own and only decides whether the upstream's number has a
-known unit. Listing a provider makes the next poll write one
-`rate.input_audio` era per listed model that publishes the key; removing one
-withdraws those facts on the next poll. Point-in-time reads replay what was
-stored then. The table is passed to `fusiform_core::normalize_models_dev_with`
-as data, so the core crate does no file IO.
+The pricing evidence is applied by the publisher at ingest rather than by the
+module at read time (§1, rule 1): it adds no price of its own and only decides
+whether the upstream's number has a known unit. After a release publishes a new
+or removed provider entry, releases carry the resulting `rate.input_audio`
+additions or withdrawals, which the module replays into upstream eras.
+Point-in-time reads replay what was stored then. The table is passed to
+`fusiform_core::normalize_models_dev_with` as data, so the core crate does no
+file IO.
 
 OpenAI's `gpt-realtime-2.1` no longer appears in the upstream v1 catalog, so it
 is served as a curated row rather than through ingest evidence. Its card carries
@@ -874,8 +900,8 @@ override; dated reads still use the recorded override until its withdrawal.
 
 For `openai/gpt-6.3-astra`, [OpenAI's audio understanding pricing](https://developers.openai.com/api/docs/pricing#audio-understanding)
 establishes $8 input and $0.40 cached input per million billed audio tokens at
-the Standard short-context rate. Both amounts match the embedded models.dev v2
-snapshot used to initialize a fresh store.
+the Standard short-context rate. Both amounts also appear in the models.dev v2
+snapshot fixture (`models-dev-seed.json`) used by tests.
 A `rate.cached_input_audio` addition covers stores where ingest has not yet
 recorded that key. The model also has a `limit.audio_tokens_per_second` addition
 of 20 billed input tokens per second. It is not an OpenAI provider default:
@@ -939,7 +965,7 @@ many units each object contributes: Meta counts PDF page-images, for example.
 
 An optional nonempty `models` list narrows a limit to exact model IDs of that
 provider; without it the entry covers every eligible row. Entries for the same
-fact must have disjoint scopes. Unknown model IDs fail embedded loading and
+fact must have disjoint scopes. Unknown model IDs fail fixture loading and
 draft validation. A published document remains readable after a model is
 withdrawn; it can no longer join that row. Image facts require `image` in
 `capability.input_modalities`; document facts require `pdf`. A byte cap for the
@@ -1035,10 +1061,11 @@ Each `corrections` row names `provider`, `model`, `field` (currently only
 `wire.api`), and either a nonempty `value` with `withheld: false`, or no value
 with `withheld: true`. `source_ref` is an object containing `repo`, `commit`
 and `file`; `established_by` is `fusiform`, with `established_at_ms` and a
-`review_by_ms` exactly 60 days later. The file is embedded and parsed once;
-malformed rows and duplicate identities are counted as rejects, never silently
-resolved by ordering. `overdue_at` enforces review dates, with a planted overdue
-row driving the same check as the shipped-data gate.
+`review_by_ms` exactly 60 days later. The loader counts malformed rows and
+duplicate identities as rejects, never silently resolving them by ordering;
+at run time reads load the published document from `store_document_era`, and
+fixture tests load the bundled file. `overdue_at` enforces review dates, with a
+planted overdue row driving the same check as the shipped-data gate.
 
 OpenCode Go serves the endpoint and SDK from each model's models.dev v2 API
 entry, rather than the pi coding agent's route list. For example, Hy4 Flash uses
@@ -1125,9 +1152,9 @@ models.dev publishes none, so a `model.status` row replaces that stored `null`
 deprecated while models.dev still publishes no status for it, so consumers
 that skip deprecated rows stop routing to it. A status models.dev publishes is
 never replaced. Whether a row is an addition follows its fact key, not a null
-`replaces`. The file is embedded and parsed once; malformed rows and
-duplicate `(provider_id, model_id, fact_key, auth_method)` identities are counted as
-rejects.
+`replaces`. The loader counts malformed rows and duplicate
+`(provider_id, model_id, fact_key, auth_method)` identities as rejects; at run
+time claims arrive in signed releases rather than from the embedded copy.
 
 A replacement applies only while the stored
 upstream value equals `replaces`. Once models.dev publishes anything else, the
@@ -1138,14 +1165,17 @@ withheld: once models.dev publishes the key with any value, `null` included,
 upstream wins. A row may specify `auth_method` only for a billing plane declared
 for its `provider_id`. Plane-scoped rows apply on current plane reads only and
 never enter `fact_override_era`. The scoped row's guard is tested on the
-upstream value before the unscoped row can apply. Current reads use published
-claims or the compiled fixture data. Every boot records unscoped claim
-changes in `fact_override_era`; `at_ms` reads apply the claim in force and
-evaluate its guard against upstream at that instant. A first claim starts at
-`established_at_ms`; later changes and tombstones start at boot, clamped to
-the latest boundary if the clock is behind. Provenance-only edits write
-nothing and retain original stored provenance. Before the first era or after
-a tombstone, upstream is served without an override. `catalog.history` still
+upstream value before the unscoped row can apply. Both current and `at_ms`
+reads apply unscoped claims from `fact_override_era` (the claim in force now,
+or in force at `at_ms`) and evaluate the guard against upstream at that
+instant; neither reads the compiled file. Signed releases write
+`fact_override_era`: first install imports the base's rows, and later releases
+append changed or added claims and removal tombstones at their publication
+instant (`published_at_ms`), never backdating to `established_at_ms`. Before
+the first era or after a tombstone, upstream is served without an override.
+`CatalogStore::append_fact_overrides` (first era at `established_at_ms`, later
+changes at a boot instant, provenance-only edits ignored) is a boot-diff helper
+used only by the test fixture loader and tests. `catalog.history` still
 serves upstream eras only, and every applied override is
 disclosed in the response's `fact_overrides` list
 ([wire contract](wire-contract.md) §5.8). Alias entries are built from the
@@ -1166,7 +1196,8 @@ $3/M text/thinking output. The embedded seed now publishes the correct $3/M
 key. The split is served on the public Google API row; the retired Antigravity
 alias serves no prices, and Vertex is not overridden. Stored
 `fact_override_era` claims retain the former replacement for historical reads
-while it was in force; a removal recorded at boot ends that claim.
+while it was in force; its withdrawal in a signed release ended the claim at
+that release's publication time.
 The [Google pricing page](https://ai.google.dev/gemini-api/docs/pricing)
 also quotes image output token counts (747 at 0.5K, 1120 at 1K,
 1680 at 2K, 2520 at 4K). They are quoted in the override's source text as
@@ -1463,11 +1494,14 @@ copied target family nor the target's exact-model override establishes the
 alias's classification. A missing canonical identity is not replaced with the
 target's provider/model key.
 
-`model_lineage.rs` parses the embedded file once, reports malformed entries as
-rejects while retaining independent valid classifications, and tests that the
-shipped file has zero rejects. The route joins `model.lineage` only on current
-reads, before the final fact-prefix filter and equally for plain and billing
-plane views. Nothing is written to storage or served on `at_ms` reads.
+Signed releases store `model-lineage.json` in `store_document_era` like other
+curation documents. The loader reports malformed entries as rejects while
+retaining independent valid classifications, and tests check the shipped file
+has zero rejects. The route joins `model.lineage` from the stored published
+curation only on current reads, before the final fact-prefix filter and equally
+for plain and billing plane views. It is never served on `at_ms` reads. The
+bundled file parser (`model_lineage.rs`) is used by fixture tests and
+test helpers, not by the daemon at run time.
 
 `route/model_lineage_tests.rs` checks the serving paths and compares every
 embedded seed row with the dated routing glob reference supplied on
@@ -1483,7 +1517,9 @@ not a claim about runner support. Absent means **the request protocol is not
 verified**, never unsupported. `wire.api` is a base URL, not this token. Runners
 publish the protocols and auth methods they can drive separately.
 
-The compiled-in table is parsed once. Each rule names exact `npm` packages,
+At run time the module loads this table from the signed `wire-families`
+document in `store_document_era` (`PublishedCuration`); fixture tests parse the
+bundled file. Each rule names exact `npm` packages,
 `shapes` (`null` means the shape is absent, not a wildcard), one `wire_family`
 token and a one-line `basis`. Today's rules cite broca's `wire_family` table at
 [`d75a77db7249d4eb094ba667d1fa0d649e2e1682`](https://github.com/cortexkit/broca/blob/d75a77db7249d4eb094ba667d1fa0d649e2e1682/crates/broca-catalog/src/family.rs#L19-L40).
@@ -1556,7 +1592,9 @@ and not another capability tier. Each explicit row records `provider_id`,
 `base_model_id`, `twin_model_id`, the closed service level in `mode`,
 a vendor display `label`, the twin's exact quota-proxy `api_card`,
 `source_ref`, verbatim `quote`, `established_at_ms` and `review_by_ms` exactly
-60 days later. The table is loaded and validated once per process.
+60 days later. At run time the table is loaded and validated from the signed
+`speed-twins` document (`PublishedCuration`, cached per store and catalog
+version); fixture tests load the bundled file.
 
 The pairs are `moonshotai/kimi-k3.1-pro` with `kimi-k3.1-pro-highspeed` and
 `kimi-code-plan-global/k3.1-pro` with `k3.1-pro-highspeed`.

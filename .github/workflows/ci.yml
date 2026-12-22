@@ -231,10 +231,9 @@ jobs:
       # `--all-targets` so the integration tests run, which is where every
       # guard in this repository lives.
       #
-      # FUSIFORM_LIVE and FUSIFORM_FULL_PAYLOAD are deliberately unset. The
-      # tests they gate reach models.dev or read a captured multi-megabyte
-      # document, and a suite whose result depends on a third party's uptime
-      # reports someone else's outage as this repository's failure.
+      # FUSIFORM_FULL_PAYLOAD is deliberately unset: the tests that read it
+      # load a captured multi-megabyte document from disk and skip when it is
+      # unset.
       - name: Test
         # --locked proves the committed tree can reproduce its own build.
         #
