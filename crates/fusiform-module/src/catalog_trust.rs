@@ -23,7 +23,10 @@ use fusiform_store::CatalogStore;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::{files, store_poll::Conflict};
+use crate::{
+    files,
+    store_poll::{Conflict, Version},
+};
 
 use CatalogTrustState::{FirstReleasePending, Verified, Withdrawn};
 
@@ -46,6 +49,9 @@ pub(crate) struct KeyState {
     /// Another signed list with the same sequence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) rival: Option<String>,
+    /// Releases that were found out not to be the approved ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) refuted: Vec<Version>,
 }
 
 /// The durable record.
@@ -58,10 +64,10 @@ struct Record {
     /// A sequence that the public file named although its list was never saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_seq: Option<u64>,
-    /// The last sequence under the root before this one. An old copy of the public
-    /// file can still name it.
+    /// The highest sequence under any earlier root. An old copy of the public file can
+    /// still name one up to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    old_root_seq: Option<u64>,
+    old_roots_seq: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conflict: Option<Box<Conflict>>,
     /// The trust period that was announced to other programs. Without a key list,
@@ -76,7 +82,7 @@ impl Record {
             status,
             keys: None,
             missing_seq: None,
-            old_root_seq: None,
+            old_roots_seq: None,
             conflict: None,
             announced: None,
         }
@@ -265,18 +271,24 @@ impl TrustManager {
                 ..Record::new(status_of(trust))
             },
             (None, None) => {
+                // Nothing here can tell whether a newer list was used.
                 if has_catalog(store)? {
-                    unknown = Some("the stored catalog was not checked yet".to_owned());
+                    needs_fetch = true;
+                    unknown = Some("both catalog trust files are missing".to_owned());
                 }
                 Record::new(next_status(FirstReleasePending, at_ms, 0, "")?)
             }
         };
         let saved_seq = match &record.keys {
             Some(keys) if keys.root_id == root => keys.list_seq,
-            _ => {
+            Some(keys) => {
+                let public = public.value.as_ref().map(|public| public.key_list_seq);
+                let old = [record.old_roots_seq, record.missing_seq, public];
+                record.old_roots_seq = old.into_iter().flatten().chain([keys.list_seq]).max();
                 record.missing_seq = None;
                 0
             }
+            None => 0,
         };
         let trust = &record.status.trust;
         // After a change of the root, the public file still counts for the old one.
@@ -286,13 +298,17 @@ impl TrustManager {
             // The public file is written before the record. What it says about a
             // newer list, or about a withdrawal, was not finished.
             Some(public) if public.key_list_seq > saved_seq && same_root => {
+                // Without the record, or up to the sequences of an earlier root, that
+                // list can also be one of that root. Then any fresh list will do.
                 let seq = Some(public.key_list_seq);
-                record.missing_seq = seq.filter(|_| record.old_root_seq != seq);
+                if known && seq > record.old_roots_seq {
+                    record.missing_seq = seq;
+                }
                 needs_fetch = true;
                 record.status = status_of(public);
                 if public.state != Withdrawn {
                     unknown = Some(format!(
-                        "waiting for signing key list {}, which this computer already used",
+                        "the catalog trust file names signing key list {}, which is not here",
                         public.key_list_seq
                     ));
                 }
@@ -313,9 +329,8 @@ impl TrustManager {
             }
             _ => {}
         }
-        if record.status.trust.state == Verified && (unknown.is_some() || !same_id) {
-            // One of the two files is from another time. Other programs may have thrown
-            // away the copies that its id stands for.
+        if record.status.trust.state == Verified && unknown.is_some() {
+            // Other programs may have thrown away the copies that this id stands for.
             record.status.trust.id = random_id()?;
             record.status.trust.since_ms = at_ms.max(1);
         }
@@ -521,6 +536,20 @@ impl TrustManager {
         keys.unwrap_or_default()
     }
 
+    pub(crate) fn id(&self) -> String {
+        let active = self.lock();
+        active
+            .as_ref()
+            .map_or_else(String::new, |active| active.record.status.trust.id.clone())
+    }
+
+    /// The durable record holds everything that was decided.
+    pub(crate) fn is_saved(&self) -> bool {
+        self.lock()
+            .as_ref()
+            .is_some_and(|active| !active.record_pending)
+    }
+
     /// What a key list has to reach before it counts, and whether only one that
     /// arrives now does. `None` if there is no such limit from here.
     pub(crate) fn needed_list(&self) -> (u64, bool) {
@@ -679,10 +708,6 @@ impl Active {
 }
 
 fn accept_keys(active: &mut Active, keys: KeyState) {
-    let old = active.record.keys.as_ref();
-    if let Some(old) = old.filter(|old| old.root_id != keys.root_id) {
-        active.record.old_root_seq = Some(old.list_seq);
-    }
     active.record.missing_seq = None;
     active.needs_fetch = false;
     active.record.keys = Some(keys);

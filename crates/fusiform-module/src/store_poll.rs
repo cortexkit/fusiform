@@ -38,8 +38,8 @@ use serde::de::DeserializeOwned;
 
 use crate::{signals::Signals, source::ReleaseKeys};
 use apply_worker::ApplyWorker;
-pub(crate) use bound::Conflict;
 use bound::{Chain, Identity};
+pub(crate) use bound::{Conflict, Version};
 pub use current::VerifiedStoreHead;
 pub use daemon_list::{DaemonKeyLists, KeyListError, KeyListReply, KeyListRoute, Refresh};
 use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};

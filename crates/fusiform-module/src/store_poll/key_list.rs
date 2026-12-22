@@ -134,6 +134,7 @@ impl Lists {
             list_seq: self.newest.as_ref().map_or(0, VerifiedKeyList::seq),
             list: self.newest.as_ref().map(text),
             rival: self.rival.as_ref().map(text),
+            refuted: Vec::new(),
         }
     }
 }

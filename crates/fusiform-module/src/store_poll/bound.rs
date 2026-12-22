@@ -72,6 +72,22 @@ struct Attested {
     kid: String,
 }
 
+/// One version of the releases up to a number. A signed history or the key list can
+/// refute it. That is final under one root, and is saved in two places.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct Version {
+    release: u64,
+    documents: Documents,
+}
+
+impl Version {
+    /// Only the root outranks a signed history: a cutoff at or after the release
+    /// approves the version that the chain has, whatever was said before.
+    fn is_overruled(&self, cutoffs: &[Checkpoint]) -> bool {
+        cutoffs.iter().any(|cutoff| cutoff.release >= self.release)
+    }
+}
+
 /// A chain of verified releases, without its documents.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) struct Summary {
@@ -88,6 +104,13 @@ impl Summary {
     pub(super) fn release(&self) -> u64 {
         self.last.envelope.release
     }
+
+    pub(super) fn version(&self) -> Version {
+        Version {
+            release: self.release(),
+            documents: self.documents,
+        }
+    }
 }
 
 /// Stored rows that were proven to be those of a chain.
@@ -98,10 +121,6 @@ pub(super) struct Entry {
     pub(super) rows: SignedRows,
     /// How the build that wrote the rows stored releases.
     pub(super) storage_version: u32,
-    /// A signed history approves other releases. These may never be used again, but
-    /// what replaces them must not end before them.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) refuted: bool,
 }
 
 impl Entry {
@@ -111,19 +130,7 @@ impl Entry {
             fingerprint: fingerprint.hex(),
             rows: fingerprint.rows(),
             storage_version: STORAGE_VERSION,
-            refuted: false,
         }
-    }
-
-    pub(super) fn judge(&self, keys: &ModelKeys) -> Verdict {
-        let verdict = judge(&self.chain, keys);
-        if !self.refuted || verdict.withdrawal().is_some() {
-            return verdict;
-        }
-        Verdict::Refused(format!(
-            "the releases used here up to {} are not the ones that the signed history approves",
-            self.chain.release()
-        ))
     }
 }
 
@@ -134,9 +141,9 @@ pub(super) struct Chain {
     summary: Option<Summary>,
     /// The digest after each replayed release.
     steps: Vec<(u64, Documents)>,
-    /// The release that `seen` is about.
-    watched: u64,
+    /// The document at the watched release, or the last one before it.
     seen: Option<Identity>,
+    watched: u64,
 }
 
 impl Chain {
@@ -235,9 +242,16 @@ impl Chain {
             .ok_or_else(|| "no release was replayed".to_owned())
     }
 
-    /// The document at the watched release, or the last one before it.
-    pub(super) fn seen(&self) -> Option<&Identity> {
-        self.seen.as_ref()
+    /// A version in this chain that was refuted before.
+    pub(super) fn refuted(&self, refuted: &[Version]) -> Option<u64> {
+        let cutoffs = self
+            .summary
+            .as_ref()
+            .map_or(&[][..], |chain| &chain.cutoffs);
+        let mut found = refuted.iter().filter(|version| {
+            self.agrees_at(version.release, version.documents) && !version.is_overruled(cutoffs)
+        });
+        found.next().map(|version| version.release)
     }
 
     fn agrees_at(&self, release: u64, documents: Documents) -> bool {
@@ -287,10 +301,20 @@ impl Verdict {
     }
 }
 
-fn judge(chain: &Summary, keys: &ModelKeys) -> Verdict {
+pub(super) fn judge(chain: &Summary, keys: &ModelKeys, refuted: &[Version]) -> Verdict {
     let seq = keys.sequence();
+    let cutoffs = keys.cutoffs();
     let signers = chain.signers.iter().map(|(kid, last)| {
         let release = last.release;
+        let why = |what: &str| {
+            format!(
+                "applied release {release}: {what} in key-list sequence {seq}; the approved history is installed instead"
+            )
+        };
+        let mut named = cutoffs.iter().filter(|cutoff| cutoff.release == release);
+        if named.any(|cutoff| cutoff.state_hash != last.state_hash) {
+            return Verdict::Refused(why("it is not the one that a cutoff names"));
+        }
         if keys.is_active(kid) {
             return Verdict::Permitted;
         }
@@ -299,17 +323,10 @@ fn judge(chain: &Summary, keys: &ModelKeys) -> Verdict {
                 "applied release {release}: its signer {kid:?} is closed without a cutoff in key-list sequence {seq}; waiting for a newer list"
             ));
         };
-        let why = |what: &str| {
-            format!(
-                "applied release {release}: {what} in key-list sequence {seq}; the approved history is installed instead"
-            )
-        };
         if release > cutoff.release {
             Verdict::Refused(why("it is past the cutoff of its signer"))
         } else if chain.cutoffs.contains(cutoff) {
             Verdict::Permitted
-        } else if release == cutoff.release && last.state_hash != cutoff.state_hash {
-            Verdict::Refused(why("it is not the one that the cutoff of its signer names"))
         } else if keys.is_compromised(kid) {
             Verdict::Suspect(why("its signer is compromised, and it was not compared with the cutoff"))
         } else if release == cutoff.release {
@@ -328,7 +345,15 @@ fn judge(chain: &Summary, keys: &ModelKeys) -> Verdict {
             ))
         }
     });
-    Verdict::worst(signers.chain(jumps))
+    let version = chain.version();
+    let known = refuted.contains(&version) && !version.is_overruled(&chain.cutoffs);
+    let known = known.then(|| {
+        Verdict::Refused(format!(
+            "the releases used here up to {} are not the ones that the signed history approves",
+            version.release
+        ))
+    });
+    Verdict::worst(known.into_iter().chain(signers).chain(jumps))
 }
 
 /// Why verified releases may not take the place of the ones used here.
@@ -338,7 +363,7 @@ pub(super) enum Blocked {
     Older(String),
     /// Two permitted keys, or one, signed different releases, and nothing says
     /// which ones are approved.
-    TwoVersions(String),
+    TwoVersions(Box<Conflict>),
 }
 
 /// Whether `new` contains the releases last used here (`true`), or may replace
@@ -349,7 +374,7 @@ pub(super) fn acceptable(new: &Chain, bound: &Summary, keys: &ModelKeys) -> Resu
     if new.agrees_at(release, bound.documents) {
         return Ok(true);
     }
-    let verdict = judge(bound, keys);
+    let verdict = judge(bound, keys, &[]);
     if matches!(verdict, Verdict::Refused(_) | Verdict::Closed(_)) {
         return Ok(false);
     }
@@ -383,13 +408,15 @@ pub(super) fn acceptable(new: &Chain, bound: &Summary, keys: &ModelKeys) -> Resu
     if decided {
         return Ok(false);
     }
-    Err(Blocked::TwoVersions(
-        if attested.is_some_and(|new| new.release >= release) {
+    Err(Blocked::TwoVersions(Box::new(Conflict {
+        applied: bound.last.clone(),
+        published: new.seen.as_ref().unwrap_or(&bound.last).clone(),
+        reason: if attested.is_some_and(|new| new.release >= release) {
             format!("the releases up to {release} have two signed versions, and two signed histories disagree; waiting for a key list that settles it")
         } else {
             format!("the releases up to {release} have two signed versions; waiting for a signed history that covers them")
         },
-    ))
+    })))
 }
 
 /// Two signed versions of the catalog in use. Kept until something settles it.

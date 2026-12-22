@@ -13,7 +13,6 @@ use std::{
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use cortexkit_trust::VerifiedKeyList;
 use fusiform_store::{
     CatalogError, CatalogStore, ProvenRows, ReplaceOptions, Replaced, SignedFingerprint,
 };
@@ -30,8 +29,9 @@ use crate::files;
 /// of the stored database. In December 2026 it was 790 MB beside a database of 150 MB,
 /// because the new one is written through its own log first.
 const ROOM_FACTOR: u64 = 6;
-/// The same without a stored catalog.
+/// The same for a database that is too small to hold a catalog.
 const FIRST_ROOM: u64 = 900_000_000;
+const SMALLEST_CATALOG: u64 = 10_000_000;
 
 /// Minutes until an installation that failed is tried again.
 const WAITS: [u64; 5] = [1, 2, 5, 10, 30];
@@ -60,34 +60,23 @@ impl Default for Machine {
 pub(super) struct Schedule {
     failures: usize,
     due: Option<Instant>,
-    /// Free bytes without which the next try fails again.
-    needs: Option<u64>,
+    /// Free bytes to wait for, because a try with less ended with a full disk.
+    pub(super) room: u64,
     /// What the last try was about: the key list and the head.
     tried: Option<([u8; 32], u64)>,
 }
 
 impl Schedule {
-    pub(super) fn ready(&self, about: ([u8; 32], u64), machine: &Machine, store: &Path) -> bool {
-        let new = self.tried != Some(about);
-        let due = self.due.is_none_or(|due| (machine.now)() >= due);
-        let room = self
-            .needs
-            .is_none_or(|needs| (machine.free_space)(store).is_none_or(|free| free >= needs));
-        (new || due) && room
+    pub(super) fn ready(&self, about: ([u8; 32], u64), now: Instant) -> bool {
+        self.tried != Some(about) || self.due.is_none_or(|due| now >= due)
     }
 
     /// Returns how long the next try waits.
-    pub(super) fn failed(
-        &mut self,
-        about: ([u8; 32], u64),
-        machine: &Machine,
-        needs: Option<u64>,
-    ) -> Duration {
+    pub(super) fn failed(&mut self, about: ([u8; 32], u64), now: Instant) -> Duration {
         let minutes = WAITS[self.failures.min(WAITS.len() - 1)];
         let wait = Duration::from_secs(minutes * 60);
         self.failures += 1;
-        self.due = Some((machine.now)() + wait);
-        self.needs = needs;
+        self.due = Some(now + wait);
         self.tried = Some(about);
         wait
     }
@@ -97,10 +86,8 @@ impl Schedule {
 pub(super) struct Commit {
     pub(super) store: Arc<CatalogStore>,
     pub(super) vault: Arc<Mutex<Vault>>,
-    /// The key list under which the releases were verified.
-    pub(super) list: VerifiedKeyList,
-    /// The entry of the rows that are stored now, if there is one.
-    pub(super) applied: Option<Entry>,
+    /// The record of the rows that are stored now.
+    pub(super) record: Record,
     pub(super) chain: Summary,
     pub(super) runtime: Handle,
 }
@@ -121,12 +108,8 @@ impl Commit {
     ) -> Committed<T> {
         let mut record = None;
         let result = commit(&self.store, &mut |fingerprint| {
-            let next = Entry::new(self.chain.clone(), fingerprint);
-            let new = Record {
-                applied: self.applied.clone(),
-                next: Some(next),
-                ..Record::new(&self.list)
-            };
+            let mut new = self.record.clone();
+            new.next = Some(Entry::new(self.chain.clone(), fingerprint));
             // The caller waits for this thread, so the runtime goes on meanwhile.
             let saved = self
                 .runtime
@@ -234,24 +217,12 @@ impl Scratch {
     }
 }
 
-/// The free space that an installation needs. `empty` means that no catalog is stored.
-pub(super) fn needed_room(store: &Path, empty: bool) -> u64 {
-    match fs::metadata(store) {
-        Ok(stored) if !empty => stored.len() * ROOM_FACTOR,
-        _ => FIRST_ROOM,
+/// The free space that an installation needs.
+pub(super) fn needed_room(store: &Path) -> u64 {
+    match fs::metadata(store).map_or(0, |stored| stored.len()) {
+        0..SMALLEST_CATALOG => FIRST_ROOM,
+        size => size * ROOM_FACTOR,
     }
-}
-
-/// Whether something failed for want of disk space. The errors of SQLite and of the
-/// operating systems arrive here only as text.
-pub(super) fn is_full(reason: &str) -> bool {
-    let texts = [
-        "free disk space",
-        "database or disk is full",
-        "No space left on device",
-        "not enough space on the disk",
-    ];
-    texts.iter().any(|text| reason.contains(text))
 }
 
 pub(super) type Spool = BufReader<fs::File>;

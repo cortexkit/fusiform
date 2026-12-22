@@ -114,6 +114,25 @@ pub(crate) mod faults {
         Unanswered,
         /// This write and all later ones fail, as if the process had stopped.
         Stop,
+        /// This write fails, and the process stops at the later one with this number.
+        OnceThenStop(usize),
+        /// The disk is full from this write on. Files can still be removed.
+        Full,
+    }
+
+    impl Fault {
+        fn error(self, at: usize, number: usize, what: &str) -> Option<io::Error> {
+            let fails = match self {
+                Self::Once => number == at,
+                Self::Unanswered => false,
+                Self::Stop => number >= at,
+                Self::OnceThenStop(stop) => number == at || number >= stop,
+                Self::Full => number >= at && what != "remove",
+            };
+            let full = || io::Error::new(io::ErrorKind::StorageFull, "No space left on device");
+            let other = || io::Error::other("injected write failure");
+            fails.then(|| if self == Self::Full { full() } else { other() })
+        }
     }
 
     struct Watched {
@@ -139,13 +158,10 @@ pub(crate) mod faults {
         let name = name.to_string_lossy().replace('\\', "/");
         found.seen.push(format!("{what} {name}"));
         found.unanswered = found.plan == Some((number, Fault::Unanswered));
-        match found.plan {
-            Some((_, Fault::Unanswered)) => Ok(()),
-            Some((at, fault)) if number == at || (number > at && fault == Fault::Stop) => {
-                Err(io::Error::other("injected write failure"))
-            }
-            _ => Ok(()),
-        }
+        let error = found
+            .plan
+            .and_then(|(at, fault)| fault.error(at, number, what));
+        error.map_or(Ok(()), Err)
     }
 
     pub(crate) fn answered(path: &Path) -> io::Result<()> {

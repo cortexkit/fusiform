@@ -261,6 +261,7 @@ async fn fleet_reader_drives_shared_vectors_through_http_and_the_saved_state() {
                 list_seq: known,
                 list: list.filter(|_| !case["stored"].is_null()),
                 rival: None,
+                refuted: Vec::new(),
             };
         }
         let bundle = envelope(text(&case["bundle"])).to_vec();

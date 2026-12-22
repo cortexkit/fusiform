@@ -9,6 +9,7 @@ use crate::files::faults::{Fault, Watch};
 
 use super::{
     super::super::{KeyListError, KeyListReply, KeyListRoute},
+    damaged::Backup,
     module::{change_price, number, price, Outage, STATE, STORE, TRUST},
     *,
 };
@@ -100,8 +101,8 @@ async fn fleet_restart_without_a_readable_record_installs_once_without_a_fault()
         Some(|record| record["format"] = json!("later/v9")),
         Some(|record| record["extra"] = json!(1)),
         Some(|record| {
-            record["next"]["storage_version"] = json!(STORAGE_VERSION + 1);
-            record["next"]["fingerprint"] = json!("0".repeat(64));
+            record["applied"]["storage_version"] = json!(STORAGE_VERSION + 1);
+            record["applied"]["fingerprint"] = json!("0".repeat(64));
         }),
     ];
     for change in changes {
@@ -335,7 +336,13 @@ async fn fleet_restart_continues_from_the_record_without_the_history() {
         let requested = module.requested();
         assert!(!requested.iter().any(|path| path.contains("history")));
         let calls = module.vault.take_calls();
-        assert_eq!(calls, ["module_secret.get", "module_secret.put"]);
+        // One write before the commit, and one when the new rows are there.
+        let expected = [
+            "module_secret.get",
+            "module_secret.put",
+            "module_secret.put",
+        ];
+        assert_eq!(calls, expected);
         assert_eq!(module.vault.release(), release);
     }
     // Nothing changed, so nothing is written.
@@ -408,6 +415,59 @@ async fn fleet_installation_that_fails_is_tried_less_and_less_often() {
     module.go_online(online);
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(3).await;
+}
+
+/// A disk that was full although the estimate said otherwise needs clearly more room
+/// than it had. Trying again with the same room would only download everything again.
+#[tokio::test]
+async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
+    let mut writes = Vec::new();
+    for number in 0.. {
+        let mut module = module().await.restart(change_price);
+        let free = 2_000_000_000;
+        module.machine.set_free(free);
+        module.vault.watch(module.dir.path());
+        let watch = Watch::new(module.dir.path(), Some((number, Fault::Full)));
+        let served = module.tick().await;
+        let seen = watch.seen();
+        drop(watch);
+        let Some(write) = seen.get(number) else { break };
+        writes.push(write.clone());
+        if !["scratch store.db", "commit store.db"].contains(&write.as_str()) {
+            continue;
+        }
+        assert!(!served);
+        for _ in 0..2 {
+            module.machine.pass(60);
+            assert!(!module.tick().await);
+            assert_eq!(module.installations(), 1, "{write}");
+            let fault = module.fault().unwrap();
+            assert!(fault.contains("it needs 2500000000 bytes"), "{fault}");
+        }
+        module.machine.set_free(free * 5 / 4);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
+    }
+    for expected in ["scratch store.db", "commit store.db"] {
+        assert!(writes.iter().any(|write| write == expected), "{writes:?}");
+    }
+}
+
+/// An installation that was killed left its files, and they take the room of the next.
+#[tokio::test]
+async fn fleet_installation_removes_leftovers_before_it_looks_for_room() {
+    let left = "catalog-install-killed";
+    let mut module = module().await.restart(|dir| {
+        change_price(dir);
+        std::fs::create_dir(dir.join(left)).unwrap();
+        std::fs::write(dir.join(left).join("new.db"), b"unfinished").unwrap();
+    });
+    module.poller.machine.free_space = Arc::new(move |store| {
+        let taken = store.with_file_name(left).exists();
+        Some(if taken { 0 } else { u64::MAX })
+    });
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
 }
 
 /// Single releases can lead to the head after an installation failed. Its fault must
@@ -557,21 +617,34 @@ async fn fleet_list_from_the_daemon_never_waits_for_a_stalled_store() {
     drop(release);
 }
 
+/// The database can be locked for a moment, at a start and later.
 #[tokio::test]
 async fn fleet_store_that_cannot_be_read_is_read_once_more() {
-    for failures in [1, 2] {
-        let mut module = module().await.restart(|_| {});
+    let rename = |module: &Module, from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+        execute(module.store.path(), &sql);
+    };
+    for (restarted, failures) in [(true, 1), (true, 2), (false, 1), (false, 2)] {
+        let mut module = module().await;
+        if restarted {
+            module = module.restart(|_| {});
+        } else {
+            rename(&module, "store_release", "hidden");
+        }
+        let before = module.installations();
         for polls in 1..=failures {
-            let plan = Some((0, Fault::Once));
-            let watch = Watch::new(module.dir.path(), plan);
+            let plan = restarted.then_some((0, Fault::Once));
+            let _watch = Watch::new(module.dir.path(), plan);
             let served = module.tick().await;
-            assert_eq!(watch.seen()[0], "read store.db");
-            assert_eq!((served, module.installations()), (polls == 2, polls - 1));
+            let installed = module.installations() - before;
+            assert_eq!((served, installed), (polls == 2, polls - 1));
+        }
+        if !restarted && failures == 1 {
+            rename(&module, "hidden", "store_release");
         }
         assert!(module.tick().await, "{}", module.issue());
         module.assert_served(2).await;
-        assert_eq!(module.installations(), failures - 1);
-        assert_eq!(module.fault().is_some(), failures == 2);
+        assert_eq!(module.installations() - before, failures - 1);
     }
 }
 
@@ -580,7 +653,7 @@ async fn fleet_store_that_cannot_be_read_is_read_once_more() {
 #[tokio::test]
 async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
     for decodes in [false, true] {
-        let module = module().await;
+        let mut module = module().await;
         let revision = module.poller.rules.revision();
         let note = json!({
             "skip": {"reader_revision": revision, "report": {"count": 1}},
@@ -589,11 +662,19 @@ async fn fleet_store_with_a_damaged_skip_note_is_replaced() {
         let unreadable = json!({"skip": {"report": {"count": 1}}});
         let note = if decodes { note } else { unreadable };
         let sql = format!("UPDATE store_release SET curation_skips_json = '{note}'");
-        let mut module = module.restart(|dir| execute(&dir.join(STORE), &sql));
-        assert!(module.tick().await, "{}", module.issue());
-        module.assert_served(2).await;
+        for restarted in [true, false] {
+            if restarted {
+                module = module.restart(|dir| execute(&dir.join(STORE), &sql));
+            } else {
+                execute(module.store.path(), &sql);
+                assert!(!module.tick().await, "it is read once more");
+            }
+            let before = module.installations();
+            assert!(module.tick().await, "{}", module.issue());
+            assert_eq!(module.installations(), before + 1);
+            module.assert_served(2).await;
+        }
         module.assert_like_a_fresh_one("after a damaged note").await;
-        assert_eq!(module.installations(), 1);
     }
 }
 
@@ -703,6 +784,36 @@ async fn fleet_restart_without_the_trust_file_serves_only_after_a_fetched_list()
         }
         assert_eq!(module.installations(), 0);
     }
+}
+
+/// The vault knows list 2, everything else is from before it. A replica that lags behind
+/// sends list 1, and then the daemon hands out its own copy of list 2. A withdrawal by
+/// a third list may have been interrupted, so only a fresh list 2 is an answer.
+#[tokio::test]
+async fn fleet_fetched_list_counts_only_if_it_is_new_enough() {
+    let mut module = module().await;
+    let mut old = None;
+    let vault = Arc::clone(&module.vault);
+    module = module.restart(|dir| old = Some(Backup::read(dir, &vault)));
+    let first = module.fixture.replies.lock().unwrap()[LIST].body.clone();
+    let second = module.fixture.list(2, false, None);
+    assert!(module.tick().await);
+    serve_list(&module.fixture.replies, &first);
+    module = module.restart(|dir| {
+        old.unwrap().restore(dir, &vault, STATE);
+        remove(dir, TRUST);
+    });
+    assert!(!module.tick().await);
+    module.assert_reads(Reads::Unavailable).await;
+    let daemon = Changing(AtomicUsize::new(0), vec![Some(second.clone())]);
+    module.poller.use_daemon_lists(Arc::new(daemon));
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+        module.assert_reads(Reads::Unavailable).await;
+    }
+    serve_list(&module.fixture.replies, &second);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
 }
 
 #[tokio::test]

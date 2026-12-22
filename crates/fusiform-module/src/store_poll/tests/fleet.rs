@@ -1,6 +1,8 @@
 use cortexkit_trust::{issuer, TrustRoot};
 use ed25519_dalek::Signer;
-use fusiform_release::{sign_history_attestation, HistoryAttestation, HistoryFile};
+use fusiform_release::{
+    sign_history_attestation, HistoryAttestation, HistoryAttestationBody, HistoryFile,
+};
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::session::HealthStatus;
 
@@ -148,7 +150,6 @@ impl Fixture {
         attester: &str,
         replace_day: bool,
     ) -> Value {
-        let number = self.snapshot.envelope.release;
         let mut body = self
             .snapshot
             .history_attestation
@@ -164,6 +165,18 @@ impl Fixture {
             file,
             sha256: sha256(&day),
         });
+        self.object(day_path, day);
+        self.attest(body, attester)
+    }
+
+    /// Put a snapshot of the first release, whose history is only the base.
+    fn attest_first(&mut self) {
+        let history = self.snapshot.history_attestation.as_ref().unwrap();
+        self.attest(history.body.clone(), KID);
+    }
+
+    fn attest(&mut self, mut body: HistoryAttestationBody, attester: &str) -> Value {
+        let number = self.snapshot.envelope.release;
         body.release = NonZeroU64::new(number).unwrap();
         body.state_hash = self.snapshot.envelope.state_hash;
         let attestation = HistoryAttestation {
@@ -178,7 +191,6 @@ impl Fixture {
             without_history.strip_suffix('}').unwrap()
         );
         self.snapshot.history_attestation = Some(attestation);
-        self.object(day_path, day);
         self.object(
             &format!("/v1/snapshots/{number}"),
             raw_snapshot.as_bytes().to_vec(),
@@ -696,7 +708,8 @@ async fn fleet_model_signer_closed_without_a_cutoff_withdraws_until_a_newer_list
     module.fixture.head(2, NEW);
     let list = module.fixture.list(2, true, None);
     assert!(!module.tick().await);
-    assert_eq!(module.requested(), [LIST]);
+    // The published history might do without that key. Here its snapshot does not.
+    assert_eq!(module.requested(), [LIST, "/v1/head", "/v1/snapshots/2"]);
     let withdrawn = module.assert(Withdrawn, false, Reads::Withdrawn).await;
     assert_eq!(module.events(), [Withdrawn]);
     assert!(module.store.catalog_version().unwrap() > version);

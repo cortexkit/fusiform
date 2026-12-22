@@ -93,7 +93,7 @@ impl Vault {
 
     /// The entry of the stored rows.
     pub(super) fn entry(&self) -> Value {
-        self.record()["next"].clone()
+        entry(&self.record()).clone()
     }
 
     pub(super) fn release(&self) -> u64 {
@@ -153,7 +153,7 @@ impl Default for TestMachine {
 impl TestMachine {
     fn install(&self, poller: &mut StorePoller) {
         let (clock, disk) = (self.now.clone(), self.free.clone());
-        poller.fleet.as_mut().unwrap().machine = Machine {
+        poller.machine = Machine {
             now: Arc::new(move || *clock.lock().unwrap()),
             free_space: Arc::new(move |_| Some(disk.load(Ordering::Relaxed))),
         };
@@ -190,7 +190,7 @@ impl Module {
     /// A module that installed the fixture's releases under list 1.
     pub(super) async fn new(fixture: Fixture) -> Self {
         fixture.list(1, false, None);
-        let mut module = Self::start(fixture, tempfile::tempdir().unwrap());
+        let mut module = Self::start(fixture, folder());
         assert!(module.tick().await, "{}", module.issue());
         let trust = module.assert(Verified, false, Reads::Served).await;
         assert_eq!(trust.key_list_seq, 1);
@@ -244,11 +244,6 @@ impl Module {
 
     pub(super) fn installations(&self) -> usize {
         self.poller.fleet.as_ref().unwrap().installations
-    }
-
-    /// This process knows that the signed history approves other releases.
-    pub(super) fn is_refuted(&self) -> bool {
-        self.poller.fleet.as_ref().unwrap().refuted
     }
 
     pub(super) fn set_update_limit(&mut self, limit: usize) {
@@ -393,7 +388,7 @@ impl Module {
 
     /// Everything that a fresh computer would have.
     pub(super) async fn assert_like_a_fresh_one(&self, at: &str) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = folder();
         let store = self.fixture.store(&dir);
         let (mut poller, signals) = self.fixture.start(&store);
         assert!(
@@ -411,13 +406,33 @@ impl Module {
 
 /// Both computers have proven the same rows of the same releases.
 pub(super) fn assert_same_record(here: &Value, there: &Value, at: &str) {
-    let entry = ["/fingerprint", "/rows", "/chain/documents", "/chain/last"];
-    let entry = entry.map(|field| format!("/next{field}"));
-    for field in ["/list_seq", "/list_sha256"]
-        .into_iter()
-        .chain(entry.iter().map(String::as_str))
-    {
-        assert_eq!(here.pointer(field), there.pointer(field), "{at}: {field}");
+    for field in ["list_seq", "list_sha256"] {
+        assert_eq!(here[field], there[field], "{at}: {field}");
+    }
+    for field in ["/fingerprint", "/rows", "/chain/documents", "/chain/last"] {
+        let [here, there] = [here, there].map(|record| entry(record).pointer(field));
+        assert_eq!(here, there, "{at}: {field}");
+    }
+}
+
+/// What the record says about the newest rows.
+fn entry(record: &Value) -> &Value {
+    let next = &record["next"];
+    if next.is_null() {
+        &record["applied"]
+    } else {
+        next
+    }
+}
+
+/// A folder for one computer. The interruption tests write thousands of small files and
+/// wait for each to be on the disk, so they use memory where Linux offers it.
+pub(super) fn folder() -> tempfile::TempDir {
+    let memory = Path::new("/dev/shm");
+    if cfg!(target_os = "linux") && memory.is_dir() {
+        tempfile::tempdir_in(memory).unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
     }
 }
 

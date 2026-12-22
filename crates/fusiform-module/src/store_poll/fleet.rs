@@ -11,24 +11,27 @@
 use std::{sync::Arc, time::Duration};
 
 use cortexkit_trust::{TrustRoot, VerifiedKeyList};
-use fusiform_protocol::CatalogTrustState::Withdrawn;
 use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures};
 use fusiform_store::{utc_minute, CatalogStore, SignedFingerprint, STORAGE_VERSION};
 use reqwest::Url;
 use tokio::{runtime::Handle, sync::Mutex};
 
 use super::{
-    bound::{acceptable, Blocked, Chain, Conflict, Entry, Identity, Verdict},
+    bound::{acceptable, judge, Blocked, Chain, Conflict, Entry, Identity, Verdict, Version},
     check_head,
     daemon_list::{DaemonLists, KeyListRoute},
-    install::{is_full, needed_room, Commit, Machine, Schedule, Spool},
+    install::{needed_room, Commit, Schedule, Scratch, Spool},
     key_list::{Lists, Reader, Taken},
     model_keys::ModelKeys,
     step,
     vault::{Record, Vault, VaultRoute},
     FileKind, PollError, Progress, Replay, ReplayError, StorePoller, StoredCatalog, HEAD_PATH,
 };
-use crate::{catalog_trust::TrustManager, files, signals::Signals};
+use crate::{
+    catalog_trust::{KeyState, TrustManager},
+    files,
+    signals::Signals,
+};
 
 /// All modules start together, so the vault may need a moment.
 const VAULT_RETRY: Duration = Duration::from_secs(1);
@@ -54,9 +57,9 @@ pub(super) struct Fleet {
     lists: Lists,
     /// The saved lists were read.
     loaded: bool,
-    /// The newest list came from the model store, or the daemon just refreshed it.
-    /// What the daemon had already can be as old as the saved one.
-    fetched: bool,
+    /// The newest list that came from the model store, or that the daemon just
+    /// refreshed. What the daemon had already can be as old as the saved one.
+    fetched: Option<u64>,
     daemon: Option<DaemonLists>,
     vault: Option<Arc<Mutex<Vault>>>,
     /// `None` until the vault answered.
@@ -66,17 +69,16 @@ pub(super) struct Fleet {
     keys: Result<Arc<ModelKeys>, String>,
     proof: Option<Proof>,
     misfit: Option<Misfit>,
-    /// The last try to read the stored rows failed.
+    /// The last try to read the store failed.
     unreadable: bool,
-    /// A signed history approves other releases than the recorded ones. The vault may
-    /// not know that yet.
-    pub(super) refuted: bool,
+    /// Releases that this computer must never use again, from the state file and the
+    /// vault. Each may miss one that the other has.
+    refuted: Vec<Version>,
     verdict: Verdict,
     conflict: Option<Box<Conflict>>,
     /// The model store answered the last poll.
     answered: bool,
-    pub(super) schedule: Schedule,
-    pub(super) machine: Machine,
+    schedule: Schedule,
     /// Why the last installation failed, and when the next one is due.
     waiting: Option<String>,
     /// What an installation put right.
@@ -98,7 +100,7 @@ impl Fleet {
             reader: Reader::new(url)?,
             lists: Lists::new(root, bundled),
             loaded: false,
-            fetched: false,
+            fetched: None,
             daemon: None,
             vault: None,
             record: None,
@@ -107,12 +109,11 @@ impl Fleet {
             proof: None,
             misfit: None,
             unreadable: false,
-            refuted: false,
+            refuted: Vec::new(),
             verdict: Verdict::Permitted,
             conflict: None,
             answered: false,
             schedule: Schedule::default(),
-            machine: Machine::default(),
             waiting: None,
             repaired: None,
             again: false,
@@ -130,8 +131,40 @@ impl Fleet {
         self.record.as_ref()?.as_ref()
     }
 
-    fn bound(&self) -> Option<&Entry> {
-        self.record()?.bound()
+    fn learn(&mut self, root: &str, refuted: &[Version]) {
+        for version in refuted.iter().filter(|_| root == self.lists.root_id()) {
+            if !self.refuted.contains(version) {
+                self.refuted.push(*version);
+            }
+        }
+    }
+
+    /// Once the stored rows are those of `next`, the older entry is about nothing.
+    fn proven(&mut self, proof: Proof) {
+        if let Some(Some(record)) = &mut self.record {
+            if record.next.as_ref() == Some(&proof.entry) {
+                record.applied = record.next.take();
+            }
+        }
+        self.proof = Some(proof);
+        self.misfit = None;
+    }
+
+    /// Which entries of the record `new` replaces because it contradicts them. It
+    /// contains all the others.
+    fn contradicted(&self, new: &Chain, keys: &ModelKeys) -> Result<Vec<Version>, Blocked> {
+        if let Some(release) = new.refuted(&self.refuted) {
+            return Err(Blocked::Older(format!(
+                "the model store sent a release {release} that a signed history has refuted; waiting for the approved releases"
+            )));
+        }
+        let mut found = Vec::new();
+        for entry in self.record().into_iter().flat_map(Record::entries) {
+            if !acceptable(new, &entry.chain, keys)? {
+                found.push(entry.chain.version());
+            }
+        }
+        Ok(found)
     }
 
     /// The worst that the list says about anything this computer may have served.
@@ -145,14 +178,8 @@ impl Fleet {
             }
             return Verdict::Permitted;
         };
-        let stored = self.proof.as_ref().map(|proof| &proof.entry);
-        if let Some(stored) = stored.filter(|stored| record.next.as_ref() == Some(stored)) {
-            return stored.judge(keys);
-        }
-        // What `next` was to replace says nothing about `next`.
-        let refuted = record.bound().is_some_and(|bound| bound.refuted);
-        let entries = record.entries().filter(|entry| entry.refuted == refuted);
-        Verdict::worst(entries.map(|entry| entry.judge(keys)))
+        let entries = record.entries();
+        Verdict::worst(entries.map(|entry| judge(&entry.chain, keys, &self.refuted)))
     }
 
     /// Whether the stored catalog may be read, or why not.
@@ -178,7 +205,7 @@ impl Fleet {
 
     /// Why the published catalog has to be installed anew, if it has to. The stored
     /// one can go on serving meanwhile.
-    fn install_due(&self, stored: &StoredCatalog, revision: u32) -> Option<String> {
+    fn install_due(&self) -> Option<String> {
         if self.proof.is_none() {
             let misfit = self.misfit.as_ref();
             return Some(misfit.map_or_else(String::new, |misfit| misfit.reason.clone()));
@@ -190,14 +217,8 @@ impl Fleet {
             | Verdict::Refused(why)
             | Verdict::Closed(why) => return Some(why.clone()),
         }
-        if let Some(conflict) = &self.conflict {
-            return Some(conflict.reason.clone());
-        }
-        let skips = stored.skips.as_ref();
-        if skips.is_some_and(|skips| skips.reader_revision != revision) {
-            return Some("this build reads more of the signed curation".into());
-        }
-        None
+        let conflict = self.conflict.as_ref();
+        conflict.map(|conflict| conflict.reason.clone())
     }
 
     /// The newest list, if it may be put in force. A list below one that this
@@ -212,13 +233,6 @@ impl Fleet {
             0
         };
         let vault = self.record().filter(|record| record.root_id == root);
-        // Without the saved list, only the vault can say that the sequence in the
-        // public file belongs to this root.
-        let missing = if saved > 0 || vault.is_some() {
-            missing
-        } else {
-            0
-        };
         let floor = missing.max(saved);
         let floor = floor.max(vault.map_or(0, |record| record.list_seq));
         let list = self.lists.newest().filter(|list| list.seq() >= floor);
@@ -230,7 +244,7 @@ impl Fleet {
                 ),
             });
         };
-        if needs_fetch && !self.fetched {
+        if needs_fetch && self.fetched < Some(floor) {
             return Err("the last change of the catalog trust file was interrupted; waiting for a signing key list".into());
         }
         let other = vault.filter(|record| {
@@ -253,12 +267,23 @@ enum Failure {
     /// The key list changed meanwhile.
     List,
     Versions(Box<Conflict>),
+    /// The disk of the store is full.
+    Full(String),
     Other(String),
 }
 
 impl From<String> for Failure {
     fn from(reason: String) -> Self {
         Self::Other(reason)
+    }
+}
+
+impl From<Blocked> for Failure {
+    fn from(blocked: Blocked) -> Self {
+        match blocked {
+            Blocked::Older(why) => Self::Other(why),
+            Blocked::TwoVersions(conflict) => Self::Versions(conflict),
+        }
     }
 }
 
@@ -421,24 +446,10 @@ impl StorePoller {
             fleet.lists.load(&saved);
             fleet.conflict = signals.catalog_trust.conflict();
             fleet.loaded = true;
-            // Under one root, a refusal is never taken back. Only an installation ends a
-            // withdrawal, and it leaves a refuted entry in the record.
-            let trust = signals.catalog_trust.snapshot();
-            let withdrawn = trust.is_some_and(|status| status.trust.state == Withdrawn);
-            if withdrawn && saved.root_id == fleet.lists.root_id() {
-                let record = fleet.record.as_mut().and_then(Option::as_mut);
-                let open = |record: &&mut Record| record.entries().all(|entry| !entry.refuted);
-                if let Some(record) = record.filter(open) {
-                    record.refute();
-                    fleet.refuted = true;
-                }
-            }
-            let newer = fleet.record().is_some_and(|record| {
-                record.root_id == fleet.lists.root_id()
-                    && (record.root_id != saved.root_id || record.list_seq > saved.list_seq)
-            });
-            if newer {
-                let why = "the saved trust state is older than the vault's".to_owned();
+            fleet.learn(&saved.root_id, &saved.refuted);
+            let id = signals.catalog_trust.id();
+            if fleet.record().is_some_and(|record| record.trust_id != id) {
+                let why = "the saved trust state is not the one in the vault record".to_owned();
                 self.change_trust(store, |trust, store| {
                     trust.renew(store)?;
                     trust.unknown(store, why)
@@ -500,9 +511,9 @@ impl StorePoller {
             return Ok(());
         }
         match vault.load().await {
-            Ok(mut record) => {
-                if let Some(record) = record.as_mut().filter(|_| fleet.refuted) {
-                    record.refute();
+            Ok(record) => {
+                if let Some(record) = &record {
+                    fleet.learn(&record.root_id, &record.refuted);
                 }
                 if fleet.record.as_ref() != Some(&record) {
                     fleet.record = Some(record);
@@ -554,11 +565,6 @@ impl StorePoller {
                     store.signed_fingerprint(entry.rows),
                 )? {
                     Ok(fingerprint) if fingerprint.hex() == entry.fingerprint => {
-                        if entry.refuted {
-                            return Ok(Err(ordinary(
-                                "the installation of the approved catalog did not end",
-                            )));
-                        }
                         let entry = entry.clone();
                         return Ok(Ok(Proof { entry, fingerprint }));
                     }
@@ -574,16 +580,17 @@ impl StorePoller {
         let found: Result<_, String> = found.await;
         let fleet = self.fleet();
         let again = std::mem::replace(&mut fleet.unreadable, found.is_err());
-        (fleet.proof, fleet.misfit) = match found {
-            Ok(Ok(proof)) => (Some(proof), None),
-            Ok(Err(misfit)) => (None, Some(misfit)),
+        fleet.proof = None;
+        fleet.misfit = match found {
+            Ok(Ok(proof)) => return fleet.proven(proof),
+            Ok(Err(misfit)) => Some(misfit),
             // Another program can lock the database for a moment. Only the second
             // time in a row says something about the database.
-            Err(_) if !again => (None, None),
+            Err(_) if !again => None,
             Err(error) => {
                 let reason = format!("the stored catalog cannot be read: {error}");
                 let fault = true;
-                (None, Some(Misfit { reason, fault }))
+                Some(Misfit { reason, fault })
             }
         };
     }
@@ -598,8 +605,7 @@ impl StorePoller {
         let fleet = self.fleet.as_mut().expect("a poll under a key list");
         let fetched = fleet.reader.fetch(&mut fleet.lists, &self.worker, progress);
         let fetched = fetched.await;
-        fleet.fetched |= fetched == Ok(Taken::Newest);
-        self.enforce(store).await;
+        self.took(store, fetched == Ok(Taken::Newest)).await;
         fetched
     }
 
@@ -617,9 +623,16 @@ impl StorePoller {
             eprintln!("fusiform: the daemon's signing key list: {why}");
         }
         let newest = taken == Ok(Taken::Newest);
-        fleet.fetched |= newest && refresh;
-        self.enforce(store).await;
+        self.took(store, newest && refresh).await;
         newest
+    }
+
+    async fn took(&mut self, store: &Arc<CatalogStore>, fresh: bool) {
+        let fleet = self.fleet();
+        if let Some(list) = fleet.lists.newest().filter(|_| fresh) {
+            fleet.fetched = fleet.fetched.max(Some(list.seq()));
+        }
+        self.enforce(store).await;
     }
 
     /// Put the newest list in force, judge the catalog under it, and publish the
@@ -654,11 +667,22 @@ impl StorePoller {
         fleet.keys = Ok(Arc::clone(&keys));
         let verdict = fleet.judge(&keys, signals.catalog_trust.is_used());
         fleet.verdict = verdict.clone();
+        // A conflict is about a version that is still in use, and that the list permits.
+        let held = |version: &Identity| {
+            let mut entries = fleet.record().into_iter().flat_map(Record::entries);
+            entries.any(|entry| entry.chain.last.envelope == version.envelope)
+        };
         let settled = fleet
             .conflict
-            .take_if(|found| !found.counts(&keys))
-            .is_some();
-        let saved = fleet.lists.state();
+            .as_ref()
+            .is_some_and(|found| !found.counts(&keys) || !held(&found.applied));
+        if settled {
+            fleet.conflict = None;
+        }
+        let saved = KeyState {
+            refuted: fleet.refuted.clone(),
+            ..fleet.lists.state()
+        };
         let withdrawal = verdict.withdrawal().map(str::to_owned);
         let pending = !matches!(verdict, Verdict::Closed(_));
         // Closing the catalog must not wait for a file or the vault.
@@ -676,7 +700,6 @@ impl StorePoller {
             Ok(())
         })
         .await;
-        self.record_list(&list).await;
         if self.fleet_ref().reads().is_ok() {
             let unchecked = matches!(verdict, Verdict::Unchecked(_));
             let seq = list.seq();
@@ -685,27 +708,14 @@ impl StorePoller {
             })
             .await;
         }
+        self.record(&list).await;
         self.report();
     }
 
-    /// The signed history approves other releases than the ones used here. The vault
-    /// has to know that first, so that no later start proves them again.
-    async fn refute(&mut self, store: &Arc<CatalogStore>, keys: &ModelKeys) {
-        let fleet = self.fleet();
-        fleet.refuted = true;
-        if let Some(record) = fleet.record.as_mut().and_then(Option::as_mut) {
-            record.refute();
-        }
-        fleet.proof = None;
-        fleet.misfit = None;
-        self.report();
-        self.record_list(keys.list()).await;
-        self.enforce(store).await;
-    }
-
-    /// The vault remembers the newest list too. If it does not answer, the next poll
-    /// tries again.
-    async fn record_list(&mut self, list: &VerifiedKeyList) {
+    /// The vault remembers all of this too. If it does not answer, the next poll tries
+    /// again.
+    async fn record(&mut self, list: &VerifiedKeyList) {
+        let id = self.signals().catalog_trust.id();
         let fleet = self.fleet();
         let Some((record, vault)) = fleet.record().zip(fleet.vault.clone()) else {
             return;
@@ -713,11 +723,19 @@ impl StorePoller {
         let new = Record {
             applied: record.applied.clone(),
             next: record.next.clone(),
-            ..Record::new(list)
+            ..Record::new(list, id, &fleet.refuted)
         };
         if vault.lock().await.save(&new).await.is_ok() {
             fleet.record = Some(Some(new));
         }
+    }
+
+    /// Whether both places hold what this process has learned.
+    async fn is_saved(&self) -> bool {
+        let vault = self.fleet_ref().vault.clone();
+        let vault = vault.expect("the vault was read");
+        let read = vault.lock().await.is_read();
+        read && self.signals().catalog_trust.is_saved()
     }
 
     async fn set_conflict(&mut self, store: &Arc<CatalogStore>, conflict: Box<Conflict>) {
@@ -735,9 +753,6 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         progress: &Progress,
     ) -> Result<u64, PollError> {
-        if let Verdict::Closed(why) = &self.fleet_ref().verdict {
-            return Err(PollError::Trust(why.clone()));
-        }
         let head = self.head(progress).await;
         let fleet = self.fleet();
         let answered = std::mem::replace(&mut fleet.answered, head.is_ok());
@@ -747,29 +762,19 @@ impl StorePoller {
             fleet.schedule = Schedule::default();
         }
         self.compare_head(store, &head, progress).await?;
-        let read = self.read_stored(store).await;
-        let read = read.and_then(|stored| Ok((self.persisted_report(&stored)?, stored)));
-        let unreadable = read.as_ref().err().cloned();
-        let (persisted, stored) = read.unwrap_or_else(|_| {
-            let stored = StoredCatalog {
-                store: Arc::clone(store),
-                cursor: None,
-                skips: None,
-            };
-            (None, stored)
-        });
-        let revision = self.rules.revision();
-        let fleet = self.fleet();
+        let fleet = self.fleet_ref();
         if let Some(conflict) = &fleet.conflict {
-            // A list that refuses the applied version has decided already.
-            let open = fleet.verdict.withdrawal().is_none();
+            // If the list has something against the applied version, the approved
+            // history decides, which the installation compares with every cutoff.
+            let open = fleet.verdict == Verdict::Permitted;
             if open && !conflict.covered_by(head.latest_snapshot) {
                 return Err(PollError::Trust(conflict.reason.clone()));
             }
         }
         let release = head.release.get();
-        let bound = fleet.bound().map_or(0, |bound| bound.chain.release());
-        if release < bound && !matches!(fleet.verdict, Verdict::Refused(_)) {
+        let bound = fleet.record().and_then(Record::bound);
+        let bound = bound.map_or(0, |bound| bound.chain.release());
+        if release < bound && !matches!(fleet.verdict, Verdict::Refused(_) | Verdict::Closed(_)) {
             return Err(PollError::Store(format!(
                 "{HEAD_PATH}: store head moved backwards: it names release {release}, and this computer already used release {bound}"
             )));
@@ -778,8 +783,21 @@ impl StorePoller {
             let why = "the stored catalog could not be read; trying once more at the next poll";
             return Err(PollError::Store(why.into()));
         }
-        if let Some(why) = unreadable.or_else(|| fleet.install_due(&stored, revision)) {
-            return self.install(&stored, &head, &why, progress).await;
+        if let Some(why) = fleet.install_due() {
+            return self.install(store, &head, &why, progress).await;
+        }
+        let read = self.read_stored(store).await;
+        let read = read.and_then(|stored| Ok((self.persisted_report(&stored)?, stored)));
+        let again = std::mem::replace(&mut self.fleet().unreadable, read.is_err());
+        let (persisted, stored) = match read {
+            Ok(read) => read,
+            Err(why) if again => return self.install(store, &head, &why, progress).await,
+            Err(why) => return Err(why.into()),
+        };
+        let (skips, revision) = (stored.skips.as_ref(), self.rules.revision());
+        if skips.is_some_and(|skips| skips.reader_revision != revision) {
+            let why = "this build reads more of the signed curation";
+            return self.install(store, &head, why, progress).await;
         }
         if release == stored.applied() {
             self.last_skips = persisted;
@@ -789,7 +807,7 @@ impl StorePoller {
             return Ok(release);
         }
         let why = "single releases do not lead to the published head";
-        self.install(&stored, &head, why, progress).await
+        self.install(store, &head, why, progress).await
     }
 
     /// The signed head can name other values for the applied release. Fetch that
@@ -807,7 +825,8 @@ impl StorePoller {
             signatures: Signatures,
         }
         let fleet = self.fleet_ref();
-        let Some(proof) = fleet.proof.as_ref().filter(|_| fleet.conflict.is_none()) else {
+        let settled = fleet.conflict.is_none() && fleet.verdict.withdrawal().is_none();
+        let Some(proof) = fleet.proof.as_ref().filter(|_| settled) else {
             return Ok(());
         };
         let applied = proof.entry.chain.last.clone();
@@ -869,11 +888,10 @@ impl StorePoller {
             .await?;
         let chain = done.chain.take().expect("a chain under a key list");
         let keys = self.fleet_ref().keys_in_force()?;
-        let bound = self.fleet_ref().bound().expect("proven rows have a record");
-        if acceptable(&chain, &bound.chain, &keys) != Ok(true) {
+        if self.fleet_ref().contradicted(&chain, &keys) != Ok(Vec::new()) {
             return Ok(false);
         }
-        let commit = self.commit(stored, chain, Some(proof.entry), &keys)?;
+        let commit = self.commit(&stored.store, chain, &keys)?;
         let spool = done.spool;
         let committed = self.worker.run("commit verified releases", move || {
             let committed = commit.append(spool, proof.fingerprint);
@@ -881,7 +899,8 @@ impl StorePoller {
             Ok::<_, String>(committed)
         });
         let committed = committed.await?;
-        self.committed(stored, committed.record, committed.result.as_ref().ok())
+        let written = committed.result.as_ref().ok();
+        self.committed(&stored.store, committed.record, written)
             .await;
         step("commit verified releases", committed.result)?;
         let persisted = self.persisted_report(stored)?;
@@ -891,22 +910,25 @@ impl StorePoller {
             done.last_skips,
             persisted,
         );
+        self.enforce(&stored.store).await;
         Ok(true)
     }
 
     fn commit(
         &self,
-        stored: &StoredCatalog,
+        store: &Arc<CatalogStore>,
         chain: Chain,
-        applied: Option<Entry>,
         keys: &ModelKeys,
     ) -> Result<Commit, String> {
-        let vault = self.fleet_ref().vault.clone();
+        let (fleet, id) = (self.fleet_ref(), self.signals().catalog_trust.id());
+        let vault = fleet.vault.clone();
         Ok(Commit {
-            store: Arc::clone(&stored.store),
+            store: Arc::clone(store),
             vault: vault.expect("the vault was read"),
-            list: keys.list().clone(),
-            applied,
+            record: Record {
+                applied: fleet.proof.as_ref().map(|proof| proof.entry.clone()),
+                ..Record::new(keys.list(), id, &fleet.refuted)
+            },
             chain: chain.into_summary()?,
             runtime: Handle::current(),
         })
@@ -916,7 +938,7 @@ impl StorePoller {
     /// whether it happened.
     async fn committed<T>(
         &mut self,
-        stored: &StoredCatalog,
+        store: &Arc<CatalogStore>,
         record: Option<Record>,
         done: Option<&(SignedFingerprint, T)>,
     ) {
@@ -924,31 +946,39 @@ impl StorePoller {
         if let Some(record) = record {
             fleet.record = Some(Some(record));
         }
-        fleet.misfit = None;
-        fleet.proof = done.and_then(|(fingerprint, _)| {
-            Some(Proof {
-                entry: fleet.record()?.next.clone()?,
+        let next = fleet.record().and_then(|record| record.next.clone());
+        match next.zip(done) {
+            Some((entry, (fingerprint, _))) => fleet.proven(Proof {
+                entry,
                 fingerprint: fingerprint.clone(),
-            })
-        });
-        if fleet.proof.is_none() {
-            self.prove(&stored.store).await;
+            }),
+            None => self.prove(store).await,
         }
     }
 
     /// Install the published catalog, unless the last try failed a moment ago.
     pub(super) async fn install(
         &mut self,
-        stored: &StoredCatalog,
+        store: &Arc<CatalogStore>,
         head: &HeadBody,
         why: &str,
         progress: &Progress,
     ) -> Result<u64, PollError> {
-        let store = stored.store.path();
+        let path = store.path();
+        Scratch::remove_leftovers(path);
+        let (free, now) = ((self.machine.free_space)(path), (self.machine.now)());
         let fleet = self.fleet();
         let keys = fleet.keys_in_force()?;
         let about = (*keys.list().document_digest(), head.release.get());
-        if !fleet.schedule.ready(about, &fleet.machine, store) {
+        let needed = needed_room(path).max(fleet.schedule.room);
+        if let Some(free) = free.filter(|free| *free < needed) {
+            let why = format!(
+                "could not install the published catalog: it needs {needed} bytes of free disk space, not {free}"
+            );
+            fleet.waiting = Some(why.clone());
+            return Err(PollError::Trust(why));
+        }
+        if !fleet.schedule.ready(about, now) {
             let waiting = fleet.waiting.clone();
             return Err(PollError::Trust(waiting.unwrap_or_else(|| why.into())));
         }
@@ -957,7 +987,7 @@ impl StorePoller {
             fleet.installations += 1;
         }
         eprintln!("fusiform: installing the published catalog: {why}");
-        let failure = match self.try_install(stored, head, &keys, progress).await {
+        let failure = match self.try_install(store, head, &keys, progress).await {
             Ok(()) => {
                 let fleet = self.fleet();
                 fleet.schedule = Schedule::default();
@@ -975,43 +1005,40 @@ impl StorePoller {
             }
             Failure::Versions(conflict) => {
                 let reason = conflict.reason.clone();
-                self.set_conflict(&stored.store, conflict).await;
+                self.set_conflict(store, conflict).await;
                 reason
+            }
+            Failure::Full(reason) => {
+                // So much was free, and it was not enough.
+                let room = free.unwrap_or(0).saturating_add(free.unwrap_or(0) / 4);
+                self.fleet().schedule.room = room;
+                format!("{reason}; it waits for {room} bytes of free disk space")
             }
             Failure::Other(reason) => reason,
         };
-        let needs = is_full(&reason).then(|| needed_room(store, stored.cursor.is_none()));
+        let now = (self.machine.now)();
         let fleet = self.fleet();
-        let wait = fleet.schedule.failed(about, &fleet.machine, needs);
+        let wait = fleet.schedule.failed(about, now);
         let next = crate::route::now_ms() + wait.as_millis() as i64;
-        let room = needs.map_or(String::new(), |needs| {
-            format!(", once {needs} bytes are free")
-        });
         let waiting = format!(
-            "could not install the published catalog: {reason}; the next try is at {}{room}",
+            "could not install the published catalog ({why}): {reason}; the next try is at {}",
             utc_minute(next)
         );
         fleet.waiting = Some(waiting.clone());
         // What failed can have changed what is stored.
-        self.enforce(&stored.store).await;
+        self.enforce(store).await;
         Err(PollError::Trust(waiting))
     }
 
     async fn try_install(
         &mut self,
-        stored: &StoredCatalog,
+        store: &Arc<CatalogStore>,
         head: &HeadBody,
         keys: &Arc<ModelKeys>,
         progress: &Progress,
     ) -> Result<(), Failure> {
-        let store = &stored.store;
-        let needed = needed_room(store.path(), stored.cursor.is_none());
-        let free = (self.fleet_ref().machine.free_space)(store.path());
-        if let Some(free) = free.filter(|free| *free < needed) {
-            return Err(format!("it needs {needed} bytes of free disk space, not {free}").into());
-        }
-        let bound = self.fleet_ref().bound().map(|bound| bound.chain.clone());
-        let chain = Chain::new(bound.as_ref().map_or(0, |bound| bound.release()));
+        let bound = self.fleet_ref().record().and_then(Record::bound);
+        let chain = Chain::new(bound.map_or(0, |bound| bound.chain.release()));
         let (replay, base) = self
             .history(head, store, None, progress, None, Some(chain))
             .await?;
@@ -1024,9 +1051,6 @@ impl StorePoller {
             .run("finish release replay", move || replay.finish())
             .await?;
         let chain = done.chain.take().expect("a chain under a key list");
-        let fault = self.fleet_ref().misfit.as_ref();
-        let fault = fault.filter(|misfit| misfit.fault);
-        let fault = fault.map(|misfit| misfit.reason.clone());
         // All of this took a while. Only the list in force now can approve it.
         self.ask_daemon(store, false).await;
         let _ = self.fetch_list(store, progress).await;
@@ -1038,32 +1062,27 @@ impl StorePoller {
         if let Some(why) = fleet.lists.contradiction() {
             return Err(why.into());
         }
-        match bound.as_ref().map(|bound| acceptable(&chain, bound, keys)) {
-            Some(Ok(true)) => {}
-            Some(Ok(false)) => self.refute(store, keys).await,
-            Some(Err(Blocked::Older(why))) => return Err(why.into()),
-            Some(Err(Blocked::TwoVersions(reason))) => {
-                let applied = bound.expect("it was compared").last;
-                let published = chain.seen().unwrap_or(&applied).clone();
-                return Err(Failure::Versions(Box::new(Conflict {
-                    applied,
-                    published,
-                    reason,
-                })));
-            }
-            None => {
-                self.change_trust(store, |trust, store| trust.renew(store))
-                    .await;
-            }
+        let refuted = fleet.contradicted(&chain, keys)?;
+        if fleet.record().is_none() {
+            self.change_trust(store, |trust, store| trust.renew(store))
+                .await;
         }
-        let fleet = self.fleet_ref();
-        let machine = fleet.machine.clone();
-        let held = fleet.record().and_then(|record| {
-            let mut entries = record.entries();
-            let held = entries.find(|entry| entry.chain.release() == stored.applied());
-            held.cloned()
-        });
-        let commit = self.commit(stored, chain, held, keys)?;
+        let fleet = self.fleet();
+        let root = fleet.lists.root_id().to_owned();
+        fleet.learn(&root, &refuted);
+        self.enforce(store).await;
+        if !self.is_saved().await {
+            return Err(
+                "what this computer found out about its catalog could not be saved"
+                    .to_owned()
+                    .into(),
+            );
+        }
+        let machine = self.machine.clone();
+        let fault = self.fleet_ref().misfit.as_ref();
+        let fault = fault.filter(|misfit| misfit.fault);
+        let fault = fault.map(|misfit| misfit.reason.clone());
+        let commit = self.commit(store, chain, keys)?;
         let base = base.ok_or_else(|| "the history base is missing".to_owned())?;
         let (spool, keep_old, stamp): (Spool, _, _) =
             (done.spool, fault.is_some(), Arc::clone(progress));
@@ -1073,9 +1092,16 @@ impl StorePoller {
             Ok::<_, String>(committed)
         });
         let committed = committed.await?;
-        self.committed(stored, committed.record, committed.result.as_ref().ok())
-            .await;
-        let (_, replaced) = committed.result.map_err(|error| error.to_string())?;
+        let written = committed.result.as_ref().ok();
+        self.committed(store, committed.record, written).await;
+        let (_, replaced) = committed.result.map_err(|error| {
+            let why = error.to_string();
+            if error.is_disk_full() {
+                Failure::Full(why)
+            } else {
+                Failure::Other(why)
+            }
+        })?;
         self.adopt_replay(done.retained, done.skip_warnings, done.last_skips, None);
         for row in &replaced.dropped {
             eprintln!("WARN fusiform: dropped a local row during the installation: {row}");
@@ -1103,7 +1129,6 @@ impl StorePoller {
             fleet.repaired = Some(notes.join("; "));
         }
         fleet.conflict = None;
-        fleet.refuted = false;
         self.enforce(store).await;
         // Health shows the last check of the database file, which was replaced.
         let (store, signals) = (Arc::clone(store), self.signals());

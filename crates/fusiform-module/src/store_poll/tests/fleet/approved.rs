@@ -90,10 +90,11 @@ async fn fleet_approved_history_waits_for_the_cutoff_and_for_disk_space() {
     );
     assert_eq!(module.public(), withdrawn);
     assert_eq!(module.cursor(), 4, "nothing was replaced");
-    assert!(module.fault().unwrap().contains("bytes are free"));
+    let fault = module.fault().unwrap();
+    assert!(fault.contains("bytes of free disk space, not 0"), "{fault}");
     module.machine.pass(60);
     assert!(!module.tick().await);
-    assert_eq!(module.installations(), 1, "there is still no room");
+    assert_eq!(module.installations(), 0, "there is still no room");
     module.machine.set_free(u64::MAX);
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(2).await;

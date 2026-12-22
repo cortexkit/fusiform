@@ -43,7 +43,7 @@ impl Backup {
         Self { files, vault }
     }
 
-    fn restore(&self, dir: &Path, vault: &module::Vault, place: &str) {
+    pub(super) fn restore(&self, dir: &Path, vault: &module::Vault, place: &str) {
         if place == VAULT {
             return vault.set(self.vault.clone());
         }
@@ -90,12 +90,27 @@ fn cases() -> Vec<Vec<(&'static str, Damage)>> {
 /// from the time of the theft.
 #[tokio::test]
 async fn fleet_every_stored_thing_can_be_missing_older_or_damaged() {
+    every_stored_thing(false).await;
+}
+
+/// The same after a signed history has replaced another version. The key list did not
+/// change, so nothing about a list can tell the older files from the newer ones.
+#[tokio::test]
+async fn fleet_every_stored_thing_can_be_wrong_under_one_list() {
+    every_stored_thing(true).await;
+}
+
+async fn every_stored_thing(one_list: bool) {
     let mut fixture = Fixture::new(KID, KID).with_base_plan_price();
     let before = fixture.snapshot.clone();
-    for _ in 0..2 {
-        fixture.next(KID, None);
+    if one_list {
+        version(&before, "Applied", KID).publish(&mut fixture);
+    } else {
+        for _ in 0..2 {
+            fixture.next(KID, None);
+        }
+        fixture.head(2, KID);
     }
-    fixture.head(2, KID);
     let module = Module::new(fixture).await;
     let vault = Arc::clone(&module.vault);
     let stolen = module.public().id;
@@ -103,8 +118,16 @@ async fn fleet_every_stored_thing_can_be_missing_older_or_damaged() {
     let mut module = module.restart(|dir| old = Some(Backup::read(dir, &vault)));
     let old = old.unwrap();
 
-    module.fixture.close(true);
-    version(&before, "Approved", NEW).publish(&mut module.fixture);
+    let approved = version(&before, "Approved", NEW);
+    if one_list {
+        approved.publish(&mut module.fixture);
+        assert!(!module.tick().await, "two versions");
+        approved.attest(&mut module.fixture);
+        module.fixture.head(3, NEW);
+    } else {
+        module.fixture.close(true);
+        approved.publish(&mut module.fixture);
+    }
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(3).await;
     module.assert_like_a_fresh_one("the recovery").await;
