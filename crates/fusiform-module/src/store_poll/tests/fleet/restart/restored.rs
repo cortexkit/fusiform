@@ -33,9 +33,19 @@ fn copy(from: &Path, to: &Path) {
 /// The data folder as it is now, with the database as one file.
 fn backup(module: &Module) -> tempfile::TempDir {
     let saved = tempfile::tempdir().unwrap();
-    copy(module.dir.path(), saved.path());
-    for name in ["store.db", "store.db-wal", "store.db-shm"] {
-        let _ = std::fs::remove_file(saved.path().join(name));
+    for entry in std::fs::read_dir(module.dir.path()).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        // The running module holds these open, and Windows refuses to read them.
+        if name.starts_with("store.db") || name.ends_with(".lease") {
+            continue;
+        }
+        let to = saved.path().join(&name);
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
     }
     let db = rusqlite::Connection::open(module.store.path()).unwrap();
     let to = saved.path().join("store.db");

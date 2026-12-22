@@ -149,7 +149,8 @@ pub(crate) mod faults {
         };
         let number = found.seen.len();
         let name = path.strip_prefix(&found.folder).unwrap();
-        found.seen.push(format!("{what} {}", name.display()));
+        let name = name.to_string_lossy().replace('\\', "/");
+        found.seen.push(format!("{what} {name}"));
         match found.plan {
             Some((at, fault)) if number == at || (number > at && fault == Fault::Stop) => {
                 Err(io::Error::other("injected write failure"))
