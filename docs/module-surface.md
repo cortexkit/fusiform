@@ -62,6 +62,17 @@ replay to exactly the snapshot's release, and their bytes must match its
 attestation. Replacing a day file invalidates attestations over the old bytes.
 Release and snapshot numbers are canonical positive decimals. The daemon does
 not fetch `{base}/.well-known/models-keys.json`; that endpoint is for operators.
+
+The poller requests gzip and accepts uncompressed responses as well. It allows
+30 seconds to connect and 60 seconds without receiving data. The head request
+has a 30-second total limit; each release, snapshot, or history file has a
+30-minute total limit. The poller counts bytes after decompression: at most
+64 KiB for the head, 128 MiB each for releases and snapshots, 512 MiB for the
+history base, and 256 MiB per history day. A configured signing key list has the
+head's time limit and its own small size limit, and is requested without
+compression, because its ETag must be the digest of the signed bytes. Incoming data counts as loop
+activity, but does not refresh the time of the last verified head.
+
 Before the first verified release, catalog calls return `unavailable` except
 for status, and health reports Degraded once the database opens. A later fetch
 failure, including a 404 for an object named by a verified head, leaves the last
@@ -71,7 +82,9 @@ its individual URL but covered by the latest snapshot, the consumer verifies
 it through the attested history instead. With no matching retained state, the
 consumer reconstructs and verifies the local cursor from the latest snapshot
 and its suffix, or from the attested history if the cursor predates the snapshot.
-It loads the snapshot's upstream facts one provider at a time.
+It loads the snapshot's upstream facts one provider at a time. Replay commits as
+one transaction; after an interrupted replay, the next poll starts from the
+last committed cursor and can fetch files again.
 
 `grade`, `workload`, `decommission`, and `restore` record local
 judgments. They preview by default; add `--commit` to write and `--withdraw`

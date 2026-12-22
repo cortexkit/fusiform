@@ -638,7 +638,11 @@ async fn fleet_model_compromised_signer_withdraws_until_its_cutoff_proves_the_ap
     fixture.object("/v1/snapshots/3", checkpoint.body);
     let during_proof = Arc::clone(&signals);
     let error = poller
-        .poll_with_progress(&store, Some(&signals), move || {
+        .poll_with_progress(&store, Some(&signals), move |event| {
+            // The head is downloaded after the proof has ended the withdrawal.
+            if event != ProgressEvent::Verified {
+                return;
+            }
             let trust = during_proof.catalog_trust.snapshot().unwrap().trust;
             assert_eq!(trust.state, CatalogTrustState::Withdrawn);
             assert!(trust.reason.contains(PROOF_PENDING), "{trust:?}");
@@ -679,7 +683,7 @@ async fn fleet_model_retired_signer_with_cutoff_keeps_serving_during_proof() {
     fixture.object("/v1/snapshots/3", checkpoint.body);
     let during_proof = Arc::clone(&signals);
     let error = poller
-        .poll_with_progress(&store, Some(&signals), move || {
+        .poll_with_progress(&store, Some(&signals), move |_| {
             assert!(during_proof.catalog_read_refusal().is_none());
             let trust = during_proof.catalog_trust.snapshot().unwrap().trust;
             assert_eq!(trust.state, CatalogTrustState::Verified);
@@ -772,7 +776,7 @@ async fn reject_corrupt_cutoff(compromised: bool, refusal: &str) {
     fixture.object(DAY_TWO, altered);
 
     let error = poller
-        .poll_with_progress(&store, Some(&signals), || {})
+        .poll_with_progress(&store, Some(&signals), |_| {})
         .await
         .unwrap_err();
     assert!(String::from(error).contains("history file does not match its attested hash"));

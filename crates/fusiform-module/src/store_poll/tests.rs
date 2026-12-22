@@ -7,6 +7,7 @@ use std::{
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use flate2::{write::GzEncoder, Compression};
 use fusiform_release::{
     canonical_json, sha256, sign_envelope, sign_head, Release, SigningKey, Snapshot,
 };
@@ -14,6 +15,7 @@ use serde_json::{json, Value};
 
 use super::*;
 
+mod download_tests;
 mod fleet;
 
 const FIRST: &[u8] =
@@ -52,6 +54,20 @@ fn server_with_requests(
     files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     requests: Arc<Mutex<Vec<String>>>,
 ) -> Url {
+    encoding_server(files, requests, false)
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+fn encoding_server(
+    files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+    requests: Arc<Mutex<Vec<String>>>,
+    compressed: bool,
+) -> Url {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     std::thread::spawn(move || {
@@ -64,15 +80,28 @@ fn server_with_requests(
             let route = line.split_ascii_whitespace().nth(1).unwrap_or("");
             requests.lock().unwrap().push(route.into());
             let body = files.lock().unwrap().get(route).cloned();
-            while {
+            let mut accepts_gzip = false;
+            loop {
                 let mut header = String::new();
-                reader.read_line(&mut header).unwrap_or(0) > 0 && header != "\r\n"
-            } {}
-            let (status, bytes) =
-                body.map_or(("404 Not Found", Vec::new()), |body| ("200 OK", body));
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    accepts_gzip |= name.eq_ignore_ascii_case("accept-encoding")
+                        && value.split(',').any(|encoding| encoding.trim() == "gzip");
+                }
+            }
+            let (status, bytes, encoding) = match body {
+                None => ("404 Not Found", Vec::new(), ""),
+                Some(_) if compressed && !accepts_gzip => {
+                    ("406 No Accept-Encoding: gzip", Vec::new(), "")
+                }
+                Some(body) if compressed => ("200 OK", gzip(&body), "Content-Encoding: gzip\r\n"),
+                Some(body) => ("200 OK", body, ""),
+            };
             write!(
                 stream,
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{encoding}Connection: close\r\n\r\n",
                 bytes.len()
             )
             .unwrap();
@@ -150,6 +179,48 @@ fn archive_files(snapshot: &Snapshot, key: &SigningKey) -> BTreeMap<String, Vec<
         ("/v1/history/base.json".into(), BASE.to_vec()),
         ("/v1/history/days/2026-11-19.json".into(), DAY.to_vec()),
     ])
+}
+
+#[tokio::test]
+async fn store_poll_applies_gzip_and_plain_files() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let mut files = archive_files(&snapshot, &key);
+    let release = next_named_release(&mut snapshot, &key);
+    files.insert("/v1/head".into(), signed_head(&snapshot, 2, &key));
+    files.insert(
+        "/v1/releases/3".into(),
+        serde_json::to_vec(&release).unwrap(),
+    );
+    let files = Arc::new(Mutex::new(files));
+    let dir = tempfile::tempdir().unwrap();
+
+    for (compressed, db) in [(false, "plain.db"), (true, "gzip.db")] {
+        let requests = Arc::default();
+        let url = encoding_server(Arc::clone(&files), Arc::clone(&requests), compressed);
+        let mut poller =
+            StorePoller::new(url, BTreeMap::from([(KID.into(), key.verifying_key())])).unwrap();
+        let store = poll_store(&descriptor(&dir, db));
+        assert_eq!(poller.poll(&store).await.unwrap(), 3);
+        let cursor = store.latest_store_release().unwrap().unwrap();
+        assert_eq!(cursor.state_hash, release.envelope.state_hash.to_string());
+        assert_eq!(
+            cursor.curation_hash,
+            release.envelope.curation_hash.to_string()
+        );
+        assert_eq!(
+            requests.lock().unwrap().as_slice(),
+            [
+                "/v1/head",
+                "/v1/snapshots/2",
+                "/v1/releases/1",
+                "/v1/history/base.json",
+                "/v1/history/days/2026-11-19.json",
+                "/v1/releases/3",
+            ]
+        );
+        assert_eq!(poller.read_verified_head().await.unwrap().release, 3);
+    }
 }
 
 #[tokio::test]
@@ -713,7 +784,10 @@ async fn store_poll_replay_leaves_the_async_worker_responsive() {
 
     assert_eq!(
         poller
-            .poll_with_progress(&store, None, move || {
+            .poll_with_progress(&store, None, move |event| {
+                if event != ProgressEvent::Verified {
+                    return;
+                }
                 // Hold the first replay stage until another task can answer. A replay
                 // on the sole async worker prevents the reply until the timeout.
                 if let Some((started, replied)) = probe.lock().unwrap().take() {
@@ -790,8 +864,10 @@ async fn store_poll_restart_uses_snapshot_instead_of_full_history() {
         let stamp = Arc::clone(&progress);
         assert_eq!(
             restarted
-                .poll_with_progress(&store, None, move || {
-                    stamp.fetch_add(1, Ordering::Relaxed);
+                .poll_with_progress(&store, None, move |event| {
+                    if event == ProgressEvent::Verified {
+                        stamp.fetch_add(1, Ordering::Relaxed);
+                    }
                 })
                 .await
                 .unwrap(),

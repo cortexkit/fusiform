@@ -136,7 +136,7 @@ fn current(state: &State) -> Result<&VerifiedKeyList, String> {
 impl Reader {
     /// What a poll does with a list that withdraws nothing.
     async fn refresh(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
-        let list = self.fetch(worker).await?;
+        let list = self.fetch(worker, &(Arc::new(|_| {}) as Progress)).await?;
         self.local.accept(list.envelope_bytes())?;
         Ok(list)
     }

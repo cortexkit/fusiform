@@ -19,8 +19,8 @@ use sha2::{Digest as _, Sha256};
 
 use super::{
     applied_proof::{Identity, SignerProbe},
-    history_day, state, step, Current, PackedSnapshot, Progress, ReleaseKeys, ReplayError,
-    SignedRelease, StorePoller, HISTORY_BASE_PATH,
+    history_day, state, step, Current, FileKind, PackedSnapshot, Progress, ProgressEvent,
+    ReleaseKeys, ReplayError, SignedRelease, StorePoller, HISTORY_BASE_PATH,
 };
 
 const PURPOSE: Purpose = Purpose::ModelsRelease;
@@ -404,7 +404,7 @@ impl StorePoller {
         }
         let mut prefix = Vec::new();
         for (release, bounds) in checkpoints {
-            let file = self.snapshot(release, true).await?;
+            let file = self.snapshot(release, true, progress).await?;
             let actual = file.checkpoint().map_err(ReplayError::Verification)?;
             for (kid, expected) in &bounds {
                 if actual.snapshot_sha256 != expected.snapshot_sha256 {
@@ -500,8 +500,11 @@ impl StorePoller {
             })
             .await?;
         let (base, days) = validate_history_files(&history).map_err(ReplayError::Verification)?;
-        self.attested_file(HISTORY_BASE_PATH, base).await?;
-        let first: SignedRelease = self.json("v1/releases/1").await?;
+        self.attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
+            .await?;
+        let first: SignedRelease = self
+            .json("v1/releases/1", FileKind::Release, progress)
+            .await?;
         if first.envelope.release != 1 {
             return Err(ReplayError::Verification(
                 "v1/releases/1: wrong release number".into(),
@@ -522,13 +525,15 @@ impl StorePoller {
                 Current::first(first, &first_keys, rules, true).map_err(ReplayError::Verification)
             })
             .await?;
-        progress();
+        progress(ProgressEvent::Verified);
         for day in days {
             let path = format!("v1/history/{}", day.file);
             let date = history_day_name(&day.file)
                 .ok_or_else(|| ReplayError::Verification("history day path is invalid".into()))?
                 .to_owned();
-            let input = self.attested_file(&path, day).await?;
+            let input = self
+                .attested_file(&path, day, FileKind::HistoryDay, progress)
+                .await?;
             let keys = Arc::clone(&keys);
             let probe = self.signer_probe.clone();
             let progress = Arc::clone(progress);
@@ -546,7 +551,7 @@ impl StorePoller {
                         current.advance(&release, &release_keys, rules)?;
                         current.finish_release()?;
                         releases.push(Identity::new(current.envelope(), &release.signatures));
-                        progress();
+                        progress(ProgressEvent::Verified);
                         Ok(())
                     })
                     .map_err(|error| {

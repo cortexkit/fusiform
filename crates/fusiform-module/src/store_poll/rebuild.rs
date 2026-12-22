@@ -19,7 +19,9 @@ use fusiform_store::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{applied_proof::Difference, applied_record::StartRecord, PollError, Progress};
+use super::{
+    applied_proof::Difference, applied_record::StartRecord, PollError, Progress, ProgressEvent,
+};
 
 const COUNT_FILE: &str = "catalog-rebuilds.json";
 
@@ -249,7 +251,7 @@ pub(super) fn rebuild(
                         count.save(store.path());
                         counted.set(Some(count));
                     }
-                    progress();
+                    progress(ProgressEvent::Verified);
                 },
             },
         )

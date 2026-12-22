@@ -6,12 +6,14 @@ use std::{
 
 use cortexkit_trust::{
     check_successor, verify, FileStore, KeyListState, TrustError, TrustRoot, VerifiedKeyList,
-    MAX_ENVELOPE_BYTES,
 };
 use fusiform_release::sha256;
 use reqwest::{header, Client, StatusCode, Url};
 
-use super::{catalog_tls_config, step, ApplyWorker};
+use super::{
+    catalog_tls_config, step, ApplyWorker, Download, FileKind, Progress, CONNECT_TIMEOUT,
+    READ_TIMEOUT,
+};
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -188,7 +190,11 @@ impl Reader {
             LABEL,
             Client::builder()
                 .use_preconfigured_tls(catalog_tls_config())
-                .timeout(Duration::from_secs(90))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
+                // A host that compresses a reply may weaken its ETag, which has
+                // to be the digest of the signed bytes.
+                .no_gzip()
                 .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
                 .redirect(reqwest::redirect::Policy::none())
                 .build(),
@@ -221,7 +227,11 @@ impl Reader {
     }
 
     /// Download and verify the current list without saving a new one.
-    pub(super) async fn fetch(&self, worker: &ApplyWorker) -> Result<VerifiedKeyList, String> {
+    pub(super) async fn fetch(
+        &self,
+        worker: &ApplyWorker,
+        progress: &Progress,
+    ) -> Result<VerifiedKeyList, String> {
         let prior = self
             .cached(worker)
             .await?
@@ -230,7 +240,7 @@ impl Reader {
         if let Some(tag) = &prior {
             request = request.header(header::IF_NONE_MATCH, tag);
         }
-        let mut response = step(LABEL, request.send().await)?;
+        let response = Download::send(request, LABEL, FileKind::KeyList).await?;
         let supplied = {
             let mut tags = response.headers().get_all(header::ETAG).iter();
             let first = tags.next();
@@ -262,13 +272,7 @@ impl Reader {
                     .await
             }
             StatusCode::OK => {
-                let mut bytes = Vec::new();
-                while let Some(chunk) = step(LABEL, response.chunk().await)? {
-                    if chunk.len() > MAX_ENVELOPE_BYTES - bytes.len() {
-                        return Err(format!("{LABEL}: envelope_too_large"));
-                    }
-                    bytes.extend_from_slice(&chunk);
-                }
+                let bytes = response.bytes(progress).await?;
                 let local = self.local();
                 worker
                     .run(LABEL, move || {

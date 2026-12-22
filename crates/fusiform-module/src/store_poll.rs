@@ -6,6 +6,7 @@ mod apply_worker;
 mod archive;
 mod current;
 mod daemon_list;
+mod download;
 mod history_day;
 mod key_list;
 mod key_trust;
@@ -38,7 +39,7 @@ use fusiform_store::{
     CatalogStore, CurationRebuild, CurationSkip, CurationSkipState, DigestFrom, ReleaseArrival,
     SignedFingerprint, StoreRelease,
 };
-use reqwest::{StatusCode, Url};
+use reqwest::Url;
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
@@ -54,6 +55,7 @@ pub use daemon_list::{
     request_body as key_list_request_body, EarlyList, KeyListError, KeyListReply, KeyListRoute,
     Refresh, TRUST_KEYS_GET_OP,
 };
+use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
 pub use fusiform_release::validate_judgments;
 use key_list::Offer;
 pub use key_trust::StartCheck;
@@ -157,7 +159,13 @@ impl From<String> for ReplayError {
     }
 }
 
-type Progress = Arc<dyn Fn() + Send + Sync>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProgressEvent {
+    BodyChunk,
+    Verified,
+}
+
+type Progress = Arc<dyn Fn(ProgressEvent) + Send + Sync>;
 
 /// What the store held when this poll began.
 struct StoredCatalog {
@@ -567,7 +575,8 @@ impl StorePoller {
         Ok(Self {
             client: reqwest::Client::builder()
                 .use_preconfigured_tls(catalog_tls_config())
-                .timeout(Duration::from_secs(90))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
                 .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
                 .build()?,
             url,
@@ -618,15 +627,8 @@ impl StorePoller {
         Ok(poller)
     }
 
-    async fn fetch(&self, url: Url) -> Result<reqwest::Response, reqwest::Error> {
-        self.client.get(url).send().await?.error_for_status()
-    }
-
-    async fn response(&self, name: &str) -> Result<reqwest::Response, String> {
-        let url = step(name, self.url.join(name))?;
-        // A signed head can reach this edge before its objects do. The fetcher
-        // returns HTTP 404 as an error, so the next tick retries the same cursor.
-        step(name, self.fetch(url).await)
+    async fn download<'a>(&self, path: &'a str, kind: FileKind) -> Result<Download<'a>, String> {
+        Download::get(&self.client, &self.url, path, kind).await
     }
 
     /// A verified copy kept on this computer. Callers check it like a download.
@@ -645,8 +647,10 @@ impl StorePoller {
     async fn json<T: DeserializeOwned + Send + 'static>(
         &self,
         name: &str,
+        kind: FileKind,
+        progress: &Progress,
     ) -> Result<T, ReplayError> {
-        let bytes = step(name, self.response(name).await?.bytes().await)?;
+        let bytes = self.download(name, kind).await?.bytes(progress).await?;
         let path = name.to_owned();
         self.worker
             .run(name, move || {
@@ -659,6 +663,8 @@ impl StorePoller {
         &self,
         path: &str,
         attested: &HistoryFile,
+        kind: FileKind,
+        progress: &Progress,
     ) -> Result<BufReader<File>, ReplayError> {
         let local = self.archive.clone().filter(|_| self.archive_trusted);
         if let Some(archive) = local {
@@ -689,8 +695,7 @@ impl StorePoller {
                 return Ok(copy);
             }
         }
-        let mut response = self.response(path).await?;
-        let expected_size = response.content_length();
+        let mut download = self.download(path, kind).await?.require_success()?;
         let mut spool = self
             .worker
             .run(path, || {
@@ -698,12 +703,10 @@ impl StorePoller {
             })
             .await?;
         let mut digest = Sha256::new();
-        let mut size = 0_u64;
         // Batch streamed chunks so hashing and writing do not occupy a Tokio
         // worker or create a blocking job for every network frame.
         let mut pending = Vec::new();
-        while let Some(chunk) = step(path, response.chunk().await)? {
-            size += chunk.len() as u64;
+        while let Some(chunk) = download.chunk(progress).await? {
             pending.extend_from_slice(&chunk);
             if pending.len() >= 1024 * 1024 {
                 (spool, digest, pending) = self
@@ -716,9 +719,6 @@ impl StorePoller {
                     })
                     .await?;
             }
-        }
-        if expected_size.is_some_and(|expected| expected != size) {
-            return Err(format!("{path}: response size does not match Content-Length").into());
         }
         let expected_hash = attested.sha256;
         let name = path.to_owned();
@@ -741,8 +741,8 @@ impl StorePoller {
             .await
     }
 
-    async fn head(&self) -> Result<HeadBody, String> {
-        let Head { head, signatures } = self.json(HEAD_PATH).await?;
+    async fn head(&self, progress: &Progress) -> Result<HeadBody, String> {
+        let Head { head, signatures } = self.json(HEAD_PATH, FileKind::Head, progress).await?;
         let policy = self.release_policy();
         let head = self
             .worker
@@ -786,23 +786,13 @@ impl StorePoller {
             let bytes = if let Some(local) = local {
                 local
             } else {
-                let url = step(&file, self.url.join(&file)).map_err(ReplayError::Other)?;
-                let response = self.fetch(url).await;
+                let download = self.download(&file, FileKind::Release).await?;
                 // Only an absent object covered by the snapshot can use the
                 // archive. Malformed releases and other fetch failures stay errors.
-                if number <= head.latest_snapshot
-                    && response.as_ref().is_err_and(|error| {
-                        matches!(
-                            error.status(),
-                            Some(StatusCode::NOT_FOUND | StatusCode::GONE)
-                        )
-                    })
-                {
+                if number <= head.latest_snapshot && download.missing() {
                     return Ok(None);
                 }
-                let response = step(&file, response).map_err(ReplayError::Other)?;
-                let bytes = step(&file, response.bytes().await).map_err(ReplayError::Other)?;
-                bytes.to_vec()
+                download.bytes(progress).await?
             };
             let policy = self.release_policy();
             let progress = Arc::clone(progress);
@@ -822,7 +812,7 @@ impl StorePoller {
                         .map_err(ReplayError::Verification)?;
                     replay.advance(release, &keys)?;
                     keep_copy(archive.as_ref(), &path, bytes.as_slice());
-                    progress();
+                    progress(ProgressEvent::Verified);
                     Ok(replay)
                 })
                 .await?;
@@ -849,9 +839,9 @@ impl StorePoller {
         let snapshot_number = head.latest_snapshot;
         let head_release = head.release.get();
         let (envelope, history) = self
-            .verified_snapshot(snapshot_number, newest, true)
+            .verified_snapshot(snapshot_number, newest, true, progress)
             .await?;
-        let (first, first_bytes) = self.first_release().await?;
+        let (first, first_bytes) = self.first_release(progress).await?;
         let archive = self.archive.clone();
         let policy = self.release_policy();
         let stamp = Arc::clone(progress);
@@ -863,14 +853,16 @@ impl StorePoller {
                 let keys = policy.release(&first.envelope, &first.signatures, newest)?;
                 let first = Current::first(first, &keys, rules, cache_genesis)?;
                 keep_copy(archive.as_ref(), FIRST_RELEASE_PATH, first_bytes.as_slice());
-                stamp();
+                stamp(ProgressEvent::Verified);
                 Ok::<_, String>(first)
             })
             .await?;
         let (base, days) = validate_history_files(&history)?;
         let files = days.iter().map(|day| day.file.clone()).collect();
         let tables = if cursor.is_none() || self.key_list.is_some() {
-            let verified_base = self.attested_file(HISTORY_BASE_PATH, base).await?;
+            let verified_base = self
+                .attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
+                .await?;
             (cursor.is_none() || restart_proof).then_some(verified_base)
         } else {
             None
@@ -931,7 +923,9 @@ impl StorePoller {
             let day = history_day_name(&file.file)
                 .ok_or("history day path is invalid")?
                 .to_owned();
-            let input = self.attested_file(&path, file).await?;
+            let input = self
+                .attested_file(&path, file, FileKind::HistoryDay, progress)
+                .await?;
             let policy = self.release_policy();
             let progress = Arc::clone(progress);
             let history_path = path.clone();
@@ -944,7 +938,7 @@ impl StorePoller {
                             let keys =
                                 policy.release(&release.envelope, &release.signatures, newest)?;
                             replay.advance(release, &keys)?;
-                            progress();
+                            progress(ProgressEvent::Verified);
                             Ok(())
                         }),
                     )?;
@@ -967,9 +961,10 @@ impl StorePoller {
         number: u64,
         newest: u64,
         keep: bool,
+        progress: &Progress,
     ) -> Result<(ReleaseEnvelope, Vec<HistoryFile>), String> {
         let path = format!("v1/snapshots/{number}");
-        let mut file = self.snapshot(number, keep).await?;
+        let mut file = self.snapshot(number, keep, progress).await?;
         let policy = self.release_policy();
         let snapshot_path = path.clone();
         // Keep only the signed envelope and file list before replaying history.
@@ -1007,7 +1002,7 @@ impl StorePoller {
 
     /// Every update adds a release file, and a quick restart never replays them.
     /// Once many have gathered, replace them with a newer published snapshot.
-    async fn bound_archive(&self) -> Result<(), String> {
+    async fn bound_archive(&self, progress: &Progress) -> Result<(), String> {
         let Some(archive) = self.archive.clone() else {
             return Ok(());
         };
@@ -1023,18 +1018,26 @@ impl StorePoller {
         if !due {
             return Ok(());
         }
-        let (_, history) = self.verified_snapshot(published, 0, false).await?;
+        let (_, history) = self
+            .verified_snapshot(published, 0, false, progress)
+            .await?;
         let (base, days) = validate_history_files(&history)?;
-        drop(self.attested_file(HISTORY_BASE_PATH, base).await?);
+        drop(
+            self.attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
+                .await?,
+        );
         let mut kept = BTreeSet::new();
         for file in days {
             let path = format!("v1/history/{}", file.file);
-            drop(self.attested_file(&path, file).await?);
+            drop(
+                self.attested_file(&path, file, FileKind::HistoryDay, progress)
+                    .await?,
+            );
             kept.insert(file.file.clone());
         }
         // The snapshot goes last: a full check starts from the newest one, and
         // needs every file that it lists.
-        self.snapshot(published, true).await?;
+        self.snapshot(published, true, progress).await?;
         self.prune_archive(archive, published, kept).await
     }
 
@@ -1055,15 +1058,16 @@ impl StorePoller {
     }
 
     /// The first release, with its bytes so that a verified one can be kept.
-    async fn first_release(&self) -> Result<(SignedRelease, Vec<u8>), String> {
+    async fn first_release(&self, progress: &Progress) -> Result<(SignedRelease, Vec<u8>), String> {
         let local = self.local_copy(FIRST_RELEASE_PATH).await;
         let bytes = match local {
             Some(local) => local,
-            None => step(
-                FIRST_RELEASE_PATH,
-                self.response(FIRST_RELEASE_PATH).await?.bytes().await,
-            )?
-            .to_vec(),
+            None => {
+                self.download(FIRST_RELEASE_PATH, FileKind::Release)
+                    .await?
+                    .bytes(progress)
+                    .await?
+            }
         };
         self.worker
             .run(FIRST_RELEASE_PATH, move || {
@@ -1079,13 +1083,23 @@ impl StorePoller {
 
     /// `keep` a copy only when the history files the snapshot lists follow it,
     /// because a full check starts from the newest local snapshot.
-    async fn snapshot(&self, number: u64, keep: bool) -> Result<SnapshotFile, ReplayError> {
+    async fn snapshot(
+        &self,
+        number: u64,
+        keep: bool,
+        progress: &Progress,
+    ) -> Result<SnapshotFile, ReplayError> {
         let path = format!("v1/snapshots/{number}");
         let local = self.local_copy(&path).await;
         let archive = self.archive.clone().filter(|_| keep && local.is_none());
         let bytes = match local {
             Some(local) => local,
-            None => step(&path, self.response(&path).await?.bytes().await)?.to_vec(),
+            None => {
+                self.download(&path, FileKind::Snapshot)
+                    .await?
+                    .bytes(progress)
+                    .await?
+            }
         };
         let label = path.clone();
         let needs_proof = self.key_list.is_some();
@@ -1106,7 +1120,7 @@ impl StorePoller {
 
     /// Verify the store head and return the release now held locally.
     pub async fn poll(&mut self, store: &Arc<CatalogStore>) -> Result<u64, String> {
-        self.poll_with_progress(store, None, || {})
+        self.poll_with_progress(store, None, |_| {})
             .await
             .map_err(String::from)
     }
@@ -1134,7 +1148,7 @@ impl StorePoller {
         &mut self,
         store: &Arc<CatalogStore>,
         signals: Option<&Arc<Signals>>,
-        progress: impl Fn() + Send + Sync + 'static,
+        progress: impl Fn(ProgressEvent) + Send + Sync + 'static,
     ) -> Result<u64, PollError> {
         let result = self.poll_once(store, signals, progress).await;
         match &result {
@@ -1195,7 +1209,7 @@ impl StorePoller {
         &mut self,
         store: &Arc<CatalogStore>,
         signals: Option<&Arc<Signals>>,
-        progress: impl Fn() + Send + Sync + 'static,
+        progress: impl Fn(ProgressEvent) + Send + Sync + 'static,
     ) -> Result<u64, PollError> {
         let progress: Progress = Arc::new(progress);
         if let Some(error @ PollError::Withdrawn(_)) = &self.recovery {
@@ -1307,7 +1321,10 @@ impl StorePoller {
         let mut settled = None;
         if let Some(reader) = &self.key_list {
             // Without an answer from the store, nothing new is taken on.
-            let list = reader.fetch(&self.worker).await.map_err(PollError::Trust)?;
+            let list = reader
+                .fetch(&self.worker, &progress)
+                .await
+                .map_err(PollError::Trust)?;
             settled = Some(match judged {
                 Some((digest, result)) if digest == *list.document_digest() => result?,
                 _ => {
@@ -1321,7 +1338,7 @@ impl StorePoller {
         }
         if let Some(PollError::TwoVersions(found)) = &self.recovery {
             let found = found.clone();
-            let snapshot = self.head().await?.latest_snapshot;
+            let snapshot = self.head(&progress).await?.latest_snapshot;
             if !applied_proof::history_covers(snapshot, found.release()) {
                 return Err(PollError::TwoVersions(found));
             }
@@ -1529,7 +1546,7 @@ impl StorePoller {
             self.stored_catalog_holds(trust, seq).await?;
             self.save_record(&stored.store).await;
             if matches!(target, Target::Published) && release > applied {
-                if let Err(error) = self.bound_archive().await {
+                if let Err(error) = self.bound_archive(progress).await {
                     eprintln!("fusiform: could not renew the local signed files: {error}");
                 }
             }
@@ -1567,7 +1584,7 @@ impl StorePoller {
                 published_at_ms: 0,
             },
             _ => {
-                let head = self.head().await?;
+                let head = self.head(&progress).await?;
                 self.published_snapshot = head.latest_snapshot;
                 head
             }
@@ -1672,7 +1689,10 @@ impl StorePoller {
                 let (replay, base, days) = if let Some(cursor) = cursor.as_ref().filter(|cursor| {
                     proven && rebuild.is_none() && cursor.release >= head.latest_snapshot
                 }) {
-                    let snapshot = self.snapshot(head.latest_snapshot, false).await?.snapshot;
+                    let snapshot = self
+                        .snapshot(head.latest_snapshot, false, &progress)
+                        .await?
+                        .snapshot;
                     let policy = self.release_policy();
                     let known = self.key_list.is_some().then(|| Arc::clone(&identities));
                     let cursor_prefix = self.verified_prefix;
@@ -1725,7 +1745,7 @@ impl StorePoller {
                                 replay.other_version = other_version;
                                 replay.check_cursor_prefix()?;
                             }
-                            stamp();
+                            stamp(ProgressEvent::Verified);
                             Ok::<_, String>(replay)
                         })
                         .await?;
@@ -1944,7 +1964,7 @@ impl StorePoller {
         signals.attempted(crate::route::now_ms());
         let progress = Arc::clone(signals);
         match self
-            .poll_with_progress(store, Some(signals), move || {
+            .poll_with_progress(store, Some(signals), move |_| {
                 progress.store_replay_progress(crate::route::now_ms())
             })
             .await
