@@ -2,6 +2,7 @@
 
 mod apply_worker;
 mod current;
+mod download;
 mod history_day;
 mod retained;
 mod state;
@@ -22,13 +23,14 @@ use fusiform_release::{
     HeadBody, HistoryFile, ReleaseEnvelope,
 };
 use fusiform_store::{CatalogStore, CurationRebuild, CurationSkip, ReleaseArrival, StoreRelease};
-use reqwest::{StatusCode, Url};
+use reqwest::Url;
 use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use crate::{signals::Signals, source::ReleaseKeys};
 use apply_worker::ApplyWorker;
 pub use current::VerifiedStoreHead;
+use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
 pub use fusiform_release::validate_judgments;
 use retained::{Current, PackedSnapshot, Retained};
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
@@ -80,7 +82,13 @@ impl From<String> for ReplayError {
     }
 }
 
-type Progress = Arc<dyn Fn() + Send + Sync>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProgressEvent {
+    BodyChunk,
+    Verified,
+}
+
+type Progress = Arc<dyn Fn(ProgressEvent) + Send + Sync>;
 
 struct Replay {
     cursor: Option<StoreRelease>,
@@ -291,7 +299,8 @@ impl StorePoller {
         Ok(Self {
             client: reqwest::Client::builder()
                 .use_preconfigured_tls(catalog_tls_config())
-                .timeout(Duration::from_secs(90))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
                 .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
                 .build()?,
             url,
@@ -303,19 +312,17 @@ impl StorePoller {
         })
     }
 
-    async fn fetch(&self, url: Url) -> Result<reqwest::Response, reqwest::Error> {
-        self.client.get(url).send().await?.error_for_status()
+    async fn download<'a>(&self, path: &'a str, kind: FileKind) -> Result<Download<'a>, String> {
+        Download::get(&self.client, &self.url, path, kind).await
     }
 
-    async fn response(&self, name: &str) -> Result<reqwest::Response, String> {
-        let url = step(name, self.url.join(name))?;
-        // A signed head can reach this edge before its objects do. The fetcher
-        // returns HTTP 404 as an error, so the next tick retries the same cursor.
-        step(name, self.fetch(url).await)
-    }
-
-    async fn json<T: DeserializeOwned + Send + 'static>(&self, name: &str) -> Result<T, String> {
-        let bytes = step(name, self.response(name).await?.bytes().await)?;
+    async fn json<T: DeserializeOwned + Send + 'static>(
+        &self,
+        name: &str,
+        kind: FileKind,
+        progress: &Progress,
+    ) -> Result<T, String> {
+        let bytes = self.download(name, kind).await?.bytes(progress).await?;
         let path = name.to_owned();
         self.worker
             .run(name, move || step(&path, serde_json::from_slice(&bytes)))
@@ -326,9 +333,10 @@ impl StorePoller {
         &self,
         path: &str,
         attested: &HistoryFile,
+        kind: FileKind,
+        progress: &Progress,
     ) -> Result<BufReader<File>, String> {
-        let mut response = self.response(path).await?;
-        let expected_size = response.content_length();
+        let mut download = self.download(path, kind).await?.require_success()?;
         let mut spool = self
             .worker
             .run(path, || {
@@ -336,12 +344,10 @@ impl StorePoller {
             })
             .await?;
         let mut digest = Sha256::new();
-        let mut size = 0_u64;
         // Batch streamed chunks so hashing and writing do not occupy a Tokio
         // worker or create a blocking job for every network frame.
         let mut pending = Vec::new();
-        while let Some(chunk) = step(path, response.chunk().await)? {
-            size += chunk.len() as u64;
+        while let Some(chunk) = download.chunk(progress).await? {
             pending.extend_from_slice(&chunk);
             if pending.len() >= 1024 * 1024 {
                 (spool, digest, pending) = self
@@ -354,11 +360,6 @@ impl StorePoller {
                     })
                     .await?;
             }
-        }
-        if expected_size.is_some_and(|expected| expected != size) {
-            return Err(format!(
-                "{path}: response size does not match Content-Length"
-            ));
         }
         let expected_hash = attested.sha256;
         let name = path.to_owned();
@@ -377,8 +378,8 @@ impl StorePoller {
             .await
     }
 
-    async fn head(&self) -> Result<HeadBody, String> {
-        let Head { head, signatures } = self.json(HEAD_PATH).await?;
+    async fn head(&self, progress: &Progress) -> Result<HeadBody, String> {
+        let Head { head, signatures } = self.json(HEAD_PATH, FileKind::Head, progress).await?;
         let keys = Arc::clone(&self.keys);
         let head = self
             .worker
@@ -406,22 +407,13 @@ impl StorePoller {
     ) -> Result<Option<Replay>, ReplayError> {
         for number in replay.current.envelope().release + 1..=head.release.get() {
             let file = format!("v1/releases/{number}");
-            let url = step(&file, self.url.join(&file)).map_err(ReplayError::Other)?;
-            let response = self.fetch(url).await;
+            let download = self.download(&file, FileKind::Release).await?;
             // Only an absent object covered by the snapshot can use the
             // archive. Malformed releases and other fetch failures stay errors.
-            if number <= head.latest_snapshot
-                && response.as_ref().is_err_and(|error| {
-                    matches!(
-                        error.status(),
-                        Some(StatusCode::NOT_FOUND | StatusCode::GONE)
-                    )
-                })
-            {
+            if number <= head.latest_snapshot && download.missing() {
                 return Ok(None);
             }
-            let response = step(&file, response).map_err(ReplayError::Other)?;
-            let bytes = step(&file, response.bytes().await).map_err(ReplayError::Other)?;
+            let bytes = download.bytes(progress).await?;
             let keys = Arc::clone(&self.keys);
             let progress = Arc::clone(progress);
             let path = file.clone();
@@ -436,7 +428,7 @@ impl StorePoller {
                         )));
                     }
                     replay.advance(release, &keys)?;
-                    progress();
+                    progress(ProgressEvent::Verified);
                     Ok(replay)
                 })
                 .await?;
@@ -456,7 +448,7 @@ impl StorePoller {
         let snapshot_number = head.latest_snapshot;
         let head_release = head.release.get();
         let path = format!("v1/snapshots/{snapshot_number}");
-        let mut snapshot = self.snapshot(snapshot_number).await?;
+        let mut snapshot = self.snapshot(snapshot_number, progress).await?;
         let keys = Arc::clone(&self.keys);
         let snapshot_path = path.clone();
         // Keep only the signed envelope and file list before replaying history.
@@ -475,7 +467,9 @@ impl StorePoller {
             })
             .await?;
 
-        let first: SignedRelease = self.json("v1/releases/1").await?;
+        let first: SignedRelease = self
+            .json("v1/releases/1", FileKind::Release, progress)
+            .await?;
         if first.envelope.release != 1 {
             return Err("v1/releases/1: wrong release number".into());
         }
@@ -487,13 +481,16 @@ impl StorePoller {
             .worker
             .run("verify release 1", move || {
                 let first = Current::first(first, &keys, rules, cache_genesis)?;
-                stamp();
+                stamp(ProgressEvent::Verified);
                 Ok::<_, String>(first)
             })
             .await?;
         let (base, days) = validate_history_files(&history)?;
         let tables = if cursor.is_none() {
-            Some(self.attested_file(HISTORY_BASE_PATH, base).await?)
+            Some(
+                self.attested_file(HISTORY_BASE_PATH, base, FileKind::HistoryBase, progress)
+                    .await?,
+            )
         } else {
             None
         };
@@ -527,7 +524,9 @@ impl StorePoller {
             let day = history_day_name(&file.file)
                 .ok_or("history day path is invalid")?
                 .to_owned();
-            let input = self.attested_file(&path, file).await?;
+            let input = self
+                .attested_file(&path, file, FileKind::HistoryDay, progress)
+                .await?;
             let keys = Arc::clone(&self.keys);
             let progress = Arc::clone(progress);
             let history_path = path.clone();
@@ -538,7 +537,7 @@ impl StorePoller {
                         &history_path,
                         history_day::read(input, &day, |release| {
                             replay.advance(release, &keys)?;
-                            progress();
+                            progress(ProgressEvent::Verified);
                             Ok(())
                         }),
                     )?;
@@ -555,32 +554,27 @@ impl StorePoller {
         Ok((replay, tables))
     }
 
-    async fn snapshot(&self, number: u64) -> Result<PackedSnapshot, String> {
+    async fn snapshot(&self, number: u64, progress: &Progress) -> Result<PackedSnapshot, String> {
         let path = format!("v1/snapshots/{number}");
-        let bytes = step(&path, self.response(&path).await?.bytes().await)?;
-        let label = path.clone();
-        self.worker
-            .run(&path, move || {
-                let snapshot: PackedSnapshot = step(&label, serde_json::from_slice(&bytes))?;
-                if snapshot.envelope.release != number {
-                    return Err(format!("{label}: envelope names a different release"));
-                }
-                Ok(snapshot)
-            })
-            .await
+        let snapshot: PackedSnapshot = self.json(&path, FileKind::Snapshot, progress).await?;
+        if snapshot.envelope.release != number {
+            return Err(format!("{path}: envelope names a different release"));
+        }
+        Ok(snapshot)
     }
 
     /// Verify the store head and return the release now held locally.
     pub async fn poll(&mut self, store: &Arc<CatalogStore>) -> Result<u64, String> {
-        self.poll_with_progress(store, || {}).await
+        self.poll_with_progress(store, |_| {}).await
     }
 
     async fn poll_with_progress(
         &mut self,
         store: &Arc<CatalogStore>,
-        progress: impl Fn() + Send + Sync + 'static,
+        progress: impl Fn(ProgressEvent) + Send + Sync + 'static,
     ) -> Result<u64, String> {
-        let head = self.head().await?;
+        let progress: Progress = Arc::new(progress);
+        let head = self.head(&progress).await?;
         let cursor_store = Arc::clone(store);
         let (cursor, skips) = self
             .worker
@@ -631,7 +625,6 @@ impl StorePoller {
                 return Ok(applied);
             }
         }
-        let progress: Progress = Arc::new(progress);
         let rules = self.rules;
         let head_release = head.release.get();
         let warm = if let Some((retained, cursor)) = self
@@ -684,7 +677,7 @@ impl StorePoller {
                     .as_ref()
                     .filter(|cursor| rebuild.is_none() && cursor.release >= head.latest_snapshot)
                 {
-                    let snapshot = self.snapshot(head.latest_snapshot).await?;
+                    let snapshot = self.snapshot(head.latest_snapshot, &progress).await?;
                     let keys = Arc::clone(&self.keys);
                     let store = Arc::clone(store);
                     let cursor = cursor.clone();
@@ -704,7 +697,7 @@ impl StorePoller {
                                 head_release,
                                 None,
                             )?;
-                            stamp();
+                            stamp(ProgressEvent::Verified);
                             Ok::<_, String>(replay)
                         })
                         .await?;
@@ -787,7 +780,7 @@ impl StorePoller {
             signals.attempted(crate::route::now_ms());
             let progress = Arc::clone(&signals);
             match self
-                .poll_with_progress(&store, move || {
+                .poll_with_progress(&store, move |_| {
                     progress.store_replay_progress(crate::route::now_ms())
                 })
                 .await

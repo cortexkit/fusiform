@@ -32,7 +32,8 @@ arc-swap = "1"
 
 async-trait = { workspace = true }
 blake3 = { workspace = true }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots-no-provider"] }
+bytes = "1"
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls-webpki-roots-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum"] }
 rusqlite = { workspace = true }
 serde = { workspace = true }
@@ -47,9 +48,10 @@ libc = "0.2.189"
 
 [dev-dependencies]
 cortexkit-doctor-conformance = "=0.4.2"
+flate2 = "1"
 fusiform-publish = { path = "../fusiform-publish" }
 subc-client-rs = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
 fusiform-testkit = { workspace = true }
 # Only to POISON a store in a test: dropping the table an adoption read queries
 # is the cheapest way to drive a real store-read failure, and the alternative

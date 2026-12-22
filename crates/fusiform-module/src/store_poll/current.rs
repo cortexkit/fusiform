@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use fusiform_release::{
     decode_curation, validate_plan_model_membership, CurationSet, State, Upstream,
@@ -6,7 +6,9 @@ use fusiform_release::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::{check_head, step, SignedRelease, SignedSnapshot, StorePoller, Verified};
+use super::{
+    check_head, step, FileKind, Progress, SignedRelease, SignedSnapshot, StorePoller, Verified,
+};
 
 fn authoring_curation(raw: &serde_json::Value) -> Result<CurationSet, String> {
     let bytes = serde_json::to_vec(raw).expect("signed curation is JSON");
@@ -42,9 +44,14 @@ struct Documents {
 impl StorePoller {
     /// Read the signed head, anchored at its latest snapshot, without a local database.
     pub async fn read_verified_head(&self) -> Result<VerifiedStoreHead, String> {
-        let head = self.head().await?;
+        let progress: Progress = Arc::new(|_| {});
+        let head = self.head(&progress).await?;
         let path = format!("v1/snapshots/{}", head.latest_snapshot);
-        let bytes = step(&path, self.response(&path).await?.bytes().await)?;
+        let bytes = self
+            .download(&path, FileKind::Snapshot)
+            .await?
+            .bytes(&progress)
+            .await?;
         let snapshot: SignedSnapshot = step(&path, serde_json::from_slice(&bytes))?;
         if snapshot.envelope.release != head.latest_snapshot {
             return Err(format!("{path}: envelope names a different release"));
@@ -67,7 +74,9 @@ impl StorePoller {
 
         // Release 1 is the one anchor whose full change is known without replaying history.
         if head.latest_snapshot == 1 {
-            let release: SignedRelease = self.json("v1/releases/1").await?;
+            let release: SignedRelease = self
+                .json("v1/releases/1", FileKind::Release, &progress)
+                .await?;
             let first = Verified::first(release, &self.keys, self.rules)?;
             if first.envelope != current.envelope {
                 return Err("release 1 does not reproduce the snapshot envelope".into());
@@ -86,7 +95,11 @@ impl StorePoller {
         }
         for number in head.latest_snapshot + 1..=head.release.get() {
             let path = format!("v1/releases/{number}");
-            let bytes = step(&path, self.response(&path).await?.bytes().await)?;
+            let bytes = self
+                .download(&path, FileKind::Release)
+                .await?
+                .bytes(&progress)
+                .await?;
             let release: SignedRelease = step(&path, serde_json::from_slice(&bytes))?;
             if release.envelope.release != number {
                 return Err(format!("{path}: wrong release number"));
