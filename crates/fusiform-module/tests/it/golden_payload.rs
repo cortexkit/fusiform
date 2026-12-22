@@ -831,11 +831,11 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
-            "b05c38ce99210ee2eeffd767e766f08d3083b3ee0c3a1a2f044f84553c0d4618",
+            "745f9fd50928e8d9b4427b55c5882ebb9fb06937b454ef2afcde9816b660c289",
         ),
         (
             "openai/gpt-6.1-sol",
-            "0a3fc2bcf4d7d8cfb3e8848e7f69ae21eec7dffcc672f51f3ea268543b63f75f",
+            "66cfb0992e9f8b97e0f955a90762eca8b40f3b3f6ae34f4c99931bef3d25fb0a",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
