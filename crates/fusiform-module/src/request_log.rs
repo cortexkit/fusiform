@@ -1,5 +1,4 @@
 use std::fmt;
-use std::io::{self, Write};
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -64,23 +63,31 @@ impl PendingRequest {
         self.0.phase.store(SETTLED, Relaxed);
     }
 
-    fn abandon(&self, now: impl FnOnce() -> Instant, emit: impl FnOnce(fmt::Arguments<'_>)) {
+    fn abandon(&self, now: impl FnOnce() -> Instant) {
         let phase = match self.0.phase.swap(SETTLED, Relaxed) {
             WAITING => "waiting",
             RUNNING => "running",
             _ => return,
         };
-        emit(format_args!(
-            "fusiform: slow request: {} abandoned after {} ms while {phase}",
-            self.0.label,
-            now().duration_since(self.0.arrived).as_millis(),
-        ));
+        // label is a &'static str chosen by classify_request from fixed tool and
+        // shape names (never caller input), and phase is one of two fixed words,
+        // so both and the elapsed milliseconds are publishable. The generator
+        // only lists fields with a kinded name: label_ref has kind `ref` (doctor
+        // publishes it as a per-report alias and accepts spaces, which `code`
+        // rejects) and phase_code has kind `code`.
+        let elapsed_ms = now().duration_since(self.0.arrived).as_millis() as u64;
+        tracing::warn!(
+            label_ref = %self.0.label,
+            elapsed_ms,
+            phase_code = phase,
+            "slow request abandoned"
+        );
     }
 }
 
 impl Drop for PendingRequest {
     fn drop(&mut self) {
-        self.abandon(Instant::now, stderr);
+        self.abandon(Instant::now);
     }
 }
 
@@ -97,50 +104,79 @@ impl Drop for RunningRequest<'_> {
                 self.timing.label,
                 self.started.duration_since(self.timing.arrived),
                 self.started.elapsed(),
-                stderr,
             );
         }
     }
 }
 
-fn report_slow(
-    label: RequestLabel,
-    waited: Duration,
-    ran: Duration,
-    emit: impl FnOnce(fmt::Arguments<'_>),
-) {
+fn report_slow(label: RequestLabel, waited: Duration, ran: Duration) {
     if waited + ran >= SLOW_REQUEST {
-        emit(format_args!(
-            "fusiform: slow request: {label} waited {} ms, ran {} ms",
-            waited.as_millis(),
-            ran.as_millis(),
-        ));
+        let waited_ms = waited.as_millis() as u64;
+        let ran_ms = ran.as_millis() as u64;
+        tracing::warn!(label_ref = %label, waited_ms, ran_ms, "slow request");
     }
-}
-
-fn stderr(line: fmt::Arguments<'_>) {
-    // A stderr write failure must not panic in a cancellation or unwind guard.
-    let _ = writeln!(io::stderr(), "{line}");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cortexkit_doctor::{EvidenceKind, Manifest};
+    use cortexkit_log::ParsedLevel;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    fn captured(run: impl FnOnce()) -> Vec<(ParsedLevel, String)> {
+        let dir = tempfile::tempdir().unwrap();
+        let (layer, handle) = crate::logging::layer_in(dir.path().join("logs")).unwrap();
+        let subscriber = tracing_subscriber::Registry::default().with(layer);
+        tracing::subscriber::with_default(subscriber, run);
+        let raw = std::fs::read_to_string(handle.path()).unwrap_or_default();
+        raw.lines()
+            .map(|line| {
+                let parsed = cortexkit_log::parse_line(line).expect("line follows cortexkit-log");
+                assert_eq!(parsed.logger, crate::MODULE_ID);
+                (parsed.level, parsed.body.to_owned())
+            })
+            .collect()
+    }
+
+    fn assert_template(text: &str, expected_fields: &[(&str, EvidenceKind)]) {
+        let manifest =
+            Manifest::decode(include_bytes!("../doctor-manifest.json")).expect("valid manifest");
+        let template = manifest
+            .templates()
+            .iter()
+            .find(|t| t.text() == text)
+            .unwrap_or_else(|| panic!("template {text:?} is in doctor-manifest.json"));
+        let actual: Vec<(&str, EvidenceKind)> = template
+            .fields()
+            .iter()
+            .map(|field| (field.name(), field.kind()))
+            .collect();
+        assert_eq!(actual.as_slice(), expected_fields);
+    }
 
     #[test]
     fn slow_request_at_threshold_combines_wait_and_run() {
         let label = RequestLabel("catalog.get", Some("paged"));
         let waited = Duration::from_millis(1_200);
-        report_slow(label, waited, Duration::from_millis(799), |line| {
-            panic!("logged a fast request: {line}");
-        });
-        let mut lines = Vec::new();
-        report_slow(label, waited, Duration::from_millis(800), |line| {
-            lines.push(line.to_string());
-        });
+        assert!(
+            captured(|| report_slow(label, waited, Duration::from_millis(799))).is_empty(),
+            "logged a fast request"
+        );
+        let lines = captured(|| report_slow(label, waited, Duration::from_millis(800)));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].0, ParsedLevel::Warn);
         assert_eq!(
-            lines,
-            ["fusiform: slow request: catalog.get paged waited 1200 ms, ran 800 ms"]
+            lines[0].1,
+            "slow request label_ref=\"catalog.get paged\" waited_ms=1200 ran_ms=800"
+        );
+        assert_template(
+            "slow request",
+            &[
+                ("label_ref", EvidenceKind::Ref),
+                ("ran_ms", EvidenceKind::DurationMs),
+                ("waited_ms", EvidenceKind::DurationMs),
+            ],
         );
     }
 
@@ -158,24 +194,51 @@ mod tests {
         ] {
             let (_, label) = crate::route::classify_request(body);
             assert_eq!(label.to_string(), expected);
+            // Fits the `ref` field-kind length bound (1..=256) so none is dropped.
+            assert!((1..=256).contains(&label.to_string().len()));
         }
     }
 
     #[test]
     fn slow_request_abandonment_reports_the_current_phase_once() {
-        fn check(pending: &PendingRequest, phase: &str) {
-            let now = || pending.0.arrived + Duration::from_millis(150);
-            let mut lines = Vec::new();
-            pending.abandon(now, |line| lines.push(line.to_string()));
-            pending.abandon(now, |line| lines.push(line.to_string()));
-            assert_eq!(lines, [format!("fusiform: slow request: catalog.get paged abandoned after 150 ms while {phase}")]);
+        fn run_case(phase: &str) -> Vec<(ParsedLevel, String)> {
+            captured(|| {
+                let label = RequestLabel("catalog.get", Some("paged"));
+                if phase == "waiting" {
+                    let pending = PendingRequest::new(label);
+                    let now = || pending.0.arrived + Duration::from_millis(150);
+                    pending.abandon(now);
+                    pending.abandon(now);
+                } else {
+                    let pending = Arc::new(PendingRequest::new(label));
+                    let monitor = Arc::clone(&pending);
+                    pending.instrument(move || {
+                        let now = || monitor.0.arrived + Duration::from_millis(150);
+                        monitor.abandon(now);
+                        monitor.abandon(now);
+                    })();
+                }
+            })
         }
 
-        let label = RequestLabel("catalog.get", Some("paged"));
-        check(&PendingRequest::new(label), "waiting");
-
-        let pending = Arc::new(PendingRequest::new(label));
-        let monitor = Arc::clone(&pending);
-        pending.instrument(move || check(&monitor, "running"))();
+        for phase in ["waiting", "running"] {
+            let lines = run_case(phase);
+            assert_eq!(lines.len(), 1, "{phase}: {lines:?}");
+            assert_eq!(lines[0].0, ParsedLevel::Warn);
+            assert_eq!(
+                lines[0].1,
+                format!(
+                    "slow request abandoned label_ref=\"catalog.get paged\" elapsed_ms=150 phase_code={phase}"
+                )
+            );
+        }
+        assert_template(
+            "slow request abandoned",
+            &[
+                ("elapsed_ms", EvidenceKind::DurationMs),
+                ("label_ref", EvidenceKind::Ref),
+                ("phase_code", EvidenceKind::Code),
+            ],
+        );
     }
 }

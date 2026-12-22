@@ -271,7 +271,8 @@ their plain stderr/stdout behaviour, and `ck models` output is unchanged.
 `ck doctor --issue` reads `logs/*.log` and includes only lines whose message
 text is listed in `doctor-manifest.json` (embedded in `ck-fusiform` and printed
 by `ck-fusiform doctor manifest`). Only the allow-listed fields on those
-templates are published (`count`, `duration_ms` and normalization `kind`);
+templates are published (`count`, durations in ms, normalization `kind`, slow-request
+`phase_code`, and the fixed slow-request label as a per-report `label_ref` alias);
 paths, errors, row details and everything else stay on this computer. Keep the
 manifest in sync with logging calls by installing and running the generator
 from the repository root:
