@@ -382,11 +382,12 @@ impl Signals {
     }
 
     pub fn record_store_applied_release(&self, release: u64) {
-        self.store_applied_release.store(release, Ordering::Relaxed);
+        // Pairs with the load below: `history_loading` was set before.
+        self.store_applied_release.store(release, Ordering::Release);
     }
 
     pub fn store_applied_release(&self) -> Option<u64> {
-        let release = self.store_applied_release.load(Ordering::Relaxed);
+        let release = self.store_applied_release.load(Ordering::Acquire);
         // Persisted release numbers start at one.
         (release != 0).then_some(release)
     }
