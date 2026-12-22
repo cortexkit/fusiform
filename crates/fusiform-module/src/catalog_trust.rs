@@ -499,7 +499,10 @@ impl TrustManager {
             .ok_or_else(|| io::Error::other("catalog trust is not initialized"))?;
         if active.status.trust.state != Withdrawn {
             let at_ms = crate::route::now_ms();
-            active.status = next_status(Withdrawn, at_ms, key_list_seq, reason)?;
+            // An older list can still show that an applied release is refused for
+            // good. Only a list at or above the accepted one may end that.
+            let seq = key_list_seq.max(self.accepted_seq(active));
+            active.status = next_status(Withdrawn, at_ms, seq, reason)?;
             active.status.proof_pending = proof_pending;
             active.file_pending = true;
             active.record_pending = true;

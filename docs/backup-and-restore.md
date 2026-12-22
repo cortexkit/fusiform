@@ -221,7 +221,7 @@ each update and about 700 bytes for each release. It is written before the datab
 If the module stops in between, the next start compares the rows and goes on.
 
 If the catalog is withdrawn and `catalog-trust.json` cannot be written, the module
-deletes it, so that programs ask the module instead of reading the old state. It
+deletes that file, so that programs ask the module instead of reading the old state. It
 tries again every minute. If the file is missing at a start and its record is there,
 everything answers `unavailable` until a key list was fetched.
 

@@ -462,6 +462,25 @@ async fn catalog_trust_withdrawal_refuses_reads_even_if_the_file_write_fails() {
 }
 
 #[tokio::test]
+async fn catalog_trust_withdrawal_by_an_older_list_keeps_the_accepted_sequence() {
+    let f = Fixture::new();
+    f.install(1);
+    f.boot();
+    let manager = &f.signals.catalog_trust;
+    manager.key_list_accepted(&f.store, 2, false).unwrap();
+    manager
+        .withdraw(&f.store, 1, "fixture signer withdrawn", false, || Ok(()))
+        .unwrap();
+    for trust in [f.public(), f.durable().trust] {
+        assert_eq!((trust.state, trust.key_list_seq), (Withdrawn, 2));
+    }
+    assert_eq!(manager.newest_accepted_seq(), 2);
+    let approval = crate::store_poll::Approval::for_tests(1);
+    manager.catalog_verified(&f.store, approval).unwrap_err();
+    assert_eq!(f.public().state, Withdrawn);
+}
+
+#[tokio::test]
 async fn catalog_trust_reads_do_not_wait_for_a_recovery_commit() {
     let f = Fixture::new();
     f.install(1);
