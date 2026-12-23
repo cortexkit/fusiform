@@ -67,6 +67,11 @@ const PLAN_KEYS: &[(&str, &str, &str)] = &[
         "https://commandcode.ai/docs/provider",
     ),
     (
+        "elevenlabs",
+        "A subscription's included credits are used before the prepaid balance",
+        "https://elevenlabs.io/docs/overview/administration/pay-as-you-go",
+    ),
+    (
         "empiriolabs",
         "A plan's weekly allowance pays before the credit balance",
         "https://docs.empiriolabs.ai/plans",

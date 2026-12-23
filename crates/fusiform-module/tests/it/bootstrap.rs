@@ -497,6 +497,7 @@ fn seeded_providers_without_a_charge_basis_are_known_by_name() {
             "boundless",
             "claudinio",
             "commandcode",
+            "elevenlabs",
             "empiriolabs",
             "github-copilot",
             "inference-coop",
