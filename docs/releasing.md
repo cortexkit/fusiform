@@ -35,14 +35,12 @@ macOS archives, verifies checksums and the manifest, and generates the release
 title and text. It does not publish a GitHub release.
 
 A rehearsal skips the HTTP check of `https://docs.cortexkit.io/fusiform/`, so it
-passes before the docs site answers there. It also runs assembly in dry-run mode,
-so `requires_core` may be absent from the manifest in a rehearsal (though the
-release text step itself still requires `requires_core` in the manifest). Check
+passes before the docs site answers there. The text needs `requires_core` in the
+manifest in a rehearsal, too. Check
 the generated title and text on the run's Summary page (written by the
 `assemble` job), or download the `release-text` artifact (`title.txt` and
-`text.md`). Missing change files
-for versions after `0.1.0` fail the rehearsal too, so write the change file
-before rehearsing a later version.
+`text.md`). A missing change file for a version after `0.1.0` fails the rehearsal
+too, so write it first.
 
 ## Publish a tag
 

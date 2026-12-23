@@ -1,6 +1,6 @@
 # Model Catalog
 
-Model Catalog keeps track of which AI models your CortexKit agents can use, what each model can do, what it costs and what limits apply. It covers every provider and keeps the full history of every price, so past usage can be valued at the price that applied at the time. It reads a signed online catalog and answers the other modules' questions about models. It never sends a model request itself.
+Model Catalog keeps track of which AI models your CortexKit agents can use, what each model can do, what it costs and what limits apply. It knows this for each model at each provider, and it keeps the full history of every price, so past usage can be valued at the price that applied at the time. It reads a signed online catalog and answers the other modules' questions about models. It never sends a model request itself.
 
 ## What it does
 
