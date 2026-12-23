@@ -42,14 +42,28 @@ pub fn load_snapshot_curation(
         "wire-corrections",
         "wire-families",
     );
-    let catalog = crate::seed::catalog()?;
+    // Membership checks only need the set of seed providers and (provider, model)
+    // pairs, not a fresh normalization of the snapshot per fixture store. Build
+    // the sets once from the shared parsed catalog and look them up by key rather
+    // than scanning every seed model for each referenced model.
+    let catalog = crate::seed::cached_catalog()?;
+    type SeedMembership = (BTreeSet<String>, BTreeSet<(String, String)>);
+    static SEED_MEMBERSHIP: std::sync::OnceLock<SeedMembership> = std::sync::OnceLock::new();
+    let (seed_providers, seed_models) = SEED_MEMBERSHIP.get_or_init(|| {
+        let mut providers = BTreeSet::new();
+        let mut models = BTreeSet::new();
+        for provider in &catalog.providers {
+            providers.insert(provider.provider_id.clone());
+            for model in &provider.models {
+                models.insert((model.key.provider_id.clone(), model.key.model_id.clone()));
+            }
+        }
+        (providers, models)
+    });
     let (_, rejects) = fusiform_curate::charge_basis::load_where(
         &docs["charge-basis"].to_string(),
         |id| {
-            catalog
-                .providers
-                .iter()
-                .any(|provider| provider.provider_id == id)
+            seed_providers.contains(id)
                 || crate::curated_models::table()
                     .models
                     .keys()
@@ -61,9 +75,7 @@ pub fn load_snapshot_curation(
         return Err(format!("charge-basis: {}", rejects.join("; ")).into());
     }
     fusiform_release::validate_plan_model_membership(&docs, |provider, model| {
-        catalog
-            .models()
-            .any(|row| row.key.provider_id == provider && row.key.model_id == model)
+        seed_models.contains(&(provider.to_owned(), model.to_owned()))
     })?;
     let capture = crate::seed::meta()?.fetched_at_ms;
     let mut eras = BTreeMap::<i64, BTreeMap<String, Value>>::new();

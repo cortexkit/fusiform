@@ -5,7 +5,7 @@ use fusiform_store::NewEra;
 use serde_json::{json, Value};
 
 fn empty_store() -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_tempdir();
     let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),

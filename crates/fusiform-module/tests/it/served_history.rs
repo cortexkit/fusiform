@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use fusiform_core::SourceId;
 use fusiform_module::route::{serve_catalog_get, serve_history, serve_tool_call};
@@ -768,6 +768,188 @@ fn dated_get_with_sql_parity(
     named
 }
 
+/// Fetched reads for one (provider, model, instant) in an immutable store.
+/// Several rate keys of a model share segment endpoints; caching these reads per
+/// instant avoids re-rendering the whole provider for every key while every
+/// SQL-parity, uncertainty and segment assertion still runs for every endpoint.
+struct DatedReads {
+    named: Result<fusiform_protocol::CatalogGetResponse, fusiform_module::route::RouteError>,
+    sql: Result<fusiform_protocol::CatalogGetResponse, fusiform_module::route::RouteError>,
+    expected_uncertain: Option<Vec<fusiform_protocol::UncertainFactWire>>,
+}
+
+fn fetch_dated_reads(store: &CatalogStore, provider: &str, model: &str, at: i64) -> DatedReads {
+    let named = serve_catalog_get(
+        store,
+        &serde_json::to_vec(&json!({
+            "provider_id":provider, "model_id":model, "at_ms":at
+        }))
+        .unwrap(),
+    );
+    let sql = serve_catalog_get(
+        store,
+        &serde_json::to_vec(&json!({"provider_id":provider, "at_ms":at})).unwrap(),
+    );
+    let expected_uncertain = match &named {
+        Ok(read)
+            if !read
+                .curated
+                .iter()
+                .any(|row| row.model == format!("{provider}/{model}")) =>
+        {
+            Some(
+                store
+                    .uncertain_facts_at(SourceId::ModelsDev, fusiform_core::Timestamp(at))
+                    .unwrap()
+                    .into_iter()
+                    .filter(|((p, m, _), _)| p == provider && m == model)
+                    .map(|((provider_id, model_id, key), (prior, boundary))| {
+                        fusiform_protocol::UncertainFactWire {
+                            provider_id,
+                            model_id,
+                            fact_key: key.as_str().into(),
+                            superseded_after_ms: prior.0,
+                            superseded_by_ms: boundary.0,
+                        }
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    };
+    DatedReads {
+        named,
+        sql,
+        expected_uncertain,
+    }
+}
+
+fn assert_parity_from_reads(
+    data: &DatedReads,
+    provider: &str,
+    model: &str,
+    key: &str,
+    segment: &HistorySegment,
+    at: i64,
+) {
+    let sql_label = format!("{provider}/{model} at {at}");
+    match &data.sql {
+        Err(error) => {
+            let named_error = data
+                .named
+                .as_ref()
+                .expect_err("named read succeeded while SQL refused");
+            assert_eq!(named_error.code, error.code, "SQL refusal for {sql_label}");
+        }
+        Ok(sql) => {
+            let identity = format!("{provider}/{model}");
+            let read = data.named.as_ref().ok();
+            assert_eq!(
+                read.and_then(|read| read.models.get(&identity)),
+                sql.models.get(&identity),
+                "SQL model row for {sql_label}"
+            );
+            let withheld: Vec<_> = read
+                .into_iter()
+                .flat_map(|read| &read.withheld)
+                .filter(|row| row.model == identity)
+                .collect();
+            let sql_withheld: Vec<_> = sql
+                .withheld
+                .iter()
+                .filter(|row| row.model == identity)
+                .collect();
+            assert_eq!(
+                serde_json::to_value(withheld).unwrap(),
+                serde_json::to_value(sql_withheld).unwrap(),
+                "SQL withholding for {sql_label}"
+            );
+            let uncertain: Vec<_> = read
+                .into_iter()
+                .flat_map(|read| &read.uncertain)
+                .filter(|row| row.provider_id == provider && row.model_id == model)
+                .collect();
+            let sql_uncertain: Vec<_> = sql
+                .uncertain
+                .iter()
+                .filter(|row| row.provider_id == provider && row.model_id == model)
+                .collect();
+            assert_eq!(
+                serde_json::to_value(uncertain).unwrap(),
+                serde_json::to_value(sql_uncertain).unwrap(),
+                "SQL uncertainty for {sql_label}"
+            );
+        }
+    }
+
+    let label = format!("{provider}/{model} {key} at {at}");
+    match &data.named {
+        Err(error) => {
+            assert_eq!(
+                error.code, "no_coverage",
+                "unexpected dated refusal for {label}: {error:?}"
+            );
+            assert_eq!(segment.state, HistoryState::Refused, "{label}");
+            assert_eq!(
+                segment.reason,
+                Some(HistoryRefusalReason::NoCoverage),
+                "{label}"
+            );
+            assert!(
+                segment.value.is_none() && segment.correction.is_none(),
+                "{label}"
+            );
+        }
+        Ok(read) => {
+            if let Some(expected) = &data.expected_uncertain {
+                assert_eq!(
+                    serde_json::to_value(&read.uncertain).unwrap(),
+                    serde_json::to_value(expected).unwrap(),
+                    "uncertainty for {label}"
+                );
+            }
+            if let Some(withheld) = read
+                .withheld
+                .iter()
+                .find(|w| w.model == format!("{provider}/{model}") && w.fact_key == key)
+            {
+                assert_eq!(segment.state, HistoryState::Refused, "{label}");
+                assert_eq!(
+                    segment.reason,
+                    Some(HistoryRefusalReason::Correction),
+                    "{label}"
+                );
+                assert_eq!(
+                    segment.correction.as_ref(),
+                    withheld.corrections.first(),
+                    "{label}"
+                );
+                assert_eq!(segment.corrections, withheld.corrections, "{label}");
+                assert!(segment.value.is_none(), "{label}");
+            } else {
+                let value = read
+                    .models
+                    .get(&format!("{provider}/{model}"))
+                    .and_then(|facts| facts.get(key));
+                assert_eq!(
+                    segment.state,
+                    if value.is_some() {
+                        HistoryState::Value
+                    } else {
+                        HistoryState::Absent
+                    },
+                    "{label}"
+                );
+                assert_eq!(segment.value.as_ref(), value, "{label}");
+                assert!(
+                    segment.reason.is_none() && segment.correction.is_none(),
+                    "{label}"
+                );
+            }
+        }
+    }
+}
+
 fn assert_parity(
     store: &CatalogStore,
     provider: &str,
@@ -929,6 +1111,13 @@ fn history_retains_both_applicable_correction_disclosures() {
 }
 
 pub(super) fn golden_cases() -> serde_json::Map<String, Value> {
+    // Both golden tests above render the same five pinned cases; four fixture
+    // stores only need to be built and read once per test binary.
+    static CASES: std::sync::OnceLock<serde_json::Map<String, Value>> = std::sync::OnceLock::new();
+    CASES.get_or_init(golden_cases_uncached).clone()
+}
+
+fn golden_cases_uncached() -> serde_json::Map<String, Value> {
     let (ordinary, _ordinary_dir) = super::golden_payload::store();
     let (cache, _cache_dir) = super::cache_lifetimes::store(None);
     let (speed, _speed_dir) = super::golden_payload::speed_twin_store();
@@ -1110,6 +1299,9 @@ fn served_history_parity_for_every_golden_store_model_and_rate_key() {
                 }
             }
         }
+        // Store is not mutated after `overlays`, so reads at the same
+        // (provider, model, at) are identical across the model's rate keys.
+        let mut dated_cache: HashMap<(String, String, i64), DatedReads> = HashMap::new();
         for ((provider, model), expected_keys) in inventory {
             models += 1;
             let response = serve_history(
@@ -1155,10 +1347,25 @@ fn served_history_parity_for_every_golden_store_model_and_rate_key() {
                     {
                         replacements += 1;
                     }
-                    assert_parity(&store, &provider, &model, &key, segment, segment.from_ms);
+                    let key_at = (provider.clone(), model.clone(), segment.from_ms);
+                    let data = dated_cache.entry(key_at).or_insert_with(|| {
+                        fetch_dated_reads(&store, &provider, &model, segment.from_ms)
+                    });
+                    assert_parity_from_reads(
+                        data,
+                        &provider,
+                        &model,
+                        &key,
+                        segment,
+                        segment.from_ms,
+                    );
                     endpoint_reads += 1;
                     if let Some(until) = segment.until_ms {
-                        assert_parity(&store, &provider, &model, &key, segment, until - 1);
+                        let key_until = (provider.clone(), model.clone(), until - 1);
+                        let data = dated_cache.entry(key_until).or_insert_with(|| {
+                            fetch_dated_reads(&store, &provider, &model, until - 1)
+                        });
+                        assert_parity_from_reads(data, &provider, &model, &key, segment, until - 1);
                         endpoint_reads += 1;
                     }
                 }

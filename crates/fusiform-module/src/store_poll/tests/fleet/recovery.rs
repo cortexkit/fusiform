@@ -81,7 +81,7 @@ impl Computer {
     fn new(stage: usize) -> Self {
         let recording = Recording::load();
         let (url, replies, requests) = http();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = super::super::folder();
         let vault = Arc::new(Vault::default());
         let (store, poller, signals) = open(&recording, &url, &dir, &vault);
         let computer = Self {

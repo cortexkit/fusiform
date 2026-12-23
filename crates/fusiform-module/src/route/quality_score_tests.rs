@@ -413,7 +413,7 @@ fn workload_exclusion_reaches_shared_rows_without_reasoning_options_and_is_dated
 
 #[test]
 fn decommission_embedded_seed_served_row_count() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_tempdir();
     let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
@@ -1192,7 +1192,7 @@ fn fixture(canonical: bool) -> (CatalogStore, tempfile::TempDir) {
 }
 
 fn fixture_in_mode(canonical: bool, store_mode: bool) -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_tempdir();
     let descriptor = StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),

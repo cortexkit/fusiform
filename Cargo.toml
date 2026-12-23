@@ -30,15 +30,44 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
-# Dependencies only (not workspace members) build optimised in the dev and test
-# profile. The suites spend most of their time inside serde_json and SQLite:
-# loading the ~9,000-model seed and querying the store. Measured on the Linux
-# runner (4 vCPU), the `it` test binary ran in 18.0 s unoptimised and 10.2 s
-# with this. Workspace crates stay unoptimised, so an edit recompiles as fast
-# as before; the cost is a slower first build of the dependency tree, which CI
-# caches.
+# Dependencies build optimised in the dev and test profiles. The suites spend
+# most of their time inside serde_json and SQLite: loading the ~9,000-model seed
+# and querying the store.
+[profile.dev]
+# Line tables keep file and line in panic backtraces without carrying full
+# variable/type debug info into every object file, Windows PDB and CI cache.
+# `test` inherits this from `dev`.
+debug = 1
+
 [profile.dev.package."*"]
 opt-level = 2
+
+# Heavy workspace crates also build at -O1: tests call their normaliser, ingest
+# planner and catalog renderer thousands of times, and -O0 there costs several
+# times the test runtime. -O1 rather than -O2 on workspace crates keeps
+# recompiling an edited crate from dominating the test step.
+[profile.dev.package.fusiform-core]
+opt-level = 1
+
+[profile.dev.package.fusiform-curate]
+opt-level = 1
+
+[profile.dev.package.fusiform-store]
+opt-level = 1
+
+[profile.dev.package.fusiform-release]
+opt-level = 1
+
+[profile.dev.package.fusiform-protocol]
+opt-level = 1
+
+[profile.dev.package.fusiform-module]
+opt-level = 1
+
+[profile.test]
+# Test harness targets themselves (unit and integration test bodies) also loop
+# over thousands of catalog rows.
+opt-level = 1
 
 # Only the vendored WASM build selects this profile.
 [profile.publish-wasm]

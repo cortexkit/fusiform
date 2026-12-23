@@ -226,6 +226,10 @@ fn keep_old_database(old: &Connection, store: &Path, step: &dyn Fn()) -> Result<
         })();
         copied.map_err(|error| error.to_string())?;
         let keep = || {
+            #[cfg(feature = "test-support")]
+            if crate::test_support::skips_fsync(store) {
+                return fs::rename(&temp, store.with_file_name(REPLACED_STORE_FILE));
+            }
             File::options().write(true).open(&temp)?.sync_all()?;
             fs::rename(&temp, store.with_file_name(REPLACED_STORE_FILE))?;
             cortexkit_lease::sync_dir(store.parent().unwrap_or(Path::new(".")))

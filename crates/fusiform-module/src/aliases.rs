@@ -85,9 +85,14 @@ mod tests {
         ),
     ];
 
+    fn seed_value() -> &'static serde_json::Value {
+        static SEED_JSON: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+        SEED_JSON.get_or_init(|| serde_json::from_str(SEED).expect("the seed parses"))
+    }
+
     fn seed_has(provider_id: &str, model_id: &str) -> bool {
-        let seed: serde_json::Value = serde_json::from_str(SEED).expect("the seed parses");
-        seed.get(provider_id)
+        seed_value()
+            .get(provider_id)
             .and_then(|p| p.get("models"))
             .and_then(|m| m.get(model_id))
             .is_some()
@@ -186,8 +191,7 @@ mod tests {
 
     #[test]
     fn tier_efforts_agree_with_served_reasoning_options() {
-        let seed = serde_json::from_str(SEED).unwrap();
-        assert!(reasoning_option_drift(aliases(), &seed).is_empty());
+        assert!(reasoning_option_drift(aliases(), seed_value()).is_empty());
     }
 
     #[test]
@@ -197,8 +201,7 @@ mod tests {
             .unwrap()
             .reasoning_wire_ids
             .insert("minimal".into(), "not-supported".into());
-        let seed = serde_json::from_str(SEED).unwrap();
-        let drift = reasoning_option_drift(&rows, &seed);
+        let drift = reasoning_option_drift(&rows, seed_value());
         assert_eq!(drift.len(), 1);
         assert!(drift[0].contains("minimal"));
         assert!(drift[0].contains("antigravity-gemini-4-carbon"));
@@ -239,6 +242,14 @@ mod tests {
     }
 
     fn currently_served() -> std::collections::BTreeSet<String> {
+        // Both successor tests below need the same served id set; serve the paged
+        // catalog once per process and hand each caller its own copy.
+        static SERVED: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+            std::sync::OnceLock::new();
+        SERVED.get_or_init(build_currently_served).clone()
+    }
+
+    fn build_currently_served() -> std::collections::BTreeSet<String> {
         use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
         use fusiform_core::{BoundaryKind, Timestamp};
         let dir = tempfile::tempdir().unwrap();

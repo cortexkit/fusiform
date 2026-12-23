@@ -181,7 +181,7 @@ async fn fleet_restart_without_a_record_withdraws_only_for_a_suspect_key() {
 #[tokio::test]
 async fn fleet_first_start_after_pinned_keys_serves_after_one_installation() {
     let fixture = Fixture::new(KID, KID).with_base_plan_price();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::super::folder();
     let store = fixture.store(&dir);
     let keys = ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]);
     let mut pinned = StorePoller::new(fixture.url.clone(), keys).unwrap();
@@ -512,7 +512,7 @@ async fn fleet_installation_is_discarded_when_the_list_changes_during_it() {
     let mut compromised = model_key(KID, true, Some(fixture.cutoff_two()));
     compromised["state"] = json!("compromised");
     let list = fixture.sign_keys(2, &[compromised, model_key(NEW, false, None)]);
-    let mut module = Module::start(fixture, tempfile::tempdir().unwrap());
+    let mut module = Module::start(fixture, super::super::folder());
     let daemon = Changing(AtomicUsize::new(0), vec![None, Some(list.clone())]);
     module.poller.use_daemon_lists(Arc::new(daemon));
     assert!(!module.tick().await);
@@ -819,7 +819,7 @@ async fn fleet_fetched_list_counts_only_if_it_is_new_enough() {
 #[tokio::test]
 async fn pinned_key_poller_never_calls_the_vault_or_writes_a_state_file() {
     let fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::super::folder();
     let store = fixture.store(&dir);
     for _ in 0..2 {
         let keys = ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]);

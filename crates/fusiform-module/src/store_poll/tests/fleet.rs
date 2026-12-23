@@ -408,7 +408,7 @@ fn model_key(kid: &str, closed: bool, cutoff: Option<Value>) -> Value {
 #[tokio::test]
 async fn fleet_model_active_head_refresh_failure_and_restart() {
     let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     let (mut poller, signals) = fixture.start(&store);
     let original_list = fixture.list(1, false, None);
@@ -463,7 +463,7 @@ async fn fleet_model_active_head_refresh_failure_and_restart() {
 #[tokio::test]
 async fn fleet_model_needs_an_active_signer_for_a_head_at_the_checkpoint() {
     let fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     let mut poller = fixture.poller(&store);
     fixture.list(1, true, Some(fixture.cutoff_two()));
@@ -505,7 +505,7 @@ async fn fleet_model_checkpoint_signed_by_another_key_requires_all_four_fields()
     ] {
         let mut bad = cutoff.clone();
         bad[field] = wrong;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = super::folder();
         let store = fixture.store(&dir);
         fixture.list(1, true, Some(bad));
         let error = fixture.poller(&store).poll(&store).await.unwrap_err();
@@ -513,7 +513,7 @@ async fn fleet_model_checkpoint_signed_by_another_key_requires_all_four_fields()
         assert!(store.latest_store_release().unwrap().is_none());
         assert_eq!(store.catalog_version().unwrap(), 0);
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     fixture.list(1, true, Some(cutoff));
     assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
@@ -542,7 +542,7 @@ async fn fleet_model_refuses_a_closed_signer_beyond_its_cutoff() {
     }
     // The signed history of a new installation refuses it as well.
     module.fixture.head(4, NEW);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = module.fixture.store(&dir);
     let error = module
         .fixture
@@ -563,7 +563,7 @@ async fn fleet_model_proof_checks_each_day_and_release_signature() {
     changed.push(b' ');
     fixture.object(DAY_TWO, changed);
     fixture.list(1, true, Some(cutoff));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     let error = fixture.poller(&store).poll(&store).await.unwrap_err();
     assert!(
@@ -576,7 +576,7 @@ async fn fleet_model_proof_checks_each_day_and_release_signature() {
     day["releases"][0]["signatures"]["sig"] = json!("not-a-signature");
     let cutoff = fixture.put_snapshot(DAY_TWO, serde_json::to_vec(&day).unwrap(), NEW, true);
     fixture.list(1, true, Some(cutoff));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     let error = fixture.poller(&store).poll(&store).await.unwrap_err();
     assert!(
@@ -589,14 +589,14 @@ async fn fleet_model_proof_checks_each_day_and_release_signature() {
 #[tokio::test]
 async fn fleet_model_requires_the_exact_pinned_attestation_for_a_closed_signer() {
     let mut fixture = Fixture::new(NEW, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     fixture.list(1, true, Some(fixture.cutoff_two()));
     assert_eq!(fixture.poller(&store).poll(&store).await.unwrap(), 2);
 
     let cutoff = fixture.next(NEW, Some("2026-11-21")).unwrap();
     fixture.head(2, NEW);
-    let fresh = tempfile::tempdir().unwrap();
+    let fresh = super::folder();
     let store = fixture.store(&fresh);
     fixture.list(1, true, Some(cutoff));
     let error = fixture.poller(&store).poll(&store).await.unwrap_err();
@@ -781,7 +781,7 @@ fn correct_model_name(store: &CatalogStore, changed_at: i64) -> i64 {
 #[tokio::test]
 async fn fleet_model_restart_accepts_a_correction_that_repeats_the_value_in_force() {
     let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     fixture.list(1, false, None);
     fixture.next(KID, None);
@@ -809,7 +809,7 @@ async fn fleet_model_restart_accepts_a_correction_that_repeats_the_value_in_forc
 #[tokio::test]
 async fn fleet_model_revalidation_accepts_an_applied_release_signed_again() {
     let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let store = fixture.store(&dir);
     let mut poller = fixture.poller(&store);
     fixture.list(1, false, None);

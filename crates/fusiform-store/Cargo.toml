@@ -6,6 +6,10 @@ publish = false
 description = "Durable observation and era history for the ck-fusiform catalog."
 license = "MIT"
 
+[features]
+# Enabled only from dependents' dev-dependencies. Never enabled in shipped binaries.
+test-support = []
+
 [dependencies]
 fusiform-core = { path = "../fusiform-core" }
 

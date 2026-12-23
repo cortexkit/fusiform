@@ -118,7 +118,13 @@ fn seed() -> BTreeMap<String, ProviderRow> {
     serde_json::from_str(SEED).expect("the embedded models.dev seed parses")
 }
 
-fn served_models() -> ServedModels {
+fn served_models() -> &'static ServedModels {
+    // Read-only served map shared by all three vector checks; build and seed once.
+    static MODELS: std::sync::OnceLock<ServedModels> = std::sync::OnceLock::new();
+    MODELS.get_or_init(build_served_models)
+}
+
+fn build_served_models() -> ServedModels {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -162,7 +168,7 @@ fn served_models() -> ServedModels {
     }
 }
 
-fn served_outputs(models: ServedModels) -> ProviderOutputs {
+fn served_outputs(models: &ServedModels) -> ProviderOutputs {
     let mut outputs = ProviderOutputs::new();
     for (identity, facts) in models {
         let (provider, _) = identity.split_once('/').expect("provider/model identity");
@@ -270,19 +276,22 @@ fn vector(
 }
 
 fn render() -> String {
+    // Two tests render the same vector; compute the store read and vector once.
+    static RENDERED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RENDERED.get_or_init(render_once).clone()
+}
+
+fn render_once() -> String {
     // SeedMeta intentionally keeps only the epoch instant. The vector publishes
     // the refresh script's readable timestamp verbatim, not a generation time.
     let meta: serde_json::Value = serde_json::from_str(META).expect("seed metadata parses");
     let fetched_at = meta["fetched_at"]
         .as_str()
         .expect("seed metadata has fetched_at");
-    let mut text = serde_json::to_string_pretty(&vector(
-        seed(),
-        hand_kept(),
-        fetched_at.into(),
-        &served_outputs(served_models()),
-    ))
-    .expect("the provider vector serializes");
+    let outputs = served_outputs(served_models());
+    let mut text =
+        serde_json::to_string_pretty(&vector(seed(), hand_kept(), fetched_at.into(), &outputs))
+            .expect("the provider vector serializes");
     text.push('\n');
     text
 }
@@ -315,7 +324,7 @@ fn every_served_model_provider_is_in_the_vector() {
         .map(|row| row["id"].as_str().unwrap())
         .collect();
     let missing: BTreeSet<_> = served_models()
-        .into_keys()
+        .keys()
         .filter_map(|identity| {
             let (provider, _) = identity.split_once('/').expect("provider/model identity");
             (!providers.contains(provider)).then(|| provider.to_owned())
@@ -486,7 +495,7 @@ fn vector_preserves_metadata_and_unions_outputs_without_inference() {
         id: "n-no-models".into(),
         ..hand_kept.clone()
     };
-    let models = serde_json::from_str(
+    let models: ServedModels = serde_json::from_str(
         r#"{
             "m-hand-kept/chat": {"capability.output_modalities": ["text", "audio", "text"]},
             "m-hand-kept/namespace/other": {"capability.output_modalities": ["future-output", "text"]},
@@ -495,11 +504,12 @@ fn vector_preserves_metadata_and_unions_outputs_without_inference() {
         }"#,
     )
     .unwrap();
+    let served_outputs = served_outputs(&models);
     let vector = vector(
         seed,
         vec![hand_kept, no_models],
         "2000-01-01T00:00:00Z".into(),
-        &served_outputs(models),
+        &served_outputs,
     );
     assert_eq!(vector.format, "providers-v1");
     assert_eq!(vector.snapshot_fetched_at, "2000-01-01T00:00:00Z");

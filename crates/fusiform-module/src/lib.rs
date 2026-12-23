@@ -807,6 +807,11 @@ pub fn manifest() -> ModuleManifest {
 }
 
 #[cfg(test)]
+pub(crate) fn test_tempdir() -> tempfile::TempDir {
+    tempfile::tempdir_in(crate::files::test_root()).unwrap()
+}
+
+#[cfg(test)]
 mod admission_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};

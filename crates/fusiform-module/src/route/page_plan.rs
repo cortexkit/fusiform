@@ -490,7 +490,7 @@ mod tests {
         use fusiform_store::{ReleaseArrival, StoreRelease};
         use serde_json::json;
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = CatalogStore::open_for_store(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),
@@ -623,7 +623,7 @@ mod tests {
         use serde_json::{json, Value};
 
         const PROVIDERS: usize = 12;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = CatalogStore::open_for_store(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),
@@ -793,7 +793,7 @@ mod tests {
         use fusiform_store::{ReleaseArrival, StoreRelease};
         use serde_json::json;
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = CatalogStore::open_for_store(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),
@@ -1116,7 +1116,7 @@ mod tests {
 
     #[test]
     fn planned_seed_pages_match_the_original_whole_render_packer() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = CatalogStore::open(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),
@@ -1197,7 +1197,7 @@ mod correction_tests {
 
     #[test]
     fn a_correction_replans_boundaries_without_a_version_change() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = CatalogStore::open(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "default".into(),

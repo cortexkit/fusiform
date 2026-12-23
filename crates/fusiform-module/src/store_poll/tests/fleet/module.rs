@@ -425,15 +425,10 @@ fn entry(record: &Value) -> &Value {
     }
 }
 
-/// A folder for one computer. The interruption tests write thousands of small files and
-/// wait for each to be on the disk, so they use memory where Linux offers it.
+/// A folder for one computer. Simulated stops drop and reopen handles inside one
+/// OS, so flushes are skipped here (and tmpfs on Linux holds the files).
 pub(super) fn folder() -> tempfile::TempDir {
-    let memory = Path::new("/dev/shm");
-    if cfg!(target_os = "linux") && memory.is_dir() {
-        tempfile::tempdir_in(memory).unwrap()
-    } else {
-        tempfile::tempdir().unwrap()
-    }
+    super::super::folder()
 }
 
 struct Stopped {
