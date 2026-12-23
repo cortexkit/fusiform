@@ -738,6 +738,10 @@ async fn every_stop_and_loss(sequence: Sequence) {
     }
 }
 
+// Windows opens and flushes files so much slower that all tables together take over
+// half an hour there. The rules they check are the same on every system, so Windows
+// runs three of them, beside the tests of its own file behaviour.
+
 #[tokio::test]
 async fn fleet_every_write_of_an_installation_can_fail() {
     let writes = ["put vault", "commit store.db", "replace catalog-trust.json"];
@@ -750,6 +754,7 @@ async fn fleet_every_write_of_an_update_can_fail() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_planned_key_change_can_fail() {
     every_write(Retire, &["put vault", "replace catalog-state.json"]).await;
 }
@@ -767,6 +772,7 @@ async fn fleet_every_write_of_a_recovery_can_fail() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_second_withdrawal_can_fail() {
     every_write(
         SecondWithdrawal,
@@ -776,37 +782,44 @@ async fn fleet_every_write_of_a_second_withdrawal_can_fail() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_final_withdrawal_can_fail() {
     let writes = ["replace catalog-trust.json", "replace catalog-state.json"];
     every_write(Close, &writes).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_an_installation_over_changed_rows_can_fail() {
     every_write(Changed, &["scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_conflict_can_fail() {
     every_write(Conflict, &["replace catalog-state.json", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_an_overtaken_update_can_fail() {
     every_write(Overtaken, &["put vault", "commit store.db", "scratch"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_jump_over_the_applied_release_can_fail() {
     every_write(Skipped, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_for_a_cutoff_with_another_version_can_fail() {
     every_write(OtherCutoff, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_root_change_can_fail() {
     let writes = [
         "replace catalog-trust.json",
@@ -818,66 +831,79 @@ async fn fleet_every_write_of_a_root_change_can_fail() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stop_and_loss_during_a_recovery() {
     every_stop_and_loss(Recover).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stop_and_loss_during_a_final_withdrawal() {
     every_stop_and_loss(Close).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stop_and_loss_during_a_conflict() {
     every_stop_and_loss(Conflict).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stop_and_loss_during_a_root_change() {
     every_stop_and_loss(NewRoot).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_second_jump_can_fail() {
     every_write(SkippedAgain, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_before_a_lagging_replica_can_fail() {
     every_write(Lagging, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_dropped_conflict_can_fail() {
     every_write(BothDropped, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_without_a_record_can_fail() {
     every_write(Unrecorded, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_after_an_obsolete_key_is_closed_can_fail() {
     every_write(ClosedObsolete, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_write_of_a_return_to_the_honest_release_can_fail() {
     every_write(Returned, &["put vault", "scratch", "after commit"]).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_failure_before_a_stop_without_a_record() {
     every_failure_before_a_stop(Unrecorded).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_failure_before_a_stop_of_a_second_jump() {
     every_failure_before_a_stop(SkippedAgain).await;
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stop_and_loss_during_a_second_jump() {
     every_stop_and_loss(SkippedAgain).await;
 }

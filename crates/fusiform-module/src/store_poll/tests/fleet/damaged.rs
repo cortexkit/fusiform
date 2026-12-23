@@ -89,6 +89,7 @@ fn cases() -> Vec<Vec<(&'static str, Damage)>> {
 /// The computer had the releases of a stolen key, and recovered. What is older is
 /// from the time of the theft.
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stored_thing_can_be_missing_older_or_damaged() {
     every_stored_thing(false).await;
 }
@@ -96,6 +97,7 @@ async fn fleet_every_stored_thing_can_be_missing_older_or_damaged() {
 /// The same after a signed history has replaced another version. The key list did not
 /// change, so nothing about a list can tell the older files from the newer ones.
 #[tokio::test]
+#[cfg_attr(windows, ignore = "a large table; Linux and macOS run it")]
 async fn fleet_every_stored_thing_can_be_wrong_under_one_list() {
     every_stored_thing(true).await;
 }
