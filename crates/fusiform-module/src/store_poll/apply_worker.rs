@@ -45,7 +45,10 @@ impl ApplyWorker {
         work: impl FnOnce() -> Result<T, E> + Send + 'static,
     ) -> Result<T, E> {
         let (send, receive) = oneshot::channel();
+        let step = name.to_owned();
         self.submit(Box::new(move || {
+            // The memory rehearsal reads the phases of an update from these events.
+            tracing::debug!(step, "release worker step");
             // Like detached blocking tasks, submitted work finishes if the
             // awaiting poll is cancelled. A panic fails only the current job.
             let result = catch_unwind(AssertUnwindSafe(work)).map_err(|panic| {

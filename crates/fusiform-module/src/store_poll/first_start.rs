@@ -235,7 +235,10 @@ fn replace(
     let options = ReplaceOptions {
         keep_old: false,
         free_space,
-        progress: &|_| progress(ProgressEvent::Verified),
+        progress: &|step| {
+            tracing::debug!(?step, "replacement step");
+            progress(ProgressEvent::Verified);
+        },
     };
     store.replace_with(&scratch.store, rows, &options, &mut |_| {
         files::point(store.path(), "commit").map_err(|error| error.to_string())

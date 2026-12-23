@@ -25,6 +25,8 @@ use fusiform_store::CatalogStore;
 use rusqlite::{backup::NO_PROGRESS, Connection, OpenFlags, MAIN_DB};
 use serde_json::{json, Value};
 
+#[path = "store-rehearsal/memory.rs"]
+mod memory;
 #[path = "store-rehearsal/theft.rs"]
 mod theft;
 
@@ -82,6 +84,15 @@ async fn main() -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
     }
+    if let [mode, program, data_dir, seconds, readers] = args.as_slice() {
+        if mode == "--memory" {
+            let (program, data_dir) = (Path::new(program), Path::new(data_dir));
+            let seconds = seconds.to_str().ok_or("the seconds must be UTF-8")?;
+            let readers = readers.to_str().ok_or("the readers must be UTF-8")?;
+            memory::measure(program, data_dir, seconds.parse()?, readers.parse()?).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
     if let [mode, url, data_dir, polls] = args.as_slice() {
         if mode == "--key-list" {
             let url = url.to_str().ok_or("base URL must be UTF-8")?;
@@ -92,6 +103,7 @@ async fn main() -> Result<ExitCode> {
     }
     let [base, kid, key, source_path, work_dir] = args.try_into().map_err(|_| {
         "usage: store-rehearsal --start <data-dir>\n       \
+         store-rehearsal --memory <ck-fusiform> <empty-data-dir> <seconds> <readers>\n       \
          store-rehearsal --write-key-list <file>\n       \
          store-rehearsal --key-list <base-url> <data-dir> <polls>\n       \
          store-rehearsal --write-theft <base-url> <folder>\n       \
