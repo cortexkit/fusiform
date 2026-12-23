@@ -2143,6 +2143,25 @@
     },
     "response": {
       "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797984000000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot",
+          "model_id": "*",
+          "provider_id": "fireworks-ai",
+          "quote": "Glossary (Reasoning model): \"The thinking tokens still count as generated tokens.\" Glossary (Generated tokens): \"The tokens the model writes back. Also called output tokens or completion tokens.\" Serverless pricing: \"Every text or vision request is billed across three dimensions: Input tokens — what you send to the model. Cached input tokens — input tokens served from prompt cache, priced lower. Output tokens — what the model generates.\"",
+          "reason": "Fireworks bills generated (output or completion) tokens on Serverless and counts thinking tokens as generated tokens.",
+          "replaces": null,
+          "review_by_ms": 1803168000000,
+          "source_ref": "https://docs.fireworks.ai/getting-started/glossary; https://docs.fireworks.ai/serverless/pricing (accessed 2026-12-23)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
       "models": {
         "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot": {
           "capability.attachment": true,
@@ -2213,6 +2232,10 @@
             },
             "units": 300000000
           },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
           "wire.api": {
             "from": "model",
             "value": "https://api.fireworks.ai/inference/v1"
@@ -2238,6 +2261,25 @@
     },
     "response": {
       "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797984000000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot",
+          "model_id": "*",
+          "provider_id": "fireworks-ai",
+          "quote": "Glossary (Reasoning model): \"The thinking tokens still count as generated tokens.\" Glossary (Generated tokens): \"The tokens the model writes back. Also called output tokens or completion tokens.\" Serverless pricing: \"Every text or vision request is billed across three dimensions: Input tokens — what you send to the model. Cached input tokens — input tokens served from prompt cache, priced lower. Output tokens — what the model generates.\"",
+          "reason": "Fireworks bills generated (output or completion) tokens on Serverless and counts thinking tokens as generated tokens.",
+          "replaces": null,
+          "review_by_ms": 1803168000000,
+          "source_ref": "https://docs.fireworks.ai/getting-started/glossary; https://docs.fireworks.ai/serverless/pricing (accessed 2026-12-23)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
       "models": {
         "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot": {
           "capability.attachment": true,
@@ -2314,6 +2356,10 @@
             },
             "units": 375000000
           },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
           "wire.api": {
             "from": "model",
             "value": "https://us.api.fireworks.ai/inference/v1"
@@ -2339,6 +2385,25 @@
     },
     "response": {
       "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797984000000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "fireworks-ai/accounts/fireworks/routers/missing-spot",
+          "model_id": "*",
+          "provider_id": "fireworks-ai",
+          "quote": "Glossary (Reasoning model): \"The thinking tokens still count as generated tokens.\" Glossary (Generated tokens): \"The tokens the model writes back. Also called output tokens or completion tokens.\" Serverless pricing: \"Every text or vision request is billed across three dimensions: Input tokens — what you send to the model. Cached input tokens — input tokens served from prompt cache, priced lower. Output tokens — what the model generates.\"",
+          "reason": "Fireworks bills generated (output or completion) tokens on Serverless and counts thinking tokens as generated tokens.",
+          "replaces": null,
+          "review_by_ms": 1803168000000,
+          "source_ref": "https://docs.fireworks.ai/getting-started/glossary; https://docs.fireworks.ai/serverless/pricing (accessed 2026-12-23)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
       "models": {
         "fireworks-ai/accounts/fireworks/routers/missing-spot": {
           "capability.attachment": true,
@@ -2414,6 +2479,10 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 300000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
           },
           "wire.api": {
             "from": "model",
@@ -14252,6 +14321,25 @@
     },
     "response": {
       "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797984000000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot",
+          "model_id": "*",
+          "provider_id": "fireworks-ai",
+          "quote": "Glossary (Reasoning model): \"The thinking tokens still count as generated tokens.\" Glossary (Generated tokens): \"The tokens the model writes back. Also called output tokens or completion tokens.\" Serverless pricing: \"Every text or vision request is billed across three dimensions: Input tokens — what you send to the model. Cached input tokens — input tokens served from prompt cache, priced lower. Output tokens — what the model generates.\"",
+          "reason": "Fireworks bills generated (output or completion) tokens on Serverless and counts thinking tokens as generated tokens.",
+          "replaces": null,
+          "review_by_ms": 1803168000000,
+          "source_ref": "https://docs.fireworks.ai/getting-started/glossary; https://docs.fireworks.ai/serverless/pricing (accessed 2026-12-23)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
       "models": {
         "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot": {
           "capability.attachment": true,
@@ -14325,6 +14413,10 @@
             },
             "units": 300000000
           },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
           "wire.api": {
             "from": "model",
             "value": "https://api.fireworks.ai/inference/v1"
@@ -14360,6 +14452,25 @@
     },
     "response": {
       "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1797984000000,
+          "established_by": "fusiform",
+          "fact_key": "rate.reasoning",
+          "model": "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          "model_id": "*",
+          "provider_id": "fireworks-ai",
+          "quote": "Glossary (Reasoning model): \"The thinking tokens still count as generated tokens.\" Glossary (Generated tokens): \"The tokens the model writes back. Also called output tokens or completion tokens.\" Serverless pricing: \"Every text or vision request is billed across three dimensions: Input tokens — what you send to the model. Cached input tokens — input tokens served from prompt cache, priced lower. Output tokens — what the model generates.\"",
+          "reason": "Fireworks bills generated (output or completion) tokens on Serverless and counts thinking tokens as generated tokens.",
+          "replaces": null,
+          "review_by_ms": 1803168000000,
+          "source_ref": "https://docs.fireworks.ai/getting-started/glossary; https://docs.fireworks.ai/serverless/pricing (accessed 2026-12-23)",
+          "value": {
+            "key": "rate.output",
+            "state": "billed_as"
+          }
+        }
+      ],
       "models": {
         "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1214": {
           "capability.attachment": true,
@@ -14541,6 +14652,10 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 1500000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
           },
           "route.mode_labels": {
             "flex": "Flex",

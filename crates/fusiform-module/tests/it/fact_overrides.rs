@@ -378,6 +378,192 @@ fn reasoning_billed_as_output_on_current_and_dated_reads() {
     );
 }
 
+#[test]
+fn fireworks_reasoning_billed_as_output_respects_capabilities_prices_and_twins() {
+    const KEY: &str = "rate.reasoning";
+    const PUBLISHED_PRICE: &str = "accounts/fireworks/models/glm-5p3-flash";
+    const STATED_ZERO_REASONING: &str = "accounts/fireworks/models/minimax-m3";
+    const FW_BASE: &str = "accounts/fireworks/models/glm-5p3";
+    let billed_as = json!({"state":"billed_as", "key":"rate.output"});
+
+    let seed: Value =
+        serde_json::from_str(include_str!("../../data/models-dev-seed.json")).unwrap();
+    let fw_models = seed["fireworks-ai"]["models"].as_object().unwrap();
+    let mut fw_ids: Vec<&str> = fw_models.keys().map(String::as_str).collect();
+    fw_ids.sort_unstable();
+    let or_ids = ["openrouter/free", "perplexity/sonar-deep-research"];
+    let mut document = seed_subset(&[("fireworks-ai", &fw_ids), ("openrouter", &or_ids)]);
+    // No Fireworks model in the embedded seed publishes its own reasoning rate
+    // today, so plant one distinct priced rate and one stated zero to prove the
+    // provider-wide addition yields to either published value.
+    for (id, reasoning_price) in [
+        (PUBLISHED_PRICE, json!(2)),
+        (STATED_ZERO_REASONING, json!(0)),
+    ] {
+        edit_seed_model(&mut document, "fireworks-ai", id, |row| {
+            let mut cost: Value = serde_json::from_str(row["cost"].get()).unwrap();
+            cost["text"]["output"]["reasoning"] = reasoning_price;
+            row.insert("cost".into(), to_raw_value(&cost).unwrap());
+        });
+    }
+
+    let (store, _dir) = store_document(&serde_json::to_vec(&document).unwrap());
+    let read = get(
+        &store,
+        json!({"provider_id":"fireworks-ai", "fact_prefixes":["capability.reasoning", "rate."]}),
+    );
+    assert_eq!(read.models.len(), fw_models.len());
+
+    let mut added = 0;
+    let mut non_reasoning = 0;
+    for (id, raw_model) in fw_models {
+        let identity = format!("fireworks-ai/{id}");
+        let facts = &read.models[&identity];
+        let capability_reasoning = facts.get("capability.reasoning").and_then(Value::as_bool);
+        assert_eq!(
+            capability_reasoning,
+            raw_model["capabilities"]["reasoning"]["supported"].as_bool(),
+            "{identity} capability.reasoning"
+        );
+        if id == PUBLISHED_PRICE || id == STATED_ZERO_REASONING {
+            let expected = if id == PUBLISHED_PRICE {
+                json!({"state":"priced", "units":2_000_000_000i64, "exponent":9, "currency":"USD",
+                    "unit_provenance":{"kind":"assumed_by_policy", "policy":"models-dev-usd-v1"}})
+            } else {
+                json!({"state":"stated_zero"})
+            };
+            assert_eq!(facts[KEY], expected, "{identity} keeps upstream rate");
+            assert_ne!(
+                facts["rate.output"], expected,
+                "{identity} output untouched"
+            );
+            assert!(
+                disclosed_fact(&read, &identity, KEY).is_empty(),
+                "{identity}"
+            );
+        } else if capability_reasoning == Some(true) {
+            assert_eq!(facts.get(KEY), Some(&billed_as), "{identity}");
+            assert_eq!(disclosed_fact(&read, &identity, KEY).len(), 1, "{identity}");
+            added += 1;
+        } else {
+            assert!(
+                !facts.contains_key(KEY),
+                "{identity} is not reasoning-capable"
+            );
+            assert!(
+                disclosed_fact(&read, &identity, KEY).is_empty(),
+                "{identity}"
+            );
+            non_reasoning += 1;
+        }
+    }
+    assert_eq!(
+        non_reasoning, 12,
+        "the seed's non-reasoning Fireworks controls"
+    );
+    assert_eq!(
+        added, 71,
+        "73 reasoning-capable Fireworks rows less the two with planted upstream rates"
+    );
+
+    let disclosures: Vec<_> = read
+        .fact_overrides
+        .iter()
+        .filter(|row| row.fact_key == KEY)
+        .collect();
+    assert_eq!(disclosures.len(), added, "one disclosure per added rate");
+    for row in &disclosures {
+        assert_eq!(row.provider_id, "fireworks-ai");
+        assert_eq!(row.model_id, "*");
+        assert!(row.replaces.is_null());
+        assert_eq!(row.value, billed_as);
+        assert_eq!(row.review_by_ms - row.established_at_ms, 60 * 86_400_000);
+        assert_eq!(read.models[&row.model][KEY], row.value);
+    }
+
+    // Dated reads see the addition from its establishment, not before.
+    let boundary = fusiform_module::fact_overrides::overrides()
+        [&("fireworks-ai".into(), "*".into(), KEY.into(), None)]
+        .established_at_ms;
+    for (at_ms, expected) in [(boundary - 1, false), (boundary, true)] {
+        let dated = get(
+            &store,
+            json!({"provider_id":"fireworks-ai", "model_id":FW_BASE, "at_ms":at_ms,
+                "fact_prefixes":[KEY]}),
+        );
+        assert_eq!(
+            dated.models[&format!("fireworks-ai/{FW_BASE}")].contains_key(KEY),
+            expected,
+            "at_ms {at_ms}"
+        );
+    }
+
+    // Base rows gain the rule once, without a duplicate per-mode reasoning key:
+    // billed_as rate.output follows the request's output mode variant. Twin rows
+    // serve the rule against their own output price.
+    let base = &read.models[&format!("fireworks-ai/{FW_BASE}")];
+    assert_eq!(base[KEY], billed_as);
+    assert_eq!(base["rate.output"]["state"], "priced");
+    for (mode, twin_id) in [
+        ("flex", "accounts/fireworks/routers/glm-5p3-flex"),
+        ("spot", "accounts/fireworks/routers/glm-5p3-spot"),
+        ("fast", "accounts/fireworks/routers/glm-5p3-fast"),
+    ] {
+        let twin = &read.models[&format!("fireworks-ai/{twin_id}")];
+        assert_eq!(twin[KEY], billed_as, "{twin_id}");
+        assert_eq!(twin["rate.output"]["state"], "priced", "{twin_id}");
+        assert_eq!(
+            base[&format!("rate.output.mode.{mode}")],
+            twin["rate.output"],
+            "{mode} output mode rate"
+        );
+        assert!(
+            !base.contains_key(&format!("rate.reasoning.mode.{mode}")),
+            "{mode}: billed_as already follows the mode output rate"
+        );
+    }
+    let flex_output =
+        &read.models["fireworks-ai/accounts/fireworks/routers/glm-5p3-flex"]["rate.output"];
+    let fast_output =
+        &read.models["fireworks-ai/accounts/fireworks/routers/glm-5p3-fast"]["rate.output"];
+    assert_ne!(base["rate.output"]["units"], flex_output["units"]);
+    assert_ne!(base["rate.output"]["units"], fast_output["units"]);
+    for id in [
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex",
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot",
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot",
+    ] {
+        let facts = &read.models[&format!("fireworks-ai/{id}")];
+        assert_eq!(facts[KEY], billed_as, "{id}");
+        assert_eq!(facts["rate.output"]["state"], "priced", "{id}");
+    }
+
+    // OpenRouter is not covered: its docs name models billed at a separate
+    // reasoning rate. Its :free row keeps stated-zero output with no reasoning
+    // claim at all, and a published reasoning price stays untouched.
+    assert!(
+        !fusiform_module::fact_overrides::overrides().contains_key(&(
+            "openrouter".into(),
+            "*".into(),
+            KEY.into(),
+            None
+        ))
+    );
+    let or_read = get(
+        &store,
+        json!({"provider_id":"openrouter", "fact_prefixes":["capability.reasoning", "rate."]}),
+    );
+    let free = &or_read.models["openrouter/openrouter/free"];
+    assert_eq!(free["rate.output"], json!({"state":"stated_zero"}));
+    assert!(!free.contains_key(KEY));
+    assert!(disclosed_fact(&or_read, "openrouter/openrouter/free", KEY).is_empty());
+    let sonar = &or_read.models["openrouter/perplexity/sonar-deep-research"];
+    assert_eq!(sonar["rate.output"]["units"], 8_000_000_000i64);
+    assert_eq!(sonar[KEY]["state"], "priced");
+    assert_eq!(sonar[KEY]["units"], 3_000_000_000i64);
+    assert!(disclosed_fact(&or_read, "openrouter/perplexity/sonar-deep-research", KEY).is_empty());
+}
+
 const FLASH: &str = "google/gemini-3.1-flash-image";
 const FLASH_MODEL: &str = "gemini-3.1-flash-image";
 

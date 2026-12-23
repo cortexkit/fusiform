@@ -1133,6 +1133,7 @@ an addition is always written as one. Each fact key has its own rule:
 | `rate.output_image` | addition only | sourced per-million-image-token rate | `null` |
 | `rate.cached_input_audio` | addition only | sourced per-million-cached-audio-token rate, distinct from cached text | `null` |
 | `rate.standby.per_second` | addition only | sourced price for live-session seconds while inference is paused: exactly `state`, `units`, `exponent`, `currency`, a positive `per` in seconds and a stated `unit_provenance` | `null` |
+| `rate.reasoning` | addition only | exactly `{"state": "billed_as", "key": "rate.output"}` | `null` |
 
 No other fact may be overridden: other facts have their own curated mechanism
 or serve-time derivation (other rates: inheritance and billing planes; `wire.*`: §9;
@@ -1141,6 +1142,12 @@ served value depend on which ran last. Context and output limits cannot be
 added: ingest stores these limits as `null` when unpublished, and an addition
 must never undo a withholding. The audio input conversion is not one of those
 stored limits.
+`rate.reasoning` is also the only fact key allowed to set `model_id` to `"*"`:
+a provider-wide row fills an absent `rate.reasoning` on every stored model of
+that provider with `capability.reasoning: true`, leaving any published reasoning
+rate (price, stated zero or unpriced) in place. Provider-wide `rate.reasoning`
+rows currently cover `anthropic`, `fireworks-ai`, `google`, `meta`, `moonshotai`,
+`openai` and `xai`.
 `capability.server_side_fallback`, `capability.mid_conversation_system`,
 `capability.allowed_fallback_models`, the `route.refusal_fallback.*` keys,
 `capability.effort_change_cache`, `capability.preserved_reasoning`,
