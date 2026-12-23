@@ -143,6 +143,12 @@ account-specific difference belongs in the consumer's local override. Keep prior
 entries and append a new dated entry when the basis changes. The same pair cannot
 have two entries with the same `established_at_ms`; `until_ms` is computed by the
 serve route, not authored. Curated current values need review after 60 days.
+A provider that sells by list price doesn't need an `apikey` entry: `plan.prices`
+derives `metered_api` for it. An authored entry replaces the derived one for all
+dates. A provider where a flat plan pays for the same key first belongs in the list in
+`crates/fusiform-module/src/charge_basis/list_prices.rs`; the test
+`bootstrap::seeded_providers_without_a_charge_basis_are_known_by_name` names every
+priced provider that is left without a basis.
 See [Wire contract §9](wire-contract.md#9-planprices).
 
 The seed and the enrollment descriptor are covered in

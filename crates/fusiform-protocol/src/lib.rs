@@ -493,7 +493,8 @@ impl ChargeBasis {
     pub const SUBSCRIPTION_INCLUDED: &str = "subscription_included";
 }
 
-/// First-party evidence for a charge-basis entry.
+/// Evidence for a charge-basis entry. For an entry that follows from a provider's
+/// list prices, this is models.dev's definition of its price field.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChargeBasisSource {
     #[serde(rename = "ref")]
@@ -510,10 +511,12 @@ pub struct ChargeBasisWire {
     pub auth_method: ChargeAuthMethod,
     pub basis: ChargeBasis,
     pub established_at_ms: i64,
-    /// The next entry's start, exclusive. Absent if it has not started yet at
-    /// the read instant, or there is no next entry.
+    /// The entry's end, exclusive: the next entry's start, or the time from
+    /// which the provider had no list price any more. Absent if neither had
+    /// come at the read instant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until_ms: Option<i64>,
+    /// Absent on an entry that follows from list prices, which ends with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_by_ms: Option<i64>,
     pub source: ChargeBasisSource,

@@ -1793,11 +1793,12 @@ Starting with `fusiform-protocol` 0.100, every `plan.prices` reply also carries
 A `provider_id` request filter still filters plan prices, not `charge_basis`;
 existing refusals for providers without curated plan prices are unchanged. The
 array is `[]` if nothing is established at the read instant. An unlisted pair is
-unknown, not metered or subscription-included by default.
+unknown, not metered or subscription-included by default. Most `apikey` entries
+follow from list prices instead of a hand-kept document; see below.
 
 Each entry carries `provider_id`, `auth_method`, `basis`, `established_at_ms`,
 optional `until_ms`, optional `review_by_ms`, and `source: {ref, quote, note?}`.
-`ref` is the first-party URL, `quote` is verbatim evidence, and `note` can
+`ref` is the URL of the evidence, `quote` is verbatim text from it, and `note` can
 explain the scope. Known methods are `apikey`, `chatgpt`, `oauth`, `antigravity`,
 and `gateway`; known bases are `metered_api` (usage paid per use) and
 `subscription_included` (usage covered by an included allowance). The publisher
@@ -1814,6 +1815,43 @@ timeline at `at_ms`; a later correction can therefore change the answer for
 a past instant. A store release that changes the document also advances
 `catalog.status.rates_version`, which consumers can use to invalidate a cached
 timeline.
+
+**Entries that follow from list prices.** Every provider that sells by list price
+gets an `apikey` entry with the basis `metered_api`, without anyone entering it.
+It is computed on the read from the recorded upstream catalog
+(`crates/fusiform-module/src/charge_basis/list_prices.rs`). A provider gets one if
+
+1. at least one of its own present models has a `rate.*` with state `priced` and an
+   amount above zero. An inherited rate, a curated model row and a fact override
+   don't count;
+2. the `charge-basis` document has no entry for the provider and `apikey`, whatever
+   its date. A hand-kept entry always wins;
+3. it has no row in `prices`, of any tier or date, refusals included. A key of such a
+   provider can belong to a plan, so the pair stays unlisted;
+4. it is not one of the listed providers where a flat plan or its allowance pays for
+   the calls of the same key first. Those stay unlisted too. The list in the code
+   gives a reason and a page for each.
+
+The rule never yields `subscription_included`. The entry has the same form as any
+other, with these values:
+
+- `established_at_ms` is when the provider's first price above zero appeared, but not
+  before 2026-12-23T00:00:00Z, when the rule began.
+- `until_ms` is set once no present model has such a price any more. This entry ends
+  without a successor: from then on the basis is unknown. If prices return, a new
+  entry starts.
+- `review_by_ms` is absent. The entry ends with the prices, so there is no page that
+  someone has to read again.
+- `source.quote` is models.dev's definition of its price field, and `source.ref` is
+  where it says so. `source.note` links the provider's prices and says that a person
+  can set another basis for their key.
+
+Computers with the same signed history give the same dates. A correction made on one
+computer doesn't change them. While `catalog.status` reports `history_loading`, the
+entries come from the current list alone: `established_at_ms` can then be the
+snapshot's date, and a provider whose only plans were withdrawn can have an entry.
+Both correct themselves when the history arrives, and `rates_version` rises. A release
+that changes a price or a model's presence raises `rates_version` as well.
 
 Starting with `fusiform-protocol` 0.102, `plan_charge_basis` carries the same
 timeline for exact `(provider_id, tier)` keys, sorted by

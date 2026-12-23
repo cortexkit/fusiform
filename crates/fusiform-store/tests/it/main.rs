@@ -18,6 +18,7 @@ mod history;
 mod ingest;
 mod journal_mode;
 mod mode_rates;
+mod priced_providers;
 mod quality_kind_migration;
 mod quick_check;
 mod rebuild;
