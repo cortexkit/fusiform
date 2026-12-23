@@ -111,7 +111,8 @@ A complete history contains release 1, and a store that began with a snapshot
 doesn't. `CatalogStore::has_complete_history` is the only test for it. So the store
 always holds one of two valid contents, and a stop at any point needs no repair: the
 next start serves what is there and loads the history if it's missing. The steps never
-run at once, because each needs about 250 MB of memory. While the history can't be
+run at once, because the first needs about 100 MB of memory and the second about 230 MB,
+mostly to check release 1, which brings the whole catalog. While the history can't be
 loaded, new releases are still applied before each new attempt.
 
 The first step is skipped with less than 1 GB of free disk space, if the snapshot
@@ -177,6 +178,14 @@ value. Local judgments never leave the computer.
   responsive. Reads of the whole catalog or of a whole provider run one at a
   time, so overlapping readers never hold several catalog copies in memory at
   once.
+- These large reads always run on the same thread, and updates on another one
+  (`job_thread.rs`). glibc keeps freed memory for the thread that used it, so on a
+  pool of threads each of them would keep the memory of a page.
+- On Linux with glibc, the module gives free memory back to the system
+  (`allocator.rs`). Buffers from 256 KiB go back as soon as they are freed. The rest
+  goes back after large reads and updates: a thread of its own does it, at most once
+  in 5 seconds, and a request in between is postponed. No read or health answer waits
+  for it.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
 - One best-effort task announces changes on the CortexKit message bus. It starts
@@ -193,6 +202,17 @@ value. Local judgments never leave the computer.
   data, and keep a slow polling backstop. A missing bus delays refreshes but
   does not block startup or reads. Health reports `bus_unreachable` after
   60 seconds without a connection.
+
+To measure the memory of a first start with the production store, build the release
+binary and run
+
+```sh
+cargo run --release -p fusiform-module --example store-rehearsal -- \
+  --memory target/release/ck-fusiform <empty folder> 605 12
+```
+
+on Linux. It stands in for the daemon and for 12 readers for 605 seconds, and prints the
+highest memory of each phase and the memory after 1, 3 and 10 minutes.
 
 ## 6. What fusiform does not do
 

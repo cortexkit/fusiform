@@ -1098,6 +1098,62 @@ mod tests {
         }
     }
 
+    /// The digest of the signed rows covers their order, so every build must write the
+    /// eras of a release in the same one.
+    #[test]
+    fn eras_of_withdrawn_models_follow_those_of_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            CatalogStore::open_for_store(&descriptor(&dir.path().join("order.db"))).unwrap();
+        let arrival = |release: u64, models: [(&str, Option<&str>); 3]| {
+            let at = release as i64 * 1000;
+            let models = models.into_iter().map(|(model, name)| {
+                let facts = name.map(|name| {
+                    vec![(
+                        crate::FactKey::from_stored("model.name".into()),
+                        json!(name).to_string(),
+                    )]
+                });
+                (("p".to_owned(), model.to_owned()), facts)
+            });
+            let observation = json!([{"id": release, "source": "models.dev", "outcome": "changed",
+                "observed_at_ms": at, "normalized_hash": "c"}]);
+            ReleaseArrival {
+                published_at_ms: at,
+                release: StoreRelease {
+                    release,
+                    state_hash: format!("{release:064}"),
+                    curation_hash: "a".repeat(64),
+                    applied_at_ms: at,
+                },
+                rows: serde_json::from_value(json!({ "observation": observation })).unwrap(),
+                upstream: Some(ReleaseObservation {
+                    id: release as i64,
+                    at: Timestamp(at),
+                    prior_at: Timestamp(at - 1),
+                    models: models.collect(),
+                }),
+            }
+        };
+        let releases = [
+            arrival(1, [("a", Some("A")), ("b", Some("B")), ("c", Some("C"))]),
+            arrival(2, [("a", None), ("b", Some("B2")), ("c", Some("C2"))]),
+        ];
+        store
+            .apply_store_releases(Some(&ImportedTables::new()), &releases)
+            .unwrap();
+        let written: Vec<String> = store
+            .raw_conn(|conn| {
+                let mut query = conn.prepare(
+                    "SELECT model_id || ' ' || fact_key FROM era WHERE observation_id = 2 ORDER BY id",
+                )?;
+                let rows = query.query_map([], |row| row.get(0))?;
+                rows.collect()
+            })
+            .unwrap();
+        assert_eq!(written, ["b model.name", "c model.name", "a existence"]);
+    }
+
     #[test]
     fn store_accepts_a_gap_only_with_its_verified_parent() {
         let dir = tempfile::tempdir().unwrap();
