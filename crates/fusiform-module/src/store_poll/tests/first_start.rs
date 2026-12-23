@@ -186,7 +186,7 @@ impl Published {
 
     /// A computer that installs everything at once, without the first step.
     async fn plain(&self) -> Computer {
-        let mut plain = Computer::start(self, tempfile::tempdir().unwrap());
+        let mut plain = Computer::start(self, super::folder());
         assert!(plain.history().await, "{:?}", plain.error());
         plain
     }
@@ -360,7 +360,7 @@ fn unavailable(message: &str) -> Result<Value, (String, String)> {
 #[tokio::test]
 async fn first_start_answers_current_reads_before_the_history_is_there() {
     let published = Published::new();
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     let get = |arguments| computer.call("catalog.get", arguments);
     assert_eq!(
         get(json!({})).await,
@@ -512,7 +512,7 @@ async fn first_start_pages_show_a_provider_that_only_the_history_has() {
         }
         upstream.insert("late".into(), late);
     });
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     let pages = json!({"paged":true,"include_retired":true});
     assert!(computer.current().await);
     let before = computer.call("catalog.get", pages.clone()).await.unwrap();
@@ -525,7 +525,7 @@ async fn first_start_pages_show_a_provider_that_only_the_history_has() {
 #[tokio::test]
 async fn first_start_versions_rise_with_a_clock_that_went_back() {
     let published = Published::new();
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     assert!(computer.current().await);
     let far = fusiform_core::Timestamp(crate::route::now_ms() + 86_400_000);
     computer
@@ -541,7 +541,7 @@ async fn first_start_versions_rise_with_a_clock_that_went_back() {
 async fn first_start_keeps_serving_new_releases_while_the_history_fails() {
     let mut published = Published::new();
     let base = published.take("/v1/history/base.json");
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     let mut served = 0;
     for tick in 1..=4 {
         assert!(computer.current().await);
@@ -596,7 +596,7 @@ async fn first_start_never_replaces_the_catalog_with_an_older_one() {
     let old = published.files.lock().unwrap()["/v1/head"].clone();
     published.release();
     let new = published.files.lock().unwrap()["/v1/head"].clone();
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     assert!(computer.current().await);
     published.put("/v1/head", old);
     assert!(!computer.history().await);
@@ -611,7 +611,7 @@ async fn first_start_never_replaces_the_catalog_with_an_older_one() {
 #[tokio::test]
 async fn first_start_installs_all_at_once_without_room_or_a_usable_snapshot() {
     let published = Published::new();
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     computer.poller.machine.free_space = Arc::new(|_| Some((1 << 30) - 1));
     assert!(!computer.current().await);
     assert_eq!(published.requests(), [""; 0]);
@@ -619,7 +619,7 @@ async fn first_start_installs_all_at_once_without_room_or_a_usable_snapshot() {
     assert!(computer.complete());
 
     for damage in ["signature", "state"] {
-        let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+        let mut computer = Computer::start(&published, super::folder());
         let good = published.files.lock().unwrap()["/v1/snapshots/4"].clone();
         let mut bad: Value = serde_json::from_slice(&good).unwrap();
         if damage == "signature" {
@@ -652,7 +652,7 @@ async fn first_start_is_not_used_by_a_store_with_history_or_under_a_key_list() {
         key_id: "root".into(),
         public_key: published.key.verifying_key(),
     };
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     computer.poller = StorePoller::with_trust_root(published.url.clone(), root, None).unwrap();
     assert!(!computer.current().await);
     assert_eq!(published.requests(), [""; 0]);
@@ -663,7 +663,7 @@ async fn first_start_is_not_used_by_a_store_with_history_or_under_a_key_list() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_start_finishes_a_read_on_the_content_it_began_with() {
     let published = Published::new();
-    let mut computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let mut computer = Computer::start(&published, super::folder());
     assert!(computer.current().await);
     let store = computer.store.clone();
     let (began, wait) = tokio::sync::oneshot::channel();
@@ -703,7 +703,7 @@ async fn first_start_finishes_a_read_on_the_content_it_began_with() {
 async fn first_start_survives_a_stop_at_each_write() {
     let published = Published::new();
     let expected = published.plain().await.replies().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let watch = Watch::new(dir.path(), None);
     let mut computer = Computer::start(&published, dir);
     let start = watch.seen().len();
@@ -728,7 +728,7 @@ async fn first_start_survives_a_stop_at_each_write() {
     }
 
     for (number, at) in writes.iter().enumerate().skip(start) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = super::folder();
         let watch = Watch::new(dir.path(), Some((number, Fault::Stop)));
         let mut computer = Computer::start(&published, dir);
         let mut served = (0, 0);
@@ -785,7 +785,7 @@ async fn first_start_survives_a_stop_at_each_write() {
 async fn first_start_reports_the_catalog_before_its_history() {
     let published = Published::new();
     published.take("/v1/history/base.json");
-    let computer = Computer::start(&published, tempfile::tempdir().unwrap());
+    let computer = Computer::start(&published, super::folder());
     let left = computer.dir.path().join("catalog-install-left");
     std::fs::create_dir(&left).unwrap();
     let (installed, wait) = tokio::sync::oneshot::channel();
@@ -855,7 +855,7 @@ async fn first_start_leaves_out_what_only_the_history_can_decide() {
         .into(),
         upstream: None,
     };
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::folder();
     let current = poll_store(&descriptor(&dir, "current.db"));
     let mut spool = Vec::new();
     arrival(5).spool(&mut spool, None).unwrap();

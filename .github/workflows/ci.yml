@@ -157,10 +157,16 @@ jobs:
       - name: Cache Cargo registry and build artifacts
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
+          # Cache only host dev/debug artifacts shared by clippy and cargo test.
+          # All of target/ also held target/release (the log-manifest tool install)
+          # and target/wasm32-unknown-unknown (two different wasm builds): one run
+          # across all five jobs then wrote more than the 10 GiB repository cache
+          # limit, evicting its own caches before the next run started. Smaller
+          # per-job caches let restore-keys actually find a surviving prefix.
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            target/debug
           key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-cargo-test-
@@ -305,10 +311,16 @@ jobs:
       - name: Cache Cargo registry and build artifacts
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
+          # Cache only host dev/debug artifacts shared by clippy and cargo test.
+          # All of target/ also held target/release (the log-manifest tool install)
+          # and target/wasm32-unknown-unknown (two different wasm builds): one run
+          # across all five jobs then wrote more than the 10 GiB repository cache
+          # limit, evicting its own caches before the next run started. Smaller
+          # per-job caches let restore-keys actually find a surviving prefix.
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            target/debug
           key: ${{ matrix.target }}-cargo-test-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
           restore-keys: |
             ${{ matrix.target }}-cargo-test-
@@ -360,10 +372,16 @@ jobs:
       - name: Cache Cargo registry and build artifacts
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
+          # Cache only host dev/debug artifacts shared by clippy and cargo test.
+          # All of target/ also held target/release (the log-manifest tool install)
+          # and target/wasm32-unknown-unknown (two different wasm builds): one run
+          # across all five jobs then wrote more than the 10 GiB repository cache
+          # limit, evicting its own caches before the next run started. Smaller
+          # per-job caches let restore-keys actually find a surviving prefix.
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            target/debug
           key: ${{ matrix.target }}-cargo-test-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
           restore-keys: |
             ${{ matrix.target }}-cargo-test-

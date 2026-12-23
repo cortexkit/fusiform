@@ -47,6 +47,15 @@ fn poll_store(descriptor: &StorageDescriptor) -> Arc<CatalogStore> {
     Arc::new(CatalogStore::open_for_store(descriptor).unwrap())
 }
 
+/// A temporary folder for poller tests that simulate process stops in-process.
+/// Flushes are skipped inside it: closing and reopening handles still sees the OS
+/// page cache and atomic renames, so power-loss durability is not what these tests
+/// check. Linux puts the folder on tmpfs as well. Tests that check durable file
+/// barriers keep using `tempfile::tempdir()` directly.
+pub(super) fn folder() -> tempfile::TempDir {
+    crate::test_tempdir()
+}
+
 fn server(files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>) -> Url {
     server_with_requests(files, Arc::default())
 }

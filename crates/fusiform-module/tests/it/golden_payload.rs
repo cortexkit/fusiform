@@ -50,6 +50,161 @@ fn normalize(bytes: &[u8]) -> NormalizedCatalog {
         .catalog
 }
 
+/// Memoize a zero-argument golden render across tests in this binary. Golden
+/// sub-renders are deterministic (their bytes are pinned in `render_all`), and
+/// `render`, `render_all` and the no-plane scan each rebuild overlapping fixture
+/// stores otherwise. Each caller gets its own copy of the returned value.
+macro_rules! memoized_render {
+    ($name:ident, $build:ident, $ty:ty) => {
+        pub(super) fn $name() -> $ty {
+            static CACHE: std::sync::OnceLock<$ty> = std::sync::OnceLock::new();
+            CACHE.get_or_init($build).clone()
+        }
+    };
+}
+
+memoized_render!(render, render_uncached, String);
+memoized_render!(render_planes, render_planes_uncached, String);
+memoized_render!(
+    render_announced_model,
+    render_announced_model_uncached,
+    Value
+);
+memoized_render!(
+    render_speed_twins,
+    render_speed_twins_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_time_windows,
+    render_time_windows_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(render_hydrogen_alias, render_hydrogen_alias_uncached, Value);
+memoized_render!(
+    render_combined_context_mode_rate,
+    render_combined_context_mode_rate_uncached,
+    Value
+);
+memoized_render!(
+    render_cache_lifetimes,
+    render_cache_lifetimes_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_attachment_limits,
+    render_attachment_limits_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_temperature,
+    render_temperature_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_preserved_reasoning,
+    render_preserved_reasoning_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_refusal_fallbacks,
+    render_refusal_fallbacks_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_login_methods,
+    render_login_methods_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_curated_wire,
+    render_curated_wire_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_curated_history,
+    render_curated_history_uncached,
+    Value
+);
+memoized_render!(
+    render_fact_override_history,
+    render_fact_override_history_uncached,
+    Value
+);
+memoized_render!(render_search_engines, render_search_engines_uncached, Value);
+memoized_render!(
+    render_curated_media_engines,
+    render_curated_media_engines_uncached,
+    serde_json::Map<String, Value>
+);
+memoized_render!(
+    render_upstream_gemini_live,
+    render_upstream_gemini_live_uncached,
+    serde_json::Map<String, Value>
+);
+memoized_render!(render_realtime_audio, render_realtime_audio_uncached, Value);
+memoized_render!(render_live_standby, render_live_standby_uncached, Value);
+memoized_render!(render_canonical_link, render_canonical_link_uncached, Value);
+memoized_render!(
+    render_synthetic_canonical_link,
+    render_synthetic_canonical_link_uncached,
+    Value
+);
+memoized_render!(
+    render_synthetic_quality_scores,
+    render_synthetic_quality_scores_uncached,
+    Value
+);
+memoized_render!(render_local_override, render_local_override_uncached, Value);
+memoized_render!(
+    render_quality_tools,
+    render_quality_tools_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_media_quality,
+    render_media_quality_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_plan_quota_pools,
+    render_plan_quota_pools_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(
+    render_plan_model_speed_tiers,
+    render_plan_model_speed_tiers_uncached,
+    serde_json::Map<String, serde_json::Value>
+);
+memoized_render!(render_paged, render_paged_uncached, Value);
+
+fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
+    // Only the `pin_now` form replaces the wall clock with a placeholder; the
+    // unpinned form is left live for the sample-writing helper.
+    static PINNED: std::sync::OnceLock<serde_json::Map<String, Value>> = std::sync::OnceLock::new();
+    if pin_now {
+        PINNED
+            .get_or_init(|| render_charge_basis_cases_uncached(true))
+            .clone()
+    } else {
+        render_charge_basis_cases_uncached(false)
+    }
+}
+
+fn render_persistent_reasoning(auth_method: Option<&str>) -> Value {
+    static DEFAULT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    static CHATGPT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    match auth_method {
+        None => DEFAULT
+            .get_or_init(|| render_persistent_reasoning_uncached(None))
+            .clone(),
+        Some("chatgpt") => CHATGPT
+            .get_or_init(|| render_persistent_reasoning_uncached(Some("chatgpt")))
+            .clone(),
+        other => render_persistent_reasoning_uncached(other),
+    }
+}
+
 const UPSTREAM: &str = include_str!("../../../fusiform-core/fixtures/models-dev-excerpt.json");
 
 /// A SYNTHETIC upstream document: one model publishing no reasoning capability.
@@ -379,7 +534,7 @@ fn plane_cases(cuts: &[(String, String)]) -> Vec<(String, serde_json::Value)> {
     cases
 }
 
-fn render_planes() -> String {
+fn render_planes_uncached() -> String {
     let (store, _dir, cuts) = plane_store();
     let mut doc = serde_json::Map::new();
     for (label, args) in plane_cases(&cuts) {
@@ -660,7 +815,7 @@ fn render_named(store: &CatalogStore, arguments: Value) -> Value {
     json!({"request":request, "response":response})
 }
 
-fn render_announced_model() -> Value {
+fn render_announced_model_uncached() -> Value {
     let (store, _dir) = announced_model_store();
     render_named(
         &store,
@@ -713,7 +868,7 @@ pub(super) fn speed_twin_store() -> (CatalogStore, tempfile::TempDir) {
     (store, dir)
 }
 
-pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value> {
+fn render_speed_twins_uncached() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = speed_twin_store();
     let mut cases = serde_json::Map::new();
     for (provider, model, methods) in [
@@ -789,7 +944,7 @@ pub(super) fn render_speed_twins() -> serde_json::Map<String, serde_json::Value>
 /// Price windows from the hand-kept document: DeepSeek's two schedules on
 /// current and dated reads, the served history of one window rate, and an
 /// Ollama Cloud window scoped to its DeepSeek rows beside an unscoped row.
-pub(super) fn render_time_windows() -> serde_json::Map<String, serde_json::Value> {
+fn render_time_windows_uncached() -> serde_json::Map<String, serde_json::Value> {
     use super::time_windows::{DEEPSEEK_FIRST, SATURDAY_AFTER, SATURDAY_BEFORE};
     let (store, _dir) = super::time_windows::store();
     let deepseek = |at: Option<i64>| {
@@ -846,7 +1001,7 @@ pub(super) fn render_time_windows() -> serde_json::Map<String, serde_json::Value
     cases
 }
 
-fn render_hydrogen_alias() -> serde_json::Value {
+fn render_hydrogen_alias_uncached() -> serde_json::Value {
     let seed = single_api_seed(&[("google", "gemini-4-hydrogen", "generate-content")]);
     let (store, _dir) = super::temperature::store(seed);
     let request = serde_json::json!({"name":"catalog.get","arguments":{
@@ -858,7 +1013,7 @@ fn render_hydrogen_alias() -> serde_json::Value {
     serde_json::json!({"request":request,"response":response})
 }
 
-fn render_combined_context_mode_rate() -> Value {
+fn render_combined_context_mode_rate_uncached() -> Value {
     let (store, _dir) = super::media_catalog::v2_seed_store(&[("openai", "gpt-6.2-sol")]);
     let request = json!({"name":"catalog.get", "arguments":{
         "provider_id":"openai", "model_id":"gpt-6.2-sol",
@@ -872,7 +1027,7 @@ fn render_combined_context_mode_rate() -> Value {
 
 /// Keep consumer price vectors separate so adding seed rows changes no
 /// unrelated status counts or existing fixture model cards.
-pub(super) fn render_cache_lifetimes() -> serde_json::Map<String, serde_json::Value> {
+fn render_cache_lifetimes_uncached() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = super::cache_lifetimes::store(None);
     let mut cases = serde_json::Map::new();
     for (provider, model, include_dated) in [
@@ -930,7 +1085,7 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     }
 }
 
-pub(super) fn render_attachment_limits() -> serde_json::Map<String, serde_json::Value> {
+fn render_attachment_limits_uncached() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = super::cache_lifetimes::store(None);
     let (openai, _openai_dir) = super::media_catalog::v2_seed_store(&[
         ("openai", "gpt-6.2-sol"),
@@ -1024,7 +1179,7 @@ pub(super) fn render_attachment_limits() -> serde_json::Map<String, serde_json::
     cases
 }
 
-pub(super) fn render_temperature() -> serde_json::Map<String, serde_json::Value> {
+fn render_temperature_uncached() -> serde_json::Map<String, serde_json::Value> {
     let mut seed = single_api_seed(&[
         ("openai", "gpt-4.1", "responses"),
         ("google", "gemini-4-carbon", "generate-content"),
@@ -1082,7 +1237,7 @@ pub(super) fn render_temperature() -> serde_json::Map<String, serde_json::Value>
 /// Pin all three `capability.preserved_reasoning` shapes, including `true`
 /// from both Anthropic and a reseller that documents its own prefix check.
 /// The reasoning facts ride along so the absent case still shows a served row.
-pub(super) fn render_preserved_reasoning() -> serde_json::Map<String, serde_json::Value> {
+fn render_preserved_reasoning_uncached() -> serde_json::Map<String, serde_json::Value> {
     let mut seed = single_api_seed(&[
         ("anthropic", "claude-opus-5-5", "messages"),
         ("anthropic", "claude-opus-5", "messages"),
@@ -1143,7 +1298,7 @@ fn preserved_reasoning_golden_cases_pin_true_false_and_absent() {
 
 /// The two Claude rows that carry Anthropic's announced per-category refusal
 /// routes, with their permitted fallback lists, so readers pin both shapes.
-pub(super) fn render_refusal_fallbacks() -> serde_json::Map<String, serde_json::Value> {
+fn render_refusal_fallbacks_uncached() -> serde_json::Map<String, serde_json::Value> {
     let mut seed = single_api_seed(&[
         ("anthropic", "claude-fable-5", "messages"),
         ("anthropic", "claude-opus-5", "messages"),
@@ -1202,7 +1357,7 @@ fn temperature_golden_cases_pin_acceptance_correction_and_safe_alias_projection(
     assert_eq!(alias["aliased"][0]["target_model_id"], "gemini-4-hydrogen");
 }
 
-fn render_login_methods() -> serde_json::Map<String, serde_json::Value> {
+fn render_login_methods_uncached() -> serde_json::Map<String, serde_json::Value> {
     // These rate-filtered vectors test how a read naming a login method
     // (`auth_method`) changes ordinary prices,
     // so keep regional conditions out of the price fixture.
@@ -1251,7 +1406,7 @@ fn render_login_methods() -> serde_json::Map<String, serde_json::Value> {
     cases
 }
 
-fn render_curated_wire() -> serde_json::Map<String, serde_json::Value> {
+fn render_curated_wire_uncached() -> serde_json::Map<String, serde_json::Value> {
     let mut cases = serde_json::Map::new();
     let (store, _dir) = super::curated_wire::store();
     let (successor_store, _successor_dir) = super::curated_wire::store();
@@ -1444,7 +1599,7 @@ fn gemini_flash_image_retirement_golden_cases_pin_both_read_shapes() {
 /// records. Its own store, so the ordinary cases' counts do not move, and the
 /// historical curated rows without a withholding declaration. Read at the
 /// row's first boundary, its curation date.
-fn render_curated_history() -> serde_json::Value {
+fn render_curated_history_uncached() -> Value {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -1477,7 +1632,7 @@ fn render_curated_history() -> serde_json::Value {
     serde_json::json!({"request":request, "response":response})
 }
 
-fn render_persistent_reasoning(auth_method: Option<&str>) -> serde_json::Value {
+fn render_persistent_reasoning_uncached(auth_method: Option<&str>) -> serde_json::Value {
     let (store, _dir) = super::cache_lifetimes::store(None);
     let mut request = json!({"name":"catalog.get","arguments":{
         "provider_id":"openai", "model_id":"gpt-6.3-astra",
@@ -1494,7 +1649,7 @@ fn render_persistent_reasoning(auth_method: Option<&str>) -> serde_json::Value {
 
 /// Pin the text/image split at 2026-11-11 23:36:33Z. An isolated
 /// store keeps existing current-read payloads and status counts unchanged.
-fn render_fact_override_history() -> serde_json::Value {
+fn render_fact_override_history_uncached() -> Value {
     let (store, _dir) = super::curated_wire::store();
     let at = 1_794_440_193_000i64;
     let mut claims = fusiform_module::fact_overrides::overrides().clone();
@@ -1520,7 +1675,7 @@ fn render_fact_override_history() -> serde_json::Value {
     serde_json::json!({"request":request, "response":response})
 }
 
-fn render_search_engines() -> serde_json::Value {
+fn render_search_engines_uncached() -> Value {
     let (store, _dir) = store();
     let mut requests = Vec::new();
     let mut responses = Vec::new();
@@ -1544,7 +1699,7 @@ fn render_search_engines() -> serde_json::Value {
     serde_json::json!({"request": requests, "response": responses})
 }
 
-pub(super) fn render_curated_media_engines() -> serde_json::Map<String, Value> {
+fn render_curated_media_engines_uncached() -> serde_json::Map<String, Value> {
     let (store, _dir) = store();
     [
         (
@@ -1596,7 +1751,7 @@ pub(super) fn render_curated_media_engines() -> serde_json::Map<String, Value> {
 
 /// The Gemini Live rows as the seed publishes them: token rates on Live 1,
 /// and per-minute session time with a video add-on on Duplex 1.
-fn render_upstream_gemini_live() -> serde_json::Map<String, Value> {
+fn render_upstream_gemini_live_uncached() -> serde_json::Map<String, Value> {
     let (store, _dir) = super::media_catalog::v2_seed_store(&[
         ("google", "gemini-live-1"),
         ("google", "gemini-live-duplex-1"),
@@ -1621,7 +1776,7 @@ fn render_upstream_gemini_live() -> serde_json::Map<String, Value> {
     .collect()
 }
 
-fn render_realtime_audio() -> serde_json::Value {
+fn render_realtime_audio_uncached() -> Value {
     let request = serde_json::json!({"name":"catalog.get", "arguments":{
         "provider_id":"openai", "model_id":"gpt-realtime-2.1"
     }});
@@ -1634,7 +1789,7 @@ fn render_realtime_audio() -> serde_json::Value {
 
 /// The time-billed realtime row with its sourced standby addition beside the
 /// upstream audio and video minute prices.
-fn render_live_standby() -> serde_json::Value {
+fn render_live_standby_uncached() -> Value {
     let request = serde_json::json!({"name":"catalog.get", "arguments":{
         "provider_id":"openai", "model_id":"gpt-live-1.2", "fact_prefixes":["rate."]
     }});
@@ -1647,7 +1802,7 @@ fn render_live_standby() -> serde_json::Value {
 
 /// Render the seed's `ollama-cloud/kimi-k2.6` row separately so this identity
 /// case does not change the model counts in the ordinary golden cases.
-fn render_canonical_link() -> serde_json::Value {
+fn render_canonical_link_uncached() -> Value {
     let doc = seed_cut(&[("ollama-cloud", "kimi-k2.6")]);
     let row: Value = serde_json::from_str(doc["ollama-cloud"].models["kimi-k2.6"].get()).unwrap();
     assert_eq!(row["canonical_id"], "moonshotai/kimi-k2.6");
@@ -1660,7 +1815,7 @@ fn render_canonical_link() -> serde_json::Value {
 }
 
 /// Pin disclosure bytes even when upstream identities make all shipped links unnecessary.
-fn render_synthetic_canonical_link() -> serde_json::Value {
+fn render_synthetic_canonical_link_uncached() -> Value {
     let links = serde_json::json!({"links": [{
         "provider_id": "synthetic-provider",
         "model_id": "synthetic-model",
@@ -1689,7 +1844,7 @@ fn render_synthetic_canonical_link() -> serde_json::Value {
 }
 
 /// Pin exact grade decimals and their disclosure through the store-backed join.
-pub(super) fn render_synthetic_quality_scores() -> serde_json::Value {
+fn render_synthetic_quality_scores_uncached() -> Value {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -1936,7 +2091,7 @@ fn store_status_answers_with_zero_counts_before_the_first_release() {
     );
 }
 
-fn render_local_override() -> serde_json::Value {
+fn render_local_override_uncached() -> Value {
     use fusiform_store::{ImportedTables, ReleaseArrival, StoreRelease};
     use serde_json::json;
 
@@ -2029,7 +2184,7 @@ fn render_local_override() -> serde_json::Value {
     json!({"request":request,"response":response})
 }
 
-pub(super) fn render_quality_tools() -> serde_json::Map<String, serde_json::Value> {
+fn render_quality_tools_uncached() -> serde_json::Map<String, serde_json::Value> {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -2179,7 +2334,7 @@ pub(super) fn render_quality_tools() -> serde_json::Map<String, serde_json::Valu
 }
 
 /// Isolate live media writes so existing chat and catalog vectors stay stable.
-pub(super) fn render_media_quality() -> serde_json::Map<String, serde_json::Value> {
+fn render_media_quality_uncached() -> serde_json::Map<String, serde_json::Value> {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_fixture::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
@@ -2402,7 +2557,7 @@ fn render_plan_concurrency() -> serde_json::Value {
     serde_json::json!({"request":request,"response":response})
 }
 
-fn render_plan_quota_pools() -> serde_json::Map<String, serde_json::Value> {
+fn render_plan_quota_pools_uncached() -> serde_json::Map<String, serde_json::Value> {
     use serde_json::{json, to_value, to_vec};
 
     let dir = tempfile::tempdir().unwrap();
@@ -2468,7 +2623,7 @@ const CHARGE_BASIS_SYNTHETIC: &str = "plan.prices — synthetic charge basis tim
 const CHARGE_BASIS_SYNTHETIC_BEFORE: &str =
     "plan.prices — synthetic charge basis before transition";
 
-fn render_charge_basis_cases(pin_now: bool) -> serde_json::Map<String, Value> {
+fn render_charge_basis_cases_uncached(pin_now: bool) -> serde_json::Map<String, Value> {
     let (store, _dir) = store();
     let load = |doc, publication| {
         fusiform_module::curation::append_snapshot_documents(
@@ -2637,7 +2792,7 @@ fn write_charge_basis_samples() {
     }
 }
 
-fn render_plan_model_speed_tiers() -> serde_json::Map<String, serde_json::Value> {
+fn render_plan_model_speed_tiers_uncached() -> serde_json::Map<String, serde_json::Value> {
     let (store, _dir) = store();
     let doc = serde_json::from_str(include_str!("../../data/plan-prices.json")).unwrap();
     fusiform_module::curation::append_snapshot_documents(
@@ -2825,7 +2980,7 @@ fn plan_model_speed_tier_goldens_decode_with_new_and_old_protocols() {
     }
 }
 
-fn render_paged() -> serde_json::Value {
+fn render_paged_uncached() -> Value {
     let (store, _dir) = store();
     // The second provider cannot fit with the first. Its large family value
     // stays off this page, keeping the golden small while using the real budget.
@@ -4222,7 +4377,7 @@ fn served_history_override_addition_tracks_dated_get() {
     );
 }
 
-fn render() -> String {
+fn render_uncached() -> String {
     let (store, _dir) = store();
     let (system_one, _v2_dir) = super::media_catalog::v2_seed_store(&[
         ("cloudflare-workers-ai", "@cf/cloudflare/clef"),

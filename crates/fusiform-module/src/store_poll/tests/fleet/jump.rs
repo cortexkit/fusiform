@@ -241,7 +241,7 @@ async fn fleet_closed_key_leaves_its_last_release_as_the_head() {
 #[tokio::test]
 async fn pinned_key_poller_requests_the_same_files_as_ever() {
     let mut fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::super::folder();
     let store = fixture.store(&dir);
     let keys = ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]);
     let mut poller = StorePoller::new(fixture.url.clone(), keys.clone()).unwrap();

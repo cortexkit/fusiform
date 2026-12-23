@@ -37,6 +37,8 @@ mod readers;
 pub mod schema;
 pub mod serve;
 mod store_consumer;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 pub use store_consumer::{
     CurationRebuild, CurationSkip, CurationSkipState, ImportedTables, ReleaseArrival,
     ReleaseObservation, StoreRelease, STORE_HISTORY_TABLES,
@@ -306,6 +308,18 @@ impl CatalogStore {
 
     fn open_mode(descriptor: &StorageDescriptor, store_mode: bool) -> Result<Self, CatalogError> {
         let inner = open_sqlite(descriptor)?;
+        // Test-only opt-in (enabled via dev-dependencies): drop the per-commit fsync
+        // for stores under registered test folders. Writer pragmas are per connection,
+        // and `inner` keeps one writer connection for its lifetime, so this covers
+        // every write through this handle, including migrations and rebuilds.
+        #[cfg(feature = "test-support")]
+        if let StorageBackend::Sqlite { path } = &descriptor.backend {
+            if test_support::skips_fsync(std::path::Path::new(path)) {
+                inner
+                    .with_conn(|conn| conn.pragma_update(None, "synchronous", "OFF"))
+                    .map_err(CatalogError::from)?;
+            }
+        }
         // Older media judgments did not record a task. Refuse rather than
         // inventing one while migrating their history to the per-kind schema.
         let legacy_media_grades = inner.with_conn_fenced(|conn| legacy_media_grade_count(conn))?;

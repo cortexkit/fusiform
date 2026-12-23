@@ -299,7 +299,7 @@ async fn fleet_daemon_is_asked_at_once_after_a_reconnect() {
 #[tokio::test]
 async fn pinned_key_poller_never_asks_the_daemon() {
     let fixture = Fixture::new(KID, KID);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = super::super::folder();
     let store = fixture.store(&dir);
     let keys = ReleaseKeys::from([(KID.into(), signer(KID).verifying_key())]);
     let mut pinned = StorePoller::new(fixture.url.clone(), keys).unwrap();

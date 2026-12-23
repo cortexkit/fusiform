@@ -107,7 +107,29 @@ pub fn meta() -> Result<SeedMeta, SeedError> {
 }
 
 /// Normalize the bundled snapshot with the publisher's charge-unit evidence.
+///
+/// Returns a fresh copy from the process-wide parsed catalog. Callers that only
+/// read the catalog can use `cached_catalog` and borrow it without copying.
 pub fn catalog() -> Result<NormalizedCatalog, SeedError> {
+    cached_catalog().cloned()
+}
+
+/// The normalized bundled snapshot, parsed once per process.
+///
+/// The snapshot and its evidence are fixed test inputs; normalizing ~9,000 models
+/// repeatedly in one test binary costs far more than every assertion around it.
+/// Errors are cached as text so a broken fixture still fails every caller that
+/// reaches for it.
+pub fn cached_catalog() -> Result<&'static NormalizedCatalog, SeedError> {
+    static CATALOG: std::sync::OnceLock<Result<NormalizedCatalog, String>> =
+        std::sync::OnceLock::new();
+    match CATALOG.get_or_init(|| load_catalog().map_err(|error| error.to_string())) {
+        Ok(catalog) => Ok(catalog),
+        Err(message) => Err(SeedError::Snapshot(message.clone())),
+    }
+}
+
+fn load_catalog() -> Result<NormalizedCatalog, SeedError> {
     normalize_models_dev_with(
         &snapshot_bytes().map_err(|e| SeedError::Snapshot(e.to_string()))?,
         &crate::input_audio::evidence(),
@@ -134,17 +156,16 @@ pub fn upstream_state() -> Result<UpstreamState, SeedError> {
         withheld: Vec::new(),
         uncertain: Vec::new(),
     };
-    for model in catalog()?
+    for model in cached_catalog()?
         .providers
-        .into_iter()
-        .flat_map(|provider| provider.models)
+        .iter()
+        .flat_map(|provider| provider.models.iter())
     {
         let provider = &model.key.provider_id;
-        let mut facts: fusiform_curate::RawFacts =
-            fusiform_store::ingest::facts_with_values(&model)
-                .into_iter()
-                .map(|(key, raw)| (key.as_str().to_owned(), raw))
-                .collect();
+        let mut facts: fusiform_curate::RawFacts = fusiform_store::ingest::facts_with_values(model)
+            .into_iter()
+            .map(|(key, raw)| (key.as_str().to_owned(), raw))
+            .collect();
         facts.insert("existence".into(), "\"present\"".into());
         if let Some(name) = &model.provider_name {
             upstream
@@ -188,7 +209,7 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
     }
 
     let meta = meta()?;
-    let catalog = catalog()?;
+    let catalog = cached_catalog()?;
     let fetched_at = Timestamp(meta.fetched_at_ms);
 
     // The observation is written FIRST, so the eras appended below can derive
@@ -203,7 +224,7 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
             source: SourceId::ModelsDev,
             observed_at: fetched_at,
             outcome: ObservationOutcome::Seeded,
-            normalized_hash: Some(catalog_digest(&catalog)),
+            normalized_hash: Some(catalog_digest(catalog)),
             // No raw hash: that field is a drift signal between successive
             // FETCHES, and a seed has no predecessor to drift from. Recording
             // the snapshot's sha256 here would put a value in a column whose
@@ -226,7 +247,7 @@ pub fn seed_if_empty(store: &CatalogStore) -> Result<SeedOutcome, SeedError> {
     // schema enforces that pairing: a seed era naming an observation would read
     // as if the upstream had been observed to hold the seeded value at that
     // instant, which is the claim the boundary kind exists to avoid.
-    let plan = plan_ingest(store, &catalog, fetched_at, BoundaryKind::Seed, None)
+    let plan = plan_ingest(store, catalog, fetched_at, BoundaryKind::Seed, None)
         .map_err(SeedError::Store)?;
 
     let eras_written = store.append_eras(&plan.eras).map_err(SeedError::Store)?;

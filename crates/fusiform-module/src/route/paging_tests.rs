@@ -9,7 +9,7 @@ fn empty_store() -> (CatalogStore, tempfile::TempDir) {
 }
 
 fn empty_store_in_mode(store_mode: bool) -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_tempdir();
     let descriptor = StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
@@ -846,6 +846,7 @@ fn embedded_seed_paging_measurement_and_unpaged_compatibility() {
 }
 
 #[test]
+#[ignore = "prints page timings only; embedded_seed_paging_measurement_and_unpaged_compatibility already asserts the same seed pages"]
 fn embedded_seed_page_wall_times() {
     let (store, _dir) = empty_store();
     crate::seed::seed_if_empty(&store).unwrap();

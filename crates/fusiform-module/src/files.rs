@@ -28,7 +28,7 @@ pub(crate) fn replace(
             let mut file = create_private_file(&temp)?;
             write(&mut file)?;
             drop(file);
-            while_shared(|| durable_replace(&temp, path))
+            while_shared(|| replace_temp(&temp, path))
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temp);
@@ -36,6 +36,50 @@ pub(crate) fn replace(
         result.and_then(|()| answered(path))
     })();
     named(path, result)
+}
+
+#[cfg(not(test))]
+fn replace_temp(temp: &Path, path: &Path) -> io::Result<()> {
+    durable_replace(temp, path)
+}
+
+/// Test-only atomic replacement that skips the power-loss barrier in opted-in folders.
+/// Fault-injection tests simulate a process stop by closing and reopening handles
+/// inside one OS, not by cutting power: the OS page cache survives, and rename is
+/// still atomic. Registered test folders therefore skip the file and directory
+/// flushes (which cost milliseconds each on Windows) while `point` and `answered`
+/// still inject the exact same failures at the exact same write numbers. Folders
+/// not registered for this keep full `durable_replace` barriers.
+#[cfg(test)]
+fn replace_temp(temp: &Path, path: &Path) -> io::Result<()> {
+    if faults::skips_fsync(path) {
+        fs::rename(temp, path)
+    } else {
+        durable_replace(temp, path)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_root() -> &'static Path {
+    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let dir = ROOT.get_or_init(|| {
+        let memory = Path::new("/dev/shm");
+        let dir = if cfg!(target_os = "linux") && memory.is_dir() {
+            tempfile::Builder::new()
+                .prefix("fusiform-test-root-")
+                .tempdir_in(memory)
+                .unwrap()
+        } else {
+            tempfile::Builder::new()
+                .prefix("fusiform-test-root-")
+                .tempdir()
+                .unwrap()
+        };
+        faults::set_no_fsync_root(dir.path());
+        fusiform_store::test_support::skip_fsync_in(dir.path());
+        dir
+    });
+    dir.path()
 }
 
 pub(crate) fn replace_json(path: &Path, body: &impl Serialize) -> io::Result<()> {
@@ -143,6 +187,18 @@ pub(crate) mod faults {
     }
 
     static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
+    static NO_FSYNC_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+    /// Record the per-process root whose files only simulate process stops.
+    pub(super) fn set_no_fsync_root(folder: &Path) {
+        let _ = NO_FSYNC_ROOT.set(folder.to_path_buf());
+    }
+
+    pub(super) fn skips_fsync(path: &Path) -> bool {
+        NO_FSYNC_ROOT
+            .get()
+            .is_some_and(|root| path.starts_with(root))
+    }
 
     fn watched() -> std::sync::MutexGuard<'static, Vec<Watched>> {
         WATCHED.lock().unwrap_or_else(|p| p.into_inner())

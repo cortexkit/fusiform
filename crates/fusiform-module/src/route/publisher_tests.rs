@@ -4,7 +4,7 @@ use fusiform_curate::curate;
 
 #[test]
 fn publisher_seed_matches_catalog_get_for_every_row() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_tempdir();
     let store = super::open_with_curation(&StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),

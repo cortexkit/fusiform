@@ -52,6 +52,7 @@ webpki-roots = "1"
 libc = "0.2.189"
 
 [dev-dependencies]
+fusiform-store = { path = "../fusiform-store", features = ["test-support"] }
 cortexkit-doctor-conformance = "=0.4.2"
 ed25519-dalek = "2.2"
 hex = "0.4"
