@@ -519,7 +519,6 @@ fn seeded_providers_without_a_charge_basis_are_known_by_name() {
             "standardcompute",
             "subconscious",
             "synthetic",
-            "tencent-token-plan",
             "tokenharbor",
             "xpersona",
             "zro",

@@ -2,6 +2,30 @@
   "schema": "charge-basis/v1",
   "entries": [
     {
+      "provider_id": "alibaba-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq",
+        "quote": "No. After your Coding Plan quota is exhausted, further API calls will fail with an error, and usage will not automatically switch to pay-as-you-go. To continue using the service, you must wait for your quota to reset in the next subscription cycle.",
+        "note": "Applies to the Coding Plan API Key (sk-sp-xxx) at a Base URL containing coding (such as https://coding-intl.dashscope.aliyuncs.com/v1); a general Model Studio API Key (sk-xxx) at a general Base URL bills pay-as-you-go instead."
+      }
+    },
+    {
+      "provider_id": "alibaba-coding-plan-cn",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://help.aliyun.com/zh/model-studio/coding-plan-faq",
+        "quote": "Coding Plan 额度消耗完毕后，继续调用会失败报错，并且不会自动转为按量付费模式计费。如需继续使用，请等待下一订阅周期额度刷新。",
+        "note": "适用于 Coding Plan 专属 Key（sk-sp-xxx）及含 coding 关键字的套餐 Base URL（如 https://coding.dashscope.aliyuncs.com/v1）；通用 API Key（sk-xxx）配通用 Base URL 会按量计费。"
+      }
+    },
+    {
       "provider_id": "alibaba-token-plan",
       "auth_method": "apikey",
       "basis": "subscription_included",
@@ -208,6 +232,18 @@
       }
     },
     {
+      "provider_id": "fish-audio",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits",
+        "quote": "The Fish Audio API bills by actual usage. You can pay as you go with no monthly minimum, or subscribe to a monthly plan for a higher concurrency limit.",
+        "note": "A monthly plan's fee becomes subscription credit of the same amount (drawn before API credit) and raises concurrency limits; calls always bill by actual usage from credits. Fish.audio app Plus/Pro credits pay for creative tools, not API requests."
+      }
+    },
+    {
       "provider_id": "google",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -242,6 +278,18 @@
       }
     },
     {
+      "provider_id": "inworld",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://inworld.ai/pricing",
+        "quote": "As you use Inworld products, usage is metered and deducted from your credit balance at your tier's rates.",
+        "note": "On-Demand is $0 pay as you go. Optional paid plans add monthly credits equal to the plan's dollar price and lower per-unit rates; overage usage is charged at the plan's per-unit rate."
+      }
+    },
+    {
       "provider_id": "jina",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -264,6 +312,18 @@
       }
     },
     {
+      "provider_id": "kimi-code-plan-cn",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "All members share the Kimi membership monthly total quota: if the monthly total is reached, Kimi Code quota is frozen until the monthly quota resets or you upgrade.",
+        "note": "Applies to Kimi Code membership API keys created in the Kimi Code Console for https://api.kimi.com/coding/v1 (https://www.kimi.com/code/docs/en/kimi-code/models.html). Optional Extra Usage is a separately topped-up balance charged by actual usage only after the member turns on the Extra Usage toggle; without it, exhausted quota freezes until reset."
+      }
+    },
+    {
       "provider_id": "kimi-code-plan-global",
       "auth_method": "apikey",
       "basis": "subscription_included",
@@ -276,6 +336,18 @@
       }
     },
     {
+      "provider_id": "kimi-for-coding",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/kimi-code/membership.html",
+        "quote": "所有会员都与 Kimi 会员计划共享月总额度：如月总额度达到上限，Kimi Code 额度会冻结，需等待月额度重置或升级订阅。",
+        "note": "适用于 Kimi Code 会员 API Key（凭证身份 apikey:kimi-for-coding）。「额度加油包」（Extra Usage）为单独充值的预付余额，仅在会员手动打开「额度加油包」开关后才按实际用量扣减；未开启时额度用尽即冻结。"
+      }
+    },
+    {
       "provider_id": "klingai",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -285,6 +357,18 @@
         "ref": "https://kling.ai/document-api/guides/get-started/quick-start.md",
         "quote": "Kling API supports calls billed by unit and balance.",
         "note": "The developer API uses purchased resource packs or a topped-up balance. Kling lists its consumer subscriptions separately from prepaid developer resource packs (https://kling.ai/llms.txt)."
+      }
+    },
+    {
+      "provider_id": "kuae-cloud-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.mthreads.com/kuaecloud/kuaecloud-doc-online/coding_plan/plan_overview/",
+        "quote": "订阅套餐后，在上述编程工具中调用 GLM-4.7 时，无需额外配置即可默认使用套餐额度。当套餐额度用完后，需等待下一个 5 小时周期恢复额度。",
+        "note": "使用 Coding Plan 控制台创建的 API Key（https://coding-plan.kuaecloud.net/apikey）与套餐 Base URL（https://coding-plan-endpoint.kuaecloud.net/v1）；常见问题说明达到使用上限后需等待 5 小时窗口滚动恢复额度（https://docs.mthreads.com/kuaecloud/kuaecloud-doc-online/coding_plan/faq）。"
       }
     },
     {
@@ -320,6 +404,42 @@
         "ref": "https://dev.meta.ai/docs/muse-code/subscriptions",
         "quote": "With a Muse Code subscription, you pay a flat monthly rate for usage of Muse Code, instead of paying per token.",
         "note": "Applies to the signed-in Muse Code subscription; additional Meta Model API keys are metered."
+      }
+    },
+    {
+      "provider_id": "minimax-cn-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://platform.minimax.cn/docs/m-plan/faq",
+        "quote": "不会。订阅 Key 只使用 M Plan 额度和积分包。额度用完后，如有积分包剩余，会继续扣除。账户余额只有在使用按量计费 API Key 时才会扣除。",
+        "note": "订阅 Key 与普通按量计费 API Key 相互独立、不能混用。套餐额度用完后默认继续扣除已购积分包，可在设置中控制是否自动扣除积分；账户余额仅在使用按量计费 API Key 时扣除。"
+      }
+    },
+    {
+      "provider_id": "minimax-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://platform.minimax.io/docs/m-plan/faq",
+        "quote": "No. An M Plan API key uses your included M Plan quota and Credits. When you reach your usage limit, any remaining Credits are used next. Your account balance is charged only when you use a pay-as-you-go API Key.",
+        "note": "M Plan API keys are separate from pay-as-you-go API keys. After plan quota runs out, purchased Credits are used unless automatic Credit usage is turned off in Settings; account balance is only charged with a pay-as-you-go API Key."
+      }
+    },
+    {
+      "provider_id": "moonshotai",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://platform.kimi.ai/docs/pricing/chat",
+        "quote": "Model inference on the Kimi API platform is billed on a pay-as-you-go basis, with no subscription plan. It differs from products such as the Kimi membership and Kimi Code.",
+        "note": "Applies to Kimi API Platform (Moonshot Open Platform) API keys billed per token; Kimi membership and Kimi Code subscription credentials are separate. The hand-kept announced model kimi-k3.2-flash is not open on this platform yet."
       }
     },
     {
@@ -425,6 +545,18 @@
       }
     },
     {
+      "provider_id": "rime",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.rime.ai/pricing",
+        "quote": "To keep going before then, move to Flex: add a card and you're billed pay as you go at the rates above, with no monthly fee and nothing to cancel.",
+        "note": "Flex bills metered audio minutes monthly to a card with no monthly fee. The free plan includes $50 of usage free each month and does not bill past it; optional Scale ($100/mo) grants $100 of monthly credit at 20% off rates and bills usage past credit at the same rates."
+      }
+    },
+    {
       "provider_id": "runway",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -434,6 +566,30 @@
         "ref": "https://dev.runway.com/pricing.md",
         "quote": "You buy credits for a project and spend them on any model, Recipe or Workflow, each at its model's rate. One credit costs $0.01, and there is no subscription.",
         "note": "Runway Web App subscription credits do not carry over to Runway Dev."
+      }
+    },
+    {
+      "provider_id": "scnet-token-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/usage-quota.html",
+        "quote": "Credits 用尽后，使用套餐专属 API Key 的调用会失败，系统不会自动切换到按量计费。",
+        "note": "适用于 Token Plan 专属 API Key（sk-tp- 开头），与通用 sk- API Key 完全独立；二者虽共用 Base URL（https://api.scnet.cn/api/llm/v1），但使用 sk-tp- 专属 Key 抵扣套餐 Credits，误用通用 Key 才按量计费（https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/faq.html）。"
+      }
+    },
+    {
+      "provider_id": "speechmatics",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.speechmatics.com/pricing",
+        "quote": "Pay as you go bills at standard rates with no commitment; credit packs are a one-off purchase discounted by pack size; a subscription commits monthly or annually for the best per-credit price.",
+        "note": "Pro accounts use pay-as-you-go billing on one credit balance (one credit = $1): granted credits draw down first and usage beyond them is charged to the card monthly (https://docs.speechmatics.com/administration/billing). Subscriptions buy credits at a discounted per-credit price into that same balance, with overage billed at the discounted rate (https://docs.speechmatics.com/administration/plans)."
       }
     },
     {
@@ -449,6 +605,78 @@
       }
     },
     {
+      "provider_id": "stepfun-ai-step-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://platform.stepfun.ai/docs/en/step-plan/overview",
+        "quote": "Usage within Step Plan draws on the subscription’s own Credit allowance and does not deduct from your account balance.",
+        "note": "Applies at the Step Plan Base URL https://api.stepfun.ai/step_plan/v1, which is distinct from the standard pay-as-you-go API channel. When monthly Credits run out, usage continues only via explicitly purchased booster packs or after the next monthly allowance is issued."
+      }
+    },
+    {
+      "provider_id": "stepfun-step-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://platform.stepfun.com/docs/zh/step-plan/overview",
+        "quote": "通过 Step Plan 地址发起的调用消耗套餐额度，按量付费 API 调用使用独立的账户额度。",
+        "note": "适用于 Step Plan Base URL（https://api.stepfun.com/step_plan/v1），调用从 Step Plan Credit 中扣减（https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api）；套餐 Credit 用尽后可另行购买加油包补充额度（https://platform.stepfun.com/docs/zh/step-plan/pricing）。"
+      }
+    },
+    {
+      "provider_id": "tencent-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://cloud.tencent.com/document/product/1823/130103",
+        "quote": "不会。Coding Plan 额度耗尽后，继续调用将会失败报错，不会自动转为按量付费。",
+        "note": "Coding Plan 使用专属 API Key（sk-sp-xxxx）与专属 Base URL（https://api.lkeap.cloud.tencent.com/coding/v3），与预付费/后付费通用 Key（sk-xxxx）和通用 Base URL 不互通（https://cloud.tencent.com/document/product/1823/130092）。"
+      }
+    },
+    {
+      "provider_id": "tencent-token-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://cloud.tencent.com/document/product/1823/130119",
+        "quote": "套餐额度在订阅月的周期内耗尽后，不会消耗其他资源包或账户余额，需要等待下一个订阅月自动恢复额度。",
+        "note": "适用于 Token Plan 专属 API Key（sk-tp-xxx）与套餐 Base URL（https://tokenhub.tencentmaas.com/plan/v3）；额度耗尽后继续调用会失败报错，不会自动转为按量付费（https://cloud.tencent.com/document/product/1823/130076）。"
+      }
+    },
+    {
+      "provider_id": "tencent-token-plan-intl",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://intl.cloud.tencent.com/document/product/1300/81315",
+        "quote": "If the plan quota is exhausted within the current validity period, it will be automatically restored in the next cycle. No other resource packages or account balance will be consumed.",
+        "note": "Token Plan Personal Edition uses a dedicated API Key (sk-tp-xxxx) and Base URL https://tokenhub-intl.tencentcloudmaas.com/plan/v3; other TokenHub API keys cannot be used with Token Plan. Calls fail with an error rather than switching to pay-as-you-go when quota is exhausted (https://intl.cloud.tencent.com/document/product/1300/81318)."
+      }
+    },
+    {
+      "provider_id": "tinyfish",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.tinyfish.ai/pricing",
+        "quote": "For more volume or higher rate limits, switch to Builder, where every request is billed at $0.005 per search and $0.001 per URL.",
+        "note": "Applies on the pay-as-you-go Builder plan, which bills TinySearch to the prepaid Wallet from the first request with no daily allowance (https://docs.tinyfish.ai/account-billing/limits). On the default Hobby tier TinySearch is free up to its allowance and then returns 429 without Wallet billing; an optional $3 FastPass buys 2,000 included searches for 60 minutes."
+      }
+    },
+    {
       "provider_id": "typesafe",
       "auth_method": "apikey",
       "basis": "metered_api",
@@ -457,6 +685,18 @@
       "source": {
         "ref": "https://docs.typesafe.ai/models",
         "quote": "You pay per input token. Output tokens are free."
+      }
+    },
+    {
+      "provider_id": "volcengine-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://ark.volcengine.com/region:cn-beijing/docs/coding-plan-personal-faq",
+        "quote": "不会，套餐额度在时间周期内耗尽后，您需要等待下一个周期自动恢复额度，不会消耗其他资源包或账户余额。",
+        "note": "适用于 Coding Plan 专用 Base URL（https://ark.cn-beijing.volces.com/api/coding/v3）在支持的编程工具中的调用；套餐额度仅限支持的 Coding 工具使用，不用于非编程场景的 API 调用（https://ark.volcengine.com/region:cn-beijing/docs/coding-plan-personal-plan-overview）。"
       }
     },
     {
@@ -491,6 +731,66 @@
         "ref": "https://docs.x.ai/x-subscription/overview.md",
         "quote": "Grok and Grok Build share a weekly included usage pool.",
         "note": "Applies to the included Grok usage pool, not optional overages or third-party models."
+      }
+    },
+    {
+      "provider_id": "xiaomi-token-plan-ams",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://mimo.mi.com/docs/en-US/price/token-plan",
+        "quote": "When the monthly total quota of the package is used up, the system will suspend the service and will not continue to deduct from your bonus or account balance.",
+        "note": "Applies to the Token Plan exclusive API Key (tp-xxxxx) at the European Cluster Base URL https://token-plan-ams.xiaomimimo.com/v1 (or https://token-plan-ams.xiaomimimo.com/anthropic). Switching to the standard API uses separate per-token billing (https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription)."
+      }
+    },
+    {
+      "provider_id": "xiaomi-token-plan-cn",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://mimo.mi.com/docs/en-US/price/token-plan",
+        "quote": "When the monthly total quota of the package is used up, the system will suspend the service and will not continue to deduct from your bonus or account balance.",
+        "note": "Applies to the Token Plan exclusive API Key (tp-xxxxx) at the China Cluster Base URL https://token-plan-cn.xiaomimimo.com/v1 (or https://token-plan-cn.xiaomimimo.com/anthropic). Switching to the standard API uses separate per-token billing (https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription)."
+      }
+    },
+    {
+      "provider_id": "xiaomi-token-plan-sgp",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://mimo.mi.com/docs/en-US/price/token-plan",
+        "quote": "When the monthly total quota of the package is used up, the system will suspend the service and will not continue to deduct from your bonus or account balance.",
+        "note": "Applies to the Token Plan exclusive API Key (tp-xxxxx) at the Singapore Cluster Base URL https://token-plan-sgp.xiaomimimo.com/v1 (or https://token-plan-sgp.xiaomimimo.com/anthropic). Switching to the standard API uses separate per-token billing (https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription)."
+      }
+    },
+    {
+      "provider_id": "zai-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.z.ai/devpack/faq",
+        "quote": "Once the quota is used up, you’ll need to wait until the next 5-hour cycle for it to refresh. The system will not deduct from your account balance.",
+        "note": "GLM calls in supported tools use only Coding Plan quota; plan Base URLs are https://api.z.ai/api/coding/paas/v4, https://api.z.ai/api/anthropic, and https://api.z.ai/api/v1 (https://docs.z.ai/devpack/quick-start). Optional Credits Packs are purchased add-ons, not metered account billing."
+      }
+    },
+    {
+      "provider_id": "zhipuai-coding-plan",
+      "auth_method": "apikey",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.bigmodel.cn/cn/coding-plan/overview",
+        "quote": "订阅套餐后，在上述工具中调用 GLM 模型，按接入指南配置即可使用套餐额度。当套餐额度耗尽后，需要等待下一个 5 小时周期恢复额度，系统不会继续消耗您的其他资源包/账户余额。",
+        "note": "套餐 API Key 与标准 API Key 分类管理；新建套餐 Key 的计费用途由 Key 类型决定，不因切换调用地址而改变（https://docs.bigmodel.cn/cn/coding-plan/notice/api-key-management）。"
       }
     }
   ],

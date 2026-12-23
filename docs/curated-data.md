@@ -160,6 +160,42 @@ from the account's balance. Enterprise and Edu plans have none, because their
 billing depends on the contract.
 See [Wire contract §9](wire-contract.md#9-planprices).
 
+Plan API keys carry `subscription_included` only where the vendor's own page
+states that calls with the plan key (or at the plan's endpoint) draw on the plan
+and are not billed by use unless the person opts in. The `apikey` pairs recorded
+as `subscription_included` for subscription plans are `alibaba-coding-plan`,
+`alibaba-coding-plan-cn`, `alibaba-token-plan`, `alibaba-token-plan-cn`,
+`cline-pass`, `kimi-code-plan-cn`, `kimi-code-plan-global`, `kimi-for-coding`,
+`kuae-cloud-coding-plan`, `minimax-cn-coding-plan`, `minimax-coding-plan`,
+`scnet-token-plan`, `stepfun-step-plan`, `stepfun-ai-step-plan`,
+`tencent-coding-plan`, `tencent-token-plan`, `tencent-token-plan-intl`,
+`volcengine-coding-plan`, `xiaomi-token-plan-ams`, `xiaomi-token-plan-cn`,
+`xiaomi-token-plan-sgp`, `zai-coding-plan` and `zhipuai-coding-plan`. Prepaid
+usage packs or credits that a vendor lets a plan draw from after its included
+allowance (for example MiniMax Credits) are not metered account billing; their
+entries note that behaviour. These stay unknown on purpose:
+`umans-ai-coding-plan` bills a prepaid wallet per token (its flat monthly plans
+were sunset), `github-copilot` enables additional usage beyond included AI credits
+by default on Copilot Business and Enterprise, and `opencode-go` starts Go Teams
+with `Use balance` on, so limits fall back to the workspace's pay-as-you-go
+balance. `gitlab` has no entry because its page didn't settle it.
+
+Hand-kept curated providers and search engines without an `apikey` entry are
+compared against `curated-models.json` as well. They carry `metered_api` where
+the vendor's own pricing page bills by use and no flat plan's included
+allowance pays first: `fish-audio`, `inworld`, `moonshotai`, `rime`,
+`speechmatics` and `tinyfish`. On those providers an optional subscription at
+most converts its fee into dollar credits (or discounted credits) on an
+ordinary pay-per-use balance, so metered billing is recorded even when a free
+tier or promotional pass also exists: counting too much is the safe side for a
+spending limit. A provider is left without an `apikey` entry when a flat plan
+or its included allowance pays for calls of the same key before per-use
+billing: `tavily` and `ideogram` among priced curated providers (kept in
+`COVERAGE_EXCEPTIONS`), and `ollama-cloud`, `firecrawl` and `synthetic` (whose
+curated search rows carry no per-use rate). `synthetic` also has a usage-based
+price for non-plan requests, but its page on when subscription users are billed
+beyond weekly credits requires signing in, so it stays unknown.
+
 The seed and the enrollment descriptor are covered in
 [`architecture.md`](architecture.md) and
 [`backup-and-restore.md`](backup-and-restore.md). Unit tests named below are in
