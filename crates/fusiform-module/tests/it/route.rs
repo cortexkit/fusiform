@@ -3035,7 +3035,12 @@ fn plan_prices_joins_service_tiers_for_each_openai_plan() {
         "the omission control needs a non-OpenAI row"
     );
     for row in other_providers {
-        if row.provider_id == "kimi-code-plan-global" && row.tier == "allegro" {
+        // Kimi sells its high-speed models from Allegretto (legacy plans) and
+        // from Pro (new plans) upwards.
+        if row.provider_id == "kimi-code-plan-global"
+            && ["allegretto", "allegro", "vivace", "pro", "max", "ultra"]
+                .contains(&row.tier.as_str())
+        {
             let value = serde_json::to_value(row).unwrap();
             assert_eq!(
                 value["service_tiers"]["tiers"],
@@ -3045,7 +3050,12 @@ fn plan_prices_joins_service_tiers_for_each_openai_plan() {
             );
             continue;
         }
-        assert!(row.service_tiers.is_none());
+        assert!(
+            row.service_tiers.is_none(),
+            "{}/{}",
+            row.provider_id,
+            row.tier
+        );
         assert!(serde_json::to_value(row)
             .unwrap()
             .get("service_tiers")
@@ -3337,7 +3347,7 @@ fn plan_price_names_use_the_catalog_provider_name() {
     .unwrap() else {
         panic!("wrong response arm");
     };
-    assert_eq!(reply.prices.len(), 3);
+    assert_eq!(reply.prices.len(), 6);
     let catalog = get(
         &f,
         r#"{"provider_id":"anthropic","model_id":"claude-sonnet-4-5","at_ms":4000000000000}"#,

@@ -88,15 +88,16 @@ establishment date and its own review date; `not_established` carries a refusal
 reason and review date. Unknown tier names, floats and missing provenance are
 counted rejects without losing the independently sourced price in the parser.
 OpenAI Plus, Pro 100, Pro 200 and Pro 500 have 30-day service-tier reviews
-because Pro 500 and the consumption rates are recent. Kimi Code Allegro
-includes `fast` for K3.1 Pro Highspeed at 2× included quota usage, reviewed
-after 60 days. Its source quotes the recorded legacy price row, the Help
-Center's legacy names and the membership guide's “Allegretto and above”
-threshold. The original live pricing page now shows only new plan names;
+because Pro 500 and the consumption rates are recent. Kimi Code Allegretto,
+Allegro, Vivace, Pro, Max and Ultra include `fast` for K3.1 Pro Highspeed at 2×
+included quota usage, reviewed after 60 days: Kimi's membership guide gives
+HighSpeed to “Allegretto and above” and, for new plans, “Pro and above”.
+Allegro's source also quotes the recorded legacy price row and the Help
+Center's legacy names. The original live pricing page now shows only new plan names;
 the recorded price row establishes Allegro above Allegretto. No Kimi
 purchased-credit rate is stated, so `credit_rate` is omitted, never zero.
 The vendor display label lives on `route.mode_labels`, not on the plan.
-Other providers remain unknown.
+All other plans remain unknown.
 
 The optional `model_service_tiers` array records model-specific exceptions on
 a priced cell. Groups inherit `provider_id` and `tier` from that cell. Each has
@@ -143,6 +144,13 @@ account-specific difference belongs in the consumer's local override. Keep prior
 entries and append a new dated entry when the basis changes. The same pair cannot
 have two entries with the same `established_at_ms`; `until_ms` is computed by the
 serve route, not authored. Curated current values need review after 60 days.
+Its `plans` array makes the same claims for exact `(provider_id, tier)` keys of
+`plan-prices.json`. A plan is `subscription_included` only if the vendor's page
+says that use through the sign-in is included. Paid use that a person must first
+buy or turn on is named in the claim's `note`. OpenCode Go and
+Ollama plans have no claim, because calls beyond the included usage can be paid
+from the account's balance. Enterprise and Edu plans have none, because their
+billing depends on the contract.
 See [Wire contract §9](wire-contract.md#9-planprices).
 
 The seed and the enrollment descriptor are covered in

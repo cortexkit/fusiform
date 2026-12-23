@@ -950,6 +950,31 @@ mod tests {
         );
     }
 
+    /// A reader offers plans by name, so a plan without a published price must
+    /// still carry one. The only row without a price and a name is the OpenAI
+    /// plan string that could mean several plans.
+    #[test]
+    fn shipped_plans_have_stable_keys_and_unpriced_plans_have_names() {
+        let mut unnamed_refusals = Vec::new();
+        for row in rows() {
+            let key = row.tier.as_bytes();
+            assert!(
+                key.len() <= 32
+                    && key.first().is_some_and(u8::is_ascii_lowercase)
+                    && key
+                        .iter()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_'),
+                "{}/{}: not a plan key",
+                row.provider_id,
+                row.tier
+            );
+            if row.price.is_none() && row.name.is_none() {
+                unnamed_refusals.push((row.provider_id.as_str(), row.tier.as_str()));
+            }
+        }
+        assert_eq!(unnamed_refusals, [("openai", "pro")]);
+    }
+
     /// Every incoherent shape is named with its cell, rather than reaching the
     /// store and failing as a constraint violation with no file position.
     ///
