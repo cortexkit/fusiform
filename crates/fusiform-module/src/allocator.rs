@@ -112,8 +112,8 @@ fn release_free_memory() {
     unsafe {
         libc::malloc_trim(0)
     };
-    let took_ms = started.elapsed().as_millis() as u64;
-    tracing::debug!(took_ms, "returned free memory to the system");
+    let duration_ms = started.elapsed().as_millis() as u64;
+    tracing::debug!(duration_ms, "returned free memory to the system");
 }
 
 /// Set up glibc's allocator. The program calls this before it starts a thread.
