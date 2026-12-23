@@ -49,6 +49,12 @@ and the age of the models.dev copy used by tests. A failure that begins "NOT A
 BUILD FAILURE" is one of these; see
 [`docs/curated-data.md`](docs/curated-data.md) §7.
 
+## Releasing the module
+
+See [`docs/releasing.md`](docs/releasing.md) for rehearsing and publishing a
+module release, the `FUSIFORM_REQUIRES_CORE` floor, and the per-version change
+file in `.cortexkit/release-notes/` that every version after `0.1.0` needs.
+
 ## Commits
 
 - One logical change per commit, with a message that says what changed and

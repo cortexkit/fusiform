@@ -338,10 +338,42 @@ jobs:
           fi
           python3 scripts/release/assets.py assemble built-assets release-assets "$RELEASE_REVISION" "${flags[@]}"
 
+      # Shared CortexKit release-text action from cortexkit/commons, pinned to a commit.
+      - name: Write the release's title and text
+        id: release-text
+        uses: cortexkit/commons/.github/actions/release-text@fb38d47a94ec9b57926f247efc2aab981f929244 # release-text
+        with:
+          module-id: fusiform
+          version: ${{ needs.verify.outputs.version }}
+          page: docs/module/fusiform.md
+          manifest: release-assets/release-manifest.json
+          first-version: 0.1.0
+          changes: .cortexkit/release-notes/v${{ needs.verify.outputs.version }}.md
+          # Rehearsals must pass before docs.cortexkit.io serves the page; tag builds require it.
+          check-docs: ${{ github.event_name == 'push' }}
+
+      - name: Show the release title and text in the rehearsal summary
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          TITLE: ${{ steps.release-text.outputs.title }}
+          TEXT_FILE: ${{ steps.release-text.outputs.text-file }}
+        run: |
+          {
+            printf '## Release title\n\n%s\n\n## Release text\n\n' "$TITLE"
+            cat "$TEXT_FILE"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets
           path: release-assets/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-text
+          path: release-text/
           if-no-files-found: error
 
   publish:
@@ -358,6 +390,11 @@ jobs:
           name: release-assets
           path: release-assets
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-text
+          path: release-text
+
       - name: Upload to a draft, verify remote bytes, then publish
         shell: bash
         env:
@@ -365,8 +402,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          title=$(cat release-text/title.txt)
           gh release create "$GITHUB_REF_NAME" release-assets/* --draft --verify-tag \
-            --title "Fusiform $GITHUB_REF_NAME" --generate-notes
+            --title "$title" --notes-file release-text/text.md
           gh release download "$GITHUB_REF_NAME" --pattern '*' --dir draft-assets
           diff -r release-assets draft-assets
           tag_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
