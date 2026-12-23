@@ -13,6 +13,10 @@ routine steps; anything not listed under "pre-approved" still comes to the head.
   (for example `cargo test --locked -p fusiform-module --test it fact_overrides`),
   plus `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets
   -- -D warnings`. Quote each command and its exit code in the delivery.
+- A new or changed log line changes `crates/fusiform-module/doctor-manifest.json`,
+  and CI refuses a stale one. Regenerate it on the build server with the commands
+  of the step "Log manifest check" in `.github/workflows/ci.yml`, without
+  `--check`, and name the file in `return_paths`.
 - Never run the whole workspace suite or `scripts/gate.sh`. The head runs the
   full gate once, over merged deliveries.
 - A failure that looks unrelated to your change: rerun that one test by name on
