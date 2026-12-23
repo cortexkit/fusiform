@@ -2473,8 +2473,8 @@ fn the_manifest_declares_plan_prices_to_the_phone() {
                     "name": "plan.prices",
                     "audience": ["phone"],
                     "title": "Subscription plans",
-                    "description": "Read-only list of subscription plans and their prices \
-                                    per provider, for choosing which plan a sign-in uses.",
+                    "description": "The subscription plans each provider sells and what \
+                                    they cost, to choose the plan of a sign-in.",
                 }],
             },
         }),
@@ -2777,7 +2777,15 @@ fn charge_basis_current_and_provider_filtered_replies_carry_the_same_full_list()
         serde_json::to_value(response).unwrap()
     };
     let current = read(json!({}));
-    assert_eq!(current["charge_basis"], json!(expected));
+    // The rest follows from list prices, which nobody has to review.
+    let (hand_kept, derived): (Vec<_>, Vec<_>) = current["charge_basis"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .cloned()
+        .partition(|entry| entry.get("review_by_ms").is_some());
+    assert_eq!(hand_kept, expected);
+    assert!(!derived.is_empty());
     let filtered = read(json!({"provider_id":"openai"}));
     let prices = filtered["prices"].as_array().unwrap();
     assert!(!prices.is_empty());

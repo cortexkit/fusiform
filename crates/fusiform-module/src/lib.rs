@@ -745,8 +745,8 @@ pub fn manifest() -> ModuleManifest {
             "name": route::TOOL_PLAN_PRICES,
             "audience": ["phone"],
             "title": "Subscription plans",
-            "description": "Read-only list of subscription plans and their prices per \
-                            provider, for choosing which plan a sign-in uses.",
+            "description": "The subscription plans each provider sells and what they \
+                            cost, to choose the plan of a sign-in.",
         }]),
     );
     let provider_declarations = Some(std::collections::BTreeMap::from([(

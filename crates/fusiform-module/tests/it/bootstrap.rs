@@ -458,3 +458,83 @@ fn two_installs_from_one_snapshot_report_the_same_version() {
         "identical content must carry an identical version"
     );
 }
+
+/// The API key of every provider with a price above zero is pay per use, unless
+/// something says that a plan can pay for it. This names the providers that are
+/// left without a basis, so that a refreshed seed shows each new one.
+///
+/// A new provider that sells a plan is easily taken for one that charges by use.
+/// If its name says plan, it has to be looked at: list it among the exceptions in
+/// `charge_basis/list_prices.rs`, or enter its basis by hand.
+#[test]
+fn seeded_providers_without_a_charge_basis_are_known_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = copied_seeded_store(&dir);
+    fusiform_module::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
+    let call = br#"{"name":"plan.prices","arguments":{}}"#;
+    let ToolResponse::PlanPrices(reply) = serve_tool_call(&store, call).unwrap() else {
+        panic!("plan.prices answers with plan prices");
+    };
+    let priced = store.priced_providers(SourceId::ModelsDev, 0).unwrap();
+    let with_basis: std::collections::BTreeSet<_> = reply
+        .charge_basis
+        .iter()
+        .filter(|row| row.auth_method.0 == "apikey")
+        .map(|row| row.provider_id.as_str())
+        .collect();
+    let without: Vec<_> = priced
+        .keys()
+        .map(String::as_str)
+        .filter(|provider| !with_basis.contains(provider))
+        .collect();
+    assert_eq!(
+        without,
+        [
+            "abacus",
+            "abliteration-ai",
+            "ambient",
+            "augure",
+            "boundless",
+            "claudinio",
+            "commandcode",
+            "empiriolabs",
+            "github-copilot",
+            "inference-coop",
+            "iteracompute",
+            "jiekou",
+            "kenari",
+            "melious",
+            "moneo",
+            "morph",
+            "nan",
+            "nano-gpt",
+            "neuralwatt",
+            "novita-ai",
+            "ollama-cloud",
+            "opencode-go",
+            "poe",
+            "refuseless",
+            "regolo-ai",
+            "standardcompute",
+            "subconscious",
+            "synthetic",
+            "tencent-token-plan",
+            "tokenharbor",
+            "xpersona",
+            "zro",
+        ]
+    );
+    let plans: Vec<_> = reply
+        .charge_basis
+        .iter()
+        .filter(|row| row.basis.0 == "metered_api" && row.provider_id.contains("plan"))
+        .map(|row| row.provider_id.as_str())
+        .collect();
+    assert!(plans.is_empty(), "a plan is not pay per use: {plans:?}");
+    // Prices alone never say that a subscription covers a key. Only sources that
+    // someone read do, and those come with a review date.
+    assert!(reply
+        .charge_basis
+        .iter()
+        .all(|row| row.basis.0 == "metered_api" || row.review_by_ms.is_some()));
+}

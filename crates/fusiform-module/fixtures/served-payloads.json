@@ -25626,6 +25626,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "anyapi",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/anyapi/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "assemblyai",
           "review_by_ms": 1802476800000,
@@ -25810,6 +25821,28 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "greenpt",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/greenpt/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "impossibl",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/impossibl/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "inception",
           "review_by_ms": 1802736000000,
@@ -25909,6 +25942,17 @@
             "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
             "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
             "ref": "https://murf.ai/pricing#api-plans"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "nebius",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/nebius/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         },
         {
@@ -26068,6 +26112,17 @@
             "note": "Applies to the included Grok usage pool, not optional overages or third-party models.",
             "quote": "Grok and Grok Build share a weekly included usage pool.",
             "ref": "https://docs.x.ai/x-subscription/overview.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "zai",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/zai/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         }
       ],
@@ -28433,6 +28488,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "anyapi",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/anyapi/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "assemblyai",
           "review_by_ms": 1802476800000,
@@ -28617,6 +28683,28 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "greenpt",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/greenpt/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "impossibl",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/impossibl/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "inception",
           "review_by_ms": 1802736000000,
@@ -28716,6 +28804,17 @@
             "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
             "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
             "ref": "https://murf.ai/pricing#api-plans"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "nebius",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/nebius/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         },
         {
@@ -28875,6 +28974,17 @@
             "note": "Applies to the included Grok usage pool, not optional overages or third-party models.",
             "quote": "Grok and Grok Build share a weekly included usage pool.",
             "ref": "https://docs.x.ai/x-subscription/overview.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "zai",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/zai/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         }
       ],
@@ -30131,6 +30241,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "anyapi",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/anyapi/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "assemblyai",
           "review_by_ms": 1802476800000,
@@ -30315,6 +30436,28 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "greenpt",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/greenpt/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "impossibl",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/impossibl/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "inception",
           "review_by_ms": 1802736000000,
@@ -30414,6 +30557,17 @@
             "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
             "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
             "ref": "https://murf.ai/pricing#api-plans"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "nebius",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/nebius/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         },
         {
@@ -30573,6 +30727,17 @@
             "note": "Applies to the included Grok usage pool, not optional overages or third-party models.",
             "quote": "Grok and Grok Build share a weekly included usage pool.",
             "ref": "https://docs.x.ai/x-subscription/overview.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "zai",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/zai/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         }
       ],
@@ -33988,6 +34153,17 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "anyapi",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/anyapi/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "assemblyai",
           "review_by_ms": 1802476800000,
@@ -34172,6 +34348,28 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "greenpt",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/greenpt/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "impossibl",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/impossibl/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797552000000,
           "provider_id": "inception",
           "review_by_ms": 1802736000000,
@@ -34271,6 +34469,17 @@
             "note": "The free API credits are a signup trial, not a recurring allowance. Murf Studio subscriptions are listed separately from the API plans.",
             "quote": "When you sign up, you’ll receive $10 worth of free credits to explore the API. After that, usage is charged on a pay-as-you-go basis:",
             "ref": "https://murf.ai/pricing#api-plans"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "nebius",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/nebius/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         },
         {
@@ -34430,6 +34639,17 @@
             "note": "Applies to the included Grok usage pool, not optional overages or third-party models.",
             "quote": "Grok and Grok Build share a weekly included usage pool.",
             "ref": "https://docs.x.ai/x-subscription/overview.md"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "zai",
+          "source": {
+            "note": "Follows from the list prices at https://models.dev/providers/zai/; a person can set another basis for their key.",
+            "quote": "Cost per million input tokens (USD)",
+            "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
           }
         }
       ],

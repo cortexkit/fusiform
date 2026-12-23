@@ -6,20 +6,26 @@ use fusiform_curate::charge_basis::{ChargeBasisRows, PlanChargeBasis};
 use fusiform_protocol::{ChargeBasisWire, PlanChargeBasisWire};
 use fusiform_store::{CatalogError, CatalogStore};
 
+mod list_prices;
+
+/// The hand-kept rows, and the API-key entries that follow from list prices.
 pub(crate) fn load(store: &CatalogStore) -> Result<ChargeBasisRows, CatalogError> {
     // Publication can lag establishment. The current document holds the
     // whole vendor timeline and its row dates, not the publication date,
     // decide where to cut a dated reply.
-    let Some(doc) = store.store_document_at("charge-basis", i64::MAX)? else {
-        return Ok(ChargeBasisRows::default());
-    };
-    // Publication validates plan membership. The full timeline can include
-    // claims for plans without a price row in force at the read instant.
-    let (rows, rejects) =
-        fusiform_curate::charge_basis::load_stored_reporting_rejects(&doc, |_, _| true);
-    for reject in rejects {
-        tracing::warn!(reject = %reject, "charge-basis:");
+    let mut rows = ChargeBasisRows::default();
+    if let Some(doc) = store.store_document_at("charge-basis", i64::MAX)? {
+        // Publication validates plan membership. The full timeline can include
+        // claims for plans without a price row in force at the read instant.
+        let (stored, rejects) =
+            fusiform_curate::charge_basis::load_stored_reporting_rejects(&doc, |_, _| true);
+        for reject in rejects {
+            tracing::warn!(reject = %reject, "charge-basis:");
+        }
+        rows = stored;
     }
+    let derived = list_prices::entries(store, &rows.entries)?;
+    rows.entries.extend(derived);
     Ok(rows)
 }
 
@@ -45,12 +51,18 @@ pub(crate) fn plans_at(
 }
 
 pub(crate) fn timeline_at(rows: Vec<ChargeBasisWire>, at: i64) -> Vec<ChargeBasisWire> {
-    clip_timeline(
+    let mut rows = clip_timeline(
         rows,
         at,
         |row| (&row.provider_id, &row.auth_method.0, row.established_at_ms),
-        |row, date| row.until_ms = Some(date),
-    )
+        // An entry that follows from list prices can end before the next one.
+        |row, date| row.until_ms = Some(row.until_ms.map_or(date, |end| end.min(date))),
+    );
+    for row in &mut rows {
+        // An end after the read instant has not happened yet.
+        row.until_ms = row.until_ms.filter(|end| *end <= at);
+    }
+    rows
 }
 
 pub(crate) fn plan_timeline_at(rows: Vec<PlanChargeBasis>, at: i64) -> Vec<PlanChargeBasisWire> {

@@ -28,6 +28,8 @@ mod legacy;
 pub use legacy::{is_legacy_archive_name, move_aside_legacy_store, LegacyStoreArchive};
 mod local_overrides;
 pub use local_overrides::{LocalMark, LocalOverrides};
+mod priced_providers;
+pub use priced_providers::{PricedProviders, PricedSpan, PROVIDER_PRICES_SQL};
 mod quality;
 mod quality_efforts;
 mod rebuild;
@@ -82,6 +84,7 @@ pub struct CatalogStore {
     catalog_changes: tokio::sync::Notify,
     rates_version: AtomicU64,
     aggregates: std::sync::Mutex<Option<serve::CachedCatalogAggregates>>,
+    priced_providers: std::sync::Mutex<Option<priced_providers::CachedPricedProviders>>,
     curation_replay_version: AtomicI64,
 }
 
@@ -386,6 +389,7 @@ impl CatalogStore {
             catalog_changes: tokio::sync::Notify::new(),
             rates_version: AtomicU64::new(0),
             aggregates: std::sync::Mutex::new(None),
+            priced_providers: std::sync::Mutex::new(None),
             curation_replay_version: AtomicI64::new(0),
         };
         store.record_rates_version(store.catalog_version()?);
@@ -2286,6 +2290,15 @@ impl CatalogStore {
             .into_iter()
             .map(|(price, _)| price)
             .collect())
+    }
+
+    /// Every provider that has or had a row, whatever its tier, date or price.
+    pub fn plan_providers(&self) -> Result<std::collections::BTreeSet<String>, CatalogError> {
+        self.raw_conn(|conn| {
+            conn.prepare("SELECT DISTINCT provider_id FROM plan_price_era")?
+                .query_map([], |row| row.get(0))?
+                .collect()
+        })
     }
 
     /// The price and its plan details read from the same row, so a store
