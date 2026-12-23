@@ -145,6 +145,28 @@ have two entries with the same `established_at_ms`; `until_ms` is computed by th
 serve route, not authored. Curated current values need review after 60 days.
 See [Wire contract §9](wire-contract.md#9-planprices).
 
+Plan API keys carry `subscription_included` only where the vendor's own page
+states that calls with the plan key (or at the plan's endpoint) draw on the plan
+and are not billed by use unless the person opts in. The `apikey` pairs recorded
+as `subscription_included` for subscription plans are `alibaba-coding-plan`,
+`alibaba-coding-plan-cn`, `alibaba-token-plan`, `alibaba-token-plan-cn`,
+`cline-pass`, `kimi-code-plan-cn`, `kimi-code-plan-global`, `kimi-for-coding`,
+`kuae-cloud-coding-plan`, `minimax-cn-coding-plan`, `minimax-coding-plan`,
+`scnet-token-plan`, `stepfun-step-plan`, `stepfun-ai-step-plan`,
+`tencent-coding-plan`, `tencent-token-plan`, `tencent-token-plan-intl`,
+`volcengine-coding-plan`, `xiaomi-token-plan-ams`, `xiaomi-token-plan-cn`,
+`xiaomi-token-plan-sgp`, `zai-coding-plan` and `zhipuai-coding-plan`. Prepaid
+usage packs or credits that a vendor lets a plan draw from after its included
+allowance (for example MiniMax Credits) are not metered account billing; their
+entries note that behaviour. Plan-named or plan-like providers with no entry
+stay unknown on purpose: `umans-ai-coding-plan` bills a prepaid wallet per token
+(its flat monthly plans were sunset), `github-copilot` enables additional usage
+beyond included AI credits by default on Copilot Business and Enterprise,
+`opencode-go` starts Go Teams with `Use balance` on so limits fall back to the
+workspace pay-as-you-go balance, and `synthetic`, `ollama-cloud`, `hyper`,
+`commandcode` and `gitlab` accept keys that also pay per use from a balance or
+usage credits rather than a plan-only key.
+
 The seed and the enrollment descriptor are covered in
 [`architecture.md`](architecture.md) and
 [`backup-and-restore.md`](backup-and-restore.md). Unit tests named below are in

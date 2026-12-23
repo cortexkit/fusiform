@@ -206,6 +206,61 @@ mod tests {
     }
 
     #[test]
+    fn plan_api_keys_have_subscription_basis_only_where_sourced() {
+        let entries = hand_kept_rows().entries;
+        let included: BTreeSet<&str> = entries
+            .iter()
+            .filter(|row| row.auth_method.0 == "apikey" && row.basis.0 == "subscription_included")
+            .map(|row| row.provider_id.as_str())
+            .collect();
+        // Plan providers whose own pages state that calls with the plan key
+        // (or at the plan endpoint) draw on plan quota and do not bill account
+        // balance by use unless the customer opts in.
+        let expected: BTreeSet<&str> = [
+            "alibaba-coding-plan",
+            "alibaba-coding-plan-cn",
+            "alibaba-token-plan",
+            "alibaba-token-plan-cn",
+            "cline-pass",
+            "kimi-code-plan-cn",
+            "kimi-code-plan-global",
+            "kimi-for-coding",
+            "kuae-cloud-coding-plan",
+            "minimax-cn-coding-plan",
+            "minimax-coding-plan",
+            "scnet-token-plan",
+            "stepfun-ai-step-plan",
+            "stepfun-step-plan",
+            "tencent-coding-plan",
+            "tencent-token-plan",
+            "tencent-token-plan-intl",
+            "volcengine-coding-plan",
+            "xiaomi-token-plan-ams",
+            "xiaomi-token-plan-cn",
+            "xiaomi-token-plan-sgp",
+            "zai-coding-plan",
+            "zhipuai-coding-plan",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(included, expected);
+
+        // Beyond-plan usage is enabled by default on Copilot Business and
+        // Enterprise, and OpenCode Go Teams starts with Use balance on; Umans
+        // Code bills a prepaid wallet per token. Leaving these pairs absent
+        // keeps their payment unknown rather than claiming a subscription
+        // covers billed usage.
+        for provider in ["github-copilot", "opencode-go", "umans-ai-coding-plan"] {
+            assert!(
+                !entries
+                    .iter()
+                    .any(|row| row.provider_id == provider && row.auth_method.0 == "apikey"),
+                "{provider} must stay absent from apikey charge basis"
+            );
+        }
+    }
+
+    #[test]
     fn hand_kept_charge_basis_is_within_its_review_dates() {
         let rows = hand_kept_rows();
         let now = crate::route::now_ms();
