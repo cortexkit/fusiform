@@ -25809,6 +25809,18 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "fish-audio",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "A monthly plan's fee becomes subscription credit of the same amount (drawn before API credit) and raises concurrency limits; calls always bill by actual usage from credits. Fish.audio app Plus/Pro credits pay for creative tools, not API requests.",
+            "quote": "The Fish Audio API bills by actual usage. You can pay as you go with no monthly minimum, or subscribe to a monthly plan for a higher concurrency limit.",
+            "ref": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
+          }
+        },
+        {
           "auth_method": "antigravity",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -25840,6 +25852,18 @@
           "source": {
             "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
             "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "inworld",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "On-Demand is $0 pay as you go. Optional paid plans add monthly credits equal to the plan's dollar price and lower per-unit rates; overage usage is charged at the plan's per-unit rate.",
+            "quote": "As you use Inworld products, usage is metered and deducted from your credit balance at your tier's rates.",
+            "ref": "https://inworld.ai/pricing"
           }
         },
         {
@@ -25986,6 +26010,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "moonshotai",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to Kimi API Platform (Moonshot Open Platform) API keys billed per token; Kimi membership and Kimi Code subscription credentials are separate. The hand-kept announced model kimi-k3.2-flash is not open on this platform yet.",
+            "quote": "Model inference on the Kimi API platform is billed on a pay-as-you-go basis, with no subscription plan. It differs from products such as the Kimi membership and Kimi Code.",
+            "ref": "https://platform.kimi.ai/docs/pricing/chat"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "murf",
           "review_by_ms": 1802476800000,
@@ -26088,6 +26124,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "rime",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Flex bills metered audio minutes monthly to a card with no monthly fee. The free plan includes $50 of usage free each month and does not bill past it; optional Scale ($100/mo) grants $100 of monthly credit at 20% off rates and bills usage past credit at the same rates.",
+            "quote": "To keep going before then, move to Flex: add a card and you're billed pay as you go at the rates above, with no monthly fee and nothing to cancel.",
+            "ref": "https://www.rime.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "runway",
           "review_by_ms": 1802476800000,
@@ -26107,6 +26155,18 @@
             "note": "适用于 Token Plan 专属 API Key（sk-tp- 开头），与通用 sk- API Key 完全独立；二者虽共用 Base URL（https://api.scnet.cn/api/llm/v1），但使用 sk-tp- 专属 Key 抵扣套餐 Credits，误用通用 Key 才按量计费（https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/faq.html）。",
             "quote": "Credits 用尽后，使用套餐专属 API Key 的调用会失败，系统不会自动切换到按量计费。",
             "ref": "https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/usage-quota.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "speechmatics",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Pro accounts use pay-as-you-go billing on one credit balance (one credit = $1): granted credits draw down first and usage beyond them is charged to the card monthly (https://docs.speechmatics.com/administration/billing). Subscriptions buy credits at a discounted per-credit price into that same balance, with overage billed at the discounted rate (https://docs.speechmatics.com/administration/plans).",
+            "quote": "Pay as you go bills at standard rates with no commitment; credit packs are a one-off purchase discounted by pack size; a subscription commits monthly or annually for the best per-credit price.",
+            "ref": "https://www.speechmatics.com/pricing"
           }
         },
         {
@@ -26179,6 +26239,18 @@
             "note": "Token Plan Personal Edition uses a dedicated API Key (sk-tp-xxxx) and Base URL https://tokenhub-intl.tencentcloudmaas.com/plan/v3; other TokenHub API keys cannot be used with Token Plan. Calls fail with an error rather than switching to pay-as-you-go when quota is exhausted (https://intl.cloud.tencent.com/document/product/1300/81318).",
             "quote": "If the plan quota is exhausted within the current validity period, it will be automatically restored in the next cycle. No other resource packages or account balance will be consumed.",
             "ref": "https://intl.cloud.tencent.com/document/product/1300/81315"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "tinyfish",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies on the pay-as-you-go Builder plan, which bills TinySearch to the prepaid Wallet from the first request with no daily allowance (https://docs.tinyfish.ai/account-billing/limits). On the default Hobby tier TinySearch is free up to its allowance and then returns 429 without Wallet billing; an optional $3 FastPass buys 2,000 included searches for 60 minutes.",
+            "quote": "For more volume or higher rate limits, switch to Builder, where every request is billed at $0.005 per search and $0.001 per URL.",
+            "ref": "https://www.tinyfish.ai/pricing"
           }
         },
         {
@@ -27524,6 +27596,18 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "fish-audio",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "A monthly plan's fee becomes subscription credit of the same amount (drawn before API credit) and raises concurrency limits; calls always bill by actual usage from credits. Fish.audio app Plus/Pro credits pay for creative tools, not API requests.",
+            "quote": "The Fish Audio API bills by actual usage. You can pay as you go with no monthly minimum, or subscribe to a monthly plan for a higher concurrency limit.",
+            "ref": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
+          }
+        },
+        {
           "auth_method": "antigravity",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -27555,6 +27639,18 @@
           "source": {
             "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
             "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "inworld",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "On-Demand is $0 pay as you go. Optional paid plans add monthly credits equal to the plan's dollar price and lower per-unit rates; overage usage is charged at the plan's per-unit rate.",
+            "quote": "As you use Inworld products, usage is metered and deducted from your credit balance at your tier's rates.",
+            "ref": "https://inworld.ai/pricing"
           }
         },
         {
@@ -27701,6 +27797,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "moonshotai",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to Kimi API Platform (Moonshot Open Platform) API keys billed per token; Kimi membership and Kimi Code subscription credentials are separate. The hand-kept announced model kimi-k3.2-flash is not open on this platform yet.",
+            "quote": "Model inference on the Kimi API platform is billed on a pay-as-you-go basis, with no subscription plan. It differs from products such as the Kimi membership and Kimi Code.",
+            "ref": "https://platform.kimi.ai/docs/pricing/chat"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "murf",
           "review_by_ms": 1802476800000,
@@ -27803,6 +27911,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "rime",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Flex bills metered audio minutes monthly to a card with no monthly fee. The free plan includes $50 of usage free each month and does not bill past it; optional Scale ($100/mo) grants $100 of monthly credit at 20% off rates and bills usage past credit at the same rates.",
+            "quote": "To keep going before then, move to Flex: add a card and you're billed pay as you go at the rates above, with no monthly fee and nothing to cancel.",
+            "ref": "https://www.rime.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "runway",
           "review_by_ms": 1802476800000,
@@ -27822,6 +27942,18 @@
             "note": "适用于 Token Plan 专属 API Key（sk-tp- 开头），与通用 sk- API Key 完全独立；二者虽共用 Base URL（https://api.scnet.cn/api/llm/v1），但使用 sk-tp- 专属 Key 抵扣套餐 Credits，误用通用 Key 才按量计费（https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/faq.html）。",
             "quote": "Credits 用尽后，使用套餐专属 API Key 的调用会失败，系统不会自动切换到按量计费。",
             "ref": "https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/usage-quota.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "speechmatics",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Pro accounts use pay-as-you-go billing on one credit balance (one credit = $1): granted credits draw down first and usage beyond them is charged to the card monthly (https://docs.speechmatics.com/administration/billing). Subscriptions buy credits at a discounted per-credit price into that same balance, with overage billed at the discounted rate (https://docs.speechmatics.com/administration/plans).",
+            "quote": "Pay as you go bills at standard rates with no commitment; credit packs are a one-off purchase discounted by pack size; a subscription commits monthly or annually for the best per-credit price.",
+            "ref": "https://www.speechmatics.com/pricing"
           }
         },
         {
@@ -27894,6 +28026,18 @@
             "note": "Token Plan Personal Edition uses a dedicated API Key (sk-tp-xxxx) and Base URL https://tokenhub-intl.tencentcloudmaas.com/plan/v3; other TokenHub API keys cannot be used with Token Plan. Calls fail with an error rather than switching to pay-as-you-go when quota is exhausted (https://intl.cloud.tencent.com/document/product/1300/81318).",
             "quote": "If the plan quota is exhausted within the current validity period, it will be automatically restored in the next cycle. No other resource packages or account balance will be consumed.",
             "ref": "https://intl.cloud.tencent.com/document/product/1300/81315"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "tinyfish",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies on the pay-as-you-go Builder plan, which bills TinySearch to the prepaid Wallet from the first request with no daily allowance (https://docs.tinyfish.ai/account-billing/limits). On the default Hobby tier TinySearch is free up to its allowance and then returns 429 without Wallet billing; an optional $3 FastPass buys 2,000 included searches for 60 minutes.",
+            "quote": "For more volume or higher rate limits, switch to Builder, where every request is billed at $0.005 per search and $0.001 per URL.",
+            "ref": "https://www.tinyfish.ai/pricing"
           }
         },
         {
@@ -28916,6 +29060,18 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "fish-audio",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "A monthly plan's fee becomes subscription credit of the same amount (drawn before API credit) and raises concurrency limits; calls always bill by actual usage from credits. Fish.audio app Plus/Pro credits pay for creative tools, not API requests.",
+            "quote": "The Fish Audio API bills by actual usage. You can pay as you go with no monthly minimum, or subscribe to a monthly plan for a higher concurrency limit.",
+            "ref": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
+          }
+        },
+        {
           "auth_method": "antigravity",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -28947,6 +29103,18 @@
           "source": {
             "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
             "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "inworld",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "On-Demand is $0 pay as you go. Optional paid plans add monthly credits equal to the plan's dollar price and lower per-unit rates; overage usage is charged at the plan's per-unit rate.",
+            "quote": "As you use Inworld products, usage is metered and deducted from your credit balance at your tier's rates.",
+            "ref": "https://inworld.ai/pricing"
           }
         },
         {
@@ -29093,6 +29261,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "moonshotai",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to Kimi API Platform (Moonshot Open Platform) API keys billed per token; Kimi membership and Kimi Code subscription credentials are separate. The hand-kept announced model kimi-k3.2-flash is not open on this platform yet.",
+            "quote": "Model inference on the Kimi API platform is billed on a pay-as-you-go basis, with no subscription plan. It differs from products such as the Kimi membership and Kimi Code.",
+            "ref": "https://platform.kimi.ai/docs/pricing/chat"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "murf",
           "review_by_ms": 1802476800000,
@@ -29195,6 +29375,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "rime",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Flex bills metered audio minutes monthly to a card with no monthly fee. The free plan includes $50 of usage free each month and does not bill past it; optional Scale ($100/mo) grants $100 of monthly credit at 20% off rates and bills usage past credit at the same rates.",
+            "quote": "To keep going before then, move to Flex: add a card and you're billed pay as you go at the rates above, with no monthly fee and nothing to cancel.",
+            "ref": "https://www.rime.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "runway",
           "review_by_ms": 1802476800000,
@@ -29214,6 +29406,18 @@
             "note": "适用于 Token Plan 专属 API Key（sk-tp- 开头），与通用 sk- API Key 完全独立；二者虽共用 Base URL（https://api.scnet.cn/api/llm/v1），但使用 sk-tp- 专属 Key 抵扣套餐 Credits，误用通用 Key 才按量计费（https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/faq.html）。",
             "quote": "Credits 用尽后，使用套餐专属 API Key 的调用会失败，系统不会自动切换到按量计费。",
             "ref": "https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/usage-quota.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "speechmatics",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Pro accounts use pay-as-you-go billing on one credit balance (one credit = $1): granted credits draw down first and usage beyond them is charged to the card monthly (https://docs.speechmatics.com/administration/billing). Subscriptions buy credits at a discounted per-credit price into that same balance, with overage billed at the discounted rate (https://docs.speechmatics.com/administration/plans).",
+            "quote": "Pay as you go bills at standard rates with no commitment; credit packs are a one-off purchase discounted by pack size; a subscription commits monthly or annually for the best per-credit price.",
+            "ref": "https://www.speechmatics.com/pricing"
           }
         },
         {
@@ -29286,6 +29490,18 @@
             "note": "Token Plan Personal Edition uses a dedicated API Key (sk-tp-xxxx) and Base URL https://tokenhub-intl.tencentcloudmaas.com/plan/v3; other TokenHub API keys cannot be used with Token Plan. Calls fail with an error rather than switching to pay-as-you-go when quota is exhausted (https://intl.cloud.tencent.com/document/product/1300/81318).",
             "quote": "If the plan quota is exhausted within the current validity period, it will be automatically restored in the next cycle. No other resource packages or account balance will be consumed.",
             "ref": "https://intl.cloud.tencent.com/document/product/1300/81315"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "tinyfish",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies on the pay-as-you-go Builder plan, which bills TinySearch to the prepaid Wallet from the first request with no daily allowance (https://docs.tinyfish.ai/account-billing/limits). On the default Hobby tier TinySearch is free up to its allowance and then returns 429 without Wallet billing; an optional $3 FastPass buys 2,000 included searches for 60 minutes.",
+            "quote": "For more volume or higher rate limits, switch to Builder, where every request is billed at $0.005 per search and $0.001 per URL.",
+            "ref": "https://www.tinyfish.ai/pricing"
           }
         },
         {
@@ -31681,6 +31897,18 @@
           }
         },
         {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "fish-audio",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "A monthly plan's fee becomes subscription credit of the same amount (drawn before API credit) and raises concurrency limits; calls always bill by actual usage from credits. Fish.audio app Plus/Pro credits pay for creative tools, not API requests.",
+            "quote": "The Fish Audio API bills by actual usage. You can pay as you go with no monthly minimum, or subscribe to a monthly plan for a higher concurrency limit.",
+            "ref": "https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits"
+          }
+        },
+        {
           "auth_method": "antigravity",
           "basis": "subscription_included",
           "established_at_ms": 1797206400000,
@@ -31712,6 +31940,18 @@
           "source": {
             "quote": "Input Price (1M Tokens) | Cached Input Price (1M Tokens) | Output Price (1M Tokens)",
             "ref": "https://docs.inceptionlabs.ai/get-started/models"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "inworld",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "On-Demand is $0 pay as you go. Optional paid plans add monthly credits equal to the plan's dollar price and lower per-unit rates; overage usage is charged at the plan's per-unit rate.",
+            "quote": "As you use Inworld products, usage is metered and deducted from your credit balance at your tier's rates.",
+            "ref": "https://inworld.ai/pricing"
           }
         },
         {
@@ -31858,6 +32098,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "moonshotai",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to Kimi API Platform (Moonshot Open Platform) API keys billed per token; Kimi membership and Kimi Code subscription credentials are separate. The hand-kept announced model kimi-k3.2-flash is not open on this platform yet.",
+            "quote": "Model inference on the Kimi API platform is billed on a pay-as-you-go basis, with no subscription plan. It differs from products such as the Kimi membership and Kimi Code.",
+            "ref": "https://platform.kimi.ai/docs/pricing/chat"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "murf",
           "review_by_ms": 1802476800000,
@@ -31960,6 +32212,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "rime",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Flex bills metered audio minutes monthly to a card with no monthly fee. The free plan includes $50 of usage free each month and does not bill past it; optional Scale ($100/mo) grants $100 of monthly credit at 20% off rates and bills usage past credit at the same rates.",
+            "quote": "To keep going before then, move to Flex: add a card and you're billed pay as you go at the rates above, with no monthly fee and nothing to cancel.",
+            "ref": "https://www.rime.ai/pricing"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797292800000,
           "provider_id": "runway",
           "review_by_ms": 1802476800000,
@@ -31979,6 +32243,18 @@
             "note": "适用于 Token Plan 专属 API Key（sk-tp- 开头），与通用 sk- API Key 完全独立；二者虽共用 Base URL（https://api.scnet.cn/api/llm/v1），但使用 sk-tp- 专属 Key 抵扣套餐 Credits，误用通用 Key 才按量计费（https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/faq.html）。",
             "quote": "Credits 用尽后，使用套餐专属 API Key 的调用会失败，系统不会自动切换到按量计费。",
             "ref": "https://www.scnet.cn/ac/openapi/doc/2.0/moduleapi/plans/usage-quota.html"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "speechmatics",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Pro accounts use pay-as-you-go billing on one credit balance (one credit = $1): granted credits draw down first and usage beyond them is charged to the card monthly (https://docs.speechmatics.com/administration/billing). Subscriptions buy credits at a discounted per-credit price into that same balance, with overage billed at the discounted rate (https://docs.speechmatics.com/administration/plans).",
+            "quote": "Pay as you go bills at standard rates with no commitment; credit packs are a one-off purchase discounted by pack size; a subscription commits monthly or annually for the best per-credit price.",
+            "ref": "https://www.speechmatics.com/pricing"
           }
         },
         {
@@ -32051,6 +32327,18 @@
             "note": "Token Plan Personal Edition uses a dedicated API Key (sk-tp-xxxx) and Base URL https://tokenhub-intl.tencentcloudmaas.com/plan/v3; other TokenHub API keys cannot be used with Token Plan. Calls fail with an error rather than switching to pay-as-you-go when quota is exhausted (https://intl.cloud.tencent.com/document/product/1300/81318).",
             "quote": "If the plan quota is exhausted within the current validity period, it will be automatically restored in the next cycle. No other resource packages or account balance will be consumed.",
             "ref": "https://intl.cloud.tencent.com/document/product/1300/81315"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1797984000000,
+          "provider_id": "tinyfish",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies on the pay-as-you-go Builder plan, which bills TinySearch to the prepaid Wallet from the first request with no daily allowance (https://docs.tinyfish.ai/account-billing/limits). On the default Hobby tier TinySearch is free up to its allowance and then returns 429 without Wallet billing; an optional $3 FastPass buys 2,000 included searches for 60 minutes.",
+            "quote": "For more volume or higher rate limits, switch to Builder, where every request is billed at $0.005 per search and $0.001 per URL.",
+            "ref": "https://www.tinyfish.ai/pricing"
           }
         },
         {

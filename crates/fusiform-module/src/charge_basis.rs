@@ -97,26 +97,17 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
+    // Flat monthly plans whose included monthly credits pay for API calls with
+    // the same key before any per-use billing stay uncurated: a metered_api
+    // label would misstate plan-covered calls, and absence keeps them unknown.
     const COVERAGE_EXCEPTIONS: &[(&str, &str)] = &[
-        ("fish-audio", "API subscriptions include monthly credits"),
         (
             "ideogram",
-            "API calls can draw from a subscription's monthly credits",
-        ),
-        ("inworld", "paid plans include monthly API credits"),
-        (
-            "moonshotai",
-            "the only priced row is an announced model whose API isn't open yet",
+            "subscription monthly credits are used first when they cover the request",
         ),
         (
-            "rime",
-            "the Scale subscription includes monthly API credits",
-        ),
-        ("speechmatics", "Pro subscriptions include API credits"),
-        ("tavily", "monthly plans include API credits"),
-        (
-            "tinyfish",
-            "Hobby and FastPass include Search and Fetch calls",
+            "tavily",
+            "monthly plan credits pay before pay-as-you-go billing",
         ),
     ];
 
@@ -251,6 +242,46 @@ mod tests {
         // keeps their payment unknown rather than claiming a subscription
         // covers billed usage.
         for provider in ["github-copilot", "opencode-go", "umans-ai-coding-plan"] {
+            assert!(
+                !entries
+                    .iter()
+                    .any(|row| row.provider_id == provider && row.auth_method.0 == "apikey"),
+                "{provider} must stay absent from apikey charge basis"
+            );
+        }
+    }
+
+    #[test]
+    fn pay_per_use_api_keys_have_metered_basis_and_plan_first_keys_stay_absent() {
+        let entries = hand_kept_rows().entries;
+        for provider in [
+            "fish-audio",
+            "inworld",
+            "moonshotai",
+            "rime",
+            "speechmatics",
+            "tinyfish",
+        ] {
+            let matching: Vec<_> = entries
+                .iter()
+                .filter(|row| row.provider_id == provider && row.auth_method.0 == "apikey")
+                .collect();
+            assert_eq!(matching.len(), 1, "{provider} must have one apikey entry");
+            assert_eq!(matching[0].basis.0, "metered_api", "{provider} basis");
+            assert!(!matching[0].source.quote.trim().is_empty());
+            assert!(matching[0].source.source_ref.starts_with("https://"));
+        }
+
+        // On these providers a subscription's included monthly or weekly
+        // credits are spent on API key calls first, or the page that would
+        // settle overage billing cannot be read without signing in.
+        for provider in [
+            "tavily",
+            "ideogram",
+            "ollama-cloud",
+            "firecrawl",
+            "synthetic",
+        ] {
             assert!(
                 !entries
                     .iter()

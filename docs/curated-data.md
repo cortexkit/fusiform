@@ -167,6 +167,22 @@ workspace pay-as-you-go balance, and `synthetic`, `ollama-cloud`, `hyper`,
 `commandcode` and `gitlab` accept keys that also pay per use from a balance or
 usage credits rather than a plan-only key.
 
+Hand-kept curated providers and search engines without an `apikey` entry are
+compared against `curated-models.json` as well. They carry `metered_api` where
+the vendor's own pricing page bills by use and no flat plan's included
+allowance pays first: `fish-audio`, `inworld`, `moonshotai`, `rime`,
+`speechmatics` and `tinyfish`. On those providers an optional subscription at
+most converts its fee into dollar credits (or discounted credits) on an
+ordinary pay-per-use balance, so metered billing is recorded even when a free
+tier or promotional pass also exists — counting too much is the safe side for a
+spending limit. A provider is left without an `apikey` entry when a flat plan
+or its included allowance pays for calls of the same key before per-use
+billing: `tavily` and `ideogram` among priced curated providers (kept in
+`COVERAGE_EXCEPTIONS`), and `ollama-cloud`, `firecrawl` and `synthetic` (whose
+curated search rows carry no per-use rate). `synthetic` also has a usage-based
+price for non-plan requests, but its page on when subscription users are billed
+beyond weekly credits requires signing in, so it stays unknown.
+
 The seed and the enrollment descriptor are covered in
 [`architecture.md`](architecture.md) and
 [`backup-and-restore.md`](backup-and-restore.md). Unit tests named below are in
