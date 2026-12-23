@@ -178,7 +178,7 @@ entries note that behaviour. These stay unknown on purpose:
 were sunset), `github-copilot` enables additional usage beyond included AI credits
 by default on Copilot Business and Enterprise, and `opencode-go` starts Go Teams
 with `Use balance` on, so limits fall back to the workspace's pay-as-you-go
-balance. `gitlab` has no entry because its page didn't settle it.
+balance. A `gitlab` key can also pay per use from usage credits.
 
 Hand-kept curated providers and search engines without an `apikey` entry are
 compared against `curated-models.json` as well. They carry `metered_api` where
