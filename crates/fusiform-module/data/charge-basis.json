@@ -531,6 +531,102 @@
       }
     },
     {
+      "provider_id": "anthropic",
+      "tier": "team_premium",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://support.claude.com/en/articles/11845131-use-claude-code-with-your-team-or-enterprise-plan",
+        "quote": "Claude Code is included with every Team plan seat.",
+        "note": "Applies to the seat's included usage. Usage credits beyond it are off until an organization owner turns them on and pays for them."
+      }
+    },
+    {
+      "provider_id": "anthropic",
+      "tier": "team_standard",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://support.claude.com/en/articles/11845131-use-claude-code-with-your-team-or-enterprise-plan",
+        "quote": "Claude Code is included with every Team plan seat.",
+        "note": "Applies to the seat's included usage. Usage credits beyond it are off until an organization owner turns them on and pays for them."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "free",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://antigravity.google/docs/plans/",
+        "quote": "A meaningful quota, refreshed weekly",
+        "note": "Listed for Free and Google AI Plus users. It does not cover calls billed to a separate Gemini API key."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "plus",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://antigravity.google/docs/plans/",
+        "quote": "A meaningful quota, refreshed weekly",
+        "note": "Listed for Free and Google AI Plus users. It does not cover calls billed to a separate Gemini API key."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "pro",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://antigravity.google/docs/plans/",
+        "quote": "A high, generous quota, refreshed every five hours until the weekly limit is reached",
+        "note": "Listed for paid Google AI Pro subscribers. Purchased AI credits are used only while the Enable AI credit overages switch is on and are not included usage."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "team_premium",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://antigravity.google/docs/teams/",
+        "quote": "Each licensed seat includes independent 5-hour and weekly per-user Gemini quotas shared between Antigravity and Gemini agent.",
+        "note": "Applies to the seat's Gemini quota. Pay-as-you-go beyond it, and Claude models, need prepaid credits and an administrator who enables them."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "team_standard",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://antigravity.google/docs/teams/",
+        "quote": "Each licensed seat includes independent 5-hour and weekly per-user Gemini quotas shared between Antigravity and Gemini agent.",
+        "note": "Applies to the seat's Gemini quota. Pay-as-you-go beyond it, and Claude models, need prepaid credits and an administrator who enables them."
+      }
+    },
+    {
+      "provider_id": "google",
+      "tier": "ultra_20x",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://antigravity.google/docs/plans/",
+        "quote": "The highest, most generous quota, refreshed every five hours",
+        "note": "Listed for Google AI Ultra subscribers. Purchased AI credits are used only while the Enable AI credit overages switch is on and are not included usage."
+      }
+    },
+    {
       "provider_id": "google",
       "tier": "ultra_5x",
       "basis": "subscription_included",
@@ -543,6 +639,126 @@
       }
     },
     {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "allegretto",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "max",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "moderato",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "plus",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "pro",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "ultra",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "vivace",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "meta",
+      "tier": "everyday_usage",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription",
+        "quote": "Send 10-50 prompts every 5 hours, including image and video uploads",
+        "note": "The Everyday Usage ($5/month) listing includes this allowance. Separately created API keys are pay-as-you-go."
+      }
+    },
+    {
+      "provider_id": "meta",
+      "tier": "high_usage",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription",
+        "quote": "5x more usage than the Everyday Usage plan",
+        "note": "The High Usage ($15/month) listing includes this allowance. Separately created API keys are pay-as-you-go."
+      }
+    },
+    {
+      "provider_id": "meta",
+      "tier": "maximum_usage",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription",
+        "quote": "80x more usage than the Everyday Usage plan",
+        "note": "The Maximum Usage ($200/month) listing includes this allowance. Separately created API keys are pay-as-you-go."
+      }
+    },
+    {
       "provider_id": "meta",
       "tier": "power_usage",
       "basis": "subscription_included",
@@ -552,6 +768,54 @@
         "ref": "https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription",
         "quote": "20x more usage than the Everyday Usage plan",
         "note": "The Power Usage ($50/month) listing includes this allowance. Separately purchased API keys are pay-as-you-go."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "business_premium",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/8792828-chatgpt-business-overview",
+        "quote": "Premium ChatGPT seats include all the same access as Standard seats, but with higher usage limits",
+        "note": "Applies to the seat's included allowance. Usage beyond it is paid only from workspace credits that a workspace owner has bought."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "business_standard",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/8792828-chatgpt-business-overview",
+        "quote": "Standard ChatGPT seats include a shared usage allowance for ChatGPT and Codex.",
+        "note": "Applies to the seat's included allowance. Usage beyond it is paid only from workspace credits that a workspace owner has bought."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "free",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",
+        "quote": "Codex is included across ChatGPT plans, including Free and Go.",
+        "note": "Applies to the included usage on ChatGPT Free."
+      }
+    },
+    {
+      "provider_id": "openai",
+      "tier": "go",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",
+        "quote": "Codex is included across ChatGPT plans, including Free and Go.",
+        "note": "Applies to the included usage on ChatGPT Go."
       }
     },
     {
@@ -601,6 +865,30 @@
     },
     {
       "provider_id": "xai",
+      "tier": "free",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/pricing",
+        "quote": "Limited Grok Build agent requests",
+        "note": "Listed among the AI features of the $0 Free plan."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "plus",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.x.ai/x-subscription/usage-limits",
+        "quote": "receives a weekly pool for eligible first-party usage only across supported Grok and Grok Build surfaces.",
+        "note": "Listed for each paid seat on The X Subscription. The pool covers first-party Grok usage, not third-party models or separately purchased credits."
+      }
+    },
+    {
+      "provider_id": "xai",
       "tier": "premium",
       "basis": "subscription_included",
       "established_at_ms": 1797206400000,
@@ -609,6 +897,102 @@
         "ref": "https://docs.x.ai/x-subscription/pricing",
         "quote": "Premium | $30/mo | $300/yr ($25/mo) | 4x",
         "note": "The 4x column is Included usage. The shared allowance covers first-party Grok usage, not third-party models or separately purchased credits."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "super",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.x.ai/x-subscription/usage-limits",
+        "quote": "receives a weekly pool for eligible first-party usage only across supported Grok and Grok Build surfaces.",
+        "note": "Listed for each paid seat on The X Subscription. The pool covers first-party Grok usage, not third-party models or separately purchased credits."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work",
+        "quote": "Instead of separate daily limits for each product (like Chat, Imagine, Voice, or Build), you get one shared weekly usage pool that you can spend however you like across any Grok product.",
+        "note": "Stated for paid SuperGrok users. Paying as you go beyond the pool is an option, not included usage."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok_heavy",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work",
+        "quote": "Instead of separate daily limits for each product (like Chat, Imagine, Voice, or Build), you get one shared weekly usage pool that you can spend however you like across any Grok product.",
+        "note": "Stated for paid SuperGrok users. Paying as you go beyond the pool is an option, not included usage."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok_lite",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work",
+        "quote": "Instead of separate daily limits for each product (like Chat, Imagine, Voice, or Build), you get one shared weekly usage pool that you can spend however you like across any Grok product.",
+        "note": "Stated for paid SuperGrok users. Paying as you go beyond the pool is an option, not included usage."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok_plus",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/help/usage-and-limits/how-do-supergroks-weekly-usage-limits-work",
+        "quote": "Instead of separate daily limits for each product (like Chat, Imagine, Voice, or Build), you get one shared weekly usage pool that you can spend however you like across any Grok product.",
+        "note": "Stated for paid SuperGrok users. Paying as you go beyond the pool is an option, not included usage."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "ultra",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://docs.x.ai/x-subscription/usage-limits",
+        "quote": "receives a weekly pool for eligible first-party usage only across supported Grok and Grok Build surfaces.",
+        "note": "Listed for each paid seat on The X Subscription. The pool covers first-party Grok usage, not third-party models or separately purchased credits."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "x_premium",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/news/grok-warp",
+        "quote": "Your existing subscription provides access to Grok models, including grok-build-0.1, the model powering Grok Build.",
+        "note": "Stated for Grok and X Premium subscriptions used through xAI's sign-in. It does not cover separately purchased credits."
+      }
+    },
+    {
+      "provider_id": "xai",
+      "tier": "x_premium_plus",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://grok.com/news/grok-warp",
+        "quote": "Your existing subscription provides access to Grok models, including grok-build-0.1, the model powering Grok Build.",
+        "note": "Stated for Grok and X Premium subscriptions used through xAI's sign-in. It does not cover separately purchased credits."
       }
     }
   ]

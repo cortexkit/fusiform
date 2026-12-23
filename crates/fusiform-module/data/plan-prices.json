@@ -490,10 +490,762 @@
       "established_at_ms": 1795478400000,
       "review_by_ms": 1800662400000,
       "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "free",
+      "name": "Free",
+      "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "A free plan has no fee to value usage against.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The Codex pricing page lists Free at '$0' per month for 'GPT-6 Luna at Standard speed in the desktop app, subject to rollout'. OpenAI's help page says 'Codex is included across ChatGPT plans, including Free and Go.' Codex Cloud 'is not included with Free or Go'.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://learn.chatgpt.com/docs/pricing"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "go",
+      "name": "Go",
+      "price": {"minor_units": 800, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The Codex pricing page lists Go at '$8' per month for 'GPT-6 Luna at Standard speed in the desktop app, subject to rollout'. OpenAI's help page says 'Codex is included across ChatGPT plans, including Free and Go.' Codex Cloud 'is not included with Free or Go'.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://learn.chatgpt.com/docs/pricing"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "business_standard",
+      "name": "Business Standard",
+      "price": {"minor_units": 2500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per seat. The Business overview lists the Standard seat as 'Monthly plan: $25 per user per month'; the annual price of $20 is not this row's. 'ChatGPT Team was renamed to ChatGPT Business on August 29, 2025.' Speed modes are left out because the rate is about to change: 'Through December 31, 2026, Business Standard and Premium seats can use Fast on supported models at the Standard rate for both included usage and workspace credits.' Legacy Codex-only seats are not this plan.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://help.openai.com/en/articles/8792828-chatgpt-business-overview"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "business_premium",
+      "name": "Business Premium",
+      "price": {"minor_units": 12500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per seat. The Business overview lists the Premium seat as 'Monthly plan: $125 per user per month'; the annual price of $100 is not this row's. 'ChatGPT Team was renamed to ChatGPT Business on August 29, 2025.' Speed modes are left out because the rate is about to change: 'Through December 31, 2026, Business Standard and Premium seats can use Fast on supported models at the Standard rate for both included usage and workspace credits.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://help.openai.com/en/articles/8792828-chatgpt-business-overview"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "enterprise",
+      "name": "Enterprise",
+      "price": null,
+      "refusal_reason": "OpenAI publishes no price for ChatGPT Enterprise: its business pricing page says 'Custom pricing' and refers to sales.",
+      "note": "The Business pricing page says 'Contact our sales team to discuss enterprise pricing.' and lists Codex as part of the plan.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://openai.com/business/pricing/"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "edu",
+      "name": "Edu",
+      "price": null,
+      "refusal_reason": "OpenAI publishes no price for ChatGPT Edu: its page refers universities to sales.",
+      "note": "The ChatGPT Edu page offers only 'Contact sales'. The Codex pricing page has one entry named 'Enterprise & Edu' without a price.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://chatgpt.com/business/education/"
+    },
+    {
+      "provider_id": "openai",
+      "tier": "teachers",
+      "name": "Teachers",
+      "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "A free plan has no fee to value usage against.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "'ChatGPT for Teachers is free through June 2028 for verified U.S. K–12 educators.' The plan's own page lists ChatGPT Work but doesn't name Codex. The general statement is 'Codex is included across ChatGPT plans, including Free and Go.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://help.openai.com/en/articles/12844995-chatgpt-for-teachers"
+    },
+    {
+      "provider_id": "anthropic",
+      "tier": "team_standard",
+      "name": "Team Standard",
+      "price": {"minor_units": 2500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per seat. The Team article lists 'Standard seats: $25 per member per month, billed monthly'; the annual price of $20 is not this row's. 'Prices shown are for US customers and exclude applicable taxes.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://support.claude.com/en/articles/9266767-what-is-the-team-plan"
+    },
+    {
+      "provider_id": "anthropic",
+      "tier": "team_premium",
+      "name": "Team Premium",
+      "price": {"minor_units": 12500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per seat. The Team article lists 'Premium seats: $125 per member per month, billed monthly'; the annual price of $100 is not this row's. 'Prices shown are for US customers and exclude applicable taxes.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://support.claude.com/en/articles/9266767-what-is-the-team-plan"
+    },
+    {
+      "provider_id": "anthropic",
+      "tier": "enterprise",
+      "name": "Enterprise",
+      "price": null,
+      "refusal_reason": "Anthropic publishes no monthly-billed price for Claude Enterprise: it lists $20 per seat per month billed annually, with usage billed separately at API rates.",
+      "note": "The pricing page lists 'Seat price + usage at API rates' and 'US$20/seat/month + tax, billed annually, 20 seat minimum.' Its comparison table gives the Enterprise billing cycle as annual only. Older Enterprise contracts have other seat types with included usage until they renew, so usage under this name is not covered or metered for every holder.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://claude.com/pricing"
+    },
+    {
+      "provider_id": "google",
+      "tier": "free",
+      "name": "Free",
+      "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "A free plan has no fee to value usage against.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The Antigravity pricing page lists 'For individuals $0/month Experience Antigravity without a subscription plan'. The plans page calls these users 'Free and Google AI Plus users'.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://antigravity.google/pricing"
+    },
+    {
+      "provider_id": "google",
+      "tier": "plus",
+      "name": "AI Plus",
+      "price": {"minor_units": 499, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The US subscriptions page lists Google AI Plus at '$4.99 per month'. The Antigravity plans page gives AI Plus the same Antigravity quota as the free plan.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://gemini.google/us/subscriptions/?hl=en"
+    },
+    {
+      "provider_id": "google",
+      "tier": "pro",
+      "name": "AI Pro",
+      "price": {"minor_units": 1999, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The US subscriptions page lists Google AI Pro at '$19.99 per month', and the Antigravity pricing page at '$19.99/month'. The annual price is not this row's. Trials have a lower quota than the paid plan.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://gemini.google/us/subscriptions/?hl=en"
+    },
+    {
+      "provider_id": "google",
+      "tier": "ultra_20x",
+      "name": "AI Ultra 20x",
+      "price": {"minor_units": 19999, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The US subscriptions page lists the 20x step of Google AI Ultra at '$199.99 per month'. Google's announcement gives this step 'a 20X higher usage limit in the Gemini app and Google Antigravity than our Pro plan'.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://gemini.google/us/subscriptions/?hl=en"
+    },
+    {
+      "provider_id": "google",
+      "tier": "team_standard",
+      "name": "Team Standard",
+      "price": {"minor_units": 2500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per seat. The Antigravity pricing page says 'If billed monthly rather than annually, Gemini Team Standard is $25 per seat per month and Gemini Team Premium is $125 per seat per month.' This is a Gemini Team plan for work accounts. Google Workspace subscriptions by themselves don't include Antigravity usage.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://antigravity.google/pricing"
+    },
+    {
+      "provider_id": "google",
+      "tier": "team_premium",
+      "name": "Team Premium",
+      "price": {"minor_units": 12500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per seat. The Antigravity pricing page says 'If billed monthly rather than annually, Gemini Team Standard is $25 per seat per month and Gemini Team Premium is $125 per seat per month.' This is a Gemini Team plan for work accounts. Google Workspace subscriptions by themselves don't include Antigravity usage.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://antigravity.google/pricing"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "plus",
+      "name": "Plus",
+      "price": {"minor_units": 1900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The international help page lists 'Plus | $19/month' under 'Monthly billing' and says 'All four new international plans include Kimi Code.' The annual price is not this row's.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/help/membership/membership-pricing"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "pro",
+      "name": "Pro",
+      "service_tiers": {
+        "state": "established",
+        "tiers": [
+          {
+            "tier": "fast",
+            "included_usage_rate": {"units": 2, "exponent": 0}
+          }
+        ],
+        "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/code/docs/en/kimi-code/models.html describes K3.1 Pro Highspeed as 'The high-speed version of K3.1 Pro, with the same capabilities, faster output, and about twice the quota usage of the regular version'. The rate applies to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+        "established_by": "fusiform",
+        "established_at_ms": 1797984000000,
+        "review_by_ms": 1803168000000
+      },
+      "price": {"minor_units": 3900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The international help page lists 'Pro | $39/month' under 'Monthly billing' and says 'All four new international plans include Kimi Code.' The annual price is not this row's.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/help/membership/membership-pricing"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "max",
+      "name": "Max",
+      "service_tiers": {
+        "state": "established",
+        "tiers": [
+          {
+            "tier": "fast",
+            "included_usage_rate": {"units": 2, "exponent": 0}
+          }
+        ],
+        "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/code/docs/en/kimi-code/models.html describes K3.1 Pro Highspeed as 'The high-speed version of K3.1 Pro, with the same capabilities, faster output, and about twice the quota usage of the regular version'. The rate applies to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+        "established_by": "fusiform",
+        "established_at_ms": 1797984000000,
+        "review_by_ms": 1803168000000
+      },
+      "price": {"minor_units": 9900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The international help page lists 'Max | $99/month' under 'Monthly billing' and says 'All four new international plans include Kimi Code.' The annual price is not this row's.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/help/membership/membership-pricing"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "ultra",
+      "name": "Ultra",
+      "service_tiers": {
+        "state": "established",
+        "tiers": [
+          {
+            "tier": "fast",
+            "included_usage_rate": {"units": 2, "exponent": 0}
+          }
+        ],
+        "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/code/docs/en/kimi-code/models.html describes K3.1 Pro Highspeed as 'The high-speed version of K3.1 Pro, with the same capabilities, faster output, and about twice the quota usage of the regular version'. The rate applies to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+        "established_by": "fusiform",
+        "established_at_ms": 1797984000000,
+        "review_by_ms": 1803168000000
+      },
+      "price": {"minor_units": 19900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The international help page lists 'Ultra | $199/month' under 'Monthly billing' and says 'All four new international plans include Kimi Code.' The annual price is not this row's.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/help/membership/membership-pricing"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "moderato",
+      "name": "Moderato",
+      "price": {"minor_units": 1900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "A legacy plan: 'Existing subscribers keep their plan names, benefit rules, and auto-renewal arrangements.' The source page lists 'Moderato | $15 / month' as the monthly price under annual billing. Kimi's K2.7 Code pricing page (https://www.kimi.ai/resources/kimi-k2-7-code-pricing) pairs $15 billed annually with $19 billed monthly, there under the new name Plus, and Kimi's documentation says 'Kimi membership tiers have been renamed, with pricing unchanged.' This row records the monthly-billed figure.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/resources/kimi-k2-7-code"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "allegretto",
+      "name": "Allegretto",
+      "service_tiers": {
+        "state": "established",
+        "tiers": [
+          {
+            "tier": "fast",
+            "included_usage_rate": {"units": 2, "exponent": 0}
+          }
+        ],
+        "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/code/docs/en/kimi-code/models.html describes K3.1 Pro Highspeed as 'The high-speed version of K3.1 Pro, with the same capabilities, faster output, and about twice the quota usage of the regular version'. The rate applies to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+        "established_by": "fusiform",
+        "established_at_ms": 1797984000000,
+        "review_by_ms": 1803168000000
+      },
+      "price": {"minor_units": 3900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "A legacy plan: 'Existing subscribers keep their plan names, benefit rules, and auto-renewal arrangements.' The source page lists 'Allegretto | $31 / month' as the monthly price under annual billing. Kimi's K2.7 Code pricing page (https://www.kimi.ai/resources/kimi-k2-7-code-pricing) pairs $31 billed annually with $39 billed monthly, there under the new name Pro, and Kimi's documentation says 'Kimi membership tiers have been renamed, with pricing unchanged.' This row records the monthly-billed figure.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/resources/kimi-k2-7-code"
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
+      "tier": "vivace",
+      "name": "Vivace",
+      "service_tiers": {
+        "state": "established",
+        "tiers": [
+          {
+            "tier": "fast",
+            "included_usage_rate": {"units": 2, "exponent": 0}
+          }
+        ],
+        "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/code/docs/en/kimi-code/models.html describes K3.1 Pro Highspeed as 'The high-speed version of K3.1 Pro, with the same capabilities, faster output, and about twice the quota usage of the regular version'. The rate applies to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+        "established_by": "fusiform",
+        "established_at_ms": 1797984000000,
+        "review_by_ms": 1803168000000
+      },
+      "price": {"minor_units": 19900, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "A legacy plan: 'Existing subscribers keep their plan names, benefit rules, and auto-renewal arrangements.' The source page lists 'Vivace | $159 / month' as the monthly price under annual billing. Kimi's K2.7 Code pricing page (https://www.kimi.ai/resources/kimi-k2-7-code-pricing) pairs $159 billed annually with $199 billed monthly, there under the new name Ultra, and Kimi's documentation says 'Kimi membership tiers have been renamed, with pricing unchanged.' This row records the monthly-billed figure.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://www.kimi.ai/resources/kimi-k2-7-code"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "free",
+      "name": "Free",
+      "price": {"minor_units": 0, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "A free plan has no fee to value usage against.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "'Free | $0 | $0 | Limited' from xAI's pricing page for The X Subscription (list prices excluding sales tax). The monthly price is curated; the annual option is not. The pricing page at https://grok.com/pricing gives Free 'Limited Grok Build agent requests'.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "plus",
+      "name": "Plus",
+      "price": {"minor_units": 800, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "'Plus | $8/mo | $80/yr ($7/mo) | Base' from xAI's pricing page for The X Subscription (list prices excluding sales tax). The monthly price is curated; the annual option is not. Plus isn't sold to teams.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "super",
+      "name": "Super",
+      "price": {"minor_units": 10000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "'Super | $100/mo | $1000/yr ($84/mo) | 15x' from xAI's pricing page for The X Subscription (list prices excluding sales tax). The monthly price is curated; the annual option is not. Team seats of this tier cost the same per seat: 'Each seat includes the same usage as the matching individual tier.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "ultra",
+      "name": "Ultra",
+      "price": {"minor_units": 20000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "'Ultra | $200/mo | $2000/yr ($167/mo) | 50x' from xAI's pricing page for The X Subscription (list prices excluding sales tax). The monthly price is curated; the annual option is not. Team seats of this tier cost the same per seat: 'Each seat includes the same usage as the matching individual tier.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok",
+      "name": "SuperGrok",
+      "price": null,
+      "refusal_reason": "xAI's pricing page lists only The X Subscription plans. Existing SuperGrok plans keep their price, but the xAI pages read for this row don't state it.",
+      "note": "A legacy plan that existing subscribers keep: 'The X Subscription plans are the only new plans on sale.' and 'Existing Grok Build, SuperGrok, and X Premium plans continue unless you change or cancel them.' The introduction of Grok Build (https://grok.com/news/grok-build-cli) says 'Available now to all SuperGrok and X Premium Plus subscribers. Install Grok Build with a single command and sign in with your account:'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok_lite",
+      "name": "SuperGrok Lite",
+      "price": null,
+      "refusal_reason": "xAI's pricing page lists only The X Subscription plans. Existing SuperGrok plans keep their price, but the xAI pages read for this row don't state it.",
+      "note": "A legacy plan that existing subscribers keep: 'The X Subscription plans are the only new plans on sale.' and 'Existing Grok Build, SuperGrok, and X Premium plans continue unless you change or cancel them.' The introduction of Grok Build (https://grok.com/news/grok-build-cli) says 'Available now to all SuperGrok and X Premium Plus subscribers. Install Grok Build with a single command and sign in with your account:'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok_plus",
+      "name": "SuperGrok Plus",
+      "price": null,
+      "refusal_reason": "xAI's pricing page lists only The X Subscription plans. Existing SuperGrok plans keep their price, but the xAI pages read for this row don't state it.",
+      "note": "A legacy plan that existing subscribers keep: 'The X Subscription plans are the only new plans on sale.' and 'Existing Grok Build, SuperGrok, and X Premium plans continue unless you change or cancel them.' The introduction of Grok Build (https://grok.com/news/grok-build-cli) says 'Available now to all SuperGrok and X Premium Plus subscribers. Install Grok Build with a single command and sign in with your account:'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "supergrok_heavy",
+      "name": "SuperGrok Heavy",
+      "price": null,
+      "refusal_reason": "xAI's pricing page lists only The X Subscription plans. Existing SuperGrok plans keep their price, but the xAI pages read for this row don't state it.",
+      "note": "A legacy plan that existing subscribers keep: 'The X Subscription plans are the only new plans on sale.' and 'Existing Grok Build, SuperGrok, and X Premium plans continue unless you change or cancel them.' The introduction of Grok Build (https://grok.com/news/grok-build-cli) says 'Available now to all SuperGrok and X Premium Plus subscribers. Install Grok Build with a single command and sign in with your account:'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "x_premium",
+      "name": "X Premium",
+      "price": null,
+      "refusal_reason": "xAI's pricing page lists only The X Subscription plans. Existing X Premium plans keep their price, but the xAI pages read for this row don't state it.",
+      "note": "A legacy plan of X that existing subscribers keep; it is not the Premium plan of The X Subscription. 'The X Subscription plans are the only new plans on sale.' and 'Existing Grok Build, SuperGrok, and X Premium plans continue unless you change or cancel them.' xAI's sign-in accepts it: 'Use your SuperGrok or X Premium subscription inside OpenCode.' (https://grok.com/news/grok-opencode).",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "x_premium_plus",
+      "name": "X Premium+",
+      "price": null,
+      "refusal_reason": "xAI's pricing page lists only The X Subscription plans. Existing X Premium plans keep their price, but the xAI pages read for this row don't state it.",
+      "note": "A legacy plan of X that existing subscribers keep; it is not a plan of The X Subscription. 'The X Subscription plans are the only new plans on sale.' and 'Existing Grok Build, SuperGrok, and X Premium plans continue unless you change or cancel them.' The introduction of Grok Build (https://grok.com/news/grok-build-cli) says 'Available now to all SuperGrok and X Premium Plus subscribers. Install Grok Build with a single command and sign in with your account:'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://docs.x.ai/x-subscription/pricing"
+    },
+    {
+      "provider_id": "xai",
+      "tier": "enterprise",
+      "name": "Enterprise",
+      "price": null,
+      "refusal_reason": "xAI publishes no price for its Enterprise plan: its pricing page refers to sales.",
+      "note": "The pricing page says 'Talk to our sales team about custom rate limits'. xAI documents Grok Build sign-in for Enterprise at https://docs.x.ai/build/enterprise.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://grok.com/pricing"
+    },
+    {
+      "provider_id": "meta",
+      "tier": "everyday_usage",
+      "name": "Everyday Usage",
+      "price": {"minor_units": 500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Meta's Muse Code product page lists 'Everyday Usage' at '$5.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Everyday Usage ($5/month)'. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://dev.meta.ai/products/muse-code"
+    },
+    {
+      "provider_id": "meta",
+      "tier": "high_usage",
+      "name": "High Usage",
+      "price": {"minor_units": 1500, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Meta's Muse Code product page lists 'High Usage' at '$15.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'High Usage ($15/month)'. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://dev.meta.ai/products/muse-code"
+    },
+    {
+      "provider_id": "meta",
+      "tier": "maximum_usage",
+      "name": "Maximum Usage",
+      "price": {"minor_units": 20000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Meta's Muse Code product page lists 'Maximum Usage' at '$200.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Maximum Usage ($200/month)'. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://dev.meta.ai/products/muse-code"
+    },
+    {
+      "provider_id": "ollama-cloud",
+      "tier": "pro",
+      "name": "Pro",
+      "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured. Ollama states that the plan includes $60 of usage a month at its own token prices; nobody has compared those with the makers' list prices.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Ollama's announcement (https://ollama.com/blog/transparent-pricing) says 'Pro: $20/month, includes $60 of monthly usage', and the pricing page lists the same monthly price. The annual price is not this row's. USD and month follow the US web listing.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://ollama.com/pricing"
+    },
+    {
+      "provider_id": "ollama-cloud",
+      "tier": "max",
+      "name": "Max",
+      "price": {"minor_units": 10000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured. Ollama states that the plan includes $300 of usage a month at its own token prices; nobody has compared those with the makers' list prices.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Ollama's announcement (https://ollama.com/blog/transparent-pricing) says 'Max: $100/month, includes $300 of monthly usage', and the pricing page lists the same monthly price. USD and month follow the US web listing.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://ollama.com/pricing"
+    },
+    {
+      "provider_id": "ollama-cloud",
+      "tier": "team",
+      "name": "Team",
+      "price": {"minor_units": 50000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured. Ollama states that the plan includes $1,000 of usage a month at its own token prices; nobody has compared those with the makers' list prices.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Ollama's announcement (https://ollama.com/blog/transparent-pricing) says 'Team: $500/month, includes $1,000 of shared monthly usage for unlimited users', and the pricing page lists the same monthly price. The price is per team, not per seat. USD and month follow the US web listing.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://ollama.com/pricing"
+    },
+    {
+      "provider_id": "ollama-cloud",
+      "tier": "enterprise",
+      "name": "Enterprise",
+      "price": null,
+      "refusal_reason": "Ollama publishes no price for its Enterprise plan: the pricing page says 'Custom' and refers to sales.",
+      "note": "The pricing page lists Enterprise as 'Custom' with 'Contact us'.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://ollama.com/pricing"
+    },
+    {
+      "provider_id": "opencode-go",
+      "tier": "go_plus",
+      "name": "Go Plus",
+      "price": {"minor_units": 4000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "The plan table lists 'Go Plus | $40/month | Higher usage limits across the models below', and the billing cycles table lists $40 for Go Plus in the '1 month' column. Longer terms are discounted and are not this row's price. The pages show '$' with no currency code; USD follows the US web listing. Tax is added where it applies.",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://opencode.ai/v2/docs/console/go/"
+    },
+    {
+      "provider_id": "opencode-go",
+      "tier": "go_teams",
+      "name": "Go Teams",
+      "price": {"minor_units": 2000, "exponent": 2, "currency": "USD", "period": "month"},
+      "quota_value": {
+        "state": "not_established",
+        "refusal_reason": "Not measured yet.",
+        "review_by_ms": 1803168000000
+      },
+      "note": "Price per member. The plan table lists 'Go Teams | $20/member/month' and says 'Go Teams is monthly only.' The pages show '$' with no currency code; USD follows the US web listing. 'Service accounts are not covered by Go Teams.'",
+      "boundary_at_ms": 1797984000000,
+      "established_by": "fusiform",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source_ref": "https://opencode.ai/v2/docs/console/go/"
     }
   ],
   "why_this_basis": "US list price, MONTHLY-BILLED basis. Recorded rather than assumed, and the basis is chosen for its FAILURE DIRECTION rather than for consistency: a higher denominator produces a lower multiplier, so recording the monthly-billed price makes a subscription look WORSE than it is for an annual subscriber. Every other known residual in the consuming calculation biases toward 'keep paying', so the one term that errs pessimistic is the one pushing back. Do not 'correct' this to the annual figure: it would remove the only conservative term. anthropic/pro is $17 billed annually against $20 monthly, a 15% spread, and that difference is deliberately not modelled here \u2014 an operator on an annual term or a grandfathered rate overrides this plane on their own credential record, which is where a fact about one account belongs. WEB-SUBSCRIPTION prices, additionally: the Max help centre states 'these prices are for web subscriptions only. Mobile pricing may vary depending on your app platform.' An operator who subscribed through an app store may pay an app-store markup this plane cannot see, which is a third basis axis beyond country and billing term. Same remedy as the others \u2014 the credential override carries what one account actually pays.",
   "tier_vocabulary": "The tier is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI's Pro 100, Pro 200 and Pro 500 are pro_100, pro_200 and pro_500 here. A consumer holding an API string must map it to a tier itself, with knowledge of the account.",
   "why_tier_vocabulary": "The tier column is the VENDOR'S OWN TIER NAME, never an API plan string. OpenAI now publishes Pro 100, Pro 200 and Pro 500; Pro 5x/pro_5x and Pro 20x/pro_20x were the earlier names. A consumer holding an API string must map it to a tier name itself, with knowledge of the account \u2014 the same shape as mapping a quota source's provider naming onto models.dev slugs. Keying this plane on API strings would make one source_ref cover two claims of different strength: the page establishes what a tier costs, and nothing published establishes which tier an API string names. The renamed keys are not aliases: removing the old rows makes the file-diff mechanism tombstone them.",
-  "when_a_row_should_exist": "COVERAGE HERE IS DEMAND-DRIVEN, NOT COMPLETENESS-DRIVEN. This catalog carries 12+ subscription planes (alibaba-coding-plan, kimi-code-plan-global, minimax-coding-plan and the rest) and this file prices two providers. That gap is correct until someone names a plane they hold. EVERY ROW COSTS A REVIEW, and the review date is this plane's only liveness signal \u2014 so rows nobody reads do not merely sit idle, they dilute the gate. A reviewer facing twelve overdue rows for planes no one subscribes to learns to clear them in a batch, and the one row that mattered clears with them. Minting a row for an unheld plane also asserts more than it looks: that the figure was sourced, is current, and will be re-checked. Absence asserts nothing and costs nothing. So the trigger is a named consumer with a named plane, not a sweep of what exists upstream."
+  "when_a_row_should_exist": "A row exists for every plan that a customer can use through a sign-in CortexKit supports. Plans a customer can't use there stay out. Reviews are done per vendor page, so many rows of one vendor share one page and one date."
 }

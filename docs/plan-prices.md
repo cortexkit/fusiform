@@ -55,7 +55,10 @@ Rules:
    `incoherent_rows_are_rejected_with_their_position`).
 2. A refusal is a row, not an absence. "Tier observed and no published price"
    and "tier never looked at" are different states, and only the second is
-   silent (`a_refusal_is_a_row_rather_than_a_silence`).
+   silent (`a_refusal_is_a_row_rather_than_a_silence`). A plan whose vendor
+   publishes no price, such as an enterprise plan, is a refusal row with its
+   `name`. The refusal for an ambiguous plan string (§3) and the one for a
+   dropped key (§6) have no `name`, because neither is a plan.
 3. A named provider with no rows is `no_coverage`: fusiform has not curated
    it, which is not a claim that the provider has no plans
    (`route::an_uncurated_provider_is_refused_rather_than_empty`).
@@ -141,11 +144,13 @@ The plan-wide list for OpenAI Plus, Pro 100 and Pro 200 carries Fast only
 These plan-wide entries quote OpenAI's pricing, speed and GPT-6.2 pages and
 carry a 30-day review date.
 
-Kimi Code Allegro includes Fast for K3.1 Pro Highspeed at 2× quota usage,
-with no stated purchased-credit rate and a 60-day review. Its source quotes
-the recorded first-party legacy price ordering (Allegretto $39, Allegro $99),
-Kimi's legacy-plan list and the “Allegretto and above” HighSpeed threshold.
-The live pricing page now lists only new plans. Other providers have no field.
+Kimi Code Allegretto, Allegro, Vivace, Pro, Max and Ultra include Fast for
+K3.1 Pro Highspeed at 2× quota usage, with no stated purchased-credit rate and
+a 60-day review. Each source quotes Kimi's HighSpeed threshold (“Allegretto and
+above” for legacy plans, “Pro and above” for new ones). Allegro's also quotes
+the recorded first-party legacy price ordering (Allegretto $39, Allegro $99)
+and Kimi's legacy-plan list. Other plans have no field. ChatGPT Business has
+none because its Fast rate changes after December 31, 2026.
 These are consumption rates, not speed guarantees; vendor display labels
 are on model `route.mode_labels`, not on plan tiers.
 
@@ -226,6 +231,12 @@ earlier eras that stored model groups keep the newer shape. Use a newer build
 for dated reads that select those eras.
 
 ## 6. The file
+
+A row exists for every plan that a customer can use through a sign-in
+CortexKit supports. Plans a customer can't use there stay out, for example the
+free Claude plan, which doesn't include Claude Code. Reviews are done per vendor
+page, so many rows of one vendor share one page and one date. The price of a
+plan sold per seat is the price of one seat; the cell's `note` says so.
 
 `plan-prices.json` has schema `plan-prices/v1`, a `cells` array, and the
 `unit_policy` and `tier_vocabulary` statements served above. Each cell:
