@@ -71,8 +71,8 @@ one behind.
 ## Commands
 
 Run `ck models --help` for the command list and `ck models <verb> --help`
-for the options for that command. `-h` also works, and no daemon is needed
-to display help.
+for the options for that command. `-h` also works, and help works without
+the CortexKit service.
 
 - `ck models status`: recent catalog updates, catalog version, model counts, and skipped entries.
 - `ck models get`: read the catalog, for all providers, one provider or one model, now or at a past instant (`--at`), or for a sign-in method (`--auth-method`).
@@ -94,7 +94,7 @@ pass `--provider` with a model key, it must match the key's provider.
 
 ## Doctor checks
 
-`ck doctor` can check Model Catalog's on-disk files without the daemon. It
+`ck doctor` can check Model Catalog's files while the CortexKit service is stopped. It
 reports a missing database, a schema that needs a newer Model Catalog build,
 a missing or unreadable backup descriptor,
 and a models.dev database that was moved aside. It also reports when no
