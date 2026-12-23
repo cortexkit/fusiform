@@ -72,18 +72,27 @@ async fn daemon_key_list_stops_reads_while_the_model_store_is_down() {
     daemon
         .send(FrameType::Response, request.header.corr, &answer)
         .await;
-    let refusal = timeout(Duration::from_secs(20), async {
+    // Reads stop first, and the withdrawal is named a moment later. Nothing is served
+    // in between.
+    let mut stopped = false;
+    timeout(Duration::from_secs(20), async {
         loop {
             let reply = read_catalog(&mut daemon).await;
             if reply.header.ty == FrameType::Error {
-                break serde_json::from_slice::<ErrorBody>(&reply.body).unwrap();
+                stopped = true;
+                let refusal: ErrorBody = serde_json::from_slice(&reply.body).unwrap();
+                if refusal.code == "catalog_withdrawn" {
+                    break;
+                }
+                assert_eq!(refusal.code, "unavailable");
+            } else {
+                assert!(!stopped, "served after reads had stopped");
             }
             sleep(Duration::from_millis(5)).await;
         }
     })
     .await
-    .expect("reads stop");
-    assert_eq!(refusal.code, "catalog_withdrawn");
+    .expect("the withdrawal is named");
     // Reads are refused before the file that tells other programs is replaced.
     let file = daemon.dir.path().join("catalog-trust.json");
     let trust = timeout(Duration::from_secs(20), async {
