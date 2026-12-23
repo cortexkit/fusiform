@@ -72,6 +72,7 @@ Options:
   --help, -h                Print this help.";
 
 fn main() -> ExitCode {
+    fusiform_module::allocator::configure();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some((command, args)) = args.split_first() {
         if command == "doctor" {

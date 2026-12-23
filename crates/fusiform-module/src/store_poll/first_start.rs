@@ -147,15 +147,17 @@ impl StorePoller {
                 let keys = policy
                     .release(&snapshot.signatures.kid, number)?
                     .into_owned();
-                let mut current = Current::from_snapshot(snapshot, &keys, &rules)?;
+                let current = Current::from_snapshot(snapshot, &keys, &rules)?;
                 let nothing = rules.project(&json!({
                     "version": 0, "approved_at_ms": null, "approved_drafts": [],
                     "grades": {}, "effort_grades": {}, "kind_grades": {},
                     "workload_efforts": {}, "decommissioned": {}, "vendor_facts": {},
                 }))?;
-                let first = current.with_everything_arriving(|state| {
-                    translate::snapshot_arrival(state, &nothing)
-                })?;
+                let first = translate::snapshot_arrival(
+                    current.arrival_state(),
+                    current.providers(),
+                    &nothing,
+                )?;
                 let spool = step("open release replay spool", tempfile::tempfile())?;
                 let mut replay = Replay {
                     cursor: None,
@@ -198,6 +200,8 @@ impl StorePoller {
             .suffix(replay, head, usize::MAX, progress)
             .await?
             .ok_or("release beyond the snapshot is missing")?;
+        // Some releases touch most of the catalog, and the replay is over now.
+        crate::allocator::trim();
         let (store, release) = (Arc::clone(store), head.release.get());
         let (machine, stamp) = (self.machine.clone(), Arc::clone(progress));
         let done = self

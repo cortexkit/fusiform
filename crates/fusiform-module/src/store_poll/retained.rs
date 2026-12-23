@@ -310,18 +310,15 @@ impl Current {
         (&self.verified).into()
     }
 
-    /// Show the whole state as if this release had brought all of it.
-    pub(super) fn with_everything_arriving<T>(
-        &mut self,
-        read: impl FnOnce(ArrivalState<'_>) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let upstream = &mut self.verified.upstream;
-        for (id, blob) in &upstream.providers {
-            upstream.touched.insert(id.clone(), blob.decode()?);
-        }
-        let result = read((&self.verified).into());
-        self.verified.upstream.touched.clear();
-        result
+    /// The whole state. Only the provider at hand is decoded, because decoded facts
+    /// need several times the memory of the encoded ones.
+    pub(super) fn providers(
+        &self,
+    ) -> impl Iterator<Item = Result<(String, ProviderFacts), String>> + '_ {
+        let packed = &self.verified.upstream.providers;
+        packed
+            .iter()
+            .map(|(id, blob)| Ok((id.clone(), blob.decode()?)))
     }
 
     pub(super) fn envelope(&self) -> &ReleaseEnvelope {

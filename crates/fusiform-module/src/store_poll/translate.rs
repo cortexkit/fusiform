@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fusiform_core::Timestamp;
-use fusiform_release::{ChangeOp, CurationSet, ReceivedCuration, ReleaseEnvelope, Upstream};
+use fusiform_release::{
+    ChangeOp, CurationSet, ProviderFacts, ReceivedCuration, ReleaseEnvelope, Upstream,
+};
 use fusiform_store::{FactKey, ImportedTables, ReleaseArrival, ReleaseObservation, StoreRelease};
 use serde_json::{json, Value};
 
@@ -33,13 +35,52 @@ fn add(rows: &mut ImportedTables, table: &str, row: Value) {
 }
 
 /// The whole state of a snapshot as one arrival, for a store without history.
-/// `nothing` is a curation without entries.
+/// `providers` are all its providers in order, and `nothing` is a curation without
+/// entries. The facts are translated one provider at a time, so that the whole state
+/// is never decoded at once.
 pub(super) fn snapshot_arrival(
     state: ArrivalState<'_>,
+    providers: impl Iterator<Item = Result<(String, ProviderFacts), String>>,
     nothing: &ReceivedCuration,
 ) -> Result<ReleaseArrival, String> {
+    let at = state.envelope.published_at_ms;
+    let before = Some(state.envelope.upstream_observed_at_ms - 1);
+    let mut whole = arrival(before, Some(nothing), state, &[], true, &mut 0)?;
+    // Plan prices have the vendor's own dates. Compared with an empty curation, they
+    // would all seem to begin with this snapshot.
+    let mut dated_plans = ImportedTables::new();
+    crate::curation::received_document_rows(&mut dated_plans, None, state.curation, at)?;
+    if let Some(plans) = dated_plans.remove("plan_price_era") {
+        whole.rows.insert("plan_price_era".into(), plans);
+    }
+    for provider in providers {
+        let one = Upstream::from([provider?]);
+        let upstream = ArrivalState {
+            upstream: &one,
+            ..state
+        };
+        let part = arrival(before, None, upstream, &everything(&one), false, &mut 0)?;
+        for (table, rows) in part.rows {
+            let known = whole.rows.entry(table).or_default();
+            known.extend(rows);
+        }
+        match (&mut whole.upstream, part.upstream) {
+            (Some(whole), Some(part)) => whole.models.extend(part.models),
+            (whole, part) => *whole = whole.take().or(part),
+        }
+    }
+    // All providers were seen in the same observation.
+    if let Some(observations) = whole.rows.get_mut("observation") {
+        observations.truncate(1);
+    }
+    Ok(whole)
+}
+
+/// Operations that bring every fact of a state. For a model only its name counts: the
+/// facts come from the state.
+pub(super) fn everything(upstream: &Upstream) -> Vec<ChangeOp> {
     let mut operations = Vec::new();
-    for (provider, row) in state.upstream {
+    for (provider, row) in upstream {
         for (fact, value) in &row.provider {
             operations.push(ChangeOp::SetProvider {
                 provider: provider.clone(),
@@ -47,7 +88,6 @@ pub(super) fn snapshot_arrival(
                 value: value.clone(),
             });
         }
-        // An operation only names its model. The facts come from the state.
         for model in row.models.keys() {
             operations.push(ChangeOp::Set {
                 provider: provider.clone(),
@@ -57,23 +97,7 @@ pub(super) fn snapshot_arrival(
             });
         }
     }
-    let at = state.envelope.published_at_ms;
-    let mut dated_plans = ImportedTables::new();
-    crate::curation::received_document_rows(&mut dated_plans, None, state.curation, at)?;
-    let mut whole = arrival(
-        Some(state.envelope.upstream_observed_at_ms - 1),
-        Some(nothing),
-        state,
-        &operations,
-        true,
-        &mut 0,
-    )?;
-    // Plan prices have the vendor's own dates. Compared with an empty curation, they
-    // would all seem to begin with this snapshot.
-    if let Some(plans) = dated_plans.remove("plan_price_era") {
-        whole.rows.insert("plan_price_era".into(), plans);
-    }
-    Ok(whole)
+    operations
 }
 
 pub(super) fn arrival(

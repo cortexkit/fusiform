@@ -113,9 +113,12 @@ type ProjectedModel<'a> = (
 /// absent; models outside the map were not observed to change in this release.
 pub type TouchedModels = BTreeMap<ModelIdentity, Option<ProjectedFacts>>;
 
+/// Plan the eras of one touched model. The first release a store gets touches every
+/// model, so a plan for all of them at once would hold the catalog several times.
 pub(crate) fn plan_release_ingest(
     conn: &rusqlite::Connection,
-    models: &TouchedModels,
+    identity: &ModelIdentity,
+    facts: Option<&ProjectedFacts>,
     at: Timestamp,
     observation_id: i64,
 ) -> rusqlite::Result<IngestPlan> {
@@ -123,20 +126,14 @@ pub(crate) fn plan_release_ingest(
     let mut current = CurrentValues::new();
     let sql = format!("{CURRENT_VALUES_SQL} AND e.provider_id = ?2 AND e.model_id = ?3");
     let mut stmt = conn.prepare_cached(&sql)?;
-    for identity in models.keys() {
-        let mut rows = stmt.query(rusqlite::params![source.as_str(), identity.0, identity.1])?;
-        while let Some(row) = rows.next()? {
-            current
-                .entry(identity.clone())
-                .or_default()
-                .insert(FactKey::from_stored(row.get(2)?), row.get(3)?);
-        }
+    let mut rows = stmt.query(rusqlite::params![source.as_str(), identity.0, identity.1])?;
+    while let Some(row) = rows.next()? {
+        current
+            .entry(identity.clone())
+            .or_default()
+            .insert(FactKey::from_stored(row.get(2)?), row.get(3)?);
     }
-    let present = models.iter().filter_map(|(identity, facts)| {
-        facts
-            .as_ref()
-            .map(|facts| (identity.clone(), facts.clone(), None))
-    });
+    let present = facts.map(|facts| (identity.clone(), facts.clone(), None));
     Ok(plan_model_eras(
         source,
         &current,

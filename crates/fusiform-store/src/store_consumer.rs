@@ -415,27 +415,35 @@ fn write_upstream_eras(
     // Compare with the history in this transaction, including the imported
     // base and any earlier releases in the batch. A model's last published
     // facts stay in force for the comparison if it returns after a withdrawal.
-    let plan = plan_release_ingest(
-        writer.tx,
-        &observation.models,
-        observation.at,
-        observation.id,
-    )?;
+    let (present, absent): (Vec<_>, Vec<_>) = observation
+        .models
+        .iter()
+        .partition(|(_, facts)| facts.is_some());
     let mut rates_changed = false;
-    for era in plan.eras {
-        let fact = era.fact_key.as_str();
-        rates_changed |= is_rate_relevant_fact(fact);
-        let row = json!({
-            "source": era.source.as_str(), "provider_id": era.provider_id, "model_id": era.model_id,
-            "fact_key": fact, "value_json": era.value_json, "boundary_at_ms": era.boundary_at.0,
-            "boundary_kind": "observed", "observation_id": era.observation_id,
-            "prior_observation_at_ms": observation.prior_at.0,
-        });
-        writer.write(
-            "era",
-            row.as_object().expect("era row is an object"),
-            Some(arrival),
+    // Withdrawn models come last. The digest of the stored rows covers their order.
+    for (identity, facts) in present.into_iter().chain(absent) {
+        let plan = plan_release_ingest(
+            writer.tx,
+            identity,
+            facts.as_ref(),
+            observation.at,
+            observation.id,
         )?;
+        for era in plan.eras {
+            let fact = era.fact_key.as_str();
+            rates_changed |= is_rate_relevant_fact(fact);
+            let row = json!({
+                "source": era.source.as_str(), "provider_id": era.provider_id, "model_id": era.model_id,
+                "fact_key": fact, "value_json": era.value_json, "boundary_at_ms": era.boundary_at.0,
+                "boundary_kind": "observed", "observation_id": era.observation_id,
+                "prior_observation_at_ms": observation.prior_at.0,
+            });
+            writer.write(
+                "era",
+                row.as_object().expect("era row is an object"),
+                Some(arrival),
+            )?;
+        }
     }
     Ok(rates_changed)
 }

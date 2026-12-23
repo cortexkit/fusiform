@@ -1,4 +1,5 @@
-//! Peak additional live Rust allocations while applying warm and restarted releases.
+//! Peak additional live Rust allocations while applying releases: warm, after a restart
+//! and on a new computer.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -12,12 +13,13 @@ use std::{
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use fusiform_module::store_poll::StorePoller;
+use fusiform_core::Timestamp;
+use fusiform_module::{signals::Signals, store_poll::StorePoller};
 use fusiform_release::{
     sign_envelope, sign_head, state_hash, upstream_state_hash, Change, ChangeOp, Head, HeadBody,
     ProviderFacts, Release, SigningKey, Snapshot,
 };
-use fusiform_store::CatalogStore;
+use fusiform_store::{CatalogStore, FactKey, ReleaseArrival, ReleaseObservation, StoreRelease};
 use serde_json::json;
 
 struct CountLive;
@@ -63,6 +65,9 @@ unsafe impl GlobalAlloc for CountLive {
 
 #[global_allocator]
 static ALLOCATOR: CountLive = CountLive;
+
+/// The counters see every thread, so only one test may run at a time.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const KID: &str = "release-format-v1-test-key";
 type Files = BTreeMap<String, Arc<[u8]>>;
@@ -113,6 +118,63 @@ fn publish(
     );
 }
 
+/// 64 providers with 64 models each, as the operations that bring them.
+fn add_many_models(state: &mut Snapshot) -> Vec<ChangeOp> {
+    let mut ops = Vec::new();
+    for p in 0..64 {
+        let provider = format!("provider-{p:02}");
+        let row = ProviderFacts {
+            provider: BTreeMap::new(),
+            models: (0..64)
+                .map(|m| {
+                    let model = format!("model-{m:02}");
+                    let facts = BTreeMap::from([
+                        ("model.name".into(), json!(model)),
+                        ("model.family".into(), json!(format!("family-{m}"))),
+                        (
+                            "model.description".into(),
+                            json!("A synthetic model for measuring warm apply memory."),
+                        ),
+                    ]);
+                    (model, facts)
+                })
+                .collect(),
+        };
+        for (model, facts) in &row.models {
+            for (fact, value) in facts {
+                ops.push(ChangeOp::Set {
+                    provider: provider.clone(),
+                    model: model.clone(),
+                    fact: fact.clone(),
+                    value: value.clone(),
+                });
+            }
+        }
+        state.state.upstream.insert(provider, row);
+    }
+    ops
+}
+
+fn open_store(dir: &std::path::Path) -> Arc<CatalogStore> {
+    let store = CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: dir.join("store.db").to_string_lossy().into_owned(),
+        },
+    });
+    Arc::new(store.unwrap())
+}
+
+/// The most that `work` had allocated at once, beyond what was there before.
+fn peak_of<T>(work: impl FnOnce() -> T) -> (usize, T) {
+    let baseline = LIVE.load(SeqCst);
+    PEAK.store(baseline, SeqCst);
+    let result = work();
+    (PEAK.load(SeqCst) - baseline, result)
+}
+
 fn server(files: Arc<Mutex<Files>>) -> reqwest::Url {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -148,6 +210,7 @@ fn server(files: Arc<Mutex<Files>>) -> reqwest::Url {
 
 #[tokio::test]
 async fn warm_and_restart_apply_bound_peak_live_bytes() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let key = SigningKey::from_bytes(&[42; 32]);
     let snapshot =
         include_bytes!("../../fusiform-release/fixtures/release-format-v1/chain/snapshot.json");
@@ -177,52 +240,11 @@ async fn warm_and_restart_apply_bound_peak_live_bytes() {
             .into(),
         ),
     ]);
-    let mut ops = Vec::new();
-    for p in 0..64 {
-        let provider = format!("provider-{p:02}");
-        let row = ProviderFacts {
-            provider: BTreeMap::new(),
-            models: (0..64)
-                .map(|m| {
-                    let model = format!("model-{m:02}");
-                    let facts = BTreeMap::from([
-                        ("model.name".into(), json!(model)),
-                        ("model.family".into(), json!(format!("family-{m}"))),
-                        (
-                            "model.description".into(),
-                            json!("A synthetic model for measuring warm apply memory."),
-                        ),
-                    ]);
-                    (model, facts)
-                })
-                .collect(),
-        };
-        for (model, facts) in &row.models {
-            for (fact, value) in facts {
-                ops.push(ChangeOp::Set {
-                    provider: provider.clone(),
-                    model: model.clone(),
-                    fact: fact.clone(),
-                    value: value.clone(),
-                });
-            }
-        }
-        state.state.upstream.insert(provider, row);
-    }
+    let ops = add_many_models(&mut state);
     publish(&mut files, &mut state, &key, 2, ops);
     let files = Arc::new(Mutex::new(files));
     let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(
-        CatalogStore::open_for_store(&StorageDescriptor {
-            module_id: "fusiform".into(),
-            storage_namespace: "default".into(),
-            isolation: Isolation::Module,
-            backend: StorageBackend::Sqlite {
-                path: dir.path().join("store.db").to_string_lossy().into_owned(),
-            },
-        })
-        .unwrap(),
-    );
+    let store = open_store(dir.path());
     let url = server(Arc::clone(&files));
     let poller = || {
         StorePoller::new(
@@ -332,4 +354,93 @@ async fn warm_and_restart_apply_bound_peak_live_bytes() {
         increase < budget,
         "restart apply exceeded its decoded memory budget"
     );
+}
+
+/// The first content of a store touches every model. Its eras are planned one model at a
+/// time, so storing them needs little more than reading the arrival does.
+#[tokio::test]
+async fn storing_a_whole_catalog_does_not_plan_all_models_at_once() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let fact = |name: &str| {
+        let value = json!(format!("{name} of a synthetic model")).to_string();
+        (FactKey::from_stored(name.into()), value)
+    };
+    let models = (0..4096).map(|model| {
+        let facts = ["model.name", "model.family", "wire.api", "wire.npm"].map(fact);
+        let id = ("provider".to_owned(), format!("model-{model:04}"));
+        (id, Some(facts.to_vec()))
+    });
+    let arrival = ReleaseArrival {
+        published_at_ms: 2_000,
+        release: StoreRelease {
+            release: 2,
+            state_hash: "b".repeat(64),
+            curation_hash: "a".repeat(64),
+            applied_at_ms: 2_000,
+        },
+        rows: serde_json::from_value(json!({"observation": [{"id": 1, "source": "models.dev",
+            "outcome": "changed", "observed_at_ms": 1_000, "normalized_hash": "c"}]}))
+        .unwrap(),
+        upstream: Some(ReleaseObservation {
+            id: 1,
+            at: Timestamp(1_000),
+            prior_at: Timestamp(999),
+            models: models.collect(),
+        }),
+    };
+    let mut spool = Vec::new();
+    arrival.spool(&mut spool, None).unwrap();
+    drop(arrival);
+    let (reading, _) = peak_of(|| {
+        #[derive(serde::Deserialize)]
+        struct Spooled {
+            arrival: ReleaseArrival,
+        }
+        let spooled: Spooled = serde_json::from_slice(&spool).unwrap();
+        assert_eq!(spooled.arrival.upstream.unwrap().models.len(), 4096);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path());
+    let (storing, rows) = peak_of(|| store.apply_current_catalog(&spool[..], 2, 2));
+    rows.unwrap();
+    println!("reading {reading}, storing {storing} peak live bytes");
+    assert!(storing < reading * 5 / 4);
+}
+
+/// A new computer decodes the snapshot one provider at a time, also when it translates
+/// all of its facts for the store.
+#[tokio::test]
+async fn the_first_models_do_not_need_the_whole_decoded_snapshot() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let snapshot =
+        include_bytes!("../../fusiform-release/fixtures/release-format-v1/chain/snapshot.json");
+    let mut state: Snapshot = serde_json::from_slice(snapshot).unwrap();
+    let ops = add_many_models(&mut state);
+    let mut files = Files::new();
+    publish(&mut files, &mut state, &key, 3, ops);
+    let snapshot = serde_json::to_vec(&state).unwrap();
+    drop(state);
+    let (decoded, _) = peak_of(|| serde_json::from_slice::<Snapshot>(&snapshot).unwrap());
+    let encoded = snapshot.len();
+    files.insert("/v1/snapshots/3".into(), snapshot.into());
+    let url = server(Arc::new(Mutex::new(files)));
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path());
+    let keys = BTreeMap::from([(KID.into(), key.verifying_key())]);
+    let poller = StorePoller::new(url, keys).unwrap();
+    let baseline = LIVE.load(SeqCst);
+    PEAK.store(baseline, SeqCst);
+    let (served, serves) = tokio::sync::oneshot::channel();
+    let run = tokio::spawn(
+        poller.run(Arc::clone(&store), Arc::new(Signals::new()), move || {
+            served.send(PEAK.load(SeqCst) - baseline).unwrap()
+        }),
+    );
+    let first_models = serves.await.unwrap();
+    run.abort();
+    assert_eq!(store.latest_store_release().unwrap().unwrap().release, 3);
+    println!("first models {first_models}, decoded {decoded}, encoded {encoded} peak live bytes");
+    assert!(first_models < decoded);
 }

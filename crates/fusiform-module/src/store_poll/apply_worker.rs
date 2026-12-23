@@ -1,77 +1,43 @@
-use std::{
-    panic::{catch_unwind, AssertUnwindSafe},
-    sync::{mpsc, Mutex},
-    thread,
-};
-
-use tokio::sync::oneshot;
-
-type Job = Box<dyn FnOnce() + Send>;
+use crate::job_thread::{JobError, JobThread};
 
 /// Keep release replay on one thread so successive applies can reuse its
 /// allocator arena rather than leaving free pages on rotating pool threads.
-#[derive(Default)]
-pub(super) struct ApplyWorker {
-    sender: Mutex<Option<mpsc::Sender<Job>>>,
+pub(super) struct ApplyWorker(JobThread);
+
+impl Default for ApplyWorker {
+    fn default() -> Self {
+        Self(JobThread::new("fusiform-apply"))
+    }
 }
 
 impl ApplyWorker {
-    fn submit(&self, job: Job) -> Result<(), String> {
-        let mut sender = self.sender.lock().expect("release worker lock poisoned");
-        if sender.is_none() {
-            let (tx, rx) = mpsc::channel::<Job>();
-            thread::Builder::new()
-                .name("fusiform-apply".into())
-                .spawn(move || {
-                    // Closing the channel on poller drop lets the thread exit
-                    // without joining it on a Tokio worker.
-                    while let Ok(job) = rx.recv() {
-                        job();
-                    }
-                })
-                .map_err(|error| format!("could not start release worker: {error}"))?;
-            *sender = Some(tx);
-        }
-        sender
-            .as_ref()
-            .expect("release worker started")
-            .send(job)
-            .map_err(|_| "release worker stopped".into())
-    }
-
     pub(super) async fn run<T: Send + 'static, E: From<String> + Send + 'static>(
         &self,
         name: &str,
         work: impl FnOnce() -> Result<T, E> + Send + 'static,
     ) -> Result<T, E> {
-        let (send, receive) = oneshot::channel();
         let step = name.to_owned();
-        self.submit(Box::new(move || {
+        let result = self.0.run(move || {
             // The memory rehearsal reads the phases of an update from these events.
             tracing::debug!(step, "release worker step");
-            // Like detached blocking tasks, submitted work finishes if the
-            // awaiting poll is cancelled. A panic fails only the current job.
-            let result = catch_unwind(AssertUnwindSafe(work)).map_err(|panic| {
-                let message = panic
-                    .downcast_ref::<String>()
-                    .map(String::as_str)
-                    .or_else(|| panic.downcast_ref::<&str>().copied())
-                    .unwrap_or("non-string panic payload");
-                format!("release worker panicked: {message}")
-            });
-            let _ = send.send(result);
-        }))
-        .map_err(|error| E::from(format!("{name}: {error}")))?;
-        receive
-            .await
-            .map_err(|_| E::from(format!("{name}: release worker stopped")))?
-            .map_err(|error| E::from(format!("{name}: {error}")))?
+            work()
+        });
+        result.await.map_err(|error| {
+            E::from(match error {
+                JobError::Panicked(message) => {
+                    format!("{name}: release worker panicked: {message}")
+                }
+                JobError::Stopped(why) => format!("{name}: release worker: {why}"),
+            })
+        })?
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{sync::mpsc, thread};
+    use tokio::sync::oneshot;
 
     #[test]
     fn apply_worker_reuses_thread_while_blocking_pool_is_occupied() {

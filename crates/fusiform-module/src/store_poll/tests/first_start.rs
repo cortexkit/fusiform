@@ -907,7 +907,8 @@ fn first_start_keeps_the_vendor_dates_of_plan_prices() {
         curation: curation(grades, json!({"plan-prices":plans})),
     };
     let nothing = curation(json!({}), json!({}));
-    let arrival = translate::snapshot_arrival((&state).into(), &nothing).unwrap();
+    let arrival =
+        translate::snapshot_arrival((&state).into(), std::iter::empty(), &nothing).unwrap();
     let prices = &arrival.rows["plan_price_era"];
     assert!(prices.len() >= plans["cells"].as_array().unwrap().len());
     for price in prices {
@@ -918,4 +919,50 @@ fn first_start_keeps_the_vendor_dates_of_plan_prices() {
         );
     }
     assert_eq!(arrival.rows["quality_grade_era"].len(), 1);
+}
+
+/// Translating the providers one after the other gives the same rows as all at once.
+#[test]
+fn a_snapshot_arrives_the_same_whether_whole_or_by_provider() {
+    let mut snapshot: SignedSnapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let facts = json!({"provider":{"provider.name":"P"},
+        "models":{"m":{"model.name":"M"},"n":{"model.name":"N"}}});
+    for id in ["a-provider", "z-provider"] {
+        let facts = serde_json::from_value(facts.clone()).unwrap();
+        snapshot.state.upstream.insert(id.into(), facts);
+    }
+    let rules = ReaderRules::default();
+    let state = Verified {
+        curation: rules.project(&snapshot.state.curation_set).unwrap(),
+        envelope: snapshot.envelope,
+        upstream: snapshot.state.upstream,
+    };
+    let mut nothing = snapshot.state.curation_set;
+    for (field, entries) in nothing.as_object_mut().unwrap() {
+        if entries.is_object() {
+            *entries = json!({});
+        } else if field == "version" {
+            *entries = json!(0);
+        }
+    }
+    let nothing = rules.project(&nothing).unwrap();
+    let providers = state.upstream.iter();
+    let providers = providers.map(|(id, facts)| Ok((id.clone(), facts.clone())));
+    let parts = translate::snapshot_arrival((&state).into(), providers, &nothing).unwrap();
+    let whole = translate::arrival(
+        Some(state.envelope.upstream_observed_at_ms - 1),
+        Some(&nothing),
+        (&state).into(),
+        &translate::everything(&state.upstream),
+        true,
+        &mut 0,
+    )
+    .unwrap();
+    assert!(state.upstream.len() > 2);
+    assert_eq!(whole.rows["era"].len(), 2, "the facts of two providers");
+    assert_eq!(parts.rows, whole.rows);
+    let (parts, whole) = (parts.upstream.unwrap(), whole.upstream.unwrap());
+    assert_eq!((parts.id, parts.at), (whole.id, whole.at));
+    assert_eq!(parts.prior_at, whole.prior_at);
+    assert_eq!(parts.models, whole.models);
 }

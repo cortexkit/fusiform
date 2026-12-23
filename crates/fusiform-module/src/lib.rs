@@ -9,7 +9,7 @@
 //! exports as unused.
 
 pub mod aliases;
-mod allocator;
+pub mod allocator;
 pub mod attachment_limits;
 pub mod billing_planes;
 pub mod cache_lifetimes;
@@ -26,6 +26,7 @@ pub mod fact_overrides;
 mod files;
 pub mod health;
 pub mod input_audio;
+mod job_thread;
 pub mod logging;
 pub mod login_methods;
 pub mod model_lineage;
@@ -51,6 +52,7 @@ use fusiform_protocol::{
     CatalogTrust, CatalogTrustState, CatalogTrustStatus, CatalogWithdrawnDetail, ToolResponse,
 };
 use fusiform_store::CatalogStore;
+use job_thread::{JobError, JobThread};
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::manifest::{
     Concurrency, ExecutionMode, ModuleManifest, ProviderRole, Tool, TrustTier,
@@ -59,8 +61,8 @@ use subc_protocol::PROTOCOL_VERSION;
 
 /// Run synchronous request work without blocking the runtime's connection reader.
 ///
-/// Catalog reads and JSON rendering can be slow; keeping them on the blocking
-/// pool lets binds, health replies and other connections continue to progress.
+/// Reads and JSON rendering can be slow; keeping them on the blocking pool lets
+/// binds, health replies and other connections continue to progress.
 pub async fn run_off_reader<F>(work: F) -> HandlerOutcome
 where
     F: FnOnce() -> HandlerOutcome + Send + 'static,
@@ -92,7 +94,8 @@ fn catalog_unavailable(message: impl Into<String>) -> HandlerOutcome {
     }
 }
 
-/// Serve and serialize a tool call on the blocking pool, not the reader runtime.
+/// Serve and serialize a tool call off the reader runtime. Work that renders many
+/// models runs on one thread of its own, everything else on the blocking pool.
 pub async fn serve_request(
     store: Arc<CatalogStore>,
     signals: Arc<signals::Signals>,
@@ -247,8 +250,10 @@ where
 // One page render at a time: two permits measured about 54 MiB of live Rust
 // heap on the seeded catalog before SQLite and allocator overhead.
 // Acquire before scheduling and move the permit into the work so cancellation
-// cannot admit another catalog while the detached blocking job still runs.
+// cannot admit another catalog while the detached job still runs.
 static CATALOG_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// Always the same thread, so that each page reuses the free memory of the one before.
+static CATALOG_THREAD: JobThread = JobThread::new("fusiform-catalog");
 
 async fn run_catalog_work<F>(scope: route::CatalogWork, work: F) -> HandlerOutcome
 where
@@ -258,7 +263,7 @@ where
         .acquire()
         .await
         .expect("catalog semaphore is never closed");
-    run_off_reader(move || {
+    let work = CATALOG_THREAD.run(move || {
         let outcome = work();
         drop(permit);
         if scope == route::CatalogWork::WholeCatalogRead
@@ -267,8 +272,14 @@ where
             allocator::trim();
         }
         outcome
+    });
+    work.await.unwrap_or_else(|error| HandlerOutcome::Error {
+        code: "internal".to_string(),
+        message: match error {
+            JobError::Panicked(why) => format!("catalog request panicked: {why}"),
+            JobError::Stopped(why) => format!("catalog request did not complete: {why}"),
+        },
     })
-    .await
 }
 
 /// The module id fusiform registers under.
@@ -906,5 +917,38 @@ mod admission_tests {
         }
         assert_eq!(live.load(Ordering::SeqCst), 0);
         assert_eq!(peak.load(Ordering::SeqCst), 1);
+    }
+
+    /// Every thread keeps free memory of its own, so rendering pages on the threads of
+    /// a pool in turn would keep the memory of a page in each of them.
+    #[tokio::test]
+    async fn catalog_work_always_runs_on_its_own_thread() {
+        let mut threads = Vec::new();
+        for _ in 0..3 {
+            let (send, receive) = tokio::sync::oneshot::channel();
+            run_catalog_work(route::CatalogWork::Limited, move || {
+                let thread = std::thread::current();
+                let _ = send.send((thread.id(), thread.name().map(str::to_owned)));
+                HandlerOutcome::Response(Vec::new())
+            })
+            .await;
+            threads.push(receive.await.unwrap());
+        }
+        assert_eq!(threads[0].1.as_deref(), Some("fusiform-catalog"));
+        assert!(threads.iter().all(|thread| *thread == threads[0]));
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_catalog_work_is_an_internal_error_and_admits_the_next() {
+        let failed = run_catalog_work(route::CatalogWork::Limited, || panic!("test failure"));
+        let HandlerOutcome::Error { code, message } = failed.await else {
+            panic!("a panic is an error");
+        };
+        assert_eq!(code, "internal");
+        assert!(message.contains("request panicked"), "{message}");
+        let next = run_catalog_work(route::CatalogWork::Limited, || {
+            HandlerOutcome::Response(Vec::new())
+        });
+        assert!(matches!(next.await, HandlerOutcome::Response(_)));
     }
 }
