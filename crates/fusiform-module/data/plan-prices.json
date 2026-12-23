@@ -374,7 +374,7 @@
         "refusal_reason": "Not measured yet.",
         "review_by_ms": 1799107200000
       },
-      "note": "Meta's Muse Code product page lists 'Power Usage' at '$50.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Power Usage ($50/month)' (rechecked 2026-12-06). Only Power Usage is curated: it is the lowest tier that includes Muse Wonder Full where that model is available. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
+      "note": "Meta's Muse Code product page lists 'Power Usage' at '$50.00/month'; https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription confirms 'Power Usage ($50/month)' (rechecked 2026-12-06). Power Usage is the lowest tier that includes Muse Wonder Full where that model is available. The pages use '$' without a currency code; USD follows the US web listing. Meta says benefits and availability may vary by region.",
       "boundary_at_ms": 1791849600000,
       "established_by": "fusiform",
       "established_at_ms": 1796515200000,
@@ -408,7 +408,7 @@
         "refusal_reason": "Not measured yet.",
         "review_by_ms": 1802995200000
       },
-      "note": "Google One's US Ultra savings calculator lists '$99.99/mo - Ultra plans are billed monthly only' and 'Included in Ultra:5x more Gemini access than Pro'. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) calls this a '$100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan'. Only Ultra 5x is curated. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18 (https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals), so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
+      "note": "Google One's US Ultra savings calculator lists '$99.99/mo - Ultra plans are billed monthly only' and 'Included in Ultra:5x more Gemini access than Pro'. Google's I/O 2026 announcement (https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions/) calls this a '$100/month AI Ultra plan' with 'a 5X higher usage limit in the Gemini app and Google Antigravity than our Pro plan'. Google says Gemini Code Assist stopped serving consumer, AI Pro and AI Ultra accounts on 2026-06-18 (https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals), so this plan's coding quota is Antigravity's. The price is the US monthly listing; Google tells members to check the price shown at checkout.",
       "boundary_at_ms": 1792886400000,
       "established_by": "fusiform",
       "established_at_ms": 1797811200000,
@@ -462,7 +462,7 @@
         "refusal_reason": "A free plan has no fee to value usage against.",
         "review_by_ms": 1799798400000
       },
-      "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). The display label 'Free' capitalises the plan name as used in 'the free plan', without the descriptive word 'plan'. A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. Only free is curated; the paid tiers are Pro $20, Max $100 and Team $500 per month. USD and month follow the US web listing.",
+      "note": "Ollama's own wording: 'The free plan now includes a small amount of monthly usage for a set of starter models. Add usage credits to access all models on the free plan with pay-as-you-go pricing: no service fees, no subscription required.' (https://ollama.com/blog/transparent-pricing, read 2026-11-14). The display label 'Free' capitalises the plan name as used in 'the free plan', without the descriptive word 'plan'. A free plan has no subscription fee, so the price is zero. The pricing page (https://ollama.com/pricing) lists a '$0' entry labelled 'Pay as you go' and never says whether it is the same plan as the blog's free plan; neither page states a free-plan concurrency limit or names its starter models. USD and month follow the US web listing.",
       "boundary_at_ms": 1794614400000,
       "established_by": "fusiform",
       "established_at_ms": 1794614400000,

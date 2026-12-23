@@ -652,6 +652,18 @@
     },
     {
       "provider_id": "kimi-code-plan-global",
+      "tier": "allegro",
+      "basis": "subscription_included",
+      "established_at_ms": 1797984000000,
+      "review_by_ms": 1803168000000,
+      "source": {
+        "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+        "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on."
+      }
+    },
+    {
+      "provider_id": "kimi-code-plan-global",
       "tier": "max",
       "basis": "subscription_included",
       "established_at_ms": 1797984000000,

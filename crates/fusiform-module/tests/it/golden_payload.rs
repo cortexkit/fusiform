@@ -4595,7 +4595,7 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
         .iter()
         .filter_map(|row| row.get("charge_basis"))
         .collect::<Vec<_>>();
-    assert_eq!(priced_bases.len(), 42);
+    assert_eq!(priced_bases.len(), 43);
     assert!(priced_bases
         .iter()
         .all(|basis| *basis == "subscription_included"));

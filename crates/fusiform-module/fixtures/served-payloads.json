@@ -26237,6 +26237,18 @@
             "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
             "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
           },
+          "tier": "allegro"
+        },
+        {
+          "basis": "subscription_included",
+          "established_at_ms": 1797984000000,
+          "provider_id": "kimi-code-plan-global",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on.",
+            "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+            "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
+          },
           "tier": "max"
         },
         {
@@ -26902,6 +26914,7 @@
         },
         {
           "boundary_at_ms": 1793145600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1793145600000,
           "established_by": "fusiform",
           "name": "Allegro",
@@ -29031,6 +29044,18 @@
             "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
             "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
           },
+          "tier": "allegro"
+        },
+        {
+          "basis": "subscription_included",
+          "established_at_ms": 1797984000000,
+          "provider_id": "kimi-code-plan-global",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on.",
+            "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+            "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
+          },
           "tier": "max"
         },
         {
@@ -30717,6 +30742,18 @@
             "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
             "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
           },
+          "tier": "allegro"
+        },
+        {
+          "basis": "subscription_included",
+          "established_at_ms": 1797984000000,
+          "provider_id": "kimi-code-plan-global",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on.",
+            "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+            "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
+          },
           "tier": "max"
         },
         {
@@ -31382,6 +31419,7 @@
         },
         {
           "boundary_at_ms": 1793145600000,
+          "charge_basis": "subscription_included",
           "established_at_ms": 1793145600000,
           "established_by": "fusiform",
           "name": "Allegro",
@@ -34550,6 +34588,18 @@
             "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
           },
           "tier": "allegretto"
+        },
+        {
+          "basis": "subscription_included",
+          "established_at_ms": 1797984000000,
+          "provider_id": "kimi-code-plan-global",
+          "review_by_ms": 1803168000000,
+          "source": {
+            "note": "Applies to the membership quota. Extra Usage beyond it is off until the member tops up a balance and turns it on.",
+            "quote": "Kimi Code is the developer-focused AI coding service within Kimi membership benefits, provided together with a Kimi membership subscription and sharing the same quota.",
+            "ref": "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
+          },
+          "tier": "allegro"
         },
         {
           "basis": "subscription_included",
