@@ -66,8 +66,50 @@ fn total_timeout(path: &str, received: usize, total: Duration, error: Elapsed) -
     )
 }
 
+fn connection_problem(error: &reqwest::Error) -> Option<String> {
+    let host = error.url()?.host_str()?;
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if matches!(
+            cause.downcast_ref::<rustls::Error>(),
+            Some(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::UnknownIssuer
+            ))
+        ) {
+            return Some(format!(
+                "The certificate of {host} isn't trusted by this computer."
+            ));
+        }
+        // An I/O error's source can skip the wrapped TLS error itself.
+        source = cause
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::get_ref)
+            .map(|inner| inner as &dyn Error)
+            .or_else(|| cause.source());
+        if source.is_none() {
+            // Reqwest's CONNECT tunnel error type is not publicly exported.
+            match cause.to_string().as_str() {
+                "tunnel error: proxy authorization required" => {
+                    return Some(format!("The proxy requires sign-in to connect to {host}."));
+                }
+                "tunnel error: unsuccessful" => {
+                    return Some(format!("The proxy refused the connection to {host}."));
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 fn request_failure(path: &str, received: usize, error: reqwest::Error) -> String {
-    if error.is_timeout() && !error.is_connect() {
+    if error.is_connect() {
+        let detail = failure(path, received, "download failed", &error);
+        match connection_problem(&error) {
+            Some(problem) => format!("{problem} {detail}"),
+            None => detail,
+        }
+    } else if error.is_timeout() {
         failure(
             path,
             received,

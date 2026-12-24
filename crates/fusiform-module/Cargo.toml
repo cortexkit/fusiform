@@ -23,6 +23,7 @@ fusiform-store = { path = "../fusiform-store" }
 subc-client-rs = { workspace = true, features = ["key-list"] }
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
+cortexkit-tls = "=0.1.0"
 cortexkit-trust = { version = "0.1", features = ["file-store"] }
 cortexkit-bus-client = "0.6.2"
 cortexkit-doctor = "=0.4.2"
@@ -46,7 +47,6 @@ serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"]
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync"] }
 tracing = "0.1"
-webpki-roots = "1"
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2.189"
@@ -56,11 +56,13 @@ fusiform-store = { path = "../fusiform-store", features = ["test-support"] }
 cortexkit-doctor-conformance = "=0.4.2"
 ed25519-dalek = "2.2"
 hex = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 sha2 = "0.10"
 fusiform-publish = { path = "../fusiform-publish" }
 subc-client-rs = { workspace = true, features = ["test-support"] }
 subc-transport = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+tokio-rustls = { version = "0.26", default-features = false }
 tracing-subscriber = "0.3"
 fusiform-testkit = { workspace = true }
 # Only to POISON a store in a test: dropping the table an adoption read queries
