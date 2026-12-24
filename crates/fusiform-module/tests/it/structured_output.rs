@@ -79,3 +79,33 @@ fn published_boolean_is_served_and_absence_stays_unknown() {
     assert_eq!(supported["capability.structured_output"], true);
     assert_eq!(unsupported["capability.structured_output"], false);
 }
+
+/// The store keeps a withdrawn claim as null. The served fact is absent then, like
+/// one that was never stated, now and at the time of the withdrawal.
+#[test]
+fn a_withdrawn_boolean_is_served_as_absence() {
+    let (store, _dir) = store();
+    let withdrawn = UPSTREAM.replace(r#"{"structured_output": true}"#, "{}");
+    assert_ne!(withdrawn, UPSTREAM);
+    let catalog = normalize_models_dev(withdrawn.as_bytes()).unwrap().catalog;
+    let at = Timestamp(2_000);
+    let plan = plan_ingest(&store, &catalog, at, BoundaryKind::Observed, None).unwrap();
+    let [era] = &plan.eras[..] else {
+        panic!("only the withdrawal is new: {}", plan.eras.len());
+    };
+    assert_eq!(era.fact_key.as_str(), "capability.structured_output");
+    assert_eq!(era.value_json, "null");
+    store.append_eras(&plan.eras).unwrap();
+
+    assert_eq!(read(&store, "supported"), serde_json::json!({}));
+    let dated = |at_ms: i64| {
+        let request = serde_json::json!({
+            "provider_id": "acme", "at_ms": at_ms, "fact_prefixes": ["capability."],
+        });
+        super::curated_wire::get(&store, request).models["acme/supported"]
+            .get("capability.structured_output")
+            .cloned()
+    };
+    assert_eq!(dated(1_999), Some(true.into()));
+    assert_eq!(dated(2_000), None);
+}

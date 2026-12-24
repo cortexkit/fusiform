@@ -146,7 +146,11 @@ pub fn render_row<'a>(
         }
         if matches!(
             key,
-            "model.name" | "provider.name" | "model.type" | "model.release_date"
+            "model.name"
+                | "provider.name"
+                | "model.type"
+                | "model.release_date"
+                | "capability.structured_output"
         ) && value.is_null()
         {
             continue;
