@@ -15,6 +15,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # CI follows the newest stable Rust. A release must not break on the day a new
+  # version comes out, so it moves here on purpose, after CI has passed with it.
+  RUST_VERSION: 1.100.1
   # The public core release every alpha module is tested against. It also
   # installs the message bus that Fusiform publishes catalog changes to.
   FUSIFORM_REQUIRES_CORE: '0.25.12'
@@ -39,7 +42,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
 
       - name: Compare the tag against the ck-fusiform crate version
         id: source
@@ -110,7 +115,7 @@ jobs:
             runner: windows-latest
           - target: windows-arm64
             runner: windows-11-arm
-            toolchain: stable-aarch64-pc-windows-msvc
+            rust_host: aarch64-pc-windows-msvc
     env:
       RELEASE_TARGET: ${{ matrix.target }}
       RELEASE_REVISION: ${{ needs.verify.outputs.revision }}
@@ -128,9 +133,9 @@ jobs:
           ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: ${{ matrix.toolchain || 'stable' }}
+          toolchain: ${{ env.RUST_VERSION }}${{ matrix.rust_host && format('-{0}', matrix.rust_host) }}
           targets: ${{ matrix.rust_target }}
       - uses: actions/setup-python@v5
         with:
