@@ -1620,7 +1620,9 @@ rules must have zero rejects. Alias and billing-plane loaders reject unknown
 protocol tokens too.
 
 Current upstream reads use `wire.npm` and `wire.shape` after endpoint corrections
-for package table rules. Withheld endpoints get no protocol. Present alias
+for package table rules. Withheld endpoints get no protocol, and neither do routes that
+only take live calls: `ws://` and `wss://` addresses, and `realtime` models without a
+`wire.shape`, on billing planes too. Present alias
 rows use their own curated `wire_family` (§3); retired aliases get none.
 `billing-planes.json` may set an optional per-plane `wire_family` in place of the
 row's value; unspecified planes inherit it. Only these planes override today:

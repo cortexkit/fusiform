@@ -223,7 +223,7 @@ pub fn render_row<'a>(
         ) {
             response.wire_corrections.push(correction);
         }
-        if !endpoint_withheld {
+        if !endpoint_withheld && !speaks_only_a_live_protocol(&facts) {
             let npm = facts
                 .get("wire.npm")
                 .and_then(|claim| claim["value"].as_str());
@@ -251,12 +251,30 @@ pub fn render_row<'a>(
             response.canonical_links.push(link);
         }
     }
-    if current.is_none() && !endpoint_withheld {
+    if current.is_none() && !endpoint_withheld && !speaks_only_a_live_protocol(&facts) {
         if let Some(family) = protocol_family {
             facts.insert("wire.family".to_owned(), serde_json::json!(family));
         }
     }
     facts
+}
+
+/// Whether the route is known only for a live connection, whose protocol has no token.
+/// The SDK package says nothing about such a route: the same package also sends plain
+/// requests to other models. A shape names a protocol of plain requests, which a
+/// `realtime` model can have too, but not at a WebSocket address.
+pub(crate) fn speaks_only_a_live_protocol(facts: &Facts) -> bool {
+    let claim = |key: &str| facts.get(key).and_then(|claim| claim["value"].as_str());
+    let scheme = claim("wire.api").and_then(|api| api.split_once("://"));
+    if scheme.is_some_and(|(scheme, _)| {
+        ["ws", "wss"]
+            .iter()
+            .any(|live| scheme.eq_ignore_ascii_case(live))
+    }) {
+        return true;
+    }
+    claim("wire.shape").is_none()
+        && facts.get("model.type").and_then(|value| value.as_str()) == Some("realtime")
 }
 
 /// The exact creator row needed to price an otherwise unpriced open-weight row.

@@ -337,6 +337,15 @@ package source or the provider's docs. Unknown packages or shapes produce no
 fact. A row whose endpoint is withheld by a wire correction also gets no
 `wire.family`, so protocol matching cannot admit that unaddressable route.
 
+A route that only takes live calls has no `wire.family`, because no token names such a
+protocol and the SDK package doesn't show that the route is one:
+
+- At a `ws://` or `wss://` address the fact is absent, whatever the model's type.
+- For `model.type` `realtime`, neither the package rules nor the token of a billing plane
+  apply unless the row has a `wire.shape`. A shape names a protocol of plain requests, so
+  its token stays: `google/genie-4` is `realtime` and has the shape `interactions`, which
+  is `POST /v1beta/interactions`. Google's live protocols are separate entries upstream.
+
 Present Code Assist aliases use their own curated `wire_family` in
 `model-aliases.json`, verified from the pinned plugin source, never the target's
 protocol. Retired aliases get none. A billing-plane read may replace the row's
