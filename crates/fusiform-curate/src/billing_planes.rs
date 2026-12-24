@@ -135,9 +135,8 @@ fn scopes_overlap(a: &BillingRule, b: &BillingRule) -> bool {
 
 /// Parse a document, returning the table and one positioned reason per reject.
 ///
-/// Malformed rows are non-fatal: this file is embedded, so zero-reject tests
-/// catch curation mistakes before release without taking down the unrelated
-/// catalog at runtime. A malformed rule is refused on its own; its plane and
+/// Malformed rows are non-fatal. Zero-reject tests and the publisher catch
+/// curation mistakes before a release. A malformed rule is refused on its own; its plane and
 /// other valid rules can still load. Document syntax errors are counted too.
 pub fn load_reporting_rejects(doc: &str) -> (Planes, Vec<String>) {
     let parsed: serde_json::Value = match serde_json::from_str(doc) {

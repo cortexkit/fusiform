@@ -561,6 +561,7 @@ fn plan_price_claims(doc: Option<&Value>) -> Result<Plans, String> {
     Ok(plans)
 }
 
+#[cfg(feature = "test-support")]
 pub(super) fn snapshot_plan_price_rows(
     out: &mut ImportedTables,
     document: &Value,

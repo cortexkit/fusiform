@@ -878,10 +878,9 @@ pub struct CatalogGetResponse {
     /// which fusiform deliberately never serves.
     pub models: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
 
-    /// Rows supplied by curation, not upstream observations. A current read
-    /// serves them from the compiled-in file; a point-in-time read serves the
-    /// curated claim in force at that instant from fusiform's stored curated
-    /// history. `auth_methods` is an allowlist: only these login methods may
+    /// Rows supplied by curation, not upstream observations. A read
+    /// serves the curated claim in force at its instant, now or `at_ms`, from the
+    /// history that signed releases bring. `auth_methods` is an allowlist: only these login methods may
     /// serve the row. The routing consumer must refuse a credential whose login
     /// method is not listed. Upstream and alias rows can instead carry a
     /// `login_methods` disclosure. Omitted when empty; an upstream row
@@ -930,8 +929,8 @@ pub struct CatalogGetResponse {
     /// because a model that stops appearing looks exactly like one the filter
     /// never reached.
     ///
-    /// That happened, and it was silent for an unknown period: a routing seat
-    /// held a withdrawn model on its roster while another seat honouring the
+    /// That happened, and it was silent for an unknown period: a router
+    /// held a withdrawn model on its roster while another reader honouring the
     /// tombstone refused every request against it. Seven of 295 rows flipped on
     /// the first corrected poll.
     ///
@@ -1035,8 +1034,7 @@ pub struct CatalogGetResponse {
 
     /// Facts whose served value is a sourced curated value, not the upstream's.
     ///
-    /// Current reads use the compiled claims; point-in-time reads use the
-    /// recorded override era in force. A replacement applies only while upstream
+    /// Current and point-in-time reads use the recorded override era in force. A replacement applies only while upstream
     /// at that instant equals `replaces`; an addition only while upstream lacks
     /// the fact. Otherwise upstream wins and no entry appears. One entry per
     /// served `models` entry carrying an overridden value, including an alias
@@ -2062,6 +2060,46 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         note: "per million video output tokens, not seconds; absent means not established, never free.",
     },
     ServedFact {
+        key: "rate.input.per_character",
+        class: FactClass::Money,
+        note: "charges per character of submitted text. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.input.per_utf8_byte",
+        class: FactClass::Money,
+        note: "charges per byte of the submitted text in UTF-8, not per character. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.input.per_utf16_unit",
+        class: FactClass::Money,
+        note: "charges per UTF-16 code unit of the submitted text, not per character. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.input_audio.per_second",
+        class: FactClass::Money,
+        note: "charges per second of input audio. On a realtime model this counts every second of the connection. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.output_audio.per_second",
+        class: FactClass::Money,
+        note: "charges per second of generated audio. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.output_image.per_image",
+        class: FactClass::Money,
+        note: "charges per generated image where size and quality don't change the price. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.output_video.per_second",
+        class: FactClass::Money,
+        note: "charges per generated second of video where the settings don't change the price. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
+        key: "rate.request.per_request",
+        class: FactClass::Money,
+        note: "charges per request, such as one search. The value states how many units it is per. Absent means not established, never free.",
+    },
+    ServedFact {
         key: "rate.output_image.per_image.resolution.<value>",
         class: FactClass::Money,
         note: "charges for generated images at the named resolution; a dot in a vendor selector value is spelled with an underscore. No base or fallback price.",
@@ -3073,20 +3111,17 @@ pub struct StatusResponse {
     ///
     /// It is `max(now_ms, current + 1)`, so it advances with WALL CLOCK time on
     /// any poll that writes, on each committed quality grade or withdrawal, and
-    /// once at every start of the module process, so that data compiled into a
-    /// new build reaches readers that refetch on a version change. Previews do
-    /// not advance it. It cannot
+    /// once at every start of the module process, so that facts
+    /// which an update of the program derives differently reach readers that
+    /// refetch on a version change. Previews do not advance it. It cannot
     /// identify which snapshot a response describes: a point-in-time read of
     /// old values stamps TODAY's version on them. Use `resolved_at_ms`, which
     /// echoes the instant that was resolved and round-trips with `at_ms`.
     ///
-    /// [`CatalogGetResponse::catalog_version`] has carried that warning for
-    /// months and this field — the one a POLLING consumer actually reads — had
-    /// no doc at all. Three separate seats reached for it as a snapshot
-    /// identity and each had to be corrected by hand. At three, the name is
-    /// doing the misleading rather than the readers being careless, and a
-    /// warning that lives only on the sibling field is a warning on the surface
-    /// nobody was reading.
+    /// [`CatalogGetResponse::catalog_version`] carries the same warning. It is
+    /// repeated here because this is the field that a POLLING consumer reads, and
+    /// its name suggests a snapshot identity: consumers have stored it as one, and
+    /// then took two replies about different instants for the same content.
     ///
     /// It is also not a cursor you SEND: `catalog.status` takes no instant, only
     /// a count of recent polls.

@@ -1,18 +1,23 @@
-//! Adapt signed curation for the store and load bundled fixtures for tests and
-//! benchmarks. The merge itself only sees the parsed tables.
+//! Adapt signed curation for the store and, with the `test-support` feature, load the
+//! repository's documents as fixtures. The merge itself only sees the parsed tables.
 
+#[cfg(feature = "test-support")]
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(feature = "test-support")]
 use fusiform_curate::CurationSet;
+#[cfg(feature = "test-support")]
 use serde_json::Value;
 
 mod published;
 pub use fusiform_release::validate_published;
+#[cfg(feature = "test-support")]
 pub(crate) use published::document_rows;
 pub(crate) use published::received_document_rows;
 pub(crate) use published::PublishedCuration;
 
 /// Record the bundled documents in a fixture store without a release cursor.
+#[cfg(feature = "test-support")]
 pub fn load_snapshot_curation(
     store: &fusiform_store::CatalogStore,
     boot_at_ms: i64,
@@ -101,6 +106,7 @@ pub fn load_snapshot_curation(
     Ok(())
 }
 
+#[cfg(feature = "test-support")]
 fn snapshot_document_eras(name: &str, doc: Value, capture: i64) -> Vec<(i64, Value)> {
     let fields: &[&str] = match name {
         "attachment-limits" | "input-audio-per-token" => &["providers"],
@@ -167,6 +173,7 @@ fn snapshot_document_eras(name: &str, doc: Value, capture: i64) -> Vec<(i64, Val
 }
 
 /// Plant fixture documents at a chosen time; a date after capture lets a synthetic override win.
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn append_snapshot_documents(
     store: &fusiform_store::CatalogStore,
@@ -179,6 +186,8 @@ pub fn append_snapshot_documents(
     Ok(())
 }
 
+/// The repository's documents as one curation set, for tests and benchmarks.
+#[cfg(feature = "test-support")]
 pub fn embedded() -> CurationSet<'static> {
     CurationSet {
         aliases: crate::aliases::aliases(),

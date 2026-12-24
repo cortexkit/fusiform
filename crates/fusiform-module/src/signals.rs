@@ -103,8 +103,6 @@ pub struct Signals {
     /// that fails inside the store increments nothing here, and a probe caught
     /// it reading 1 after eleven attempts.
     polls_recorded: AtomicU64,
-    /// Completed ticks that consecutively failed to persist an observation.
-    consecutive_unpersisted_polls: AtomicU64,
     /// How many ticks STARTED.
     ///
     /// Independent of the counter above by construction: stamped at the top of
@@ -239,7 +237,6 @@ impl Signals {
             curation_replay_failed: AtomicBool::new(false),
             curation_skipped: arc_swap::ArcSwapOption::empty(),
             polls_recorded: AtomicU64::new(0),
-            consecutive_unpersisted_polls: AtomicU64::new(0),
             attempts: AtomicU64::new(0),
             last_attempt_ms: AtomicI64::new(NEVER),
             last_observation_ms: AtomicI64::new(NEVER),
@@ -848,18 +845,6 @@ impl Signals {
 
     pub(crate) fn poll_recorded(&self) {
         self.polls_recorded.fetch_add(1, Ordering::Relaxed);
-        self.consecutive_unpersisted_polls
-            .store(0, Ordering::Relaxed);
-    }
-
-    /// Stamp a completed poll whose observation could not be persisted.
-    pub fn poll_unpersisted(&self) {
-        self.consecutive_unpersisted_polls
-            .fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub(crate) fn consecutive_unpersisted_polls(&self) -> u64 {
-        self.consecutive_unpersisted_polls.load(Ordering::Relaxed)
     }
 
     /// How many polls have ever failed, and how long ago the last one was.

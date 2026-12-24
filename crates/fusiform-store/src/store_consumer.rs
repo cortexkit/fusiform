@@ -791,6 +791,7 @@ impl CatalogStore {
     }
 
     /// Load curation fixtures into a store without a release cursor.
+    #[cfg(feature = "test-support")]
     pub fn append_snapshot_documents(&self, tables: &ImportedTables) -> Result<(), CatalogError> {
         Ok(self.inner.with_conn_fenced(|tx| {
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {

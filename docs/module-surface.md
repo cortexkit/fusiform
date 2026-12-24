@@ -251,7 +251,6 @@ started; catalog-history metrics survive a restart, while `store_open` and
 | `process_poll_attempts`, `process_polls_recorded`, `process_polls_unrecorded` | process |
 | `process_consecutive_failures` | process |
 | `process_store_poll_failures`, `process_store_poll_error` | current consecutive failure count and most recent error text; a successful poll resets both |
-| `process_consecutive_unpersisted_polls` | process; reset when an observation is persisted, even for a failed fetch |
 | `process_attempt_age_ms` | process |
 | `process_bus_unreachable_age_ms` | elapsed milliseconds since the outage began (or publisher startup if never connected); `null` before the publisher starts or while connected |
 | `failures_ever`, `last_failure_age_ms`, `last_failure_class` | local process; signed-store poll errors have no class, so `last_failure_class` is `null` |

@@ -350,7 +350,6 @@ fn the_metric_names_are_pinned() {
         "process_bus_published_version",
         "process_bus_unreachable_age_ms",
         "process_consecutive_failures",
-        "process_consecutive_unpersisted_polls",
         "process_poll_attempts",
         "process_polls_recorded",
         "process_polls_unrecorded",

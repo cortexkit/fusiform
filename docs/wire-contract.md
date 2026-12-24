@@ -266,6 +266,11 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `rate.input_video` | money | per million video input tokens, not seconds |
 | `rate.cached_input_image` | money | per million cached image input tokens |
 | `rate.cached_input_video` | money | per million cached video input tokens |
+| `rate.input.per_character`, `rate.input.per_utf8_byte`, `rate.input.per_utf16_unit` | money | per character, UTF-8 byte or UTF-16 code unit of the submitted text (§4.3) |
+| `rate.input_audio.per_second` | money | per second of input audio |
+| `rate.output_audio.per_second` | money | per second of generated audio |
+| `rate.output_image.per_image`, `rate.output_video.per_second` | money | per generated image or second of video, where the settings don't change the price |
+| `rate.request.per_request` | money | per request, such as one search |
 | `rate.input_video.per_second` | money | time-billed video add-on: the extra charge per second while video is shared, billed on top of `rate.input_audio.per_second` |
 | `rate.standby.per_second` | money | price per second of a live session while inference is paused (standby); billed instead of the active rate for paused seconds, never on top of it. Served only from a sourced fact-override addition (§5.8) |
 

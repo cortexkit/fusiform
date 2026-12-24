@@ -836,10 +836,9 @@ fn the_catalog_version_survives_a_backwards_clock() {
     assert_eq!(second, first + 1, "the fallback is current + 1");
 }
 
-/// A process start moves the version even though nothing was polled. Compiled
-/// data such as an alias changes with the binary, and readers refetch only when
-/// the version moves, so a deploy that changes only compiled data must still
-/// reach them.
+/// A process start moves the version even though nothing was polled. An update of
+/// the program can derive other facts from the same stored data, and readers refetch
+/// only when the version moves.
 #[test]
 fn a_process_start_advances_the_catalog_version_without_a_poll() {
     let f = fixture();

@@ -1,9 +1,12 @@
-//! The embedded login methods document and its local adapter.
+//! The repository's `login-methods.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::login_methods::*;
 
+#[cfg(feature = "test-support")]
 const DOCUMENT: &str = include_str!("../data/login-methods.json");
 /// Count malformed, duplicate or already-curated claims and unknown identities.
+#[cfg(feature = "test-support")]
 pub fn load_reporting_rejects(doc: &str) -> (Rows, Vec<String>) {
     let seed = serde_json::from_slice::<serde_json::Value>(
         &crate::seed::snapshot_bytes().expect("read seed fixture"),
@@ -16,6 +19,7 @@ pub fn load_reporting_rejects(doc: &str) -> (Rows, Vec<String>) {
     })
 }
 
+#[cfg(feature = "test-support")]
 pub fn rows() -> &'static Rows {
     static ROWS: std::sync::OnceLock<Rows> = std::sync::OnceLock::new();
     ROWS.get_or_init(|| load_reporting_rejects(DOCUMENT).0)

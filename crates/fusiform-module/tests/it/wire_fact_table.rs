@@ -110,10 +110,7 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
             continue;
         }
         assert!(
-            tabled.contains(&key.as_str())
-                // Unit rates already serve through an exact curated allowlist;
-                // include it here until the protocol fact table lists them.
-                || fusiform_curate::curated_models::UNIT_BILLED_RATE_KEYS.contains(&key.as_str()),
+            tabled.contains(&key.as_str()),
             "the producer emits {key:?} and the wire table does not list it — a \
              consumer receiving it cannot tell whether it affects their request bytes"
         );
@@ -420,6 +417,22 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
     }
 }
 
+/// Every price for something other than tokens that a curated row may state is in the
+/// table that consumers read.
+#[test]
+fn every_unit_rate_that_curation_may_state_is_tabled() {
+    let keys = fusiform_curate::curated_models::UNIT_BILLED_RATE_KEYS;
+    let missing: Vec<_> = keys
+        .iter()
+        .filter(|key| {
+            !fusiform_protocol::SERVED_FACTS
+                .iter()
+                .any(|fact| fusiform_protocol::served_fact_key_matches(fact.key, key))
+        })
+        .collect();
+    assert!(!keys.is_empty() && missing.is_empty(), "{missing:?}");
+}
+
 /// Served facts that only fusiform's curation can supply.
 ///
 /// models.dev publishes no such field, so the normalizer must never produce
@@ -435,6 +448,7 @@ pub(crate) const CURATED_ONLY: &[&str] = &[
     "model.mode_of",
     "model.variant_of",
     "successor",
+    "rate.request.per_request",
 ];
 
 // These media facts must appear in an actual response and in the golden

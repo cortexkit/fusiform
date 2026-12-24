@@ -1,4 +1,5 @@
-//! The embedded canonical links document and its local adapter.
+//! The repository's `canonical-links.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::canonical_links::*;
 

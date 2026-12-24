@@ -3,8 +3,9 @@
 use fusiform_protocol::TimeWindowWire;
 use fusiform_store::{CatalogError, CatalogStore};
 
-/// The compiled document, for the embedded curation set that tests and the
+/// The repository's file, for the curation set that tests and the
 /// publisher's seed comparison use. Served reads use the signed store copy.
+#[cfg(feature = "test-support")]
 pub(crate) fn rows() -> &'static [TimeWindowWire] {
     static ROWS: std::sync::OnceLock<Vec<TimeWindowWire>> = std::sync::OnceLock::new();
     ROWS.get_or_init(|| {

@@ -1,16 +1,22 @@
-//! The embedded attachment limits document and its local adapter.
+//! The repository's `attachment-limits.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::attachment_limits::*;
+#[cfg(feature = "test-support")]
 use serde_json::Value;
+#[cfg(feature = "test-support")]
 use std::sync::OnceLock;
 
+#[cfg(feature = "test-support")]
 const DATA: &str = include_str!("../data/attachment-limits.json");
 
+#[cfg(feature = "test-support")]
 fn seed() -> Value {
     serde_json::from_slice(&crate::seed::snapshot_bytes().expect("read seed fixture"))
         .expect("valid seed fixture")
 }
 
+#[cfg(feature = "test-support")]
 fn load(text: &str) -> (Sources, Vec<String>) {
     let seed = seed();
     load_where(text, |provider, model| {
@@ -20,6 +26,7 @@ fn load(text: &str) -> (Sources, Vec<String>) {
     })
 }
 
+#[cfg(feature = "test-support")]
 pub fn sources() -> &'static Sources {
     static ROWS: OnceLock<Sources> = OnceLock::new();
     ROWS.get_or_init(|| load(DATA).0)

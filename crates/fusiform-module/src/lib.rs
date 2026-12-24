@@ -30,12 +30,14 @@ mod job_thread;
 pub mod logging;
 pub mod login_methods;
 pub mod model_lineage;
+#[cfg(feature = "test-support")]
 mod normalization;
 pub mod output_audio;
 pub mod plan_prices;
 pub mod quota_pools;
 mod request_log;
 pub mod route;
+#[cfg(feature = "test-support")]
 pub mod seed;
 pub mod signals;
 pub mod source;
@@ -349,9 +351,8 @@ pub fn manifest() -> ModuleManifest {
     // construction site in the fleet.
     //
     // Each optional is bound to a local rather than written inline, so that the
-    // reasoning above it stays attached to the value it explains. Those comments
-    // are the record of decisions this seat was corrected into; a migration that
-    // compiled while dropping them would look complete and would not be.
+    // reasoning above it stays attached to the value it explains. The compiler
+    // accepts a wrong value as well as a right one, so only the comment says why.
 
     // The daemon observes the signed release head at a fixed cadence.
     let self_signals = Some(vec![subc_protocol::manifest::SelfSignalDeclaration {
@@ -710,9 +711,6 @@ pub fn manifest() -> ModuleManifest {
         // Session] said the opposite, in the same direction as the storage
         // binding deleted in dcdf804 — and for the same reason: a value chosen
         // to fill a field, before anyone had written down what the field meant.
-        //
-        // The doc that settles it is db9ff1af, written after this seat asked
-        // rather than guessed.
         identity_scope: Vec::new(),
         concurrency: Concurrency::ModuleManaged,
         // False, and it was true here for eleven commits while nothing in

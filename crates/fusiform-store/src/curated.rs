@@ -1,14 +1,16 @@
 //! The stored history of fusiform's hand-curated model rows.
 //!
-//! The module serves curated model rows straight from its compiled file on a
-//! current read. A point-in-time read needs to know which claim was in force at
-//! an instant, so every boot applies the file here, and a change to a row's
-//! claim becomes a new row in `curated_model_era` (see the schema for the
-//! dating rule).
+//! Signed releases write each change of a row's claim to `curated_model_era`, and
+//! current and point-in-time reads serve the claim in force from there (see the
+//! schema for the dating rule).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(feature = "test-support")]
+use std::collections::BTreeSet;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
+#[cfg(feature = "test-support")]
+use rusqlite::OptionalExtension;
 
 use crate::{CatalogError, CatalogStore};
 
@@ -61,8 +63,10 @@ pub const CURATED_MODEL_UNREADABLE: &str = "unrecognized published curation row"
 /// The part of a stored row the boot diff compares: facts and the login
 /// allowlist. Provenance is left out on purpose (see `append_curated_models`).
 /// The allowlist is compared as a set, since its order means nothing.
+#[cfg(feature = "test-support")]
 type Claim = (serde_json::Value, BTreeSet<String>);
 
+#[cfg(feature = "test-support")]
 fn claim_of(row: &NewCuratedModel) -> Claim {
     (
         serde_json::to_value(&row.facts).unwrap_or(serde_json::Value::Null),
@@ -72,6 +76,7 @@ fn claim_of(row: &NewCuratedModel) -> Claim {
 
 /// The newest stored row for a key: its boundary, and its claim unless it is a
 /// tombstone.
+#[cfg(feature = "test-support")]
 type Newest = (i64, Option<Claim>);
 
 /// Decode a JSON column, naming the column when it does not parse.
@@ -145,10 +150,12 @@ impl RawEra {
 }
 
 impl CatalogStore {
-    /// Record the curated model file as it stands at this boot.
+    /// Record a curated model file in a fixture store, as if a program that
+    /// carries it had started at `boot_at_ms`. The daemon never calls this: signed
+    /// releases bring these rows.
     ///
     /// `rows` are the rows the file serves; `held` names rows the file carries
-    /// but does not serve. `boot_at_ms` is the instant this build started.
+    /// but does not serve.
     /// Returns how many rows were written.
     ///
     /// # What is written
@@ -187,6 +194,7 @@ impl CatalogStore {
     /// In an append-only store, writing nothing for a key the file stopped
     /// carrying would leave its last claim in force forever, served to every
     /// point-in-time read after the removal.
+    #[cfg(feature = "test-support")]
     pub fn append_curated_models(
         &self,
         rows: &[NewCuratedModel],

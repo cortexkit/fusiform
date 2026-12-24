@@ -288,7 +288,6 @@ fn metrics(signals: &Signals, now_ms: i64) -> serde_json::Value {
         // Lifetime difference, including in-flight ticks and store-mode
         // checks that verified the same head and had nothing to persist.
         "process_polls_unrecorded": attempts.saturating_sub(recorded),
-        "process_consecutive_unpersisted_polls": signals.consecutive_unpersisted_polls(),
         // Deliberately process-scoped and deliberately NOT adopted: a restart
         // genuinely does clear the streak, because the new process has failed
         // nothing yet. The staleness clock is the signal that survives an

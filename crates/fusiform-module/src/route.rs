@@ -1306,8 +1306,8 @@ fn serve_catalog_get_snapshot(
 
     let aliases = tables.aliases;
     let named = request.provider_id.is_some() && request.model_id.is_some();
-    // Borrowed from the compiled file on a current read; owned when read from
-    // the store's history for a point-in-time one.
+    // Borrowed from the parsed current curation; owned when read from the
+    // store's history for a point-in-time read.
     let mut curated: Vec<std::borrow::Cow<'_, crate::curated_models::CuratedModel>> = Vec::new();
     if let Some(at) = at {
         // The claim in force at the instant, from the store's history of the
@@ -3123,22 +3123,9 @@ fn curated_refusal_from_eras(
     at: Timestamp,
 ) -> Option<RouteError> {
     let id = format!("{provider_id}/{model_id}");
-    let Some(first) = eras.first() else {
-        // The file carries the row but this store has no record of it: the
-        // boot that records the file has not run, or failed.
-        let in_file = crate::curated_models::models()
-            .contains_key(&(provider_id.to_string(), model_id.to_string()));
-        return in_file.then(|| {
-            RouteError::no_coverage(format!(
-                "{id} is a curated row with no stored history: fusiform records \
-                 a curated row when a build carrying it starts, and this store \
-                 holds no record of it, so it has no value to give at {}. Read \
-                 it without at_ms; the response's curated list gives its source \
-                 and review date",
-                at.0
-            ))
-        });
-    };
+    // Signed releases bring every curated row with its history. Without any, the
+    // published curation never had this id.
+    let first = eras.first()?;
     // Eras are oldest first, so the last one at or before the instant is the
     // one in force, as on the read path.
     match eras.iter().rev().find(|era| era.boundary_at_ms <= at.0) {
@@ -3150,8 +3137,8 @@ fn curated_refusal_from_eras(
             first.boundary_at_ms, at.0, first.boundary_at_ms
         ))),
         Some(era) if era.claim.is_none() => Some(RouteError::no_coverage(format!(
-            "{id} is a curated row fusiform stopped serving at {}: from then its \
-             curated file no longer carried it, or held it, so fusiform has no \
+            "{id} is a curated row fusiform stopped serving at {}: from then the \
+             published curation no longer carried it, or held it, so fusiform has no \
              value to give at {}. A read before {} answers with the value served \
              then",
             era.boundary_at_ms, at.0, era.boundary_at_ms
