@@ -100,6 +100,7 @@ step cortexkit-layout scripts/check-cortexkit-layout.sh
 step shell-guard-self-test python3 scripts/check-shell-exit-guard.py --self-test
 step shell-guard python3 scripts/check-shell-exit-guard.py
 step release-checks python3 -B -m unittest discover -s scripts/release -p 'test_check_*.py'
+step release-provenance python3 -B scripts/tests/release-provenance.py
 step wire-crate-version wire_version
 
 if [ "$fast_only" -eq 0 ]; then

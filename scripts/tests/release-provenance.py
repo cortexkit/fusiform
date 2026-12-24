@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -11,6 +12,8 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# The release job uses Python 3.12; macOS brings an older one, which CI covers for.
+@unittest.skipIf(sys.version_info < (3, 11), "needs Python 3.11 or newer")
 class ReleaseProvenance(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -162,9 +165,9 @@ esac
 
     def stage_checks(self, **env):
         src = (ROOT / "scripts/stage.sh").read_text(encoding="utf-8")
-        checks = src.split("# Unfiltered and unpiped:", 1)[1].split('echo "rev ', 1)[0]
+        checks = src.split("# FUSIFORM_PREBUILT_DIR names", 1)[1].split('echo "rev ', 1)[0]
         return self.shell(
-            'ckdev_run() { "$@"; }\n# Unfiltered and unpiped:' + checks,
+            'ckdev_run() { "$@"; }\n# FUSIFORM_PREBUILT_DIR names' + checks,
             STAGE=str(self.stage), HEAD_REV=self.rev, IDENTITY="test", **env,
         )
 
