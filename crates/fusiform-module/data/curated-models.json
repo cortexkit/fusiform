@@ -242,6 +242,19 @@
       "review_by_ms": 1802649600000
     },
     {
+      "provider_id": "searxng",
+      "model_id": "search",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "SearXNG",
+        "model.type": "search"
+      },
+      "source_ref": "Read 2026-12-24. https://docs.searxng.org/user/about.html: \"SearXNG is free software; the code is 100% open, and everyone is welcome to make it better.\" \"make SearXNG your default search engine or run it on your own server!\" https://docs.searxng.org/dev/search_api.html: \"Two endpoints, `/` and `/search`, are supported for both GET and POST methods.\" SearXNG is free software running on the person's own server, and the catalog cannot yet state a zero price per request on rate.request.per_request, so no rate is served.",
+      "established_at_ms": 1798070400000,
+      "review_by_ms": 1803254400000
+    },
+    {
       "provider_id": "synthetic",
       "model_id": "search",
       "auth_methods": ["apikey"],

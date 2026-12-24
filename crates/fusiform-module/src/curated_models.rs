@@ -207,6 +207,7 @@ mod tests {
         ("revai", "machine"),
         ("rime", "coda"),
         ("runway", "gen4.5"),
+        ("searxng", "search"),
         ("speechmatics", "enhanced"),
         ("synthetic", "search"),
         ("tavily", "search"),

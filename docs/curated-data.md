@@ -192,9 +192,11 @@ spending limit. A provider is left without an `apikey` entry when a flat plan
 or its included allowance pays for calls of the same key before per-use
 billing: `tavily` and `ideogram` among priced curated providers (kept in
 `COVERAGE_EXCEPTIONS`), and `ollama-cloud`, `firecrawl` and `synthetic` (whose
-curated search rows carry no per-use rate). `synthetic` also has a usage-based
-price for non-plan requests, but its page on when subscription users are billed
-beyond weekly credits requires signing in, so it stays unknown.
+curated search rows carry no per-use rate). `searxng` likewise has no `apikey`
+entry: its curated search row carries no per-use rate because it is self-hosted
+free software, not because a plan covers metered calls. `synthetic` also has a
+usage-based price for non-plan requests, but its page on when subscription users
+are billed beyond weekly credits requires signing in, so it stays unknown.
 
 The seed and the enrollment descriptor are covered in
 [`architecture.md`](architecture.md) and
@@ -426,6 +428,10 @@ whose dollar price depends on the plan. Jina charges a token count with only a
 stated minimum. Synthetic and the Z.AI Coding Plan include search in a
 subscription. Exa bills `/contents` per page and content type, which no rate key
 expresses, and publishes no price for the deprecated `/findSimilar`.
+`searxng/search` also serves no rate: SearXNG is free software that a person hosts
+on their own server, and the curated loader cannot yet state a zero price on
+`rate.request.per_request` (`stated_zero` is refused on unit-billed keys). It
+declares no `wire.api` because each person calls their own instance's address.
 These rows make no claims in the `wire.*`, context-limit or capability fields.
 
 A curated row may declare a sourced HTTPS `wire.api` as exactly
@@ -530,8 +536,9 @@ Load rules:
   list price (`planted_subscription_price_is_rejected`);
 - a curated rate is served exactly as written, so it must already be in the
   served shape: a `priced` amount with `unit_provenance` `stated` (the source
-  printed the currency), or a bare `stated_zero`. A borrowed, unpriced or
-  policy-assumed rate is rejected
+  printed the currency), or a bare `stated_zero` (refused on unit-billed keys
+  from `UNIT_BILLED_RATE_KEYS`). A borrowed, unpriced or policy-assumed rate is
+  rejected
   (`planted_rate_outside_the_served_shape_is_rejected`);
 - `model.kind` must be a value in `MODEL_KINDS` (`decision` or `extraction`);
   anything else is rejected

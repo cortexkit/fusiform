@@ -427,6 +427,40 @@ mod tests {
     }
 
     #[test]
+    fn a_self_hosted_free_search_provider_gets_no_charge_basis_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open(&descriptor(&dir)).unwrap();
+        crate::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
+        let at = RULE_BEGINS_MS + 2 * HOUR;
+
+        let basis = served(&store, json!({"at_ms": at}));
+        let rows = basis.as_array().unwrap();
+        assert!(
+            rows.iter()
+                .any(|row| row["provider_id"] == "kagi" && row["basis"] == "metered_api"),
+            "hand-kept paid search basis must be served: {basis}"
+        );
+        assert!(
+            !rows.iter().any(|row| row["provider_id"] == "searxng"),
+            "self-hosted SearXNG must not be reported as pay per use: {basis}"
+        );
+
+        // Non-vacuity: a positive list price for `searxng` does derive
+        // `metered_api` on the same read, so the absence above comes from
+        // having no price above zero rather than from a special exclusion.
+        sell(&store, "searxng", PRICED, RULE_BEGINS_MS + HOUR);
+        let priced_basis = served(&store, json!({"at_ms": at}));
+        assert!(
+            priced_basis
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["provider_id"] == "searxng" && row["basis"] == "metered_api"),
+            "a positive list price must derive metered_api: {priced_basis}"
+        );
+    }
+
+    #[test]
     fn the_current_list_is_enough_before_the_history_is_there() {
         let dir = tempfile::tempdir().unwrap();
         let store = CatalogStore::open_for_store(&descriptor(&dir)).unwrap();
