@@ -249,8 +249,6 @@ fn every_served_curated_row_discloses_its_allowlist_and_source() {
             .expect("the served row is disclosed");
         assert_eq!(row.model, ID);
         assert_eq!(row.auth_methods, ["oauth"]);
-        assert!(row.source_ref.contains("16:42:35Z"));
-        assert!(row.source_ref.contains("16:42:45Z"));
         assert!(row.source_ref.contains("https://models.dev/models.json"));
         assert!(row.source_ref.contains("Output limit 131072"));
         assert_eq!(row.review_by_ms, 1798761600000);
@@ -334,7 +332,7 @@ fn curated_history_names_the_source_without_storing_eras_or_changing_status() {
         .curated
         .unwrap()
         .source_ref
-        .contains("a Meta coding-plan login"));
+        .contains("Measured by CortexKit"));
     let after = serve_status(&store, b"{}").unwrap();
     assert_eq!(after.model_count, before.model_count);
     assert_eq!(after.models_priced, before.models_priced);

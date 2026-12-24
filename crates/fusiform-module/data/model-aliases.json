@@ -144,19 +144,19 @@
       "provider_id": "google",
       "model_id": "antigravity-claude-sonnet-4-6-thinking",
       "retired_at_ms": 1792191135000,
-      "reason": "Google withdrew the claude-sonnet-4-6 routes on the daily Code Assist endpoint (absent from fetchAvailableModels just before 2026-10-14T13:11Z), so the alias stopped being served."
+      "reason": "Google withdrew the claude-sonnet-4-6 routes on the daily Code Assist endpoint (absent from fetchAvailableModels on 2026-10-14), so the alias stopped being served."
     },
     {
       "provider_id": "google",
       "model_id": "antigravity-gemini-3.6-flash",
       "retired_at_ms": 1792191135000,
-      "reason": "Google withdrew the gemini-3.6-flash-low/-medium/-high routes on the daily Code Assist endpoint (absent from fetchAvailableModels just before 2026-10-14T13:11Z), so the alias stopped being served."
+      "reason": "Google withdrew the gemini-3.6-flash-low/-medium/-high routes on the daily Code Assist endpoint (absent from fetchAvailableModels on 2026-10-14), so the alias stopped being served."
     },
     {
       "provider_id": "google",
       "model_id": "antigravity-gemini-3.7-flash",
       "retired_at_ms": 1792191135000,
-      "reason": "Google withdrew the gemini-3.7-flash-low/-medium/-high routes on the daily Code Assist endpoint (absent from fetchAvailableModels just before 2026-10-14T13:11Z), so the alias stopped being served."
+      "reason": "Google withdrew the gemini-3.7-flash-low/-medium/-high routes on the daily Code Assist endpoint (absent from fetchAvailableModels on 2026-10-14), so the alias stopped being served."
     },
     {
       "provider_id": "google",
@@ -168,13 +168,13 @@
       "provider_id": "google",
       "model_id": "antigravity-gemini-3.8-flash",
       "retired_at_ms": 1796119260000,
-      "reason": "On 2026-12-01 at 10:01Z, the Antigravity sign-in owner's client 1.5.9 server list no longer showed gemini-3.8-flash-low/-medium/-high, which were present on 2026-11-19. At 10:05Z a Reply OK probe was refused with 'model was not found for the configured accounts'; Neon answered."
+      "reason": "On 2026-12-01, the model list that Google's server gave client 1.5.9 no longer showed gemini-3.8-flash-low/-medium/-high, which were present on 2026-11-19. A short test request was refused with 'model was not found for the configured accounts'; Neon answered."
     },
     {
       "provider_id": "google",
       "model_id": "antigravity-gemini-4-argon",
       "retired_at_ms": 1796119260000,
-      "reason": "On 2026-12-01 at 10:01Z, the Antigravity sign-in owner's client 1.5.9 server list no longer showed gemini-4-argon-low/-medium/-high, which were present on 2026-11-19. At 10:05Z a Reply OK probe was refused with 'model was not found for the configured accounts'; Neon answered."
+      "reason": "On 2026-12-01, the model list that Google's server gave client 1.5.9 no longer showed gemini-4-argon-low/-medium/-high, which were present on 2026-11-19. A short test request was refused with 'model was not found for the configured accounts'; Neon answered."
     }
   ]
 }

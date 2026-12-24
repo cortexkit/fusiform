@@ -139,9 +139,7 @@ mod tests {
         assert!(plane
             .source_ref
             .contains("https://dev.meta.ai/help/subscriptions/what-is-a-muse-code-subscription"));
-        assert!(plane.source_ref.contains("a Meta coding-plan login"));
-        assert!(plane.source_ref.contains("16:42:35Z"));
-        assert!(plane.source_ref.contains("16:42:45Z"));
+        assert!(plane.source_ref.contains("Measured by CortexKit"));
         assert!(plane
             .source_ref
             .contains("https://api.meta.ai/v1/responses"));
