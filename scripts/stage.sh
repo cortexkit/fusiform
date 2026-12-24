@@ -114,9 +114,19 @@ ckdev_run() {
   "$link" "$@"
 }
 
-# Unfiltered and unpiped: this script's own refusals must reach the terminal
-# for the same reason the release script's must.
-./scripts/release-build.sh
+# FUSIFORM_PREBUILT_DIR names a folder with the two macOS programs that the release
+# workflow built from this commit. Then nothing is compiled here: release builds load
+# every core for minutes. The programs are signed again below with the identity of the
+# deployed module, and still have to report this revision.
+BUILT="${FUSIFORM_PREBUILT_DIR:-target/release}"
+if [ -z "${FUSIFORM_PREBUILT_DIR:-}" ]; then
+  # Unfiltered and unpiped: this script's own refusals must reach the terminal
+  # for the same reason the release script's must.
+  ./scripts/release-build.sh
+elif [ -n "$(git status --porcelain)" ]; then
+  echo "stage.sh: the checkout has changes, so it does not describe the prebuilt programs" >&2
+  exit 1
+fi
 
 stage_created=0
 refuse_stage() {
@@ -138,7 +148,7 @@ fi
 mkdir -p "$(dirname "$STAGE")"
 mkdir "$STAGE" || refuse_stage "could not create a new staging directory at $STAGE"
 stage_created=1
-cp target/release/ck-fusiform target/release/ck-models "$STAGE/" || refuse_stage 'could not copy release binaries'
+cp "$BUILT/ck-fusiform" "$BUILT/ck-models" "$STAGE/" || refuse_stage 'could not copy release binaries'
 
 revision_pattern='\(([0-9a-f]{40})\)'
 
