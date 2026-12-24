@@ -39,6 +39,23 @@ fn get(store: &CatalogStore, args: Value) -> CatalogGetResponse {
 }
 
 #[test]
+fn a_free_search_row_serves_its_zero_with_the_quantity_it_covers() {
+    let (store, _dir) = store();
+    for args in [
+        json!({"provider_id": "searxng", "model_id": "search"}),
+        json!({"provider_id": "searxng", "model_id": "search", "auth_method": "apikey"}),
+        json!({"provider_id": "searxng", "fact_prefixes": ["rate."]}),
+    ] {
+        let reply = get(&store, args.clone());
+        assert_eq!(
+            reply.models["searxng/search"]["rate.request.per_request"],
+            json!({"state": "stated_zero", "per": 1}),
+            "{args}"
+        );
+    }
+}
+
+#[test]
 fn search_rows_serve_sourced_request_rates_on_named_provider_and_whole_reads() {
     let (store, _dir) = store();
     let whole = get(&store, json!({}));

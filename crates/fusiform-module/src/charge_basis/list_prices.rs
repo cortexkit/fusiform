@@ -432,6 +432,23 @@ mod tests {
         let store = CatalogStore::open(&descriptor(&dir)).unwrap();
         crate::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
         let at = RULE_BEGINS_MS + 2 * HOUR;
+        let request = br#"{"provider_id":"searxng","model_id":"search"}"#;
+        let reply = crate::route::serve_catalog_get(&store, request).unwrap();
+        assert_eq!(
+            reply.models["searxng/search"]["rate.request.per_request"],
+            json!({"state":"stated_zero", "per":1}),
+            "control: the provider has a price, and it is zero"
+        );
+        // The rule reads models.dev's prices, so state the same zero there too.
+        let zero = r#"{"state":"stated_zero","per":1}"#;
+        sell(&store, "searxng", ZERO, RULE_BEGINS_MS);
+        write(
+            &store,
+            "searxng",
+            "rate.request.per_request",
+            zero,
+            RULE_BEGINS_MS,
+        );
 
         let basis = served(&store, json!({"at_ms": at}));
         let rows = basis.as_array().unwrap();

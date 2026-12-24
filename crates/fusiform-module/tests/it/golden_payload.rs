@@ -1686,6 +1686,7 @@ fn render_search_engines_uncached() -> Value {
         ("deepseek", "search"),
         ("kimi-for-coding", "search"),
         ("ollama-cloud", "web-search"),
+        ("searxng", "search"),
     ] {
         let request = serde_json::json!({"name":"catalog.get", "arguments":{
             "provider_id":provider, "model_id":model

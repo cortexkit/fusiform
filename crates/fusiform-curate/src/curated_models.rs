@@ -217,7 +217,11 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
 /// A curated rate is served byte for byte as written, so it must already be in
 /// the served shape: a priced amount whose currency the source stated, or a
 /// stated zero. Curated rows never borrow a price, never refuse one, and never
-/// carry fields the published `RateValue` type would silently drop.
+/// carry fields the served shape does not have.
+///
+/// A zero on a unit-billed key names its quantity in `per`, as a price there
+/// does: a consumer computes a unit price from the two together. `RateValue`
+/// has no `per` on a stated zero, so the check reads it from the raw value.
 pub(crate) fn invalid_rate(value: &serde_json::Value, unit_billed: bool) -> Option<String> {
     let keys: std::collections::BTreeSet<&str> = value
         .as_object()
@@ -230,8 +234,10 @@ pub(crate) fn invalid_rate(value: &serde_json::Value, unit_billed: bool) -> Opti
         "currency",
         "unit_provenance",
     ]);
+    let mut zero_keys = std::collections::BTreeSet::from(["state"]);
     if unit_billed {
         priced_keys.extend(["per", "increment", "minimum_quantity"]);
+        zero_keys.insert("per");
     }
     match serde_json::from_value::<fusiform_protocol::RateValue>(value.clone()) {
         Ok(fusiform_protocol::RateValue::Priced {
@@ -252,7 +258,11 @@ pub(crate) fn invalid_rate(value: &serde_json::Value, unit_billed: bool) -> Opti
         }
         Ok(fusiform_protocol::RateValue::StatedZero {
             inherited_from: None,
-        }) if !unit_billed && keys == std::collections::BTreeSet::from(["state"]) => None,
+        }) if keys == zero_keys
+            && (!unit_billed || value["per"].as_u64().is_some_and(|quantity| quantity > 0)) =>
+        {
+            None
+        }
         _ => Some(format!(
             "must be a priced rate with a stated currency, or a stated zero: {value}"
         )),

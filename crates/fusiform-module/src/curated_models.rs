@@ -646,6 +646,51 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_billed_zero_must_name_its_quantity() {
+        let with_rate = |key: &str, rate: &serde_json::Value| {
+            planted_in("typesafe", "jev-1.13.0", |row| {
+                row["facts"][key] = rate.clone();
+            })
+        };
+        let zero = |per: serde_json::Value| serde_json::json!({"state":"stated_zero", "per":per});
+        let bare = serde_json::json!({"state":"stated_zero"});
+        for key in UNIT_BILLED_RATE_KEYS {
+            let (_, rejects) = load_reporting_rejects(&with_rate(key, &zero(1.into())));
+            assert!(rejects.is_empty(), "{key}: {rejects:?}");
+            let reject = single_reject(&with_rate(key, &bare), "typesafe", "jev-1.13.0");
+            assert!(reject.contains(&format!("{key}: must be")), "{reject}");
+        }
+        let mut borrowed = zero(1.into());
+        borrowed["inherited_from"] =
+            serde_json::json!({"provider_id":"x", "family":"y", "basis":"alias"});
+        let mut extra = zero(1.into());
+        extra["currency"] = "USD".into();
+        for bad in [
+            zero(0.into()),
+            zero((-1).into()),
+            zero(1.5.into()),
+            zero("1".into()),
+            zero(serde_json::Value::Null),
+            borrowed,
+            extra,
+        ] {
+            let doc = with_rate("rate.request.per_request", &bad);
+            let reject = single_reject(&doc, "typesafe", "jev-1.13.0");
+            assert!(reject.contains("rate.request.per_request"), "{bad}");
+        }
+        // Other keys price a million tokens and never name a quantity.
+        assert!(load_reporting_rejects(&with_rate("rate.input", &bare))
+            .1
+            .is_empty());
+        let reject = single_reject(
+            &with_rate("rate.input", &zero(1.into())),
+            "typesafe",
+            "jev-1.13.0",
+        );
+        assert!(reject.contains("rate.input: must be"), "{reject}");
+    }
+
+    #[test]
     fn duplicate_and_malformed_rows_are_counted_as_rejects() {
         let mut doc: serde_json::Value = serde_json::from_str(DOCUMENT).unwrap();
         let duplicate = doc["models"][0].clone();
