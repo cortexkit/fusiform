@@ -257,6 +257,28 @@ pub(super) fn is_date_only(when: &Object<'_>) -> bool {
     time_only(when, &mut saw_date) && saw_date
 }
 
+/// Read an override's condition. Besides a single condition, an override may
+/// state the price of one service level above one context threshold. A
+/// multiplier with both stays refused: its factor is not a price.
+pub(super) fn parse_override(when: &Object<'_>) -> Result<Parsed, String> {
+    let [(first, left), (second, right)] = when.0.as_slice() else {
+        return parse(when);
+    };
+    let (context, tier) = match (first.as_str(), second.as_str()) {
+        ("context", "service_tier") => (left, right),
+        ("service_tier", "context") => (right, left),
+        _ => return parse(when),
+    };
+    let (op, value) = operator("context", context)?;
+    let tokens = context_threshold(&op, value)?;
+    let (op, value) = operator("service_tier", tier)?;
+    let name = service_tier(&op, value)?;
+    Ok(Parsed::Rate(RateCondition::ModeAboveContext {
+        tokens,
+        name,
+    }))
+}
+
 pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
     let [(key, predicate)] = when.0.as_slice() else {
         return if when.0.is_empty() {
@@ -267,28 +289,33 @@ pub(super) fn parse(when: &Object<'_>) -> Result<Parsed, String> {
     };
     let (op, value) = operator(key, predicate)?;
     match (key.as_str(), op.as_str()) {
-        ("context", "gt" | "gte") => {
-            // Both spellings describe an integer-token boundary. The fact
-            // key's threshold is exclusive, not the first count in the band.
-            let tokens = serde_json::from_str::<u64>(value.get())
-                .ok()
-                .and_then(|n| n.checked_sub(u64::from(op == "gte")))
-                .filter(|&n| n > 0)
-                .ok_or_else(|| {
-                    format!(
-                        "context {op} {} has no positive exclusive threshold",
-                        value.get()
-                    )
-                })?;
-            Ok(Parsed::Rate(RateCondition::MinContextTokens { tokens }))
-        }
+        ("context", _) => Ok(Parsed::Rate(RateCondition::MinContextTokens {
+            tokens: context_threshold(&op, value)?,
+        })),
         ("service_tier", _) => Ok(Parsed::Rate(RateCondition::Mode {
             name: service_tier(&op, value)?,
         })),
         ("date", "gt" | "gte") => date_gate(predicate).map(Parsed::Date),
-        ("context", _) => Err(format!("unsupported {key} operator {op}")),
         _ => Err(format!("unsupported condition {key} ({op})")),
     }
+}
+
+fn context_threshold(op: &str, value: &RawValue) -> Result<u64, String> {
+    if !matches!(op, "gt" | "gte") {
+        return Err(format!("unsupported context operator {op}"));
+    }
+    // Both spellings describe an integer-token boundary. The fact key's
+    // threshold is exclusive, not the first count in the band.
+    serde_json::from_str::<u64>(value.get())
+        .ok()
+        .and_then(|n| n.checked_sub(u64::from(op == "gte")))
+        .filter(|&n| n > 0)
+        .ok_or_else(|| {
+            format!(
+                "context {op} {} has no positive exclusive threshold",
+                value.get()
+            )
+        })
 }
 
 fn operator<'a>(key: &str, predicate: &'a RawValue) -> Result<(String, &'a RawValue), String> {

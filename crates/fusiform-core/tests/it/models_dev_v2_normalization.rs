@@ -711,20 +711,180 @@ fn v2_conflicting_named_and_direct_mode_rates_refuse_the_mode() {
     assert!(!actual.contains_key("rate.output.mode.priority"));
 }
 
+/// The combined context and service-level rates, in billionths of a dollar.
+fn combined_rates(outcome: &NormalizeV2Outcome) -> BTreeMap<String, u64> {
+    facts(outcome)
+        .into_iter()
+        .filter(|(key, _)| key.contains(".above_context.") && key.contains(".mode."))
+        .map(|(key, value)| (key, value["units"].as_u64().unwrap()))
+        .collect()
+}
+
 #[test]
-fn v2_override_with_both_context_and_service_tier_is_still_refused() {
+fn v2_override_with_both_context_and_service_tier_is_served_under_the_combined_key() {
     let mut input = document();
-    model(&mut input)["cost"]["text"]["output"]["overrides"] = json!([
-        {"when": {"service_tier": {"equals": "priority"}, "context": {"gt": 32}}, "price": 2},
-        {"when": {"service_tier": {"equals": "priority"}}, "price": 1}
-    ]);
+    // DigitalOcean's shape: every price is stated and none is a multiple.
+    model(&mut input)["cost"]["text"] = json!({
+        "input": {"price": 2.5, "cache": {"read": 0.25}, "overrides": [
+            {"when": {"context": {"gt": 272000}}, "price": 5, "cache": {"read": 0.5}},
+            {"when": {"service_tier": {"equals": "flex"}}, "price": 1.25, "cache": {"read": 0.13}},
+            {"when": {"context": {"gt": 272000}, "service_tier": {"equals": "flex"}},
+             "price": 2.5, "cache": {"read": 0.25}}
+        ]},
+        "output": {"price": 0.125, "overrides": [
+            {"when": {"service_tier": {"equals": "priority"}, "context": {"gte": 33}}, "price": 2}
+        ]}
+    });
     let outcome = normalize(&input);
-    assert_refused_finding(&outcome, "combined conditions");
+    assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
     assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+    assert_unaffected(&facts(&outcome));
+    assert_eq!(
+        combined_rates(&outcome),
+        rates([
+            ("rate.input.above_context.272000.mode.flex", 2_500_000_000),
+            (
+                "rate.cache_read.above_context.272000.mode.flex",
+                250_000_000
+            ),
+            ("rate.output.above_context.32.mode.priority", 2_000_000_000),
+        ])
+    );
+    // A combined price says nothing about the band or the level alone.
     let actual = facts(&outcome);
-    assert_unaffected(&actual);
-    assert_eq!(actual["rate.output.mode.priority"]["units"], 1_000_000_000);
-    assert!(actual.keys().all(|key| !key.contains(".above_context.")));
+    assert!(!actual.contains_key("rate.output.above_context.32"));
+    assert!(!actual.contains_key("rate.output.mode.priority"));
+
+    model(&mut input)["experimental"]["modes"]["fast"] = json!({"service_tier": "priority"});
+    let named = combined_rates(&normalize(&input));
+    assert_eq!(
+        named["rate.output.above_context.32.mode.fast"],
+        2_000_000_000
+    );
+    assert!(!named.contains_key("rate.output.above_context.32.mode.priority"));
+}
+
+#[test]
+fn v2_stated_combined_price_wins_over_the_derived_one() {
+    let mut input = document();
+    let row = model(&mut input);
+    row["experimental"]["modes"] = json!({"fast": {"service_tier": "priority"}});
+    row["cost"]["text"]["output"]["overrides"] = json!([
+        {"when": {"context": {"gt": 32}}, "price": 1},
+        {"when": {"context": {"gt": 64}}, "price": 3},
+        {"when": {"context": {"gt": 32}, "service_tier": {"equals": "priority"}}, "price": 1.5}
+    ]);
+    row["cost"]["multipliers"] = json!([
+        {"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": 2}}
+    ]);
+    let derived = ("rate.output.above_context.64.mode.fast", 6_000_000_000);
+    let outcome = normalize(&input);
+    assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+    assert_eq!(
+        combined_rates(&outcome),
+        rates([
+            ("rate.output.above_context.32.mode.fast", 1_500_000_000),
+            derived
+        ])
+    );
+    assert_eq!(
+        facts(&outcome)["rate.output.mode.fast"]["units"],
+        250_000_000
+    );
+
+    // An unreadable stated price is refused, not replaced by the derived one.
+    model(&mut input)["cost"]["text"]["output"]["overrides"][2]["price"] = json!(-1);
+    let outcome = normalize(&input);
+    assert_refused_finding(&outcome, "negative price");
+    assert_eq!(
+        outcome.catalog.models().next().unwrap().refused,
+        [RefusedFactScope::Fact(FactKey::from_stored(
+            "rate.output.above_context.32.mode.fast".into()
+        ))]
+        .into()
+    );
+    assert_eq!(combined_rates(&outcome), rates([derived]));
+}
+
+#[test]
+fn v2_combined_override_keeps_the_rules_for_refused_levels_and_conditions() {
+    let base = facts(&normalize(&document()));
+    let context = json!({"gt": 32});
+    let tier = json!({"equals": "priority"});
+    for (when, reason) in [
+        (
+            json!({"context": context, "service_tier": tier, "region": {"equals": "us"}}),
+            "combined conditions",
+        ),
+        (
+            json!({"context": context, "region": {"equals": "us"}}),
+            "combined conditions",
+        ),
+        (
+            json!({"context": {"lt": 32}, "service_tier": tier}),
+            "unsupported context operator lt",
+        ),
+        (
+            json!({"context": context, "service_tier": {"in": ["priority"]}}),
+            "unsupported service_tier operator in",
+        ),
+        (
+            json!({"context": context, "service_tier": {"equals": "scale"}}),
+            "unsupported mode name",
+        ),
+    ] {
+        let mut input = document();
+        model(&mut input)["cost"]["text"]["output"]["overrides"] =
+            json!([{"when": when, "price": 2}]);
+        let outcome = normalize(&input);
+        assert_refused_finding(&outcome, reason);
+        assert_eq!(facts(&outcome), base, "{when}");
+    }
+
+    // Neither a mode's own cost nor a multiplier can state a combined price.
+    let when = json!({"context": context, "service_tier": tier});
+    let mut input = document();
+    model(&mut input)["experimental"]["modes"]["flex"] = json!({"cost": {"text": {"output": {
+        "price": 1, "overrides": [{"when": when, "price": 2}]
+    }}}});
+    model(&mut input)["cost"]["multipliers"] = json!([{"when": when, "factor": 2}]);
+    let outcome = normalize(&input);
+    assert_refused_finding(&outcome, "condition inside named mode");
+    assert_refused_finding(&outcome, "combined conditions");
+    assert_unaffected(&facts(&outcome));
+    assert!(combined_rates(&outcome).is_empty());
+
+    // A price per unit has no combined key, and its base price stays.
+    let mut input = document();
+    model(&mut input)["cost"]["audio"]["input"]["overrides"] = json!([{"when": when, "price": 2}]);
+    let outcome = normalize(&input);
+    assert_refused_finding(&outcome, "no admitted key for this unit");
+    assert_eq!(facts(&outcome), base);
+}
+
+#[test]
+fn v2_combined_price_of_a_tier_named_like_another_mode_must_agree_with_it() {
+    let mut input = document();
+    let row = model(&mut input);
+    row["experimental"]["modes"]["fast"] = json!({"service_tier": "priority"});
+    row["cost"]["text"]["output"]["overrides"] = json!([
+        {"when": {"context": {"gt": 32}, "service_tier": {"equals": "priority"}}, "price": 2},
+        {"when": {"context": {"gt": 32}, "service_tier": {"equals": "fast"}}, "price": 2}
+    ]);
+    let key = "rate.output.above_context.32.mode.fast";
+    let outcome = normalize(&input);
+    assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+    assert_eq!(combined_rates(&outcome), rates([(key, 2_000_000_000)]));
+
+    model(&mut input)["cost"]["text"]["output"]["overrides"][1]["price"] = json!(3);
+    let outcome = normalize(&input);
+    assert_refused_finding(&outcome, "conflicting prices");
+    assert_eq!(
+        outcome.catalog.models().next().unwrap().refused,
+        [RefusedFactScope::Fact(FactKey::from_stored(key.into()))].into()
+    );
+    assert!(combined_rates(&outcome).is_empty());
+    assert_unaffected(&facts(&outcome));
 }
 
 #[test]

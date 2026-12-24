@@ -485,11 +485,14 @@ Rate keys can carry selectors whose values come from the upstream:
   as the base's level.
 - **Context tier in a mode**: `rate.<role>.above_context.<n>.mode.<mode>`
   applies only when both selectors match. Fusiform always writes `above_context`
-  first. When a models.dev v2 row publishes a context-band rate for a role
-  and a mode rate derived from a multiplier for the same role, this key gives
-  the band price times the same multiplier. A date-conditioned multiplier is
-  evaluated at the upstream observation time. An absent band or mode rate
-  has no combined key; neither the base mode rate nor the band rate changes.
+  first. When a models.dev v2 row states a price for a context band and a
+  service level together, this key gives that price, whether or not the row
+  prices the band or the level alone. Otherwise, when the row publishes a
+  context-band rate for a role and a mode rate derived from a multiplier for the
+  same role, this key gives the band price times the same multiplier. A
+  date-conditioned multiplier is evaluated at the upstream observation time.
+  Without a stated price, an absent band or mode rate has no combined key.
+  Neither the base mode rate nor the band rate changes.
   Added in `fusiform-protocol` 0.103.0.
 
 Standard has no mode suffix. The service level names and meanings are fixed,
@@ -506,7 +509,7 @@ not decided per model. The level `spot` was added in `fusiform-protocol` 0.108.0
 
 The base rate is the upstream price when no price condition applies. An
 override or multiplier with an unsupported condition (including a combined
-condition that cannot be represented in full) is not served and produces a
+condition that no rate key represents in full) is not served and produces a
 normalization finding. It does not suppress the base or other supported
 variants. Every served price is for an ordinary request, never a batch request:
 a condition that excludes batch requests holds, so the rest of it decides, and
@@ -556,7 +559,7 @@ A rate is a JSON object tagged by `state` (`RateValue` in
 | `state` | Fields | Meaning |
 | --- | --- | --- |
 | `priced` | `units`, `exponent`, `currency`, `unit_provenance`, `floor`, optional `per`, `increment`, `minimum_quantity`, `inherited_from` | an exact amount: `units × 10^-exponent` of `currency`; per million tokens unless the key names a billing unit |
-| `stated_zero` | optional `inherited_from` | the source stated exactly zero; whether that is a real price is the consumer's policy |
+| `stated_zero` | optional `inherited_from`; `per` when the key names a billing unit | the source stated exactly zero; whether that is a real price is the consumer's policy |
 | `unpriced` | `reason`, optional `inherited_from` | no rate can be stated, for the reason given |
 | `billed_as` | `key` | this class is billed at another rate on the row; may be served on ordinary reads for reasoning or on billing-plane reads (see [`billing-planes.md`](billing-planes.md)) |
 

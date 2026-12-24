@@ -83,6 +83,10 @@ struct Prices<'a, 'raw> {
     refused_date_factors: Vec<Option<&'raw RawValue>>,
 }
 
+/// Prices of a service level above a context threshold, each with the name that
+/// a finding gives it.
+type CombinedPrices = BTreeMap<(ChargeBasis, u64, String), (String, Result<Decimal, String>)>;
+
 struct Schedule<'a> {
     role: &'static str,
     unit: &'a str,
@@ -342,7 +346,7 @@ impl<'raw> Prices<'_, 'raw> {
             return Some(ActiveCondition::Now);
         };
         let parsed = match context {
-            ConditionUse::Override { .. } => condition::parse(&when),
+            ConditionUse::Override { .. } => condition::parse_override(&when),
             ConditionUse::Multiplier => match condition::parse_multiplier(&when) {
                 Ok((_, Some(date))) if !date.is_active(self.dates) => return None,
                 Ok((parsed, _)) => Ok(parsed),
@@ -480,12 +484,15 @@ impl<'raw> Prices<'_, 'raw> {
         };
         if schedule.unit != "token" && (owner.is_some() || *condition != RateCondition::Always) {
             let detail = "conditional rate has no admitted key for this unit";
-            if let RateCondition::Mode { name } = condition {
-                for (name, _) in self.targets(name) {
-                    self.refuse(scope(Some(&name)), role, detail);
+            match condition {
+                RateCondition::Mode { name } => {
+                    for (name, _) in self.targets(name) {
+                        self.refuse(scope(Some(&name)), role, detail);
+                    }
                 }
-            } else {
-                self.refuse(scope(owner), role, detail);
+                // No other price depends on it, so nothing else is withheld.
+                RateCondition::ModeAboveContext { .. } => self.report_refused_price(role, detail),
+                _ => self.refuse(scope(owner), role, detail),
             }
             return;
         }
@@ -807,11 +814,21 @@ fn rate_scope(basis: &ChargeBasis, condition: &RateCondition) -> Option<RefusedF
     FactKey::for_rate(basis, condition).map(RefusedFactScope::Fact)
 }
 
+fn combined_key((basis, tokens, name): &(ChargeBasis, u64, String)) -> FactKey {
+    let condition = RateCondition::ModeAboveContext {
+        tokens: *tokens,
+        name: name.clone(),
+    };
+    FactKey::for_rate(basis, &condition).expect("conditional token rate")
+}
+
 impl Prices<'_, '_> {
     fn finish(mut self) -> Vec<NormalizedRate> {
         let overrides = std::mem::take(&mut self.overrides);
         let base = std::mem::take(&mut self.base);
         let mut bands = Vec::new();
+        let mut stated = CombinedPrices::new();
+        let mut shadowed = CombinedPrices::new();
         // A text override names a context band even if it only prices cache.
         // Carry both text prices into the band unless the band overrides one.
         // Cache and reasoning prices get tier keys only when written for it.
@@ -870,6 +887,28 @@ impl Prices<'_, '_> {
                         Err(detail) => self.refuse(scope(Some(&name)), &price.path, detail),
                     }
                 }
+            } else if let RateCondition::ModeAboveContext { tokens, name: tier } = condition {
+                let amount = self.dated_amount(&price);
+                for (name, source) in self.targets(&tier) {
+                    if self.refuses_dated_price(&price) {
+                        self.refused.extend(rate_scope(
+                            &basis,
+                            &RateCondition::ModeAboveContext {
+                                tokens,
+                                name: name.clone(),
+                            },
+                        ));
+                    }
+                    let prices = if source == ModeSource::ShadowedTier {
+                        &mut shadowed
+                    } else {
+                        &mut stated
+                    };
+                    prices.insert(
+                        (basis.clone(), tokens, name),
+                        (price.path.clone(), amount.clone()),
+                    );
+                }
             } else if let RateCondition::MinContextTokens { tokens } = condition {
                 self.publish_band(basis, tokens, &price, &mut bands);
             } else {
@@ -889,7 +928,7 @@ impl Prices<'_, '_> {
             let role = format!("{basis:?}");
             self.publish(basis, RateCondition::Mode { name }, &role, Ok(amount));
         }
-        self.publish_combined(bands);
+        self.publish_combined(bands, stated, shadowed);
         self.rates
     }
 
@@ -911,33 +950,66 @@ impl Prices<'_, '_> {
         self.publish(basis, condition, &price.path, amount);
     }
 
-    fn publish_combined(&mut self, bands: Vec<(ChargeBasis, u64, Decimal)>) {
+    /// Publish the prices of a service level above a context threshold: the
+    /// `stated` ones, and for the other levels and bands the band price times
+    /// the level's multipliers.
+    fn publish_combined(
+        &mut self,
+        bands: Vec<(ChargeBasis, u64, Decimal)>,
+        stated: CombinedPrices,
+        shadowed: CombinedPrices,
+    ) {
         let mode_factors = std::mem::take(&mut self.mode_factors);
+        let mut prices = stated;
         for (basis, tokens, amount) in bands {
             let Some(modes) = mode_factors.get(&basis) else {
                 continue;
             };
             for (name, factors) in modes {
-                let condition = RateCondition::ModeAboveContext {
-                    tokens,
-                    name: name.clone(),
-                };
-                let key = FactKey::for_rate(&basis, &condition).expect("conditional token rate");
+                let slot = (basis.clone(), tokens, name.clone());
+                // The source's own price wins. One that can't be read is
+                // refused, not replaced by a derived guess.
+                if prices.contains_key(&slot) {
+                    continue;
+                }
+                let key = combined_key(&slot);
                 if self.has_refused_dated_rate(&basis, &RateCondition::MinContextTokens { tokens })
                 {
                     self.refused.insert(RefusedFactScope::Fact(key));
-                    continue;
-                }
-                // A failed base mode or band must not produce a combined rate.
-                if self.refused.iter().any(|scope| scope.covers(&key)) {
                     continue;
                 }
                 // Reuse the factors, not the ratio of rounded mode and base prices.
                 let amount = factors
                     .iter()
                     .try_fold(amount, |amount, factor| amount.product(*factor));
-                self.publish(basis.clone(), condition, key.as_str(), amount);
+                prices.insert(slot, (key.as_str().to_owned(), amount));
             }
+        }
+        // A service tier can carry the name of a mode declared for another
+        // tier. They can share a key only if the published prices agree.
+        for (slot, (path, amount)) in shadowed {
+            if prices.get(&slot).map(|(_, price)| price) != Some(&amount) {
+                let (_, _, name) = &slot;
+                self.refuse(
+                    RefusedFactScope::Fact(combined_key(&slot)),
+                    &path,
+                    format!("conflicting prices for tier and declared mode both named {name}"),
+                );
+            }
+        }
+        for (slot, (path, amount)) in prices {
+            // A refused mode or band must not produce a combined rate.
+            let key = combined_key(&slot);
+            if self.refused.iter().any(|scope| scope.covers(&key)) {
+                continue;
+            }
+            let (basis, tokens, name) = slot;
+            self.publish(
+                basis,
+                RateCondition::ModeAboveContext { tokens, name },
+                &path,
+                amount,
+            );
         }
     }
 
