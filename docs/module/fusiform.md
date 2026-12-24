@@ -53,7 +53,7 @@ Your own grades and marks apply only on this computer. Replies label them as you
 
 ## Security
 
-- **Network.** It connects only to `https://models.cortexkit.io`. It sends no data about you or your usage, only requests for catalog releases.
+- **Network.** It connects only to `https://models.cortexkit.io`. It sends no data about you or your usage, only requests for catalog releases. If your company or antivirus inspects HTTPS, the download can use a certificate trusted by your computer. That certificate does not change who can sign the catalog.
 - **Integrity.** A release that fails its signature, hash or order check is refused, and the last good catalog keeps serving. A refused release shows in `ck models status` and in health.
 - **Credentials.** It holds no API keys, sign-ins or other secrets. It never sends a model request.
 - **Endpoint addresses.** The catalog states each provider's endpoint, but Model Catalog never sends anything there. Model Runner and Third-Party Harnesses send your provider keys only to the hosts the Credential Vault allows for each key, so a wrong address in the catalog cannot send a key elsewhere.

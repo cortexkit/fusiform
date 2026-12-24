@@ -18,6 +18,7 @@ use super::*;
 mod download_tests;
 mod first_start;
 mod fleet;
+mod tls;
 
 const FIRST: &[u8] =
     include_bytes!("../../../fusiform-release/fixtures/release-format-v1/chain/release-1.json");

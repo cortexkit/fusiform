@@ -9,6 +9,12 @@ serves it to other CortexKit modules over the supervisor's route. The module
 never reads models.dev, has no built-in catalog to fall back on, and has no user
 settings.
 
+For HTTPS, the catalog reader tries the built-in certificate roots first. Only
+an unknown issuer triggers a second check against the computer's roots, which
+are loaded on a background thread with a bounded wait. Release signatures and
+the signing key list are verified separately against the catalog's own trust
+roots, not against the computer's certificates.
+
 ## 1. Parts
 
 | Crate | Role |
