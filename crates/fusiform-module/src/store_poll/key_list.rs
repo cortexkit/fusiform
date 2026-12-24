@@ -201,9 +201,7 @@ impl Reader {
                     .await?;
                 lists.take(&bytes)
             }
-            status => Err(response
-                .with_proxy_hint(format!("{LABEL}: HTTP {status}"))
-                .await),
+            status => Err(format!("{LABEL}: HTTP {status}")),
         }
     }
 }

@@ -71,6 +71,23 @@ pub(super) fn proxy_for_url(url: &Url) -> Option<proxy::Proxy> {
     proxy::for_target(url.scheme(), url.host_str()?, url.port_or_known_default()?)
 }
 
+/// What a person can do when no connection came about and only a script would
+/// name the proxy, because scripts aren't run.
+fn proxy_hint(setting: &proxy::ProxySetting) -> Option<&'static str> {
+    match setting {
+        proxy::ProxySetting::OnlyScript(proxy::ProxyScript::Address) => Some(
+            "This computer takes its proxy from a script (PAC), which isn't supported; \
+             set HTTPS_PROXY to the proxy's address.",
+        ),
+        // Windows has the detection switched on out of the box, so it doesn't
+        // tell whether this network has a proxy at all.
+        proxy::ProxySetting::OnlyScript(_) => {
+            Some("If your network needs a proxy, set HTTPS_PROXY to its address.")
+        }
+        _ => None,
+    }
+}
+
 async fn with_proxy_hint(detail: String, url: &Url) -> String {
     // Loopback is always direct, so a proxy cannot help a local download.
     if url.host_str().is_some_and(|host| {
@@ -83,17 +100,15 @@ async fn with_proxy_hint(detail: String, url: &Url) -> String {
         return detail;
     }
     let http = url.scheme() == "http";
-    let only_script = tokio::task::spawn_blocking(move || {
+    let hint = tokio::task::spawn_blocking(move || {
         let status = proxy::status();
-        let setting = if http { status.http } else { status.https };
-        matches!(setting, proxy::ProxySetting::OnlyScript(_))
+        proxy_hint(if http { &status.http } else { &status.https })
     })
     .await
-    .unwrap_or(false);
-    if only_script {
-        format!("Proxy scripts (PAC) and automatic proxy detection aren't supported; set HTTPS_PROXY to the proxy address. {detail}")
-    } else {
-        detail
+    .unwrap_or_default();
+    match hint {
+        Some(hint) => format!("{hint} {detail}"),
+        None => detail,
     }
 }
 
@@ -125,11 +140,11 @@ async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest:
     } else {
         failure(path, received, "download failed", &error)
     };
-    let detail = match problem {
+    match problem {
         Some(problem) => format!("{problem} {detail}"),
+        None if error.is_connect() => with_proxy_hint(detail, url).await,
         None => detail,
-    };
-    with_proxy_hint(detail, url).await
+    }
 }
 
 impl<'a> Download<'a> {
@@ -201,10 +216,6 @@ impl<'a> Download<'a> {
         Ok(self)
     }
 
-    pub(super) async fn with_proxy_hint(&self, detail: String) -> String {
-        with_proxy_hint(detail, self.response.url()).await
-    }
-
     pub(super) async fn chunk(&mut self, progress: &Progress) -> Result<Option<Bytes>, String> {
         let chunk = match timeout_at(self.deadline, self.response.chunk()).await {
             Ok(Ok(chunk)) => chunk,
@@ -214,8 +225,7 @@ impl<'a> Download<'a> {
                 );
             }
             Err(error) => {
-                let detail = total_timeout(self.path, self.received, self.total, error);
-                return Err(self.with_proxy_hint(detail).await);
+                return Err(total_timeout(self.path, self.received, self.total, error));
             }
         };
         let Some(chunk) = chunk else {
@@ -243,5 +253,24 @@ impl<'a> Download<'a> {
             bytes.extend_from_slice(&chunk);
         }
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cortexkit_tls::proxy::{ProxyScript, ProxySetting};
+
+    use super::proxy_hint;
+
+    #[test]
+    fn only_a_proxy_that_a_script_names_gives_a_hint() {
+        let script = proxy_hint(&ProxySetting::OnlyScript(ProxyScript::Address)).unwrap();
+        assert!(script.contains("from a script"), "{script}");
+        // Ordinary on Windows, so the text must not claim that a proxy is needed.
+        let detection = proxy_hint(&ProxySetting::OnlyScript(ProxyScript::Detection)).unwrap();
+        assert!(
+            detection.starts_with("If your network needs"),
+            "{detection}"
+        );
     }
 }
