@@ -29,6 +29,7 @@ pub mod input_audio;
 mod job_thread;
 pub mod logging;
 pub mod login_methods;
+pub mod management;
 pub mod model_lineage;
 #[cfg(feature = "test-support")]
 mod normalization;
@@ -57,7 +58,8 @@ use fusiform_store::CatalogStore;
 use job_thread::{JobError, JobThread};
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::manifest::{
-    Concurrency, ExecutionMode, ModuleManifest, ProviderRole, Tool, TrustTier,
+    Concurrency, ExecutionMode, ManagementOperation, ManagementOperationKind, ModuleManifest,
+    ProviderRole, Tool, TrustTier,
 };
 use subc_protocol::PROTOCOL_VERSION;
 
@@ -439,6 +441,11 @@ pub fn manifest() -> ModuleManifest {
             .expect("CK_BUILD_REV must be a full 40-character commit or unset"),
     );
 
+    const PLAN_PRICES_DESCRIPTION: &str =
+        "What a subscription tier costs per month, curated by hand \
+         with a source and a review date. US list, monthly-billed, \
+         web subscription. A row with no price carries the reason \
+         instead, which is a claim rather than a gap.";
     let provides = vec![ProviderRole::ToolProvider {
         tools: vec![
             catalog_get_tool(),
@@ -574,13 +581,7 @@ pub fn manifest() -> ModuleManifest {
             },
             Tool {
                 name: route::TOOL_PLAN_PRICES.to_string(),
-                description: Some(
-                    "What a subscription tier costs per month, curated by hand \
-                         with a source and a review date. US list, monthly-billed, \
-                         web subscription. A row with no price carries the reason \
-                         instead, which is a claim rather than a gap."
-                        .to_string(),
-                ),
+                description: Some(PLAN_PRICES_DESCRIPTION.to_string()),
                 // Pure, matching every other read here: it answers from the
                 // store and writes nothing. The curated file is applied at
                 // startup rather than on this path, so a replayed call is free.
@@ -724,14 +725,30 @@ pub fn manifest() -> ModuleManifest {
         // none, so this stays false until it does.
         emits_push: false,
         sub_supervises: true,
+    }, ProviderRole::ManagementSurface {
+        // Only what phones need, because every other reader calls the tools.
+        // `catalog.get` must stay off this list: Automations looks an operation
+        // up by module and name, and refuses a name declared on both surfaces.
+        // For `plan.prices` that costs nothing, because this module serves
+        // automations nothing but `catalog.get`.
+        operations: vec![ManagementOperation {
+            name: route::TOOL_PLAN_PRICES.to_string(),
+            // Connected Devices reads here whether an operation can write.
+            kind: ManagementOperationKind::Query,
+            description: Some(PLAN_PRICES_DESCRIPTION.to_string()),
+        }],
+        config_schema: serde_json::json!({}),
+        observability: Vec::new(),
+        identity_scope: Vec::new(),
+        concurrency: Concurrency::ModuleManaged,
     }];
 
     // Connected Devices (module `callosum`) relays to the phone only the
     // operations a module names here. The phone's plan picker for sign-ins
     // reads `plan.prices`, so it is the one operation offered. The surface is
-    // `tool` because that is where the operation is served (it is a tool on
-    // the tool provider above, not a management operation), and it is safe to
-    // offer because it is Pure: it reads curated prices and writes nothing.
+    // `management` because the wire between devices allows no dot in a tool's
+    // name, so a phone drops an entry that names the tool. It is safe to offer
+    // because it is a query: it reads curated prices and writes nothing.
     // Callosum owns this entry's schema; the daemon checks only its size and
     // shape at registration.
     let mut callosum = serde_json::Map::new();
@@ -739,7 +756,7 @@ pub fn manifest() -> ModuleManifest {
     callosum.insert(
         "phone_operations".to_string(),
         serde_json::json!([{
-            "surface": "tool",
+            "surface": "management",
             "name": route::TOOL_PLAN_PRICES,
             "audience": ["phone"],
             "title": "Subscription plans",
