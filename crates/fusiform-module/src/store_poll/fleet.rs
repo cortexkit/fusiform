@@ -25,7 +25,8 @@ use super::{
     model_keys::ModelKeys,
     step,
     vault::{Record, Vault, VaultRoute},
-    FileKind, PollError, Progress, Replay, ReplayError, StorePoller, StoredCatalog, HEAD_PATH,
+    FileKind, PollError, Progress, ProgressEvent, Replay, ReplayError, StorePoller, StoredCatalog,
+    HEAD_PATH,
 };
 use crate::{
     catalog_trust::{KeyState, TrustManager},
@@ -792,6 +793,7 @@ impl StorePoller {
         let (skips, revision) = (stored.skips.as_ref(), self.rules.revision());
         if skips.is_some_and(|skips| skips.reader_revision != revision) {
             let why = "this build reads more of the signed curation";
+            progress(ProgressEvent::CurationReplay);
             return self.install(store, &head, why, progress).await;
         }
         if release == stored.applied() {

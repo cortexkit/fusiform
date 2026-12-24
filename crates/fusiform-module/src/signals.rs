@@ -91,6 +91,10 @@ pub struct Signals {
     store_applied_release: AtomicU64,
     /// The store holds only the current catalog so far.
     history_loading: AtomicBool,
+    /// The poller is reading curation again that an older build skipped.
+    curation_replaying: AtomicBool,
+    /// The last try of that failed.
+    curation_replay_failed: AtomicBool,
     curation_skipped: arc_swap::ArcSwapOption<fusiform_protocol::CurationSkippedWire>,
     /// Advances once per poll that committed to SQLite: a direct observation
     /// or failure, or a store release batch.
@@ -231,6 +235,8 @@ impl Signals {
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
             history_loading: AtomicBool::new(false),
+            curation_replaying: AtomicBool::new(false),
+            curation_replay_failed: AtomicBool::new(false),
             curation_skipped: arc_swap::ArcSwapOption::empty(),
             polls_recorded: AtomicU64::new(0),
             consecutive_unpersisted_polls: AtomicU64::new(0),
@@ -398,6 +404,29 @@ impl Signals {
 
     pub(crate) fn history_is_loading(&self) -> bool {
         self.history_loading.load(Ordering::Relaxed)
+    }
+
+    /// The poller verified the published head, and reads the curation again from the
+    /// first entry that an older build skipped. A stored poll failure is cleared,
+    /// because the head was reached, unless it was a replay that failed.
+    pub(crate) fn curation_replay_began(&self) {
+        if !self.curation_replay_failed.load(Ordering::Relaxed) {
+            self.store_poll_failure.store(None);
+        }
+        self.curation_replaying.store(true, Ordering::Relaxed);
+    }
+
+    /// The poll is over. Without a replay in it, only a success says something about one.
+    pub(crate) fn curation_replay_ended(&self, succeeded: bool) {
+        let replayed = self.curation_replaying.swap(false, Ordering::Relaxed);
+        if succeeded || replayed {
+            self.curation_replay_failed
+                .store(!succeeded, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn curation_is_replaying(&self) -> bool {
+        self.curation_replaying.load(Ordering::Relaxed)
     }
 
     pub fn record_curation_skipped(&self, report: fusiform_protocol::CurationSkippedWire) {

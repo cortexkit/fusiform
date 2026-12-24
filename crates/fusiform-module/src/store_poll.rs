@@ -127,6 +127,8 @@ impl From<String> for ReplayError {
 enum ProgressEvent {
     BodyChunk,
     Verified,
+    /// The catalog can be read, and the curation in it is derived again.
+    CurationReplay,
 }
 
 type Progress = Arc<dyn Fn(ProgressEvent) + Send + Sync>;
@@ -1117,6 +1119,7 @@ impl StorePoller {
             self.resume(&stored, &head, None, usize::MAX, progress)
                 .await?
         } else {
+            progress(ProgressEvent::CurationReplay);
             None
         };
         let (replay, base) = match resumed {
@@ -1195,12 +1198,16 @@ impl StorePoller {
     async fn poll_tick(&mut self, store: &Arc<CatalogStore>, signals: &Arc<Signals>) -> bool {
         signals.attempted(crate::route::now_ms());
         let progress = Arc::clone(signals);
-        match self
-            .poll_with_progress(store, move |_| {
-                progress.store_replay_progress(crate::route::now_ms())
+        let result = self
+            .poll_with_progress(store, move |event| {
+                progress.store_replay_progress(crate::route::now_ms());
+                if event == ProgressEvent::CurationReplay {
+                    progress.curation_replay_began();
+                }
             })
-            .await
-        {
+            .await;
+        let succeeded = result.is_ok();
+        let done = match result {
             Ok(release) => {
                 signals.set_curation_skipped(self.last_skips.clone());
                 adopt_release(store, signals, release).await;
@@ -1216,6 +1223,9 @@ impl StorePoller {
                 signals.store_trust_poll_failure(error);
                 false
             }
-        }
+        };
+        // Last, so that health never sees the time in between as a problem.
+        signals.curation_replay_ended(succeeded);
+        done
     }
 }
