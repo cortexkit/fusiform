@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run release-build with fake artifacts and extract stage's shell checks without signing."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,6 +11,7 @@ import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / "scripts/release/assets.py"
 
 
 class ReleaseProvenance(unittest.TestCase):
@@ -85,7 +88,6 @@ done
 
     def test_release_refuses_zip_without_notices(self):
         version = "0.1.0"
-        assets = ROOT / "scripts/release/assets.py"
         release = self.repo / "target/release"
         for binary in ("ck-fusiform", "ck-models"):
             executable = release / binary
@@ -100,7 +102,7 @@ esac
             with ZipFile(release / f"{binary}-linux-x64.zip", "w") as archive:
                 archive.write(executable, binary)
 
-        result = self.shell(f'python3 -B "{assets}" verify-target target/release linux-x64 {version} {self.rev}')
+        result = self.shell(f'python3 -B "{ASSETS}" verify-target target/release linux-x64 {version} {self.rev}')
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("THIRD-PARTY-NOTICES.md", result.stderr)
 
@@ -108,14 +110,110 @@ esac
         notices.write_bytes(b"Sample third-party notices\n")
         for binary in ("ck-fusiform", "ck-models"):
             result = self.shell(
-                f'python3 -B "{assets}" pack target/release target/complete linux-x64 {binary} --notices "{notices}"',
+                f'python3 -B "{ASSETS}" pack target/release target/complete linux-x64 {binary} --notices "{notices}"',
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with ZipFile(self.repo / "target/complete" / f"{binary}-linux-x64.zip") as archive:
                 self.assertCountEqual(archive.namelist(), [binary, notices.name])
                 self.assertEqual(archive.read(notices.name), b"Sample third-party notices\n")
-        result = self.shell(f'python3 -B "{assets}" verify-target target/complete linux-x64 {version} {self.rev}')
+        result = self.shell(f'python3 -B "{ASSETS}" verify-target target/complete linux-x64 {version} {self.rev}')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def macos_archives(self, directory, *, manifest_revision=None, extra_script="", omit_notices=False):
+        release = self.repo / "target/release"
+        app_zip = directory / "ck-fusiform-darwin-arm64.zip"
+        models_zip = directory / "ck-models-darwin-arm64.zip"
+        contents = "Model Catalog.app/Contents"
+        manifest = json.dumps({"provenance": {"build_git_sha": manifest_revision or self.rev}})
+        self.put(release / "ck-fusiform", f'''#!/bin/sh
+# Running just the unpacked executable must not satisfy this test.
+test -s "${{0%/MacOS/ck-fusiform}}/Info.plist" || exit 17
+{extra_script}
+case "$1" in
+  --version) echo 'ck-fusiform 0.1.0 ({self.rev}) schema 1';;
+  --manifest) echo '{manifest}';;
+  *) exit 1;;
+esac
+''')
+        self.put(release / "ck-models", f"#!/bin/sh\necho 'ck-models 0.1.0 ({self.rev}) schema 1'\n")
+        with ZipFile(app_zip, "w") as archive:
+            archive.mkdir(f"{contents}/MacOS/")
+            archive.write(release / "ck-fusiform", f"{contents}/MacOS/ck-fusiform")
+            archive.writestr(f"{contents}/Info.plist", "Test plist")
+            archive.writestr(f"{contents}/Resources/CortexKit.icns", "Test icon")
+            archive.writestr(f"{contents}/_CodeSignature/CodeResources", "Test signature")
+            archive.writestr(f"{contents}/CodeResources", "Test ticket")
+            if not omit_notices:
+                archive.writestr(f"{contents}/Resources/THIRD-PARTY-NOTICES.md", "Sample notices\n")
+        with ZipFile(models_zip, "w") as archive:
+            archive.write(release / "ck-models", "ck-models")
+            archive.writestr("THIRD-PARTY-NOTICES.md", "Sample notices\n")
+        self.write_checksum(app_zip)
+        return app_zip, models_zip
+
+    def write_checksum(self, archive):
+        sidecar = archive.with_suffix(".zip.sha256")
+        sidecar.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="ascii")
+        return sidecar
+
+    def test_verify_macos_release_probes_the_intact_app_and_checks_its_checksum(self):
+        directory = self.repo / "target/archives"
+        directory.mkdir()
+        app_zip, models_zip = self.macos_archives(directory)
+        command = f'python3 -B "{ASSETS}" verify-target "{directory}" darwin-arm64 0.1.0 {self.rev}'
+        result = self.shell(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{app_zip.name}: ck-fusiform 0.1.0 ({self.rev})", result.stdout)
+        self.assertIn(f"{models_zip.name}: ck-models 0.1.0 ({self.rev})", result.stdout)
+        self.assertTrue(models_zip.with_suffix(".zip.sha256").is_file())
+
+        sidecar = app_zip.with_suffix(".zip.sha256")
+        sidecar.write_text("wrong checksum\n", encoding="ascii")
+        result = self.shell(command)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum does not match the ZIP", result.stderr)
+        self.assertEqual(sidecar.read_text(encoding="ascii"), "wrong checksum\n")
+
+        for options, error in [
+            ({"omit_notices": True}, "missing ZIP members: Model Catalog.app/Contents/Resources/THIRD-PARTY-NOTICES.md"),
+            ({"manifest_revision": "0" * 40}, "--manifest reports"),
+            ({"extra_script": "# /Users/runner/build"}, "contains build paths"),
+        ]:
+            with self.subTest(error=error):
+                self.macos_archives(directory, **options)
+                result = self.shell(command)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_assemble_preserves_the_macos_app_and_rejects_files_beside_it(self):
+        directory = self.repo / "target/archives"
+        directory.mkdir()
+        app_zip, models_zip = self.macos_archives(directory)
+        self.write_checksum(models_zip)
+        program = self.repo / "target/release/ck-models"
+        for target in ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"):
+            for binary in ("ck-fusiform", "ck-models"):
+                path = directory / f"{binary}-{target}.zip"
+                with ZipFile(path, "w") as archive:
+                    archive.write(program, binary + (".exe" if target.startswith("windows-") else ""))
+                    archive.writestr("THIRD-PARTY-NOTICES.md", "Sample notices\n")
+                self.write_checksum(path)
+
+        output = self.repo / "target/assembled"
+        command = f'cd "{ROOT}" && python3 -B "{ASSETS}" assemble "{directory}"'
+        result = self.shell(f'{command} "{output}" {self.rev} --dry-run', FUSIFORM_REQUIRES_CORE="0.25.12")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((output / app_zip.name).read_bytes(), app_zip.read_bytes())
+        manifest = json.loads((output / "release-manifest.json").read_bytes())
+        self.assertEqual(manifest["binaries"], {binary: {"reports": self.rev} for binary in ("ck-fusiform", "ck-models")})
+        self.assertEqual(manifest["requires_core"], "0.25.12")
+
+        with ZipFile(app_zip, "a") as archive:
+            archive.writestr("THIRD-PARTY-NOTICES.md", "Unexpected root notices\n")
+        self.write_checksum(app_zip)
+        result = self.shell(f'{command} "{output}-bad" {self.rev} --dry-run', FUSIFORM_REQUIRES_CORE="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected ZIP member THIRD-PARTY-NOTICES.md", result.stderr)
 
     def test_stage_refuses_and_cleans_failed_signing_or_probe(self):
         self.put(self.repo / "scripts/release-build.sh", "#!/bin/sh\nexit 0\n")
