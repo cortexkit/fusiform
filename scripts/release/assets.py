@@ -4,11 +4,12 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
@@ -17,6 +18,17 @@ from check_windows_imports import check_executable
 
 BINARIES = ("ck-fusiform", "ck-models")
 NOTICES = "THIRD-PARTY-NOTICES.md"
+APP_CONTENTS = "Model Catalog.app/Contents"
+APP_PROGRAM = f"{APP_CONTENTS}/MacOS/ck-fusiform"
+APP_FILES = frozenset({
+    APP_PROGRAM,
+    f"{APP_CONTENTS}/Info.plist",
+    f"{APP_CONTENTS}/Resources/CortexKit.icns",
+    f"{APP_CONTENTS}/Resources/{NOTICES}",
+    f"{APP_CONTENTS}/_CodeSignature/CodeResources",
+    f"{APP_CONTENTS}/CodeResources",
+})
+APP_DIRS = {f"{parent}/" for name in APP_FILES for parent in PurePosixPath(name).parents if parent.parts}
 # The documentation site takes each module's page from its newest release,
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
@@ -35,7 +47,13 @@ def member_name(target, binary):
     return f"{binary}.exe" if target.startswith("windows-") else binary
 
 
+def is_module_app(target, binary):
+    return (target, binary) == ("darwin-arm64", "ck-fusiform")
+
+
 def pack(args):
+    if is_module_app(args.target, args.binary):
+        raise ValueError("macOS ck-fusiform must be packaged by the macOS module app action")
     name = member_name(args.target, args.binary)
     if not args.notices.is_file() or not args.notices.stat().st_size:
         raise ValueError(f"{args.notices}: a nonempty {NOTICES} is required")
@@ -51,6 +69,36 @@ def checksum(archive):
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
     return f"{digest.hexdigest()}  {archive.name}\n".encode("ascii")
+
+
+def verify_checksum(archive):
+    sidecar = archive.with_suffix(".zip.sha256")
+    if sidecar.read_bytes() != checksum(archive):
+        raise ValueError(f"{sidecar}: checksum does not match the ZIP")
+
+
+def app_members(archive):
+    """Allow only the notarized app layout before extracting any entries."""
+    seen = set()
+    files = []
+    for entry in archive.infolist():
+        name = entry.filename
+        mode = entry.external_attr >> 16
+        if name in seen:
+            raise ValueError(f"{archive.filename}: duplicate ZIP member {name}")
+        seen.add(name)
+        if name in APP_DIRS and stat.S_IFMT(mode) in (0, stat.S_IFDIR):
+            continue
+        if name not in APP_FILES:
+            raise ValueError(f"{archive.filename}: unexpected ZIP member {name}; expected only Model Catalog.app")
+        if not entry.file_size or stat.S_IFMT(mode) not in (0, stat.S_IFREG):
+            raise ValueError(f"{archive.filename}: {name} must be a nonempty regular file")
+        if name == APP_PROGRAM and (not stat.S_ISREG(mode) or not mode & stat.S_IXUSR):
+            raise ValueError(f"{archive.filename}: {name} must be a regular executable")
+        files.append(entry)
+    if missing := APP_FILES - seen:
+        raise ValueError(f"{archive.filename}: missing ZIP members: {', '.join(sorted(missing))}")
+    return files
 
 
 def archive_member(archive, target, binary):
@@ -125,13 +173,26 @@ def verify_target(args):
     verified = []
     for binary in BINARIES:
         path = archive_path(args.directory, args.target, binary)
-        # Test the extracted release bytes, including the effect of hardened
-        # runtime on macOS, not just the pre-signing build in target/release.
-        with ZipFile(path) as archive, tempfile.TemporaryDirectory() as scratch:
-            member = archive_member(archive, args.target, binary)
-            executable = Path(scratch) / member.filename
-            with archive.open(member) as source, executable.open("xb") as destination:
-                shutil.copyfileobj(source, destination)
+        app = is_module_app(args.target, binary)
+        if app:
+            verify_checksum(path)
+        # Match the app action's scratch location; macOS can delay launches from TMPDIR.
+        scratch_dir = "/tmp" if app and sys.platform == "darwin" else None
+        with ZipFile(path) as archive, tempfile.TemporaryDirectory(dir=scratch_dir) as scratch:
+            if app:
+                # The signed executable cannot run without the surrounding app.
+                members = app_members(archive)
+                executable_name = APP_PROGRAM
+            else:
+                member = archive_member(archive, args.target, binary)
+                members = [member]
+                executable_name = member.filename
+            for entry in members:
+                extracted = Path(scratch) / entry.filename
+                extracted.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(entry) as source, extracted.open("xb") as destination:
+                    shutil.copyfileobj(source, destination)
+            executable = Path(scratch) / executable_name
             executable.chmod(0o755)
             try:
                 check_build_paths(executable, checkout)
@@ -149,7 +210,8 @@ def verify_target(args):
                 if revision != args.revision:
                     raise ValueError(f"{path}: --manifest reports {revision!r}, expected {args.revision}")
             print(f"{path.name}: {version}")
-        verified.append(path)
+        if not app:
+            verified.append(path)
     for path in verified:
         path.with_suffix(".zip.sha256").write_bytes(checksum(path))
 
@@ -189,10 +251,12 @@ def assemble(args):
         for binary in BINARIES:
             path = archive_path(args.directory, target, binary)
             sidecar = path.with_suffix(".zip.sha256")
-            if sidecar.read_bytes() != checksum(path):
-                raise ValueError(f"{sidecar}: checksum does not match the ZIP")
+            verify_checksum(path)
             with ZipFile(path) as archive:
-                archive_member(archive, target, binary)
+                if is_module_app(target, binary):
+                    app_members(archive)
+                else:
+                    archive_member(archive, target, binary)
                 if archive.testzip() is not None:
                     raise ValueError(f"{path}: ZIP integrity check failed")
             # Verify both Windows targets even when they are withheld from publication.
