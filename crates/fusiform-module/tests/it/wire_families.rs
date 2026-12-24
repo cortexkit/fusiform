@@ -118,6 +118,90 @@ fn images_shape_requires_a_verified_openai_image_sdk() {
     }
 }
 
+/// A live-call model has no verified request protocol, whatever its SDK package is.
+#[test]
+fn live_call_routes_have_no_request_protocol() {
+    let ids = [
+        ("openai", "gpt-live-1.2"),
+        ("google", "gemini-live-1"),
+        ("xai", "grok-voice-3.0"),
+        ("merge-gateway", "openai/gpt-live-1"),
+        ("google", "genie-4"),
+        ("google", "gemini-3.8-flash"),
+        ("openai", "gpt-image-2.6-flare"),
+    ];
+    let seed = super::curated_wire::seed_cut(&ids);
+    let published = serde_json::to_string(&seed).unwrap();
+    // The address decides for every type, also beside a shape that names a protocol.
+    let mut moved = published.clone();
+    for (provider, model) in &ids[5..] {
+        let row = seed[*provider].models[*model].get();
+        let live = row.replace("\"base_url\":\"https://", "\"base_url\":\"wss://");
+        assert_ne!(live, row);
+        moved = moved.replace(row, &live);
+    }
+    let live = [
+        ("openai/gpt-live-1.2", None),
+        ("google/gemini-live-1", None),
+        ("xai/grok-voice-3.0", None),
+        ("merge-gateway/openai/gpt-live-1", None),
+        // POST /v1beta/interactions, which is not the protocol of a live call.
+        ("google/genie-4", Some("google.interactions")),
+    ];
+    for (rows, flash, image) in [
+        (
+            published,
+            Some("google.generate_content"),
+            Some("openai.images"),
+        ),
+        (moved, None, None),
+    ] {
+        let (store, _dir) = build_store(rows.as_bytes());
+        let expected = live.into_iter().chain([
+            ("google/gemini-3.8-flash", flash),
+            ("openai/gpt-image-2.6-flare", image),
+        ]);
+        for (id, family) in expected {
+            let (provider, model) = id.split_once('/').unwrap();
+            for prefixes in [None, Some("wire."), Some("wire.family")] {
+                for named in [true, false] {
+                    let mut args = json!({"provider_id": provider});
+                    if named {
+                        args["model_id"] = json!(model);
+                    }
+                    if let Some(prefix) = prefixes {
+                        args["fact_prefixes"] = json!([prefix]);
+                    }
+                    let response = get(&store, args.clone());
+                    // A bulk read leaves out a model without any fact it asks for.
+                    let row = response.models.get(id);
+                    assert!(
+                        row.is_some() || prefixes == Some("wire.family"),
+                        "{id} {args}"
+                    );
+                    let served = row.and_then(|row| row.get("wire.family"));
+                    assert_eq!(served, family.map(Value::from).as_ref(), "{id} {args}");
+                    if let Some(prefix) = prefixes {
+                        let mut keys = row.into_iter().flat_map(BTreeMap::keys);
+                        assert!(keys.all(|key| key.starts_with(prefix)), "{args}");
+                    }
+                }
+            }
+        }
+        let dated = get(&store, json!({"at_ms":1000}));
+        let dated = dated.models["openai/gpt-image-2.6-flare"].get("wire.family");
+        assert_eq!(dated, image.map(Value::from).as_ref());
+        let plane = get(
+            &store,
+            json!({"provider_id":"openai","auth_method":"chatgpt","fact_prefixes":["wire."]}),
+        );
+        assert!(
+            !plane.models["openai/gpt-live-1.2"].contains_key("wire.family"),
+            "the plane's protocol is not the one of a live call"
+        );
+    }
+}
+
 #[test]
 fn opencode_go_serves_saved_v2_protocols_on_plain_and_apikey_reads() {
     let snapshot = super::curated_wire::seed_providers();

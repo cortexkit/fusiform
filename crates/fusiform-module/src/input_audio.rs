@@ -1,4 +1,5 @@
-//! The embedded input audio document and its local adapter.
+//! The repository's `input-audio-per-token.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 use fusiform_core::ChargeUnitEvidence;
 pub use fusiform_curate::input_audio::*;

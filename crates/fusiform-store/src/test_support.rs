@@ -1,5 +1,4 @@
-//! Seams for dependents' tests, compiled only with the `test-support` feature
-//! (which this crate's own tests never enable for themselves).
+//! Seams for tests, compiled only with the `test-support` feature.
 
 use std::{
     path::{Path, PathBuf},

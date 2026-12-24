@@ -266,6 +266,11 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `rate.input_video` | money | per million video input tokens, not seconds |
 | `rate.cached_input_image` | money | per million cached image input tokens |
 | `rate.cached_input_video` | money | per million cached video input tokens |
+| `rate.input.per_character`, `rate.input.per_utf8_byte`, `rate.input.per_utf16_unit` | money | per character, UTF-8 byte or UTF-16 code unit of the submitted text (§4.3) |
+| `rate.input_audio.per_second` | money | per second of input audio |
+| `rate.output_audio.per_second` | money | per second of generated audio |
+| `rate.output_image.per_image`, `rate.output_video.per_second` | money | per generated image or second of video, where the settings don't change the price |
+| `rate.request.per_request` | money | per request, such as one search |
 | `rate.input_video.per_second` | money | time-billed video add-on: the extra charge per second while video is shared, billed on top of `rate.input_audio.per_second` |
 | `rate.standby.per_second` | money | price per second of a live session while inference is paused (standby); billed instead of the active rate for paused seconds, never on top of it. Served only from a sourced fact-override addition (§5.8) |
 
@@ -336,6 +341,15 @@ A new rule is added when someone verifies a package's protocol, citing the
 package source or the provider's docs. Unknown packages or shapes produce no
 fact. A row whose endpoint is withheld by a wire correction also gets no
 `wire.family`, so protocol matching cannot admit that unaddressable route.
+
+A route that only takes live calls has no `wire.family`, because no token names such a
+protocol and the SDK package doesn't show that the route is one:
+
+- At a `ws://` or `wss://` address the fact is absent, whatever the model's type.
+- For `model.type` `realtime`, neither the package rules nor the token of a billing plane
+  apply unless the row has a `wire.shape`. A shape names a protocol of plain requests, so
+  its token stays: `google/genie-4` is `realtime` and has the shape `interactions`, which
+  is `POST /v1beta/interactions`. Google's live protocols are separate entries upstream.
 
 Present Code Assist aliases use their own curated `wire_family` in
 `model-aliases.json`, verified from the pinned plugin source, never the target's

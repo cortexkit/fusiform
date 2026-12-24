@@ -19,8 +19,8 @@
 //! records the key, upstream wins and the row stops applying, for the same
 //! reason as a replacement.
 //!
-//! Current reads use the compiled file. Every boot records claim changes in
-//! `fact_override_era`; point-in-time reads apply the claim in force, with its
+//! Signed releases record claim changes in `fact_override_era`. Current and
+//! point-in-time reads apply the claim in force, with its
 //! guard evaluated against upstream at the requested instant. Provenance-only
 //! edits do not open an era or rewrite its original provenance.
 

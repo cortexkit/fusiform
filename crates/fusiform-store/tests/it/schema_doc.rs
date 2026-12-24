@@ -1394,9 +1394,9 @@ fn the_curated_model_table_arrives_on_a_populated_store() {
 
 /// Re-applying the same curated file writes nothing the second time.
 ///
-/// The file is compiled in and applied on every startup, so a blind insert
-/// would write the whole file again on each boot: the table would grow without
-/// bound and every row would read as repriced on each restart. That is the
+/// A caller can apply the same file again, so a blind insert would write the
+/// whole file each time: the table would grow without bound and every row would
+/// read as repriced. That is the
 /// August phantom-era failure in different clothes — a write path recording
 /// fusiform's own repetition as though the world had changed.
 ///

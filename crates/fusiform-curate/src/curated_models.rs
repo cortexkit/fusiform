@@ -6,9 +6,8 @@
 //! These rows carry those restrictions and stand down wherever upstream
 //! publishes the model.
 //!
-//! A current read serves the rows straight from the compiled file. Every boot
-//! also records the file in the store ([`apply_to_store`]), so a point-in-time
-//! read can serve the claim that was in force at its instant.
+//! Signed releases bring the rows with their history into the store. A current
+//! and a point-in-time read serve the claim in force at their instant.
 
 use std::collections::BTreeMap;
 

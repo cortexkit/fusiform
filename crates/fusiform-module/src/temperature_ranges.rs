@@ -1,4 +1,5 @@
-//! The embedded temperature ranges document and its local adapter.
+//! The repository's `temperature-ranges.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::temperature_ranges::*;
 #[cfg(test)]

@@ -595,6 +595,8 @@ async fn store_poll_clears_replaced_curation_skips_across_restart_and_upgrade() 
 
 #[tokio::test]
 async fn store_poll_rederives_skipped_curation_after_reader_upgrade_at_same_head() {
+    use subc_protocol::session::HealthStatus;
+
     let key = SigningKey::from_bytes(&[42; 32]);
     let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
     let mut files = archive_files(&snapshot, &key);
@@ -718,6 +720,7 @@ async fn store_poll_rederives_skipped_curation_after_reader_upgrade_at_same_head
         1
     );
 
+    signals.store_startup_status("waiting for verified store head".into());
     let mut new = poller();
     let path = "/v1/history/days/2026-11-19.json";
     let archive_day = files
@@ -725,11 +728,33 @@ async fn store_poll_rederives_skipped_curation_after_reader_upgrade_at_same_head
         .unwrap()
         .insert(path.into(), b"invalid".to_vec())
         .unwrap();
-    assert!(new
-        .poll(&store)
-        .await
-        .unwrap_err()
-        .contains(path.trim_start_matches('/')));
+    let health = || crate::health::report(&signals, crate::route::now_ms());
+    assert_eq!(health().status, HealthStatus::Degraded);
+    let stored = readings(&store);
+    let mut during = None;
+    let succeeded = {
+        let mut tick = std::pin::pin!(new.poll_tick(&store, &signals));
+        loop {
+            tokio::select! {
+                biased;
+                succeeded = &mut tick => break succeeded,
+                () = tokio::task::yield_now(), if during.is_none() => {
+                    if signals.curation_is_replaying() {
+                        during = Some((health(), readings(&store)));
+                    }
+                }
+            }
+        }
+    };
+    assert!(!succeeded);
+    let (during, served) = during.expect("the replay was seen");
+    assert_eq!(during.status, HealthStatus::Ok, "{during:?}");
+    assert!(during.detail.unwrap().contains("stay available"));
+    assert_eq!(served, stored, "reads go on during the replay");
+    let failed = health();
+    assert_eq!(failed.status, HealthStatus::Degraded);
+    let detail = failed.detail.unwrap();
+    assert!(detail.contains(path.trim_start_matches('/')), "{detail}");
     assert_ne!(readings(&store), expected);
     assert_eq!(protected(), before);
     assert_eq!(
@@ -739,7 +764,10 @@ async fn store_poll_rederives_skipped_curation_after_reader_upgrade_at_same_head
     files.lock().unwrap().insert(path.into(), archive_day);
 
     requests.lock().unwrap().clear();
-    assert_eq!(new.poll(&store).await.unwrap(), 5);
+    assert!(new.poll_tick(&store, &signals).await);
+    let done = health();
+    assert_eq!(done.status, HealthStatus::Ok, "{done:?}");
+    assert!(!done.detail.unwrap().contains("brought up to date"));
     assert_eq!(
         readings(&store),
         expected,

@@ -291,7 +291,7 @@ fn curated_rows_respect_fact_and_provider_filters() {
 }
 
 /// A point-in-time read serves curated rows only from the store's recorded
-/// history of the curated file, never from the compiled file: with no
+/// history of the published curation, never from the repository's file: with no
 /// history recorded, no curated row is served at any instant.
 #[test]
 fn point_in_time_reads_serve_no_unrecorded_curated_row() {

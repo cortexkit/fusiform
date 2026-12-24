@@ -160,10 +160,12 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/$zig" "$RUNNER_TEMP/$zigbuild" >> "$GITHUB_PATH"
 
       # C sources in crates put their own path into the program, in the short form
-      # of the user's folder name, which no compiler flag rewrites reliably.
+      # of the user's folder name, which no compiler flag rewrites reliably. The name
+      # isn't `cargo`: text that ends in `c:` can lie before a rewritten `/cargo` path,
+      # and the path check would refuse that. Eight letters at most are never shortened.
       - name: Keep crate sources outside the user folder
         if: runner.os == 'Windows'
-        run: echo 'CARGO_HOME=C:\cargo' >> "$GITHUB_ENV"
+        run: echo 'CARGO_HOME=C:\ckhome' >> "$GITHUB_ENV"
 
       - name: Build and stamp both binaries
         id: build

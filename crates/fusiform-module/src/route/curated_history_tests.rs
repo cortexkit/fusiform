@@ -1,10 +1,10 @@
 //! Point-in-time reads of curated model rows, served from the store's history
 //! of the curated file.
 //!
-//! Each boot records the curated file in the store
-//! (`curated_models::apply_to_store`). These tests apply versions of the
-//! shipped file at chosen boot instants, then read at instants around the
-//! eras those boots wrote.
+//! Signed releases bring that history. These tests write it with
+//! `curated_models::apply_to_store` instead: they apply versions of the shipped
+//! file at chosen instants, called boots here, then read at instants around the
+//! eras that this wrote.
 
 use super::*;
 use crate::curated_models::{apply_to_store, load_table_reporting_rejects, Table};
@@ -196,6 +196,23 @@ fn refused_at(store: &CatalogStore, provider: &str, model: &str, at: i64) -> Rou
         refused.message
     );
     refused
+}
+
+/// Only the published curation says which rows there are. One in the repository's
+/// file that no release has brought is as unknown as any other id.
+#[test]
+fn an_unpublished_row_is_refused_as_an_unknown_model() {
+    let _file = crate::curated_models::plant(&crate::curated_models::document_without_held());
+    assert!(crate::curated_models::models().contains_key(&(CLOUDFLARE.into(), CLEF.into())));
+    let (store, _dir) = store();
+    let request = json!({"provider_id":CLOUDFLARE, "model_id":CLEF, "at_ms":RECORD_BEGINS_AT});
+    let refused = try_get(&store, request).unwrap_err();
+    assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
+    assert!(
+        refused.message.starts_with("unknown model"),
+        "{}",
+        refused.message
+    );
 }
 
 fn jev_input_units(response: &CatalogGetResponse) -> i64 {
@@ -567,7 +584,8 @@ fn a_removed_row_is_tombstoned_and_a_read_after_it_is_refused() {
     let refused = refused_at(&store, TYPESAFE, JEV, removed_at + 1);
     assert!(
         refused.message.contains(&format!(
-            "{JEV_ID} is a curated row fusiform stopped serving at {removed_at}"
+            "{JEV_ID} is a curated row fusiform stopped serving at {removed_at}: from \
+             then the published curation no longer carried it"
         )),
         "{}",
         refused.message

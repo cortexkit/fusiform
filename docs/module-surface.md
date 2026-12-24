@@ -222,6 +222,7 @@ The health report is computed from in-memory signals only: no lock, no disk.
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
 | `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
 | `ok` | a recently verified head with no sustained fetch, storage or bus problem. While the history of a new computer is loading, the detail says so, and a release verified in the last 4 minutes counts like a head (`health.rs`: `a_history_that_takes_longer_than_a_head_stays_fresh_is_ok`) |
+| `ok` | after an update of the program that reads more of the signed curation, while the stored curation is derived again. The detail says that the catalog is being brought up to date; reads answer from the stored catalog until the result takes its place. `degraded` once this fails, until a poll succeeds, or if no release was verified for 4 minutes (`health.rs`: `a_curation_replay_is_ok_until_it_fails_or_stops`) |
 
 A missing store is checked first. A stale catalog is `degraded`, not `failing`:
 fusiform can still read the last verified release.
@@ -250,7 +251,6 @@ started; catalog-history metrics survive a restart, while `store_open` and
 | `process_poll_attempts`, `process_polls_recorded`, `process_polls_unrecorded` | process |
 | `process_consecutive_failures` | process |
 | `process_store_poll_failures`, `process_store_poll_error` | current consecutive failure count and most recent error text; a successful poll resets both |
-| `process_consecutive_unpersisted_polls` | process; reset when an observation is persisted, even for a failed fetch |
 | `process_attempt_age_ms` | process |
 | `process_bus_unreachable_age_ms` | elapsed milliseconds since the outage began (or publisher startup if never connected); `null` before the publisher starts or while connected |
 | `failures_ever`, `last_failure_age_ms`, `last_failure_class` | local process; signed-store poll errors have no class, so `last_failure_class` is `null` |

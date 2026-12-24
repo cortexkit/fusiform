@@ -1,4 +1,5 @@
-//! The embedded speed twins document and its local adapter.
+//! The repository's `speed-twins.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::speed_twins::*;
 
@@ -74,6 +75,7 @@ pub(crate) fn fireworks_at(
     Ok(resolution)
 }
 
+#[cfg(feature = "test-support")]
 pub(crate) fn embedded_rule() -> Option<&'static FireworksRule> {
     static RULE: std::sync::OnceLock<Option<FireworksRule>> = std::sync::OnceLock::new();
     RULE.get_or_init(|| fireworks_rule(DOCUMENT).expect("valid embedded speed-twins rule"))

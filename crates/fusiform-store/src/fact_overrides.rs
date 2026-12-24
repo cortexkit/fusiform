@@ -1,8 +1,11 @@
 //! Append-only history of guarded, sourced fact overrides.
 
+#[cfg(feature = "test-support")]
 use std::collections::BTreeSet;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
+#[cfg(feature = "test-support")]
+use rusqlite::OptionalExtension;
 
 use crate::{CatalogError, CatalogStore};
 
@@ -35,7 +38,9 @@ pub struct FactOverrideEra {
     pub claim: Option<NewFactOverride>,
 }
 
+#[cfg(feature = "test-support")]
 type Claim = (serde_json::Value, serde_json::Value);
+#[cfg(feature = "test-support")]
 type Newest = (i64, Option<Claim>);
 
 impl CatalogStore {
@@ -59,11 +64,12 @@ impl CatalogStore {
         raw.into_iter().map(RawEra::decode).collect()
     }
 
-    /// Diff the compiled overrides at boot, retaining original provenance when
-    /// only source wording or review dates change. As for curated model rows,
+    /// Diff a file's overrides against a fixture store, retaining original
+    /// provenance when only source wording or review dates change. As for curated model rows,
     /// the first era starts at establishment; changes, reappearances and
     /// removals start at boot, clamped to the newest boundary if the clock is
     /// behind. Newest id wins ties. Returns the number of appended eras.
+    #[cfg(feature = "test-support")]
     pub fn append_fact_overrides(
         &self,
         rows: &[NewFactOverride],
@@ -91,7 +97,7 @@ impl CatalogStore {
                             let value: Option<String> = r.get(1)?;
                             let replaces: Option<String> = r.get(2)?;
                             // Invalid JSON compares as a different claim so a boot
-                            // can record the compiled claim again, as curated rows do.
+                            // can record the file's claim again, as curated rows do.
                             let claim = value.and_then(|v| {
                                 let value = serde_json::from_str(&v).ok()?;
                                 let replaces = match replaces {

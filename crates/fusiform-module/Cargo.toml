@@ -7,7 +7,9 @@ description = "The ck-fusiform daemon: serves the history of a signed catalog st
 license = "MIT"
 
 [features]
-test-support = []
+# For tests, examples and benchmarks: loads the repository's documents and the seed into a
+# store. The released programs never enable it.
+test-support = ["fusiform-store/test-support"]
 
 [[bin]]
 name = "ck-fusiform"
@@ -52,6 +54,7 @@ webpki-roots = "1"
 libc = "0.2.189"
 
 [dev-dependencies]
+fusiform-module = { path = ".", features = ["test-support"] }
 fusiform-store = { path = "../fusiform-store", features = ["test-support"] }
 cortexkit-doctor-conformance = "=0.4.2"
 ed25519-dalek = "2.2"

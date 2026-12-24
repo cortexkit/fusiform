@@ -1,4 +1,5 @@
-//! The embedded cache lifetimes document and its local adapter.
+//! Decode the stored history of `cache-lifetimes.json`, which signed releases write to
+//! `cache_lifetime_era`. The repository's file itself is for tests and benchmarks.
 
 pub use fusiform_curate::cache_lifetimes::*;
 #[cfg(test)]
@@ -13,7 +14,8 @@ pub fn rules() -> &'static Rules {
     RULES.get_or_init(|| load_reporting_rejects(DOCUMENT).0)
 }
 
-/// The same expanded per-model rules used for serving, ready for boot recording.
+/// The rules per model as the store records them, for fixture stores.
+#[cfg(feature = "test-support")]
 pub fn stored_rules(rules: &Rules) -> Vec<fusiform_store::NewCacheLifetime> {
     rules
         .iter()

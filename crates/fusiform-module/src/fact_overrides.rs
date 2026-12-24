@@ -1,4 +1,5 @@
-//! The embedded fact overrides document and its local adapter.
+//! Decode the stored history of `fact-overrides.json`, which signed releases write to
+//! `fact_override_era`. The repository's file itself is for tests and benchmarks.
 
 pub use fusiform_curate::fact_overrides::*;
 use std::collections::BTreeMap;
@@ -16,7 +17,8 @@ pub fn load_reporting_rejects(doc: &str) -> (FactOverrides, Vec<String>) {
     load_with_planes(doc, crate::billing_planes::planes())
 }
 
-/// Record the compiled claims on every boot, independently of upstream polls.
+/// Record these claims in a fixture store.
+#[cfg(feature = "test-support")]
 pub fn apply_to_store(
     store: &fusiform_store::CatalogStore,
     rows: &FactOverrides,
@@ -43,8 +45,7 @@ pub fn apply_to_store(
     store.append_fact_overrides(&rows, boot_at_ms)
 }
 
-/// Load the claims in force, dropping tombstones rather than falling back to
-/// the compiled file: a removed override must stay removed on historical reads.
+/// Load the claims in force. A tombstone gives none: a removed override must stay removed on historical reads.
 pub fn at(
     store: &fusiform_store::CatalogStore,
     at_ms: i64,

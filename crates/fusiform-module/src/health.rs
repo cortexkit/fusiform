@@ -45,6 +45,10 @@ const BUS_UNREACHABLE_DETAIL: &str =
 const HISTORY_LOADING_DETAIL: &str =
     "the price history is still loading; current models and prices are served";
 
+const CURATION_REPLAY_DETAIL: &str =
+    "the catalog is being brought up to date after an update of the program; \
+     models and prices stay available";
+
 /// What health says when the backup enrollment descriptor was not written.
 pub const CATALOG_WRITE_FAILED_DETAIL: &str =
     "the backup enrollment descriptor (engram-catalog.json) could not be \
@@ -66,11 +70,16 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             report.status = HealthStatus::Degraded;
         }
     }
-    if signals.history_is_loading() {
-        report.detail = Some(match report.detail.take() {
-            Some(detail) => format!("{detail}; {HISTORY_LOADING_DETAIL}"),
-            None => HISTORY_LOADING_DETAIL.to_string(),
-        });
+    for (applies, note) in [
+        (signals.history_is_loading(), HISTORY_LOADING_DETAIL),
+        (replays_curation(signals), CURATION_REPLAY_DETAIL),
+    ] {
+        if applies {
+            report.detail = Some(match report.detail.take() {
+                Some(detail) if detail != note => format!("{detail}; {note}"),
+                _ => note.to_string(),
+            });
+        }
     }
     for error in [signals.catalog_fault(), signals.catalog_trust.error()]
         .into_iter()
@@ -142,6 +151,13 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
     report
 }
 
+/// Whether the poller derives the stored curation again while the catalog is served.
+/// The result takes its place in one transaction, so reads answer from what is
+/// stored until then, unless something else forbids them.
+fn replays_curation(signals: &Signals) -> bool {
+    signals.curation_is_replaying() && signals.catalog_read_refusal().is_none()
+}
+
 /// Health as far as serving catalog reads is concerned.
 fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
     // Dispatch impairment first: without a store, nothing else is meaningful.
@@ -152,6 +168,30 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
         return HealthReport {
             status: HealthStatus::Failing,
             detail: Some("store is not open; no read can be answered".to_string()),
+            metrics: Some(metrics(signals, now_ms)),
+            summary: None,
+        };
+    }
+
+    // The published head counts as checked only after the replay, which can take
+    // minutes. Each verified release shows meanwhile that it goes on. A replay that
+    // failed before is judged like every other failure, also while it is tried again.
+    if replays_curation(signals) && signals.store_poll_failures() == 0 {
+        let age = signals.store_replay_progress_age_ms(now_ms).unwrap_or(0);
+        let (status, detail) = if age > STORE_HEAD_STALE_AFTER_MS {
+            (
+                HealthStatus::Degraded,
+                format!(
+                    "the update of the catalog has made no progress in {} minutes",
+                    age / 60_000
+                ),
+            )
+        } else {
+            (HealthStatus::Ok, CURATION_REPLAY_DETAIL.to_string())
+        };
+        return HealthReport {
+            status,
+            detail: Some(detail),
             metrics: Some(metrics(signals, now_ms)),
             summary: None,
         };
@@ -248,7 +288,6 @@ fn metrics(signals: &Signals, now_ms: i64) -> serde_json::Value {
         // Lifetime difference, including in-flight ticks and store-mode
         // checks that verified the same head and had nothing to persist.
         "process_polls_unrecorded": attempts.saturating_sub(recorded),
-        "process_consecutive_unpersisted_polls": signals.consecutive_unpersisted_polls(),
         // Deliberately process-scoped and deliberately NOT adopted: a restart
         // genuinely does clear the streak, because the new process has failed
         // nothing yet. The staleness clock is the signal that survives an
@@ -352,6 +391,63 @@ mod tests {
         assert!(ok.detail.unwrap().contains(HISTORY_LOADING_DETAIL));
         let stuck = report(&signals, 2 * now);
         assert_eq!(stuck.status, HealthStatus::Degraded);
+    }
+
+    #[test]
+    fn a_curation_replay_is_ok_until_it_fails_or_stops() {
+        let signals = Signals::for_store("https://example.test/".into());
+        signals.store_opened();
+        signals.store_startup_status("waiting for verified store head".into());
+        signals.attempted(0);
+        assert_eq!(report(&signals, 0).status, HealthStatus::Degraded);
+
+        signals.store_replay_progress(0);
+        signals.curation_replay_began();
+        let running = report(&signals, STORE_HEAD_STALE_AFTER_MS);
+        assert_eq!(running.status, HealthStatus::Ok, "{running:?}");
+        assert_eq!(running.detail.unwrap(), CURATION_REPLAY_DETAIL);
+        let stopped = report(&signals, STORE_HEAD_STALE_AFTER_MS + 1);
+        assert_eq!(stopped.status, HealthStatus::Degraded);
+        assert!(stopped
+            .detail
+            .unwrap()
+            .contains("no progress in 4 minutes; the catalog is being"));
+        signals.store_replay_progress(STORE_HEAD_STALE_AFTER_MS + 1);
+        let goes_on = report(&signals, STORE_HEAD_STALE_AFTER_MS + 1);
+        assert_eq!(goes_on.status, HealthStatus::Ok);
+
+        // Nobody may read the catalog now, so the sentence would be false.
+        signals.set_catalog_read_refusal(Some("withdrawn".into()));
+        let refused = report(&signals, 0);
+        assert_eq!(refused.status, HealthStatus::Degraded);
+        assert!(!refused.detail.unwrap().contains("stay available"));
+        signals.set_catalog_read_refusal(None);
+
+        signals.store_poll_result(Some("v1/head: HTTP 503".into()));
+        signals.curation_replay_ended(false);
+        let failed = report(&signals, 0);
+        assert_eq!(failed.status, HealthStatus::Degraded);
+        assert_eq!(failed.detail.unwrap(), "published store: v1/head: HTTP 503");
+        signals.curation_replay_began();
+        let again = report(&signals, 0);
+        assert_eq!(again.status, HealthStatus::Degraded);
+        assert!(again.detail.unwrap().contains("HTTP 503; the catalog is"));
+
+        signals.store_head_checked(0);
+        signals.store_poll_result(None);
+        signals.curation_replay_ended(true);
+        let done = report(&signals, 0);
+        assert_eq!(done.status, HealthStatus::Ok);
+        assert_eq!(
+            done.detail.unwrap(),
+            "published head verified 0 minutes ago"
+        );
+
+        // A head that could not be reached before says nothing about the replay.
+        signals.store_poll_result(Some("v1/head: HTTP 503".into()));
+        signals.curation_replay_ended(false);
+        signals.curation_replay_began();
+        assert_eq!(report(&signals, 0).status, HealthStatus::Ok);
     }
 
     #[test]

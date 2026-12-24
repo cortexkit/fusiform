@@ -1593,8 +1593,7 @@ impl CatalogStore {
     /// survive a restore and a FEATURE when it must REFLECT one. Same property,
     /// opposite value, decided by whether the counter protects the data or
     /// describes it. This one was built for the first job and is doing the
-    /// second badly — a design used outside its purpose rather than a mistake,
-    /// which is why it took two seats to see.
+    /// second badly — a design used outside its purpose rather than a mistake.
     ///
     /// # If this is ever changed to derive from content, do it in this order
     ///
@@ -1673,10 +1672,9 @@ impl CatalogStore {
 
     /// Advance both versions once when a process starts serving.
     ///
-    /// Compiled-in data (aliases, curated rows, overrides, planes) changes with
-    /// the binary, not with a poll, and readers refetch only when the version
-    /// moves. Advancing at every start means a deploy that changes only
-    /// compiled data still reaches them, at the cost of one refetch per
+    /// An update of the program can derive other facts from the same stored data,
+    /// and readers refetch only when the version moves. Advancing at every start
+    /// means that such a change reaches them, at the cost of one refetch per
     /// restart. Records no observation: nothing was polled.
     pub fn advance_catalog_version_at_start(&self, now: Timestamp) -> Result<i64, CatalogError> {
         let issued = self
@@ -2064,6 +2062,7 @@ pub struct NewPlanPrice {
 /// COMPARES, and its membership is the diff's definition of "changed". Reading
 /// the bare tuple at the comparison site says nothing about why these
 /// fields and not the provenance ones beside them.
+#[cfg(feature = "test-support")]
 type HeldPlanPrice = (
     Option<i64>,
     Option<i32>,
@@ -2074,16 +2073,15 @@ type HeldPlanPrice = (
 );
 
 impl CatalogStore {
-    /// Append curated plan prices, skipping rows already in force unchanged.
+    /// Append curated plan prices to a fixture store, skipping rows already in
+    /// force unchanged. The daemon never calls this: signed releases bring them.
     ///
     /// # Why this diffs rather than inserting
     ///
-    /// The curated file is compiled in and re-applied on every startup, so a
-    /// blind insert would write the whole file again on each boot — the table
-    /// would grow without bound and every row's history would read as a
-    /// reprice on each restart. That is the phantom-era failure from August
-    /// wearing different clothes: a write path that records fusiform's own
-    /// repetition as though it were the world changing.
+    /// A caller can apply the same file again, so a blind insert would write the
+    /// whole file each time — the table would grow without bound and every
+    /// row's history would read as a reprice, although only fusiform repeated
+    /// itself.
     ///
     /// The comparison is on the CLAIM — price, period, refusal — and not on
     /// provenance. Re-reading a page and confirming the same number moves
@@ -2118,6 +2116,7 @@ impl CatalogStore {
     ///
     /// A tombstone is the one row here that cannot go stale, because its claim
     /// is about fusiform's own curation rather than about a price.
+    #[cfg(feature = "test-support")]
     pub fn append_plan_prices(&self, rows: &[NewPlanPrice]) -> Result<usize, CatalogError> {
         if rows.is_empty() {
             return Ok(0);

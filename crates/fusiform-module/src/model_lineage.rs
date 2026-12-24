@@ -1,4 +1,5 @@
-//! The embedded model lineage document and its local adapter.
+//! The repository's `model-lineage.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::model_lineage::*;
 

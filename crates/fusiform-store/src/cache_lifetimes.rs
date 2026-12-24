@@ -1,8 +1,11 @@
 //! Append-only history of prompt-cache lifetime rules.
 
+#[cfg(feature = "test-support")]
 use std::collections::BTreeSet;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
+#[cfg(feature = "test-support")]
+use rusqlite::OptionalExtension;
 
 use crate::{CatalogError, CatalogStore};
 
@@ -23,8 +26,10 @@ pub struct CacheLifetimeEra {
     pub rule: Option<serde_json::Value>,
 }
 
+#[cfg(feature = "test-support")]
 type Newest = (i64, Option<serde_json::Value>);
 
+#[cfg(feature = "test-support")]
 fn per_model_rule(model_id: &str, mut rule: serde_json::Value) -> serde_json::Value {
     if let Some(fields) = rule.as_object_mut() {
         // Group membership is not part of a model's claim. Keep the field
@@ -34,6 +39,7 @@ fn per_model_rule(model_id: &str, mut rule: serde_json::Value) -> serde_json::Va
     rule
 }
 
+#[cfg(feature = "test-support")]
 fn same_served_claim(previous: &serde_json::Value, incoming: &serde_json::Value) -> bool {
     ["lifetimes", "multipliers"].into_iter().all(|field| {
         previous
@@ -61,11 +67,12 @@ impl CatalogStore {
         raw.into_iter().map(decode_era).collect()
     }
 
-    /// Record changed, added and removed compiled rules at boot. Unlike the
+    /// Record a file's changed, added and removed rules in a fixture store. Unlike the
     /// frozen migration backfill, new rules start when first served, not at a
     /// source's establishment date, unless the rule names an earlier
     /// `effective_at_ms` from the vendor's documents. Clock regressions cannot reorder history;
     /// newest id wins when boundaries tie. Returns the number of appended eras.
+    #[cfg(feature = "test-support")]
     pub fn append_cache_lifetimes(
         &self,
         rows: &[NewCacheLifetime],

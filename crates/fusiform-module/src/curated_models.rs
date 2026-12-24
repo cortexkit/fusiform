@@ -1,4 +1,5 @@
-//! The embedded curated models document and its local adapter.
+//! Decode the stored history of `curated-models.json`, which signed releases write to
+//! `curated_model_era`. The repository's file itself is for tests and benchmarks.
 
 pub use fusiform_curate::curated_models::*;
 const DOCUMENT: &str = include_str!("../data/curated-models.json");
@@ -147,12 +148,13 @@ pub fn from_store(row: fusiform_store::NewCuratedModel) -> CuratedModel {
     }
 }
 
-/// Record this table in the store as it stands at a boot dated `boot_at_ms`,
+/// Record this table in a fixture store as of `boot_at_ms`,
 /// returning how many rows were written.
 ///
 /// Held rows are not in effect, so they are passed as not served: the store
 /// tombstones them. See `CatalogStore::append_curated_models` for the dating
 /// rule and why an unchanged or merely re-dated row writes nothing.
+#[cfg(feature = "test-support")]
 pub fn apply_to_store(
     store: &fusiform_store::CatalogStore,
     table: &Table,

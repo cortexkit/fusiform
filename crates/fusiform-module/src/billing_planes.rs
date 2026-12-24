@@ -1,4 +1,5 @@
-//! The embedded billing planes document and its local adapter.
+//! The repository's `billing-planes.json`, for tests and benchmarks.
+//! A computer reads the copy that signed releases put in its store.
 
 pub use fusiform_curate::billing_planes::*;
 
@@ -12,7 +13,7 @@ const BILLING_PLANES: &str = include_str!("../data/billing-planes.json");
 pub(crate) const OPENAI_CHATGPT_SOURCE: &str = "Billing: https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing. Protocol: OpenAI Codex at 708e3e2c70142c75682a375669ca60754f76976d, https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/model-provider-info/src/lib.rs#L85 defines CHATGPT_CODEX_BASE_URL as https://chatgpt.com/backend-api/codex; #L151-L159 and #L467-L486 select it for AuthMode::Chatgpt. https://github.com/openai/codex/blob/708e3e2c70142c75682a375669ca60754f76976d/codex-rs/codex-api/src/endpoint/responses.rs#L135-L150 builds a POST to /responses; codex-rs/cli/src/doctor.rs#L3943-L3952 asserts https://chatgpt.com/backend-api/codex/responses.";
 #[cfg(test)]
 pub(crate) const OPENAI_CHATGPT_RULE_SOURCE: &str = "https://learn.chatgpt.com/docs/pricing; token classes: https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing";
-/// The compiled-in table, parsed once per process.
+/// The table in the repository's file, parsed once per process.
 pub fn planes() -> &'static Planes {
     static PARSED: OnceLock<Planes> = OnceLock::new();
     PARSED.get_or_init(|| load_reporting_rejects(BILLING_PLANES).0)

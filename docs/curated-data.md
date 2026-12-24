@@ -358,82 +358,42 @@ versioned id while models.dev lists the model only under its creating lab,
 not under that provider, or a model under a provider models.dev does not list
 at all.
 
-The shipped rows:
-
-| Identity | Kind | Why curated |
-| --- | --- | --- |
-| `meta/muse-wonder-full-1.0` | not stated | models.dev lists the model only under the lab |
-| `cloudflare-workers-ai/@cf/cloudflare/clef` | `decision` | models.dev's Cloudflare provider does not list it |
-| `cloudflare-workers-ai/@cf/cloudflare/clef-flash` | `decision` | as above |
-| `cloudflare-workers-ai/@cf/cloudflare/clairic` | `extraction` | as above |
-| `typesafe/jev-1.13.0` | `decision` | models.dev does not list TypeSafe. Only the versioned id is served, never the moving alias `jev-latest` |
-
-All four rows after `meta` are currently held: see "Held rows" below.
+The file is the list of these rows, and each row's `source_ref` says why it is there.
 
 | Field | Meaning |
 | --- | --- |
 | `provider_id`, `model_id` | the served identity |
 | `auth_methods` | a non-empty allowlist of distinct login methods from `apikey`, `chatgpt`, `oauth`, `antigravity`, `gateway` |
-| `facts` | fact key to value; keys must be in `SERVED_FACTS` or the curated loader's explicit unit-billed key allowlist |
+| `facts` | fact key to value; keys must be in `SERVED_FACTS`, and a price for something other than tokens also in `UNIT_BILLED_RATE_KEYS` |
 | `source_ref` | the evidence for the row: each page read, with the sentences it states quoted verbatim |
 | `established_by` | optional; who read the sources. Not served |
 | `established_at_ms`, `review_by_ms` | the review date must be exactly 60 days after establishment |
 
-`openai/gpt-transcribe` is curated with audio/text input and text output, no
-`model.kind`, and one rate: `rate.input_audio.per_second`, $0.0045 per 60
-seconds. The source states no rounding, minimum or prompt/keyword-text billing
-rule, so quantity terms are unknown rather than none. No token rate is served.
-The loader admits this unit-billed key by name, not a pattern, only after the
-spend-pricing consumer recognises it. It requires a positive `per` and explicit
-`increment` and `minimum_quantity`, and refuses `per` on token keys. The full
-rate, including its denominator, belongs to the curated row's stored claim in
+A price for something other than tokens, such as `rate.input_audio.per_second` or
+`rate.request.per_request`, needs its exact key in `UNIT_BILLED_RATE_KEYS`. A key is
+added there only after the consumer that prices spending recognises it. Such a rate needs
+a positive `per` and an explicit `increment` and `minimum_quantity`; token keys refuse
+`per`. What the source doesn't say about rounding or a minimum is `unknown`, not `none`.
+The full rate, including its denominator, belongs to the row's stored claim in
 `curated_model_era`; it never enters models.dev's upstream fact eras.
 
-`openai/gpt-live-transcribe` uses the same duration-rate shape, at $0.017 per
-60 seconds, with unknown rounding and minimum. It runs through Realtime
-transcription sessions, not the ordinary transcription endpoint; GPT-Live-1's
-per-second rounding rule is not evidence for this model.
-`google/gemini-3.5-transcribe-live` instead carries paid token rates: $3.50 per
-million audio input tokens and $21 per million text output tokens (including
-thinking), plus the pricing footnote's 25 audio tokens per second. Its free
-tier and Google's estimated per-minute equivalents are disclosed in its source
-note, not served as paid duration rates. A model's curated audio conversion
-takes precedence over a provider-wide current-read default.
+What a row states and what it leaves out:
 
-`google/gemini-3.8-flash-tts` is curated as speech with text input and audio
-output: $0.50/M text input, $9/M audio output, and 25 output audio tokens per
-second. Google's [pricing page](https://ai.google.dev/gemini-api/docs/pricing)
-says both prices double on 2027-01-01; only the current prices are served. `elevenlabs/eleven_flash_v2_5` uses the explicitly admitted
-`rate.input.per_character`, $0.04 per 1,000 characters, with unknown increment
-and minimum. Its documented 40,000-character request cap is not a token limit.
-Neither row borrows a text-output price or an input-audio conversion.
+- A price is the one that the source publishes for this model. Another model's rounding
+  rule, an estimated equivalent or a free tier is not evidence for it.
+- Only the price in force is served. A change that the vendor announced for later comes
+  with the release after it.
+- Where the price depends on a mode, the row has the price of the mode that a request gets
+  when it names none, so that a cheaper mode is priced too high rather than too low.
+- There is no rate where a subscription or credits include the use, or where the unit has
+  no rate key.
+- Free software that a person hosts, such as SearXNG, states a zero: `stated_zero` with
+  `per` on a unit-billed key. Its row has no `wire.api`, because the address is the
+  person's own.
+- A documented cap in characters is not a token limit.
+- A model's own audio conversion takes precedence over a provider-wide default.
 
-Search engines are curated as API-key-only rows with `model.type: "search"`.
-`exa/search`, `tavily/search`, `brave/web-search` and `deepseek/search` serve
-`rate.request.per_request` at $7, $8, $5 and $0.75 per 1,000 requests,
-respectively, with unknown increment and minimum. Exa's base covers up to 10
-results; additional results are not served as a rate. Tavily's rate is for
-basic depth at the pay-as-you-go credit price, Brave's is for its Search plan,
-and DeepSeek bills only successful, non-empty requests. `kimi-for-coding/search`
-shares a membership quota and `ollama-cloud/web-search` is included with an
-account; neither has a published per-search price, so neither serves a rate.
-`kagi/search` serves $12 per 1,000 requests. `perplexity/search`,
-`parallel/search` and `tinyfish/search` serve $5 per 1,000 requests. Perplexity
-and Parallel charge by search mode, and their rows serve the price of the mode a
-request gets when it names none. Their faster modes cost $1 per 1,000, so a
-fast-mode request is priced high rather than low. TinyFish's rate is its Builder
-price; searches within the free Hobby allowance are not charged.
-`firecrawl/search`, `jina/search`, `synthetic/search`, `zai-coding-plan/search`,
-`exa/contents` and `exa/find-similar` serve no rate. Firecrawl draws plan credits
-whose dollar price depends on the plan. Jina charges a token count with only a
-stated minimum. Synthetic and the Z.AI Coding Plan include search in a
-subscription. Exa bills `/contents` per page and content type, which no rate key
-expresses, and publishes no price for the deprecated `/findSimilar`.
-`searxng/search` serves a stated zero on `rate.request.per_request`, with `per` 1:
-SearXNG is free software that a person hosts on their own server, so nobody
-charges for a search. It declares no `wire.api` because each person calls their
-own instance's address.
-These rows make no claims in the `wire.*`, context-limit or capability fields.
+Search engines are rows for an API key with `model.type: "search"`.
 
 A curated row may declare a sourced HTTPS `wire.api` as exactly
 `{value, from: "curated"}` and a verified `wire.family` token. These are the
@@ -456,11 +416,9 @@ A row with `model.status: "announced"` describes a model that its maker has
 priced and introduced but not opened on its API. It carries the announced
 prices and no `wire.*` fact, so there is no address to call it at. Consumers
 must treat it as a model that doesn't exist yet and may only read its prices.
-`moonshotai/kimi-k3.2-flash` is the one such row: Moonshot sells the model in
-its Kimi plan, whose usage is valued at the maker's API prices
-([`billing-planes.md`](billing-planes.md)). It serves the 5-minute cache-write
-price as `rate.cache_write`. Like every curated row, it gives way as soon as
-models.dev lists the model, and must then leave the file.
+This is for a model that a plan already includes, because usage of the plan is valued
+at the maker's API prices ([`billing-planes.md`](billing-planes.md)). Like every curated
+row, it gives way as soon as models.dev lists the model, and must then leave the file.
 
 The row's `established_at_ms` is the day on the maker's announcement, and its
 prices answer dated reads from that day, also when a later release brings the
@@ -474,20 +432,15 @@ name a row in `models`), `held_since_ms`, and a `reason` saying why the row is
 held and what lets it be served again. The held row's data stays in `models`
 unchanged, so serving it again is the removal of one `held` entry, not a revert.
 
-Shipped: the four decision and extraction rows above are held since
-2026-10-21T20:30:00Z. A consumer's catalog assembly (broca's) refuses its whole
-refresh when a present row lacks `limit.context`, `capability.attachment`,
-`capability.reasoning` or `capability.tool_call`, and these rows leave some of
-those out because the vendors do not state them. Each entry is removed once
-that consumer accepts a present row without those facts and its fix is
-deployed.
+One reason to hold a row is a consumer that can't read it yet. A row leaves out what its
+vendor doesn't state, and a consumer that needs such a fact on every present row would
+refuse its whole refresh. The entry is removed once that consumer accepts the row.
 
 On current reads (no `at_ms`, no `auth_method`) a held id is reported exactly
 the way a retired alias is, through the same code path in `route.rs`:
 
-- if the store knows the id (models.dev listed it once, as it did the three
-  Cloudflare ids), the store's own row is served as for any other upstream
-  row: absent on a retired-inclusive read, and in `retired` with the store's
+- if the store knows the id because models.dev listed it once, the store's own
+  row is served as for any other upstream row: absent on a retired-inclusive read, and in `retired` with the store's
   retirement instant on a named read. No second row is added;
 - otherwise a retired-inclusive read (bulk, provider-filtered or paged) lists
   the id with the single fact `existence: absent`, and a named read lists it
@@ -496,7 +449,7 @@ the way a retired alias is, through the same code path in `route.rs`:
   it in `curated`. A plane read never lists it, as for a retired alias.
 
 `catalog.history` names no curated source for a held row. A provider whose
-only rows are held (`typesafe`, while Jev is held) stays a known provider: a
+only rows are held stays a known provider: a
 plain provider read answers with zero models, and a named read of a model it
 never carried is still refused as an unknown model.
 
@@ -513,8 +466,8 @@ entry without a reason or a positive `held_since_ms` are rejects
 `planted_duplicate_or_malformed_held_entry_is_rejected`), and held entries
 load (`held_entries_load_and_keep_their_rows`). These tests, and the serving
 tests in
-`route/curated_held_tests.rs`, plant a copy of the file that holds the four
-System One rows, so they test the mechanism whatever the shipped file holds.
+`route/curated_held_tests.rs`, plant a copy of the file that holds
+decision and extraction rows, so they test the mechanism whatever the shipped file holds.
 They include the control that removing a held
 entry serves the row as curated again
 (`releasing_a_held_entry_serves_the_row_as_curated_again`), and for a held id
@@ -523,10 +476,6 @@ the store holds as a withdrawn upstream row in
 The serving tests in `system_one_tests` and `curated_withdrawn_tests` that
 cover these rows as served plant the shipped file with its `held` array
 removed.
-
-The four System One rows were held from 2026-10-21 20:30Z until broca's
-catalog assembly accepted rows missing a context or capability fact (broca
-0.3.247, placed 2026-10-22); the shipped file now holds nothing.
 
 Load rules:
 
@@ -556,19 +505,13 @@ absent means "not stated", never `chat`. A consumer must refuse chat work on a
 row whose `model.kind` is present and is not `chat`
 ([`wire-contract.md`](wire-contract.md) §4.6).
 
-A value the source does not state exactly is left out rather than rounded:
-TypeSafe documents Jev's context as "64k per-request / 32k per-question" and
-publishes no token count, so `typesafe/jev-1.13.0` carries no
-`limit.context`. Where sources conflict, the fact is left out: TypeSafe's models
-page lists text input while its images page says Jev accepts images, so the
-row carries no `capability.attachment`.
-`model.name` is the vendor's exact human display label, with its page cited in
-`source_ref`: Muse Wonder Full, Clef, Clef-flash, Clairic and Jev 1.13. The
-spellings `Clef-flash` and `Jev 1.13` follow vendor prose, not a prettified model id. Provider
-names come from stored upstream claims for Meta and Cloudflare Workers AI;
-`typesafe` is unlisted upstream, so its row sources `provider.name: "TypeSafe"`
-from https://docs.typesafe.ai/models. Release dates and other provenance remain
-in `source_ref` rather than being invented as new fact keys.
+A value the source does not state exactly is left out rather than rounded, for example a
+context that the vendor gives as "64k". Where sources conflict, the fact is left out.
+`model.name` is the vendor's exact human display label as in its prose, not a prettified
+model id, with its page cited in `source_ref`. The provider's name comes from the stored
+upstream claims; a row under a provider that models.dev doesn't list sources its own
+`provider.name`. Release dates and other provenance remain in `source_ref` rather than
+being invented as new fact keys.
 
 Serving rules, tested in `crates/fusiform-module/src/route.rs`
 (`curated_tests::…`):
@@ -600,9 +543,6 @@ Serving rules, tested in `crates/fusiform-module/src/route.rs`
    (`curated_in_effect`) decides this for every route
    (`curated_withdrawn_tests::a_withdrawn_upstream_row_gives_way_to_the_curated_row`,
    `curated_withdrawn_tests::an_upstream_relisting_wins_over_the_curated_row_again`).
-   This is a live case, not a hypothetical: models.dev listed
-   `@cf/cloudflare/clef` and `clef-flash` for five hours on 2026-10-01 and
-   `clairic` for about ten hours on 2026-10-19, then withdrew them.
 4. Provider and fact filters apply; a named read keeps the row and its
    disclosure even when the fact filter matches nothing, and a bulk read drops
    it (`curated_rows_respect_fact_and_provider_filters`).
@@ -1622,7 +1562,9 @@ rules must have zero rejects. Alias and billing-plane loaders reject unknown
 protocol tokens too.
 
 Current upstream reads use `wire.npm` and `wire.shape` after endpoint corrections
-for package table rules. Withheld endpoints get no protocol. Present alias
+for package table rules. Withheld endpoints get no protocol, and neither do routes that
+only take live calls: `ws://` and `wss://` addresses, and `realtime` models without a
+`wire.shape`, on billing planes too. Present alias
 rows use their own curated `wire_family` (§3); retired aliases get none.
 `billing-planes.json` may set an optional per-plane `wire_family` in place of the
 row's value; unspecified planes inherit it. Only these planes override today:
