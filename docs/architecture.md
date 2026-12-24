@@ -15,6 +15,12 @@ are loaded on a background thread with a bounded wait. Release signatures and
 the signing key list are verified separately against the catalog's own trust
 roots, not against the computer's certificates.
 
+Catalog and signing-key downloads use `cortexkit-tls` to choose their proxy:
+environment settings take priority over the macOS or Windows network settings.
+Proxy selection respects `NO_PROXY` and does not run Proxy Auto-Config (PAC)
+scripts or automatic proxy detection. The reader warms the settings cache off
+the async runtime before each request and checks it again on new connections.
+
 ## 1. Parts
 
 | Crate | Role |

@@ -20,7 +20,7 @@ subc-client-rs = "0.52.15"
 subc-protocol = "0.40.9"
 subc-transport = "0.20"
 
-cortexkit-store = { version = "0.5", features = ["sqlite"] }
+cortexkit-store = { version = "0.5.8", features = ["sqlite"] }
 cortexkit-store-types = "0.2.4"
 
 async-trait = "0.1"

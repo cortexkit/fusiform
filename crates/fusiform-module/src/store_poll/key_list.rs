@@ -5,10 +5,7 @@ use cortexkit_trust::{check_successor, verify, TrustError, TrustRoot, VerifiedKe
 use fusiform_release::sha256;
 use reqwest::{header, Client, StatusCode, Url};
 
-use super::{
-    catalog_tls_config, step, ApplyWorker, Download, FileKind, Progress, CONNECT_TIMEOUT,
-    READ_TIMEOUT,
-};
+use super::{catalog_client, step, ApplyWorker, Download, FileKind, Progress};
 use crate::catalog_trust::KeyState;
 
 #[cfg(test)]
@@ -149,14 +146,10 @@ impl Reader {
     pub(super) fn new(url: &Url) -> Result<Self, String> {
         let client = step(
             LABEL,
-            Client::builder()
-                .use_preconfigured_tls(catalog_tls_config())
-                .connect_timeout(CONNECT_TIMEOUT)
-                .read_timeout(READ_TIMEOUT)
+            catalog_client()
                 // A host that compresses a reply may weaken its ETag, which has
                 // to be the digest of the signed bytes.
                 .no_gzip()
-                .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
                 .redirect(reqwest::redirect::Policy::none())
                 .build(),
         )?;
@@ -208,7 +201,9 @@ impl Reader {
                     .await?;
                 lists.take(&bytes)
             }
-            status => Err(format!("{LABEL}: HTTP {status}")),
+            status => Err(response
+                .with_proxy_hint(format!("{LABEL}: HTTP {status}"))
+                .await),
         }
     }
 }

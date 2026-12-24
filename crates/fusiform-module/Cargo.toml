@@ -25,7 +25,7 @@ fusiform-store = { path = "../fusiform-store" }
 subc-client-rs = { workspace = true, features = ["key-list"] }
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
-cortexkit-tls = "=0.1.0"
+cortexkit-tls = "=0.1.1"
 cortexkit-trust = { version = "0.1", features = ["file-store"] }
 cortexkit-bus-client = "0.6.2"
 cortexkit-doctor = "=0.4.2"
@@ -39,7 +39,7 @@ async-trait = { workspace = true }
 base64 = "0.22"
 blake3 = { workspace = true }
 bytes = "1"
-reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls-webpki-roots-no-provider"] }
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls-webpki-roots-no-provider", "socks"] }
 flate2 = "1"
 fs2 = "0.4"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum"] }
