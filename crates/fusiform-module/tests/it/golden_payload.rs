@@ -772,6 +772,10 @@ fn render_all() -> String {
             render_trust_read(serde_json::json!({"name":name,"arguments":arguments})),
         );
     }
+    ordinary.as_object_mut().unwrap().insert(
+        "plan.prices — management operation".into(),
+        render_trust_read(json!({"method":"plan.prices","params":{"at_ms":2000}})),
+    );
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
     text.push('\n');
     text
@@ -2032,19 +2036,22 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
         StatusCase::CatalogRead(call) => call,
         _ => json!({"name":"catalog.status","arguments":{"polls":0}}),
     };
-    let outcome = tokio::runtime::Builder::new_current_thread()
+    let body = serde_json::to_vec(&request).unwrap();
+    let store = Arc::new(store);
+    let serve_tool = |body| fusiform_module::serve_request(store, signals, body);
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
-        .unwrap()
-        .block_on(fusiform_module::serve_request(
-            Arc::new(store),
-            signals,
-            serde_json::to_vec(&request).unwrap(),
-        ));
+        .unwrap();
+    let outcome = if request.get("method").is_some() {
+        runtime.block_on(fusiform_module::management::serve(&body, serve_tool))
+    } else {
+        runtime.block_on(serve_tool(body))
+    };
     let HandlerOutcome::Response(bytes) = outcome else {
         panic!("expected catalog.status, got {outcome:?}");
     };
     let mut response: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    for pointer in ["/trust/id", "/trust_id"] {
+    for pointer in ["/trust/id", "/trust_id", "/result/trust_id"] {
         if let Some(id) = response.pointer_mut(pointer) {
             // Samples and lifecycle tests compare the real random ids. The
             // fixture pins the envelope, so substitute a stable, valid id.
@@ -3152,7 +3159,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     // Count the cases that `render_all` inserts individually, apart from the
     // collections it appends, so a missing scan cannot look like a clean run.
-    let individually_inserted_cases = 20;
+    let individually_inserted_cases = 21;
     let trust_cases = [
         ("catalog.get — trust period", "catalog.get"),
         (TRUST_HISTORY_CASE, "catalog.history"),
@@ -4564,6 +4571,11 @@ fn the_fixture_pins_the_shapes_it_exists_for() {
     assert_eq!(
         golden[TRUST_PLAN_CASE]["response"]["plan_charge_basis"],
         json!([])
+    );
+    assert_eq!(
+        golden["plan.prices — management operation"]["response"],
+        json!({"result": golden[TRUST_PLAN_CASE]["response"]}),
+        "phones get the tool's reply inside `result`"
     );
     assert_eq!(plan_responses.len(), 11 + 1); // Include the plan reply checked by name above.
     assert_eq!(

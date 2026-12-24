@@ -795,7 +795,8 @@ fn the_request_field_scan_sees_a_planted_field() {
     );
 }
 
-/// The manifest and dispatch describe the same tools, on one surface.
+/// The manifest and dispatch describe the same tools, and the management
+/// surface offers one read.
 ///
 /// Two lists of tool names in different files, with nothing comparing them: a
 /// tool declared in the manifest and not dispatched is advertised and broken,
@@ -803,7 +804,7 @@ fn the_request_field_scan_sees_a_planted_field() {
 /// failure anywhere else, because each file is internally consistent.
 #[test]
 fn the_manifest_and_the_dispatch_agree_on_which_tools_exist() {
-    use subc_protocol::manifest::ProviderRole;
+    use subc_protocol::manifest::{ManagementOperationKind, ProviderRole};
 
     let manifest = fusiform_module::manifest();
 
@@ -831,10 +832,23 @@ fn the_manifest_and_the_dispatch_agree_on_which_tools_exist() {
 
     // Flow grants name a module and operation, not a surface. A duplicate
     // catalog.get on the management surface would make the operation ambiguous.
-    assert!(matches!(
-        manifest.provides.as_slice(),
-        [ProviderRole::ToolProvider { .. }]
-    ));
+    // plan.prices may stand on both: flows cannot be granted it.
+    let [ProviderRole::ToolProvider { .. }, ProviderRole::ManagementSurface { operations, .. }] =
+        manifest.provides.as_slice()
+    else {
+        panic!(
+            "expected the tools, then the management surface: {:?}",
+            manifest.provides
+        );
+    };
+    let operations: Vec<_> = operations
+        .iter()
+        .map(|operation| (operation.name.as_str(), &operation.kind))
+        .collect();
+    assert_eq!(
+        operations,
+        [("plan.prices", &ManagementOperationKind::Query)]
+    );
     let wire = serde_json::to_value(&manifest).unwrap();
     assert!(wire.get("flow_operations").is_none());
 
@@ -2436,13 +2450,13 @@ fn the_manifest_declares_what_is_true_and_omits_what_is_not() {
     // Asserted on the wire as well as the struct, because an empty vec and an
     // absent field are different statements to a reader and only one of them is
     // what this module means.
-    let scopes = wire["provides"][0]["identity_scope"]
-        .as_array()
-        .expect("the tool provider must declare an identity_scope array");
-    assert!(
-        scopes.is_empty(),
-        "identity_scope must stay empty: any key here claims the answer depends \
-         on the caller, which is false for a catalog of the world (got {scopes:?})"
+    let scopes = [0, 1].map(|role| &wire["provides"][role]["identity_scope"]);
+    assert_eq!(
+        scopes,
+        [&serde_json::json!([]); 2],
+        "identity_scope must stay empty on the tool provider and the management \
+         surface: any key here claims the answer depends on the caller, which is \
+         false for a catalog of the world"
     );
 }
 
@@ -2450,12 +2464,12 @@ fn the_manifest_declares_what_is_true_and_omits_what_is_not() {
 /// Connected Devices (module `callosum`), and only reaches it safely if the
 /// named operation is a read on the surface the declaration claims.
 ///
-/// So the declaration is pinned value for value, and checked against the tool
-/// it names: a declaration pointing at a tool that moved, was renamed or began
-/// writing would send the phone to a missing route or a write.
+/// So the declaration is pinned value for value, and checked against the
+/// operation it names: a declaration pointing at an operation that moved, was
+/// renamed or began writing would send the phone to a missing route or a write.
 #[test]
 fn the_manifest_declares_plan_prices_to_the_phone() {
-    use subc_protocol::manifest::{ExecutionMode, ProviderRole};
+    use subc_protocol::manifest::{ManagementOperationKind, ProviderRole};
 
     let manifest = fusiform_module::manifest();
     let wire = serde_json::to_value(&manifest).expect("the manifest must serialize");
@@ -2469,7 +2483,7 @@ fn the_manifest_declares_plan_prices_to_the_phone() {
             "callosum": {
                 "version": 1,
                 "phone_operations": [{
-                    "surface": "tool",
+                    "surface": "management",
                     "name": "plan.prices",
                     "audience": ["phone"],
                     "title": "Subscription plans",
@@ -2485,13 +2499,13 @@ fn the_manifest_declares_plan_prices_to_the_phone() {
         .provides
         .iter()
         .filter_map(|role| match role {
-            ProviderRole::ToolProvider { tools, .. } => Some(tools),
+            ProviderRole::ManagementSurface { operations, .. } => Some(operations),
             _ => None,
         })
         .flatten()
-        .find(|tool| tool.name == "plan.prices")
-        .expect("plan.prices must be a tool on the tool provider");
-    assert_eq!(plan_prices.execution_mode, ExecutionMode::Pure);
+        .find(|operation| operation.name == "plan.prices")
+        .expect("plan.prices must be an operation on the management surface");
+    assert_eq!(plan_prices.kind, ManagementOperationKind::Query);
 
     // HELLO refuses a malformed declaration rather than dropping it, so the
     // module would fail to register: run the same check the daemon runs.

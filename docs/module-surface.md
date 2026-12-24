@@ -5,7 +5,7 @@ Fusiform ships two binaries:
 - `ck-fusiform` (crate `fusiform-module`): the module. It runs under the
   CortexKit supervisor (subc), checks signed releases from
   `https://models.cortexkit.io` every minute, keeps their history in the store,
-  and answers tool calls and the `catalog.get` management query. It never polls
+  and answers tool calls and the `plan.prices` management query. It never polls
   models.dev.
 - `ck-models` (crate `fusiform-cli`): the operator CLI, run as `ck models
   <verb>`. It is a subc consumer that calls the module's tools; it never opens
@@ -144,7 +144,7 @@ advertise no tools. See [tool discovery and flow calls](wire-contract.md#tool-di
 | --- | --- | --- |
 | module id | `fusiform` | |
 | trust tier | first-party | |
-| provides | one tool provider with the tools above | `catalog.get` has no duplicate management operation |
+| provides | one tool provider with the tools above, and one management surface with the `plan.prices` query | phones can call only the management form; `catalog.get` has no duplicate management operation, because Automations refuses a name declared on both surfaces |
 | `identity_scope` | empty | the answer does not depend on the caller's project or session |
 | concurrency | module-managed | |
 | `emits_push` | `false` | fusiform is pull-only |
@@ -153,7 +153,7 @@ advertise no tools. See [tool discovery and flow calls](wire-contract.md#tool-di
 | provenance | the build's git commit when stamped, otherwise "never derived" | see §5 |
 | capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY`, `flow-scopes/v1` and `tool-provider/v1` | no project field is read from `route.bind`; flow-stamped binds can read the catalog, and the tool provider serves discovery |
 | `hosts_third_party_code` | `false` | no third-party code runs inside the module |
-| provider declarations | `callosum`: version 1, one phone operation, the `plan.prices` tool on the tool surface, audience `phone` | the phone's plan picker for sign-ins reads it; it is pure, so the phone gets a read and nothing else |
+| provider declarations | `callosum`: version 1, one phone operation, the `plan.prices` query on the management surface, audience `phone` | the phone's plan picker for sign-ins reads it; it is a query, so the phone gets a read and nothing else |
 | storage bindings | none declared | the module makes no storage claim; the supervisor assigns the store and sends its descriptor in the handshake |
 
 `route::the_manifest_declares_what_is_true_and_omits_what_is_not` pins the
@@ -162,7 +162,9 @@ the empty `identity_scope`.
 Connected Devices offers `plan.prices` to the phone because the manifest
 declares it for `callosum`, and
 `route::the_manifest_declares_plan_prices_to_the_phone` pins that declaration,
-`hosts_third_party_code: false`, and that the named tool is pure.
+`hosts_third_party_code: false`, and that the named operation is a query.
+The call is described in
+[`wire-contract.md`](wire-contract.md#the-management-operation-for-phones).
 Each tool's input schema in the manifest names exactly the fields its
 request type decodes, so a caller that validates its arguments against the
 schema can use every argument the route accepts

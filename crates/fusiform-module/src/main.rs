@@ -49,13 +49,13 @@ use tokio::time::Instant;
 
 use fusiform_store::CatalogStore;
 
-use fusiform_module::health;
 use fusiform_module::signals::Signals;
 use fusiform_module::source::Source;
 #[cfg(not(test))]
 use fusiform_module::store_poll::DaemonVault;
 use fusiform_module::store_poll::{DaemonKeyLists, KeyListRoute, StorePoller};
 use fusiform_module::{catalog_trust, enrollment};
+use fusiform_module::{health, management};
 use fusiform_module::{route, serve_request};
 
 const USAGE: &str = "\
@@ -178,6 +178,7 @@ async fn serve(
 #[derive(Clone, Copy)]
 struct BoundRoute {
     flow_scoped: bool,
+    management: bool,
     declares_tool_provider: bool,
 }
 
@@ -268,8 +269,13 @@ impl Fusiform {
                 message: "catalog request has no active route binding".into(),
             };
         };
-        if bound.flow_scoped && !route::is_catalog_get_call(&body) {
+        // Automations may only call the `catalog.get` tool, so everything on the
+        // management surface is refused, whatever name the call carries.
+        if bound.flow_scoped && (bound.management || !route::is_catalog_get_call(&body)) {
             return flow_refusal();
+        }
+        if bound.management {
+            return management::serve(&body, |call| self.handle_tool(call)).await;
         }
         if let Some(reply) = tool_provider::dispatch(&body, bound.declares_tool_provider) {
             return reply;
@@ -281,9 +287,16 @@ impl Fusiform {
 #[async_trait]
 impl ModuleHandler for Fusiform {
     async fn on_bind(&self, request: &RouteBindRequest) -> BindDecision {
-        if !matches!(request.target, RouteTarget::ToolProvider { .. }) {
-            return BindDecision::reject("refused", "fusiform serves only tool routes");
-        }
+        let management = match request.target {
+            RouteTarget::ToolProvider { .. } => false,
+            RouteTarget::ManagementSurface { .. } => true,
+            RouteTarget::InternalService { .. } => {
+                return BindDecision::reject(
+                    "refused",
+                    "Model Catalog serves only tool and management routes",
+                );
+            }
+        };
         // The SDK exposes the daemon's scope stamp at bind time only. The full
         // handle keeps it tied to one binding, even when a channel is recycled.
         let flow_scoped = request
@@ -297,6 +310,7 @@ impl ModuleHandler for Fusiform {
                 request.handle,
                 BoundRoute {
                     flow_scoped,
+                    management,
                     declares_tool_provider: cortexkit_role_tool_provider::route_declares_v1(
                         request.role_versions.as_ref(),
                     ),

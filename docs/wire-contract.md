@@ -41,6 +41,27 @@ A call is a JSON object `{"name": "<tool>", "arguments": {...}}`
 
 The tools are listed in [`module-surface.md`](module-surface.md).
 
+### The management operation for phones
+
+Phones call `plan.prices` as a management operation, because the wire between
+devices allows no dot in a tool's name. It is the only operation on the
+management surface; modules on the same computer keep calling the tool.
+
+On a management route, send `{"method": "plan.prices", "params": {...}}`.
+`params` takes the same fields as the tool's `arguments`; absent or `null`
+means the same as `{}`. The reply is `{"result": <reply>}`, where `<reply>` is
+exactly what the tool answers (§9)
+(`crates/fusiform-module/src/flow_tests.rs`:
+`a_phone_reads_plan_prices_exactly_as_the_tool_answers`).
+
+1. A refusal is an error frame with the same `code`, `message` and `detail` as
+   on the tool route, without a `result` envelope
+   (`flow_tests.rs`: `a_phone_gets_the_same_plan_prices_refusals_as_the_tool`).
+2. Any other `method` is `bad_request` with a message starting "unknown
+   management operation", even if a tool has that name. So is a body with a
+   field other than `method` and `params`
+   (`flow_tests.rs`: `a_phone_reaches_no_other_tool_through_the_management_surface`).
+
 ### Tool discovery and flow calls
 
 `role.describe` and `tool.catalog` are `tool-provider/v1` operations on the
@@ -62,7 +83,8 @@ To read from a flow-stamped route, call `catalog.get` with the same tool
 envelope and arguments as a direct caller. The reply is the bare catalog
 response with no management envelope. Before checking call metadata or
 executing any tool, Fusiform refuses every other operation with `refused`,
-regardless of `dry_run`. The flow ID comes from the supervisor's route bind,
+regardless of `dry_run`. On a management route with a flow ID it refuses every
+call. The flow ID comes from the supervisor's route bind,
 not the request body.
 
 ## 2. Refusals
@@ -74,7 +96,7 @@ maps a code to what the consumer should do
 
 | Code | Kind | Meaning | Retry? |
 | --- | --- | --- | --- |
-| `bad_request` | `malformed` | the request could not be read: bad JSON, a missing field, an incomplete identity, an unknown tool, source or `auth_method` | no; fix the request |
+| `bad_request` | `malformed` | the request could not be read: bad JSON, a missing field, an incomplete identity, an unknown tool, management operation, source or `auth_method` | no; fix the request |
 | `no_coverage` | `outside_coverage` | the request was well formed and fusiform has no catalog to answer it: unknown provider or model, an instant before the record begins, an undeclared billing plane, an unknown observation id | no; accept the answer |
 | `unavailable` | `retryable` | fusiform cannot answer now: no store is open, the price history is still loading (§7), or a store read failed | yes |
 | `refused` | `declined` | fusiform declines the operation, such as a correction the planner rejects or an operation other than `catalog.get` on a flow-scoped route | no; reconsider the request |
@@ -1737,7 +1759,9 @@ The storage rules are in [`data-model.md`](data-model.md) §6.
 
 ## 9. `plan.prices`
 
-Curated subscription list prices. Reads accept `at_ms`. `boundary_at_ms` is the
+Curated subscription list prices, served as a tool and, for phones, as a
+[management operation](#the-management-operation-for-phones) with the same reply
+inside `result`. Reads accept `at_ms`. `boundary_at_ms` is the
 start of the current price claim, not
 the publication time of a metadata-only revision. A dated read uses
 only metadata revisions in force at the requested instant. See

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use subc_client_rs::test_support::ModuleHarness;
 use subc_client_rs::{HandlerOutcome, ModuleHandler, RouteBindRequest, RouteHandle};
-use subc_protocol::{BindIdentity, ErrorBody, Frame, FrameType, RouteTarget};
+use subc_protocol::{BindIdentity, ErrorBody, Frame, FrameType, Principal, RouteTarget};
 use tokio::time::{timeout, Duration, Instant};
 
 async fn harness() -> (ModuleHarness, tempfile::TempDir) {
@@ -14,6 +14,23 @@ async fn harness() -> (ModuleHarness, tempfile::TempDir) {
     let store = CatalogStore::open_for_store(&store_boot_tests::store_descriptor(dir.path()))
         .expect("open fixture store");
     store_boot_tests::apply_first_release(&store);
+    store
+        .append_plan_prices(&[fusiform_store::NewPlanPrice {
+            provider_id: "openai".into(),
+            tier: "plus".into(),
+            name: Some("Plus".into()),
+            minor_units: Some(2000),
+            exponent: Some(2),
+            currency: Some("USD".into()),
+            period: Some("month".into()),
+            boundary_at_ms: 1000,
+            established_by: "fixture".into(),
+            established_at_ms: 1000,
+            review_by_ms: 2000,
+            source_ref: "https://example.invalid/pricing".into(),
+            refusal_reason: None,
+        }])
+        .unwrap();
     let module = Fusiform::new(Source::default(), Instant::now());
     module.signals.record_store_applied_release(1);
     *module.store.lock().unwrap() = Some(Arc::new(store));
@@ -26,12 +43,48 @@ async fn bind(
     declares_role: bool,
     flow: bool,
 ) -> RouteHandle {
-    timeout(
-        Duration::from_secs(5),
-        harness.bind_route(tool_bind(channel, declares_role, flow)),
-    )
-    .await
-    .expect("bind a catalog route")
+    let bind = tool_bind(channel, declares_role, flow);
+    bind_request(harness, bind).await
+}
+
+async fn bind_request(harness: &mut ModuleHarness, bind: RouteBindRequest) -> RouteHandle {
+    timeout(Duration::from_secs(5), harness.bind_route(bind))
+        .await
+        .expect("bind a catalog route")
+}
+
+fn on_management(mut bind: RouteBindRequest) -> RouteBindRequest {
+    bind.target = RouteTarget::ManagementSurface {
+        module_id: fusiform_module::MODULE_ID.into(),
+    };
+    bind
+}
+
+/// The route that Connected Devices opens for a paired phone.
+fn phone_bind(channel: u16) -> RouteBindRequest {
+    const PHONE: &str = "0123456789abcdef0123456789abcdef";
+    let mut bind = on_management(tool_bind(channel, false, false))
+        .with_principal(Principal::Reserved {
+            module_id: "callosum".into(),
+        })
+        .with_scope(
+            serde_json::from_value(json!({
+                "owner": {"kind": "reserved", "module_id": "callosum"},
+                "ref": format!("fed-call:{PHONE}:pairing:phone-7"),
+                "scope_epoch": 8,
+                "kind": "federated",
+                "attributes": {"federated": {
+                    "pairing_id": "pairing:phone-7",
+                    "peer_class": "phone",
+                    "peer_fingerprint": PHONE,
+                    "peer_name": "Example Phone"
+                }},
+                "owner_authorized": false
+            }))
+            .unwrap(),
+        );
+    bind.identity = BindIdentity::new(format!("fed-phone:{PHONE}"), "phone-session-7");
+    bind
 }
 
 fn tool_bind(channel: u16, declares_role: bool, flow: bool) -> RouteBindRequest {
@@ -75,6 +128,8 @@ async fn assert_flow_refusal(name: &str, args: Value, write: bool) {
     let (mut harness, _dir) = harness().await;
     let legacy = bind(&mut harness, 1, false, true).await;
     let declared = bind(&mut harness, 2, true, true).await;
+    let management = on_management(tool_bind(3, false, true));
+    let management = bind_request(&mut harness, management).await;
     let mut failures = Vec::new();
     let modes: &[Option<bool>] = if write {
         &[None, Some(true), Some(false)]
@@ -86,15 +141,15 @@ async fn assert_flow_refusal(name: &str, args: Value, write: bool) {
         if let Some(dry_run) = mode {
             args["dry_run"] = json!(dry_run);
         }
-        for (declares_role, route) in [(false, legacy), (true, declared)] {
-            let reply = request(
-                &mut harness,
-                route,
-                json!({"name": name, "arguments": args}),
-            )
-            .await;
-            let description =
-                format!("{name} with declares_role={declares_role} and dry_run={mode:?}");
+        let tool_call = json!({"name": name, "arguments": args});
+        let management_call = json!({"method": name, "params": args});
+        for (surface, route, body) in [
+            ("legacy tool", legacy, &tool_call),
+            ("declared tool", declared, &tool_call),
+            ("management", management, &management_call),
+        ] {
+            let reply = request(&mut harness, route, body.clone()).await;
+            let description = format!("{name} on the {surface} route with dry_run={mode:?}");
             if reply.header.ty != FrameType::Error {
                 failures.push(format!("{description}: got {:?}", reply.header.ty));
                 continue;
@@ -248,6 +303,116 @@ async fn flow_get_serves_the_same_catalog_as_unscoped_classic() {
 }
 
 #[tokio::test]
+async fn a_phone_reads_plan_prices_exactly_as_the_tool_answers() {
+    let (mut harness, _dir) = harness().await;
+    let tool = bind(&mut harness, 1, false, false).await;
+    let phone = bind_request(&mut harness, phone_bind(2)).await;
+    let args = json!({"provider_id": "openai", "at_ms": now_ms()});
+    let expected = request(
+        &mut harness,
+        tool,
+        json!({"name": "plan.prices", "arguments": args}),
+    )
+    .await;
+    let actual = request(
+        &mut harness,
+        phone,
+        json!({"method": "plan.prices", "params": args}),
+    )
+    .await;
+    assert_eq!(actual.header.ty, FrameType::Response, "{actual:?}");
+    assert_eq!(
+        actual.body,
+        [b"{\"result\":".as_slice(), &expected.body, b"}"].concat()
+    );
+    assert_eq!(response(expected)["prices"][0]["tier"], "plus");
+
+    for body in [
+        json!({"method": "plan.prices"}),
+        json!({"method": "plan.prices", "params": null}),
+        json!({"method": "plan.prices", "params": {}}),
+    ] {
+        let reply = response(request(&mut harness, phone, body.clone()).await);
+        assert_eq!(reply["result"]["prices"][0]["tier"], "plus", "{body}");
+    }
+    harness.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_phone_gets_the_same_plan_prices_refusals_as_the_tool() {
+    let (mut harness, _dir) = harness().await;
+    let tool = bind(&mut harness, 1, false, false).await;
+    let phone = bind_request(&mut harness, phone_bind(2)).await;
+    for (args, code) in [
+        (json!({"provider_id": 42}), "bad_request"),
+        (json!({"provider_id": "no-such-provider"}), "no_coverage"),
+    ] {
+        let expected = request(
+            &mut harness,
+            tool,
+            json!({"name": "plan.prices", "arguments": args}),
+        )
+        .await;
+        let actual = request(
+            &mut harness,
+            phone,
+            json!({"method": "plan.prices", "params": args}),
+        )
+        .await;
+        assert_eq!(actual.body, expected.body, "{args}");
+        assert_eq!(error(actual).code, code, "{args}");
+    }
+    harness.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_phone_reaches_no_other_tool_through_the_management_surface() {
+    let (mut harness, _dir) = harness().await;
+    let phone = bind_request(&mut harness, phone_bind(1)).await;
+    let others = fusiform_module::route::TOOLS
+        .iter()
+        .copied()
+        .filter(|name| *name != "plan.prices")
+        .chain(["role.describe", "tool.catalog", "catalog.unknown"]);
+    for method in others {
+        let refusal = error(request(&mut harness, phone, json!({"method": method})).await);
+        assert_eq!(refusal.code, "bad_request", "{method}");
+        assert_eq!(
+            refusal.message,
+            format!("unknown management operation {method:?}; Model Catalog serves plan.prices")
+        );
+    }
+    // The tool envelope, and a field the tool envelope would act on.
+    for body in [
+        json!({"name": "catalog.get"}),
+        json!({"method": "plan.prices", "preset": "reader"}),
+    ] {
+        let refusal = error(request(&mut harness, phone, body.clone()).await);
+        assert_eq!(refusal.code, "bad_request", "{body}");
+        assert!(
+            refusal.message.starts_with("a management call must be"),
+            "{body}"
+        );
+    }
+    harness.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_management_route_gives_an_automation_not_even_catalog_get() {
+    let (mut harness, _dir) = harness().await;
+    let flow = on_management(tool_bind(1, true, true));
+    let flow = bind_request(&mut harness, flow).await;
+    for body in [
+        json!({"method": "catalog.get"}),
+        json!({"name": "catalog.get"}),
+    ] {
+        let refusal = error(request(&mut harness, flow, body.clone()).await);
+        assert_eq!(refusal.code, "refused", "{body}");
+    }
+    harness.shutdown().await;
+}
+
+#[tokio::test]
 async fn flow_get_validates_catalog_arguments_like_classic() {
     let (mut harness, _dir) = harness().await;
     let tool = bind(&mut harness, 1, false, false).await;
@@ -297,11 +462,12 @@ async fn missing_rejected_and_torn_down_bindings_fail_closed() {
         no_binding
     );
 
-    let mut management = bind.clone();
-    management.target = RouteTarget::ManagementSurface {
+    let mut internal = bind.clone();
+    internal.target = RouteTarget::InternalService {
         module_id: fusiform_module::MODULE_ID.into(),
+        service_id: "catalog".into(),
     };
-    module.on_bind(&management).await;
+    module.on_bind(&internal).await;
     assert_eq!(
         module.handle_on_route(handle, body.clone()).await,
         no_binding
