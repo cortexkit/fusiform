@@ -431,15 +431,22 @@ pub fn catalog_tls_config() -> rustls::ClientConfig {
     config
 }
 
+fn catalog_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .use_preconfigured_tls(catalog_tls_config())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
+        // An explicit proxy disables reqwest's own environment proxy rules.
+        .proxy(reqwest::Proxy::custom(|url| {
+            download::proxy_for_url(url).map(|proxy| proxy.url())
+        }))
+}
+
 impl StorePoller {
     pub fn new(url: Url, keys: ReleaseKeys) -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: reqwest::Client::builder()
-                .use_preconfigured_tls(catalog_tls_config())
-                .connect_timeout(CONNECT_TIMEOUT)
-                .read_timeout(READ_TIMEOUT)
-                .user_agent(concat!("ck-fusiform/", env!("CARGO_PKG_VERSION")))
-                .build()?,
+            client: catalog_client().build()?,
             url,
             keys: Arc::new(keys),
             fleet: None,
@@ -486,7 +493,7 @@ impl StorePoller {
         kind: FileKind,
         progress: &Progress,
     ) -> Result<BufReader<File>, String> {
-        let mut download = self.download(path, kind).await?.require_success()?;
+        let mut download = self.download(path, kind).await?.require_success().await?;
         let mut spool = self
             .worker
             .run(path, || {

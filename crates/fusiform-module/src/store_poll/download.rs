@@ -1,6 +1,7 @@
-use std::{error::Error, fmt::Write as _, time::Duration};
+use std::{error::Error, fmt::Write as _, net::IpAddr, time::Duration};
 
 use bytes::Bytes;
+use cortexkit_tls::{proxy, Fault};
 use reqwest::{header::HeaderMap, Client, RequestBuilder, Response, StatusCode, Url};
 use tokio::time::{error::Elapsed, timeout_at, Instant};
 
@@ -66,50 +67,55 @@ fn total_timeout(path: &str, received: usize, total: Duration, error: Elapsed) -
     )
 }
 
-fn connection_problem(error: &reqwest::Error) -> Option<String> {
-    let host = error.url()?.host_str()?;
-    let mut source = error.source();
-    while let Some(cause) = source {
-        if matches!(
-            cause.downcast_ref::<rustls::Error>(),
-            Some(rustls::Error::InvalidCertificate(
-                rustls::CertificateError::UnknownIssuer
-            ))
-        ) {
-            return Some(format!(
-                "The certificate of {host} isn't trusted by this computer."
-            ));
-        }
-        // An I/O error's source can skip the wrapped TLS error itself.
-        source = cause
-            .downcast_ref::<std::io::Error>()
-            .and_then(std::io::Error::get_ref)
-            .map(|inner| inner as &dyn Error)
-            .or_else(|| cause.source());
-        if source.is_none() {
-            // Reqwest's CONNECT tunnel error type is not publicly exported.
-            match cause.to_string().as_str() {
-                "tunnel error: proxy authorization required" => {
-                    return Some(format!("The proxy requires sign-in to connect to {host}."));
-                }
-                "tunnel error: unsuccessful" => {
-                    return Some(format!("The proxy refused the connection to {host}."));
-                }
-                _ => {}
-            }
-        }
-    }
-    None
+pub(super) fn proxy_for_url(url: &Url) -> Option<proxy::Proxy> {
+    proxy::for_target(url.scheme(), url.host_str()?, url.port_or_known_default()?)
 }
 
-fn request_failure(path: &str, received: usize, error: reqwest::Error) -> String {
-    if error.is_connect() {
-        let detail = failure(path, received, "download failed", &error);
-        match connection_problem(&error) {
-            Some(problem) => format!("{problem} {detail}"),
-            None => detail,
+async fn with_proxy_hint(detail: String, url: &Url) -> String {
+    // Loopback is always direct, so a proxy cannot help a local download.
+    if url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<IpAddr>()
+                .is_ok_and(|ip| ip.to_canonical().is_loopback())
+    }) {
+        return detail;
+    }
+    let http = url.scheme() == "http";
+    let only_script = tokio::task::spawn_blocking(move || {
+        let status = proxy::status();
+        let setting = if http { status.http } else { status.https };
+        matches!(setting, proxy::ProxySetting::OnlyScript(_))
+    })
+    .await
+    .unwrap_or(false);
+    if only_script {
+        format!("Proxy scripts (PAC) and automatic proxy detection aren't supported; set HTTPS_PROXY to the proxy address. {detail}")
+    } else {
+        detail
+    }
+}
+
+async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest::Error) -> String {
+    let url = error.url().unwrap_or(url);
+    let host = url.host_str().unwrap_or("the catalog server");
+    let problem = match cortexkit_tls::fault(&error) {
+        Fault::Untrusted => Some(format!(
+            "The certificate of {host} isn't trusted by this computer."
+        )),
+        Fault::Expired => Some(format!(
+            "The certificate of {host} has expired or isn't valid yet; check this computer's clock."
+        )),
+        Fault::WrongHost => Some(format!("The certificate isn't valid for {host}.")),
+        Fault::ProxyUnreachable => Some("The proxy couldn't be reached.".to_owned()),
+        Fault::ProxyRefused => Some(format!("The proxy refused the connection to {host}.")),
+        Fault::ProxyWantsSignIn => {
+            Some(format!("The proxy requires sign-in to connect to {host}."))
         }
-    } else if error.is_timeout() {
+        _ => None,
+    };
+    let detail = if !error.is_connect() && error.is_timeout() {
         failure(
             path,
             received,
@@ -118,7 +124,12 @@ fn request_failure(path: &str, received: usize, error: reqwest::Error) -> String
         )
     } else {
         failure(path, received, "download failed", &error)
-    }
+    };
+    let detail = match problem {
+        Some(problem) => format!("{problem} {detail}"),
+        None => detail,
+    };
+    with_proxy_hint(detail, url).await
 }
 
 impl<'a> Download<'a> {
@@ -138,14 +149,26 @@ impl<'a> Download<'a> {
         path: &'a str,
         kind: FileKind,
     ) -> Result<Self, String> {
+        let (client, request) = request.build_split();
+        let request = step(path, request)?;
+        let url = request.url().clone();
+        let target = url.clone();
         let (total, max_decoded) = kind.limits();
         let deadline = Instant::now() + total;
+        // Warm the cache off Tokio; a redirect or an expiry between lookups can still refresh it.
+        step(
+            "read proxy settings",
+            tokio::task::spawn_blocking(move || drop(proxy_for_url(&target))).await,
+        )?;
         // Keep the total deadline separate from reqwest's read timer so an
         // active transfer that reaches the total doesn't look like a stall.
-        let response = timeout_at(deadline, request.send())
-            .await
-            .map_err(|error| total_timeout(path, 0, total, error))?
-            .map_err(|error| request_failure(path, 0, error))?;
+        let response = match timeout_at(deadline, client.execute(request)).await {
+            Ok(Ok(response)) => response,
+            Ok(Err(error)) => return Err(request_failure(path, 0, &url, error).await),
+            Err(error) => {
+                return Err(with_proxy_hint(total_timeout(path, 0, total, error), &url).await)
+            }
+        };
         Ok(Self {
             path,
             response,
@@ -171,18 +194,30 @@ impl<'a> Download<'a> {
         )
     }
 
-    pub(super) fn require_success(self) -> Result<Self, String> {
-        self.response
-            .error_for_status_ref()
-            .map_err(|error| request_failure(self.path, 0, error))?;
+    pub(super) async fn require_success(self) -> Result<Self, String> {
+        if let Err(error) = self.response.error_for_status_ref() {
+            return Err(request_failure(self.path, 0, self.response.url(), error).await);
+        }
         Ok(self)
     }
 
+    pub(super) async fn with_proxy_hint(&self, detail: String) -> String {
+        with_proxy_hint(detail, self.response.url()).await
+    }
+
     pub(super) async fn chunk(&mut self, progress: &Progress) -> Result<Option<Bytes>, String> {
-        let chunk = timeout_at(self.deadline, self.response.chunk())
-            .await
-            .map_err(|error| total_timeout(self.path, self.received, self.total, error))?
-            .map_err(|error| request_failure(self.path, self.received, error))?;
+        let chunk = match timeout_at(self.deadline, self.response.chunk()).await {
+            Ok(Ok(chunk)) => chunk,
+            Ok(Err(error)) => {
+                return Err(
+                    request_failure(self.path, self.received, self.response.url(), error).await,
+                );
+            }
+            Err(error) => {
+                let detail = total_timeout(self.path, self.received, self.total, error);
+                return Err(self.with_proxy_hint(detail).await);
+            }
+        };
         let Some(chunk) = chunk else {
             return Ok(None);
         };
@@ -202,7 +237,7 @@ impl<'a> Download<'a> {
     }
 
     pub(super) async fn bytes(self, progress: &Progress) -> Result<Vec<u8>, String> {
-        let mut download = self.require_success()?;
+        let mut download = self.require_success().await?;
         let mut bytes = Vec::new();
         while let Some(chunk) = download.chunk(progress).await? {
             bytes.extend_from_slice(&chunk);
