@@ -147,6 +147,9 @@ pub(super) struct Vault {
     known: Option<(u64, Vec<u8>)>,
     /// `known` is what the vault holds. Nothing is written otherwise.
     read: bool,
+    /// The vault said that it has no such item, which is more than that this build
+    /// can't read one.
+    absent: bool,
 }
 
 impl Vault {
@@ -155,7 +158,12 @@ impl Vault {
             route,
             known: None,
             read: false,
+            absent: false,
         }
+    }
+
+    pub(super) fn has_no_record(&self) -> bool {
+        self.read && self.absent
     }
 
     pub(super) fn is_read(&self) -> bool {
@@ -170,7 +178,9 @@ impl Vault {
             value: String,
         }
         let reply = self.request("module_secret.get", json!({ "name": NAME }));
-        self.known = match reply.await? {
+        let reply = reply.await?;
+        self.absent = matches!(&reply, VaultReply::Error(code) if code == "not_found");
+        self.known = match reply {
             VaultReply::Success(item) => {
                 let item: Item =
                     serde_json::from_value(item).map_err(|_| "unreadable vault item".to_owned())?;
@@ -211,6 +221,7 @@ impl Vault {
         // After an error the write may have worked all the same, or another process
         // may have changed the record. Then it is read again first.
         self.read = false;
+        self.absent = false;
         match self.request("module_secret.put", params).await? {
             VaultReply::Success(stored) => {
                 let version = stored["version"].as_u64();

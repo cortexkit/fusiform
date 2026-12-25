@@ -25,6 +25,26 @@ pub(super) fn read(
     .and_then(|()| json.end())
 }
 
+/// Whether this build can read everything about a release in the day. A member that it
+/// does not know is dropped while reading, and then signatures and hashes don't match.
+pub(super) fn understands(input: impl Read, release: u64) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Raw {
+        releases: Vec<Box<serde_json::value::RawValue>>,
+    }
+    let Ok(day) = serde_json::from_reader::<_, Raw>(input) else {
+        return false;
+    };
+    let mut releases = day.releases.iter().filter_map(|raw| {
+        let read: SignedRelease = serde_json::from_str(raw.get()).ok()?;
+        (read.envelope.release == release).then_some((raw, read))
+    });
+    releases.next().is_some_and(|(raw, read)| {
+        let whole = serde_json::from_str::<serde_json::Value>(raw.get());
+        whole.ok() == serde_json::to_value(read).ok()
+    })
+}
+
 struct Day<'a> {
     day: &'a str,
     releases: Releases<'a>,

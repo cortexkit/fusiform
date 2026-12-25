@@ -183,15 +183,57 @@ for 900 MB when no catalog is stored, before it downloads anything.
 | What the module finds at a start | Data reads until the installation ends |
 | --- | --- |
 | a record of another storage version (an update of the module) | `unavailable` |
-| no record, for example on the first start with a key list | `unavailable`. If the list names a compromised model key, or one closed without a cutoff, `catalog_withdrawn` |
+| no record, for example on the first start with a key list | `unavailable`, except on a new computer (see below). If the list names a compromised model key, or one closed without a cutoff, `catalog_withdrawn` |
 | rows that are not the recorded ones (changed, damaged, from a backup) | `unavailable`, and health reports it until the next restart |
 | the vault does not answer | `unavailable` until it does; nothing is installed for that |
 | a key list older than the recorded one | `unavailable` until that list or a newer one arrives |
 | the key list refuses the stored releases | `catalog_withdrawn` |
 | the store has a newer daily snapshot | served as before, and the installation runs beside it |
 
+**A new computer** doesn't wait for the whole installation. It serves the newest snapshot
+and the releases after it within seconds, and the history is installed behind that
+([`operations.md`](operations.md), "The first start"). This needs all of the following.
+If one is missing, nothing is served until the installation is complete:
+
+1. The store holds no release, the vault says that it has no record (a record that can't
+   be read, or no answer, is not enough), and neither trust file names a withdrawal or is
+   unreadable.
+2. A key list was accepted.
+3. Every key that signed the head, the snapshot, its list of history files or a release
+   after it is active in that list.
+4. The model store sent or confirmed that list in the same poll, before the head. A list
+   from the program, from `catalog-state.json` or only from the daemon is not enough.
+5. The list is saved in `catalog-state.json`.
+6. The snapshot is past every cutoff in the list, and each release after it names the one
+   before it as `parent`.
+7. The history has not contradicted what is served. While it can't be loaded, the catalog
+   goes on, with new releases.
+
+So a computer that is set up after a theft waits for the whole installation, until the key
+that replaced the stolen one has signed a snapshot.
+
+The record in the vault is written with the complete installation and not before. If the
+module stops earlier, the next start finds no record and begins again as a new computer,
+with another trust id. It never takes an older key list than the saved one. The rows that
+the first try left are replaced, not served.
+
+What is served early ends in two ways:
+
+- A newer key list closes one of those keys, or has a cutoff at the snapshot or later.
+  Reads end before anything else happens: with `catalog_withdrawn` if the key is
+  compromised or has no cutoff, and with `unavailable` for a planned change, in which the
+  installation then proves the served releases under the same id.
+- The history contradicts it: it leads to another state at the snapshot, has another
+  document for a later release, or holds a release with a wrong signature, signer, parent
+  or hash. The catalog is withdrawn and health names the release, because the signing key
+  was misused or the publisher is broken. A complete installation ends that. If only a
+  later release differs, it waits for a signed history that covers that release. A history
+  file that doesn't have its signed hash, or holds something that this version of the
+  module can't read, only counts as not loaded.
+
 - After an installation without a record to compare with, the catalog gets a new trust
-  id, because nobody can say whether the copies of other programs are good.
+  id, because nobody can say whether the copies of other programs are good. What a new
+  computer served early is compared, and keeps its id.
 - If the signed history or the key list approves other releases than the ones used here,
   the version used here is refuted. Both places have to hold that before anything is
   replaced, and one of them is enough later. A refuted version is never served or

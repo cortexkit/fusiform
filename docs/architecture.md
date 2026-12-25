@@ -127,9 +127,11 @@ run at once, because the first needs about 100 MB of memory and the second about
 mostly to check release 1, which brings the whole catalog. While the history can't be
 loaded, new releases are still applied before each new attempt.
 
-The first step is skipped with less than 1 GB of free disk space, if the snapshot
-can't be used, and in a build that gets its release keys from a signed key list instead
-of its own code. Nothing is served then until the whole installation is done.
+The first step is skipped with less than 1 GB of free disk space, and if the snapshot
+can't be used. In a build that gets its release keys from a signed key list, it also needs
+the conditions in `store_poll/early.rs`: only active keys signed what is served, and the
+list is fresh and saved. Nothing is served otherwise until the whole installation is done.
+A stop makes such a build begin again, because only a complete installation is recorded.
 
 ### 3.3 A read
 

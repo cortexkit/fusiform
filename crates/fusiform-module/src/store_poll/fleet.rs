@@ -7,8 +7,11 @@
 //!
 //! Two questions are kept apart: whether the stored catalog may be read now
 //! ([`Fleet::reads`]), and whether an installation is due ([`Fleet::install_due`]).
+//!
+//! Only a new computer can serve something before there is such a record: see
+//! `early.rs`.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use cortexkit_trust::{TrustRoot, VerifiedKeyList};
 use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures};
@@ -17,17 +20,20 @@ use reqwest::Url;
 use tokio::{runtime::Handle, sync::Mutex};
 
 use super::{
-    bound::{acceptable, judge, Blocked, Chain, Conflict, Entry, Identity, Verdict, Version},
+    bound::{
+        acceptable, judge, Blocked, Chain, Conflict, Entry, Identity, Summary, Verdict, Version,
+    },
     check_head,
     daemon_list::{DaemonLists, KeyListRoute},
+    early::{Conditions, Early, MISUSED},
     install::{needed_room, Commit, Schedule, Scratch},
     key_list::{Lists, Reader, Taken},
     model_keys::ModelKeys,
     spool::Spool,
     step,
     vault::{Record, Vault, VaultRoute},
-    FileKind, PollError, Progress, ProgressEvent, Replay, ReplayError, StorePoller, StoredCatalog,
-    HEAD_PATH,
+    FileKind, Finished, PollError, Progress, ProgressEvent, Replay, ReplayError, StorePoller,
+    StoredCatalog, HEAD_PATH,
 };
 use crate::{
     catalog_trust::{KeyState, TrustManager},
@@ -54,6 +60,17 @@ struct Misfit {
     fault: bool,
 }
 
+const NO_HISTORY: &str = "only the current catalog is here, without its history";
+
+impl Misfit {
+    fn ordinary(reason: &str) -> Self {
+        Self {
+            reason: reason.into(),
+            fault: false,
+        }
+    }
+}
+
 pub(super) struct Fleet {
     reader: Reader,
     lists: Lists,
@@ -71,6 +88,8 @@ pub(super) struct Fleet {
     keys: Result<Arc<ModelKeys>, String>,
     proof: Option<Proof>,
     misfit: Option<Misfit>,
+    /// The catalog of a new computer, until there is a proof.
+    early: Option<Early>,
     /// The last try to read the store failed.
     unreadable: bool,
     /// Releases that this computer must never use again, from the state file and the
@@ -110,6 +129,7 @@ impl Fleet {
             keys: Err("waiting for a signing key list".into()),
             proof: None,
             misfit: None,
+            early: None,
             unreadable: false,
             refuted: Vec::new(),
             verdict: Verdict::Permitted,
@@ -151,6 +171,7 @@ impl Fleet {
         }
         self.proof = Some(proof);
         self.misfit = None;
+        self.early = None;
     }
 
     /// Which entries of the record `new` replaces because it contradicts them. The
@@ -172,7 +193,11 @@ impl Fleet {
 
     /// The worst that the list says about anything this computer may have served.
     fn judge(&self, keys: &ModelKeys, used: bool) -> Verdict {
+        let early = self.early.as_ref().map(|early| early.judge(keys));
         let Some(record) = self.record() else {
+            if let Some(early) = early {
+                return early;
+            }
             if used && keys.suspects {
                 return Verdict::Suspect(format!(
                     "key-list sequence {} names a suspect key, and there is no record of who signed the stored catalog",
@@ -182,7 +207,8 @@ impl Fleet {
             return Verdict::Permitted;
         };
         let entries = record.entries();
-        Verdict::worst(entries.map(|entry| judge(&entry.chain, keys, &self.refuted)))
+        let entries = entries.map(|entry| judge(&entry.chain, keys, &self.refuted));
+        Verdict::worst(entries.chain(early))
     }
 
     /// Whether the stored catalog may be read, or why not.
@@ -196,6 +222,12 @@ impl Fleet {
         }
         if let Some(conflict) = &self.conflict {
             return Err(conflict.reason.clone());
+        }
+        if self.proof.is_none() && self.early.is_some() {
+            return match &self.verdict {
+                Verdict::Unchecked(why) => Err(why.clone()),
+                _ => Ok(()),
+            };
         }
         if self.proof.is_none() {
             return Err(self.misfit.as_ref().map_or_else(
@@ -270,6 +302,8 @@ enum Failure {
     /// The key list changed meanwhile.
     List,
     Versions(Box<Conflict>),
+    /// The history is another one than what is served before it was here.
+    Contradicts(String),
     Store(CatalogError),
     Other(String),
 }
@@ -291,7 +325,10 @@ impl From<Blocked> for Failure {
 
 impl From<ReplayError> for Failure {
     fn from(error: ReplayError) -> Self {
-        String::from(error).into()
+        match error {
+            ReplayError::Contradicts(why) => Self::Contradicts(why),
+            error => String::from(error).into(),
+        }
     }
 }
 
@@ -440,6 +477,29 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         progress: &Progress,
     ) -> Result<u64, PollError> {
+        self.refresh_keys(store, progress).await?;
+        let keys = self.fleet_ref().keys_in_force()?;
+        keys.take_unknown_signer();
+        let result = self.follow(store, progress).await;
+        if result.is_ok() || !keys.take_unknown_signer() {
+            return result;
+        }
+        // A key that neither source has listed yet may just have been added.
+        self.ask_daemon(store, true).await;
+        let newer = self.fleet_ref().keys_in_force();
+        if newer.is_ok_and(|newer| newer.sequence() > keys.sequence()) {
+            return self.follow(store, progress).await;
+        }
+        result
+    }
+
+    /// Put the newest key list in force, and judge with it what is stored here.
+    /// Returns whether the model store sent or confirmed that list just now.
+    async fn refresh_keys(
+        &mut self,
+        store: &Arc<CatalogStore>,
+        progress: &Progress,
+    ) -> Result<bool, PollError> {
         self.read_vault().await?;
         let signals = self.signals();
         let fleet = self.fleet();
@@ -474,6 +534,7 @@ impl StorePoller {
         })?;
         // Without the newest list from the model store, nothing new is taken on. It
         // may lag behind the daemon.
+        let is_fresh = fetched == Taken::Newest;
         match fetched {
             Taken::Older if !vouched => {
                 return Err(PollError::Trust(
@@ -487,19 +548,103 @@ impl StorePoller {
         if let Some(why) = fleet.lists.contradiction() {
             return Err(PollError::Trust(why));
         }
-        let keys = fleet.keys_in_force().map_err(PollError::Trust)?;
-        keys.take_unknown_signer();
-        let result = self.follow(store, progress).await;
-        if result.is_ok() || !keys.take_unknown_signer() {
-            return result;
+        fleet.keys_in_force().map_err(PollError::Trust)?;
+        Ok(is_fresh)
+    }
+
+    /// The first part of a poll, for the quick way. `None` if it failed: the poll that
+    /// comes next repeats and reports that.
+    pub(super) async fn keys_for_quick_way(
+        &mut self,
+        store: &Arc<CatalogStore>,
+        progress: &Progress,
+    ) -> Option<bool> {
+        self.start_trust(store).await.ok()?;
+        self.refresh_keys(store, progress).await.ok()
+    }
+
+    /// Collect what [`Conditions`] asks for. `chain` is there once the snapshot and the
+    /// releases after it were verified.
+    pub(super) async fn allows_quick_way(
+        &self,
+        stored: &StoredCatalog,
+        list_is_fresh: bool,
+        snapshot: u64,
+        signers: &BTreeSet<String>,
+        chain: Option<&Chain>,
+    ) -> Result<(), String> {
+        let fleet = self.fleet_ref();
+        let vault_has_no_record = match &fleet.vault {
+            Some(vault) => vault.lock().await.has_no_record() && fleet.record().is_none(),
+            None => false,
+        };
+        let mut signers = signers.clone();
+        let mut snapshot = snapshot;
+        if let Some(early) = &fleet.early {
+            signers.extend(early.signers.iter().cloned());
+            snapshot = snapshot.min(early.snapshot);
         }
-        // A key that neither source has listed yet may just have been added.
-        self.ask_daemon(store, true).await;
-        let newer = self.fleet_ref().keys_in_force();
-        if newer.is_ok_and(|newer| newer.sequence() > keys.sequence()) {
-            return self.follow(store, progress).await;
+        let chain = chain.and_then(Chain::summary);
+        signers.extend(chain.iter().flat_map(|chain| chain.signers().cloned()));
+        let signals = self.signals();
+        Conditions {
+            // Without release 1, these are the rows of an earlier quick start.
+            store_is_new: stored.cursor.is_none() || !stored.complete,
+            vault_has_no_record,
+            never_withdrawn: signals.catalog_trust.never_withdrawn(),
+            keys: fleet.keys.as_deref().map_err(String::as_str),
+            signers: &signers,
+            list_is_fresh,
+            list_is_saved: signals.catalog_trust.is_saved(),
+            snapshot,
+            has_jumps: chain.is_some_and(Summary::has_jumps),
+            contradiction: fleet
+                .early
+                .as_ref()
+                .and_then(|early| early.contradiction.as_deref()),
         }
-        result
+        .check()
+    }
+
+    /// The last release that is served early.
+    pub(super) fn early_catalog(&self) -> Option<&Summary> {
+        let early = self.fleet.as_ref()?.early.as_ref()?;
+        Some(&early.chain)
+    }
+
+    /// The stored rows are now those of `chain`, which the quick way allowed.
+    pub(super) async fn keep_early(
+        &mut self,
+        store: &Arc<CatalogStore>,
+        chain: Chain,
+        continues: bool,
+        signers: BTreeSet<String>,
+    ) -> Result<(), String> {
+        let earlier = self.fleet().early.take();
+        if earlier.is_none() {
+            // Nobody knows any more what an earlier start had served.
+            self.change_trust(store, |trust, store| trust.renew(store))
+                .await;
+        }
+        let early = Early::new(earlier, chain, continues, signers)?;
+        let fleet = self.fleet();
+        fleet.early = Some(early);
+        fleet.misfit = Some(Misfit::ordinary(NO_HISTORY));
+        Ok(())
+    }
+
+    /// Say that the early catalog is verified, and open it for reads.
+    pub(super) async fn serve_early(&mut self, store: &Arc<CatalogStore>) -> bool {
+        self.enforce(store).await;
+        let fleet = self.fleet_ref();
+        fleet.early.is_some() && fleet.reads().is_ok()
+    }
+
+    /// Why this history can't end at `end`, if that is because it contradicts what is
+    /// served already.
+    pub(super) fn contradiction_in(&self, history: &Chain, end: u64) -> Option<String> {
+        let early = self.fleet.as_ref()?.early.as_ref()?;
+        Some(early.contradiction_in(history, end)?.reason)
     }
 
     /// A running module goes on while the vault restarts. Only a start needs it.
@@ -539,14 +684,19 @@ impl StorePoller {
         let record = self.fleet_ref().record.clone().flatten();
         let store = Arc::clone(store);
         let found = self.worker.run("check the stored catalog", move || {
-            let ordinary = |reason: &str| Misfit {
-                reason: reason.into(),
-                fault: false,
-            };
+            let ordinary = Misfit::ordinary;
             step("read the store", files::point(store.path(), "read"))?;
             let Some(cursor) = step("read store cursor", store.latest_store_release())? else {
                 return Ok(Err(ordinary("no catalog is installed yet")));
             };
+            // A proof is written right before its rows. A stop in between leaves those of
+            // the quick start.
+            let was_proven = record
+                .as_ref()
+                .is_some_and(|record| record.applied.is_some());
+            if !was_proven && !step("read the first release", store.has_complete_history())? {
+                return Ok(Err(ordinary(NO_HISTORY)));
+            }
             let Some(record) = record.filter(|record| record.bound().is_some()) else {
                 return Ok(Err(ordinary(
                     "the stored catalog was not checked against its signed releases yet",
@@ -776,6 +926,14 @@ impl StorePoller {
                 "{HEAD_PATH}: store head moved backwards: it names release {release}, and this computer already used release {bound}"
             )));
         }
+        let early = fleet.early.as_ref().zip(fleet.keys.as_ref().ok());
+        let early = early.filter(|(early, keys)| early.judge_signers(keys) == Verdict::Permitted);
+        if let Some((early, _)) = early.filter(|(early, _)| release < early.release()) {
+            return Err(PollError::Store(format!(
+                "{HEAD_PATH}: store head moved backwards: it names release {release}, and this computer already serves release {}",
+                early.release()
+            )));
+        }
         if fleet.proof.is_none() && fleet.misfit.is_none() {
             let why = "the stored catalog could not be read; trying once more at the next poll";
             return Err(PollError::Store(why.into()));
@@ -824,10 +982,12 @@ impl StorePoller {
         }
         let fleet = self.fleet_ref();
         let settled = fleet.conflict.is_none() && fleet.verdict.withdrawal().is_none();
-        let Some(proof) = fleet.proof.as_ref().filter(|_| settled) else {
+        let proven = fleet.proof.as_ref().map(|proof| &proof.entry.chain);
+        let early = fleet.early.as_ref().map(|early| &early.chain);
+        let Some(chain) = proven.or(early).filter(|_| settled) else {
             return Ok(());
         };
-        let applied = proof.entry.chain.last.clone();
+        let applied = chain.last.clone();
         let number = applied.envelope.release;
         if number != head.release.get() || check_head(&applied.envelope, head).is_ok() {
             return Ok(());
@@ -844,6 +1004,13 @@ impl StorePoller {
         let published = Identity::new(&published.envelope, &published.signatures);
         let conflict = Conflict::new(applied, published);
         if !conflict.counts(&*self.fleet_ref().keys_in_force()?) {
+            return Ok(());
+        }
+        if let Some(early) = &mut self.fleet().early {
+            early.contradiction = Some(format!(
+                "release {number} was served before its history was here, and the model store has another document for it now; {MISUSED}"
+            ));
+            self.enforce(store).await;
             return Ok(());
         }
         self.set_conflict(store, Box::new(conflict)).await;
@@ -968,7 +1135,7 @@ impl StorePoller {
         let fleet = self.fleet();
         let keys = fleet.keys_in_force()?;
         let about = (*keys.list().document_digest(), head.release.get());
-        let needed = needed_room(path).max(fleet.schedule.room);
+        let needed = needed_room(store).max(fleet.schedule.room);
         if let Some(free) = free.filter(|free| *free < needed) {
             let why = format!(
                 "could not install the published catalog: it needs {needed} bytes of free disk space, not {free}"
@@ -1006,6 +1173,12 @@ impl StorePoller {
                 self.set_conflict(store, conflict).await;
                 reason
             }
+            Failure::Contradicts(reason) => {
+                if let Some(early) = &mut self.fleet().early {
+                    early.contradiction = Some(reason.clone());
+                }
+                reason
+            }
             Failure::Store(error) => {
                 if let Some(free) = free.filter(|_| error.is_disk_full()) {
                     // So much was free, and it was not enough.
@@ -1029,6 +1202,28 @@ impl StorePoller {
         Err(PollError::Trust(waiting))
     }
 
+    /// Replay everything that is published, up to the head.
+    async fn replay_published(
+        &self,
+        head: &HeadBody,
+        store: &Arc<CatalogStore>,
+        chain: Chain,
+        progress: &Progress,
+    ) -> Result<(Finished, Option<Spool>), Failure> {
+        let (replay, base) = self
+            .history(head, store, None, progress, None, Some(chain))
+            .await?;
+        let replay: Replay = self
+            .suffix(replay, head, usize::MAX, progress)
+            .await?
+            .ok_or_else(|| "a release after the newest snapshot is missing".to_owned())?;
+        let done = self
+            .worker
+            .run("finish release replay", move || replay.finish())
+            .await?;
+        Ok((done, base))
+    }
+
     async fn try_install(
         &mut self,
         store: &Arc<CatalogStore>,
@@ -1038,18 +1233,15 @@ impl StorePoller {
     ) -> Result<(), Failure> {
         let bound = self.fleet_ref().record().and_then(Record::bound);
         let chain = Chain::new(bound.map_or(0, |bound| bound.chain.release()));
-        let (replay, base) = self
-            .history(head, store, None, progress, None, Some(chain))
-            .await?;
-        let replay: Replay = self
-            .suffix(replay, head, usize::MAX, progress)
-            .await?
-            .ok_or_else(|| "a release after the newest snapshot is missing".to_owned())?;
-        let mut done = self
-            .worker
-            .run("finish release replay", move || replay.finish())
-            .await?;
-        let chain = done.chain.take().expect("a chain under a key list");
+        if self.fleet_ref().early.is_some() {
+            // The replay needs as much memory as the current catalog did. Free that first.
+            self.verified = None;
+            crate::allocator::trim();
+        }
+        let replayed = match self.replay_published(head, store, chain, progress).await {
+            Err(Failure::Contradicts(why)) => Err(Failure::Contradicts(why)),
+            replayed => Ok(replayed?),
+        };
         // All of this took a while. Only the list in force now can approve it.
         self.ask_daemon(store, false).await;
         let _ = self.fetch_list(store, progress).await;
@@ -1061,8 +1253,26 @@ impl StorePoller {
         if let Some(why) = fleet.lists.contradiction() {
             return Err(why.into());
         }
-        let refuted = fleet.contradicted(&chain, keys)?;
-        if fleet.record().is_none() {
+        let (mut done, base) = replayed?;
+        let chain = done.chain.take().expect("a chain under a key list");
+        let mut refuted = fleet.contradicted(&chain, keys)?;
+        let early = fleet.early.as_ref();
+        let found = early.and_then(|early| early.contradiction_in(&chain, head.release.get()));
+        // If the list has withdrawn the early catalog, another history is no surprise.
+        let is_surprise = fleet.verdict.withdrawal().is_none();
+        if let Some((early, found)) = early.zip(found) {
+            if !early.gives_way_to(&chain, &found, keys) {
+                return Err(Failure::Contradicts(found.reason));
+            }
+            refuted.push(found.version);
+            if is_surprise {
+                let early = self.fleet().early.as_mut();
+                early.expect("compared above").contradiction = Some(found.reason);
+            }
+        }
+        let fleet = self.fleet_ref();
+        // The proof of what is served early continues its trust period.
+        if fleet.record().is_none() && fleet.early.is_none() {
             self.change_trust(store, |trust, store| trust.renew(store))
                 .await;
         }
@@ -1073,6 +1283,8 @@ impl StorePoller {
             return Err(why.to_owned().into());
         }
         let machine = self.machine.clone();
+        let early = self.fleet_ref().early.as_ref();
+        let contradiction = early.and_then(|early| early.contradiction.clone());
         let fault = self.fleet_ref().misfit.as_ref();
         let fault = fault.filter(|misfit| misfit.fault);
         let fault = fault.map(|misfit| misfit.reason.clone());
@@ -1094,8 +1306,13 @@ impl StorePoller {
             tracing::warn!(row = %row, "dropped a local row during the installation");
         }
         let mut notes = Vec::new();
+        let now = utc_minute(crate::route::now_ms());
+        if let Some(why) = contradiction {
+            notes.push(format!(
+                "{why}; the published catalog was installed at {now}"
+            ));
+        }
         if let Some(fault) = fault {
-            let now = utc_minute(crate::route::now_ms());
             notes.push(format!("{fault}; the catalog was installed again at {now}"));
             if !replaced.dropped.is_empty() {
                 notes.push(format!("local rows dropped: {}", replaced.dropped.len()));

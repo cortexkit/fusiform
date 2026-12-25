@@ -23,8 +23,9 @@
 //! mode and is *not* an outage — a catalog nobody can read is far worse than
 //! one that is six hours old.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
+use fusiform_protocol::CatalogTrustState;
 use subc_protocol::session::{HealthReport, HealthStatus};
 
 use crate::signals::Signals;
@@ -71,7 +72,10 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
         }
     }
     for (applies, note) in [
-        (signals.history_is_loading(), HISTORY_LOADING_DETAIL),
+        (
+            signals.history_is_loading() && signals.catalog_read_refusal().is_none(),
+            HISTORY_LOADING_DETAIL,
+        ),
         (replays_curation(signals), CURATION_REPLAY_DETAIL),
     ] {
         if applies {
@@ -81,9 +85,18 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             });
         }
     }
-    for error in [signals.catalog_fault(), signals.catalog_trust.error()]
-        .into_iter()
-        .flatten()
+    // Whatever the poller does meanwhile, nobody may use the catalog now.
+    let trust = signals.catalog_trust.snapshot().map(|status| status.trust);
+    let withdrawn = trust.filter(|trust| trust.state == CatalogTrustState::Withdrawn);
+    let withdrawn =
+        withdrawn.map(|trust| Arc::new(format!("the catalog is withdrawn: {}", trust.reason)));
+    for error in [
+        withdrawn,
+        signals.catalog_fault(),
+        signals.catalog_trust.error(),
+    ]
+    .into_iter()
+    .flatten()
     {
         report.detail = Some(match report.detail.take() {
             Some(detail) => format!("{detail}; also, {error}"),

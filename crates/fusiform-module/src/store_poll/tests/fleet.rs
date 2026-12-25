@@ -23,6 +23,7 @@ use super::{
 mod approved;
 mod daemon;
 mod damaged;
+mod early;
 mod interrupted;
 mod jump;
 mod module;

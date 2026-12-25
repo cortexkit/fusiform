@@ -59,7 +59,8 @@ A new computer serves the current models and prices after a few seconds. The pri
 history needs a minute or more, and longer on a slow computer. Until it is there:
 
 - `ck models status` says that the history is still loading, and so does `ck health`,
-  which stays `ok`. After four failed attempts it is `degraded` and names the reason.
+  which stays `ok`. After four failed attempts it is `degraded` and names the reason,
+  with a signing-key list after the first one.
 - Reads with `--at`, histories, the past grades and marks of one model, and all writes
   answer `unavailable`. So does a model or provider that the current catalog doesn't
   have, because only the history knows whether it was withdrawn.
@@ -71,6 +72,14 @@ history needs a minute or more, and longer on a slow computer. Until it is there
 Then the catalog version rises, so other programs read everything again. If the history
 can't be loaded, the module tries again every minute and keeps the current catalog up
 to date. You can stop it at any time: it continues at the next start.
+
+In a build with a signing-key list this is the same if nothing about the current catalog
+has to be proven by its history. For example, every key that signed it must still be
+active. Otherwise nothing is served until the whole history is installed. After a stop the
+quick start begins again and needs the network, and attempts that failed are repeated
+after 1, 2, 5, 10 and then every 30 minutes
+([`backup-and-restore.md`](backup-and-restore.md) §5). While a catalog is withdrawn,
+`ck health` is `degraded` and gives the reason.
 
 With less than 1 GB of free disk space, nothing is served until the whole history is
 installed.

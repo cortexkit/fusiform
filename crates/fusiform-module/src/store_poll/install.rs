@@ -217,11 +217,14 @@ impl Scratch {
     }
 }
 
-/// The free space that an installation needs.
-pub(super) fn needed_room(store: &Path) -> u64 {
-    match fs::metadata(store).map_or(0, |stored| stored.len()) {
-        0..SMALLEST_CATALOG => FIRST_ROOM,
-        size => size * ROOM_FACTOR,
+/// The free space that an installation needs. The current catalog alone says little
+/// about the size of the history.
+pub(super) fn needed_room(store: &CatalogStore) -> u64 {
+    let size = fs::metadata(store.path()).map_or(0, |stored| stored.len());
+    if size < SMALLEST_CATALOG || store.has_complete_history().is_ok_and(|complete| !complete) {
+        FIRST_ROOM
+    } else {
+        size * ROOM_FACTOR
     }
 }
 

@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::{
     state::{
-        apply_provider_ops, provider_groups, verify_snapshot, ReaderRules, ReplayUpstream,
+        apply_provider_ops, provider_groups, verify_snapshot, ReaderRules, Refused, ReplayUpstream,
         SignedRelease, Verified,
     },
     step,
@@ -334,7 +334,7 @@ impl Current {
         release: &SignedRelease,
         keys: &ReleaseKeys,
         rules: &ReaderRules,
-    ) -> Result<Option<ReceivedCuration>, String> {
+    ) -> Result<Option<ReceivedCuration>, Refused> {
         let before = self.verified.advance(release, keys, rules)?;
         self.signatures.clone_from(&release.signatures);
         if before.is_some() {

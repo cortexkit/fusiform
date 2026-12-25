@@ -31,6 +31,10 @@ pub(super) fn version(before: &Snapshot, name: &str, signer_id: &'static str) ->
 }
 
 impl Version {
+    pub(super) fn release(&self) -> &Release {
+        &self.release
+    }
+
     /// Serve this version, without a history that covers it.
     pub(super) fn publish(&self, fixture: &mut Fixture) {
         fixture.object("/v1/releases/3", serde_json::to_vec(&self.release).unwrap());

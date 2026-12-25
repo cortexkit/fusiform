@@ -248,7 +248,11 @@ impl Watch {
         let status: Value = serde_json::from_slice(&status.body)?;
         let status = if status["trust"].is_object() {
             let release = &status["store"]["release"];
-            format!("release {release}, trust {}", status["trust"])
+            let history = match status["history_loading"].as_bool() {
+                Some(true) => "history loading",
+                _ => "history complete",
+            };
+            format!("release {release}, {history}, trust {}", status["trust"])
         } else {
             status.to_string()
         };

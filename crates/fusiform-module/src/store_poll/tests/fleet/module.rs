@@ -242,6 +242,13 @@ impl Module {
         self.poller.poll_tick(&self.store, &self.signals).await
     }
 
+    /// The first half of a turn of the module: the quick way, if it is allowed.
+    pub(super) async fn quick(&mut self) -> bool {
+        self.poller
+            .serve_current_first(&self.store, &self.signals)
+            .await
+    }
+
     pub(super) fn installations(&self) -> usize {
         self.poller.fleet.as_ref().unwrap().installations
     }
