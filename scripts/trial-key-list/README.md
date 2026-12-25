@@ -49,8 +49,9 @@ set, use `$XDG_DATA_HOME/cortexkit` instead of `~/.local/share/cortexkit` everyw
 
    The health text and the log (`ck module logs fusiform`) say `this is a trial build`.
 
-The models are there after about a minute. The trial program doesn't trust a model list
-that the ordinary program stored before, so it loads everything again, about 15 MB.
+The models are there after about a minute, because the trial program doesn't trust a model
+list that the ordinary program stored before. It loads everything again, about 15 MB. A
+computer without any stored models has them after 7 to 9 seconds.
 
 ## Change the state
 
@@ -75,8 +76,8 @@ cat ~/.local/share/cortexkit/fusiform/catalog-trust.json    # the same without "
 ck models get --provider anthropic                          # what a reader gets
 ```
 
-Your program should check the file, or `trust` in `catalog.status`. Don't use the module's
-health for this: it can say `ok` while the list is withdrawn.
+Your program should check the file, or `trust` in `catalog.status`. Health is `degraded`
+and gives the reason while the list is withdrawn, but it is `degraded` for other reasons too.
 
 ### `verified`
 
@@ -146,28 +147,37 @@ from time to time, because an event can be lost. `catalog_changed` is published 
 
 ## How long it takes
 
-Measured on 2026-12-25 on a Linux computer with 2 processors, with these programs and the
-real models. A small program stood in for the CortexKit service and its vault, and asked
-ten times a second.
+Measured on 2026-12-25 on Linux computers with 4 processors (rows marked *) and 2, with
+these programs and the real models. A small program stood in for the CortexKit service and
+its vault, and asked ten times a second.
 
 | Change | Until it shows | What `catalog.get` answered meanwhile |
 | --- | --- | --- |
 | New computer, `nothing` for 70 s | – | `unavailable` all the time |
-| `nothing` → `verified`, new computer | 116 s: 50 s until the module looked again, then 66 s to load | `unavailable` |
-| New computer, `verified` from the start | 58 to 68 s | `unavailable` |
-| The same with `slow 4000` | 101 s | `unavailable` |
+| `nothing` → `verified`, new computer * | 57 s: 50 s until the module looked again, then 7 s to load | `unavailable` |
+| New computer, `verified` from the start * | 7.0 to 8.8 s in five tries; the history after 81 s and 92 s, same `id` | `unavailable`, then the models |
+| The same before the module could start without the history * | 72 s and 75 s | `unavailable` |
+| The same with `slow 4000` * | 9 s; the history after 114 s | `unavailable`, then the models |
+| New computer that starts after `replaced` * | 74 s, because the new key hasn't signed a snapshot | `unavailable` |
+| Restart while the history is loading * | 6.7 s and 9.0 s, new `id`; the history after 91 s | `unavailable`, then the models |
 | `verified` → `nothing` for 70 s | – | the models, as before |
 | `verified` → `replaced` | withdrawn after 44 s, back after 110 s; in a second try after 3 s and 56 s | the models, then `catalog_withdrawn` until the models were back |
+| `verified` → `replaced`, on a new computer after its history came * | withdrawn after 39 s, back after 117 s | the models, then `catalog_withdrawn` until the models were back |
+| `verified` → `replaced`, while the history is still loading * | withdrawn after 56 s, back after 126 s | the same |
 | `verified` → `withdrawn` | 53 s and 54 s | the models, then `catalog_withdrawn` |
-| `replaced` → `withdrawn` | 1.4 s, because the module was about to look | the models, then `catalog_withdrawn` |
+| `verified` → `withdrawn`, while the history is still loading * | 62 s | the models, then `catalog_withdrawn` |
+| `replaced` → `withdrawn` | 1.4 s, because the module was about to look; 56 s in two later tries * | the models, then `catalog_withdrawn` |
 | Restart while withdrawn | 0.3 s | `catalog_withdrawn` |
 | Restart while verified | 1.0 s, same `id` | `unavailable` |
 | Trial program in place of the ordinary one | 53 s, new `id` | `unavailable`, while the file still said `verified` with the old `id` |
 
-Two things that a program can trip over:
+Three things that a program can trip over:
 
 - The file changes up to 0.3 s before `catalog.get` does. So right after the first
   `verified`, `catalog.get` can still say `unavailable` for a moment. Try again.
+- While the history is loading, the module looks for a new key list only when that is done,
+  so a change can take about 90 seconds instead of 60. `catalog.status` says
+  `"history_loading": true`, and dated reads, histories and writes answer `unavailable`.
 - If you run `withdrawn` while the module is still loading after `replaced`, the state goes
   from `withdrawn` to `withdrawn`: the same `id`, no event, another `reason`, and
   `proof_pending` becomes `false`.
@@ -245,10 +255,13 @@ minute, without longer pauses (`POLL_INTERVAL_MS` in
 models come within about a minute after the internet is there. Readers may use a table of
 their own until then (`docs/wire-contract.md`, "Catalog trust file and read envelopes").
 
-**With a key list, a new computer waits longer.** It serves nothing until the whole history
-is there, 58 to 68 seconds in this measurement, instead of about 6
-(`crates/fusiform-module/src/store_poll/first_start.rs`). The trial program shows this
-already. The ordinary program will do the same once it uses a key list.
+**With a key list, a new computer is as fast.** The first models came after 7.0 to 8.8
+seconds in this measurement. The trial program shows this already, and the ordinary program
+will do the same once it uses a key list. It needs a list in which every key that signed the
+current models is still active. Otherwise nothing is served until the whole history is
+there, 74 seconds in this measurement: for example on a computer that is set up after a
+theft, until the new key has signed a snapshot. `docs/backup-and-restore.md`, section 5,
+has all the conditions, and `crates/fusiform-module/src/store_poll/early.rs` checks them.
 
 ## For maintainers
 
@@ -270,7 +283,11 @@ To take the program through the states without a CortexKit installation:
 cargo build -p fusiform-module --example store-rehearsal
 trial-relay serve &
 target/debug/examples/store-rehearsal --trial <empty folder> \
-  start=dist/trial-key-list/ck-fusiform-trial until=served \
+  start=dist/trial-key-list/ck-fusiform-trial until=served hold=100 \
   'sh=trial-relay replaced' until=catalog_withdrawn until=served \
   'sh=trial-relay withdrawn' until=catalog_withdrawn hold=70
 ```
+
+The first `hold` gives a new computer the time to load its history, and `catalog.status`
+says `history loading` or `history complete`. Without it, the key falls while the history
+is still loading. `trial-relay reset` starts a new list before the next empty folder.
