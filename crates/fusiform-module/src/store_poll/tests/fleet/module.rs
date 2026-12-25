@@ -242,11 +242,20 @@ impl Module {
         self.poller.poll_tick(&self.store, &self.signals).await
     }
 
-    /// The first half of a turn of the module: the quick way, if it is allowed.
+    /// The first half of a round of the module: the quick way, if it is allowed. A
+    /// [`Self::tick`] after it is a poll of a later round.
     pub(super) async fn quick(&mut self) -> bool {
-        self.poller
-            .serve_current_first(&self.store, &self.signals)
-            .await
+        let (store, signals) = (&self.store, &self.signals);
+        let served = self.poller.serve_current_first(store, signals).await;
+        self.poller.end_round();
+        served
+    }
+
+    /// Both halves, as the running module does them.
+    pub(super) async fn round(&mut self) -> [bool; 2] {
+        let (store, signals) = (&self.store, &self.signals);
+        let quick = self.poller.serve_current_first(store, signals).await;
+        [quick, self.poller.poll_tick(store, signals).await]
     }
 
     pub(super) fn installations(&self) -> usize {

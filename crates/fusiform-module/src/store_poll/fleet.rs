@@ -79,6 +79,9 @@ pub(super) struct Fleet {
     /// The newest list that came from the model store, or that the daemon just
     /// refreshed. What the daemon had already can be as old as the saved one.
     fetched: Option<u64>,
+    /// What [`StorePoller::refresh_keys`] returned to the quick way. The poll that
+    /// follows it at once takes this and does not ask everybody again.
+    refreshed: Option<Result<bool, PollError>>,
     daemon: Option<DaemonLists>,
     vault: Option<Arc<Mutex<Vault>>>,
     /// `None` until the vault answered.
@@ -122,6 +125,7 @@ impl Fleet {
             lists: Lists::new(root, bundled),
             loaded: false,
             fetched: None,
+            refreshed: None,
             daemon: None,
             vault: None,
             record: None,
@@ -477,7 +481,10 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         progress: &Progress,
     ) -> Result<u64, PollError> {
-        self.refresh_keys(store, progress).await?;
+        match self.fleet().refreshed.take() {
+            Some(refreshed) => refreshed?,
+            None => self.refresh_keys(store, progress).await?,
+        };
         let keys = self.fleet_ref().keys_in_force()?;
         keys.take_unknown_signer();
         let result = self.follow(store, progress).await;
@@ -552,15 +559,18 @@ impl StorePoller {
         Ok(is_fresh)
     }
 
-    /// The first part of a poll, for the quick way. `None` if it failed: the poll that
-    /// comes next repeats and reports that.
+    /// The first part of a poll, for the quick way and for the poll that follows. `None`
+    /// if it failed, which that poll reports.
     pub(super) async fn keys_for_quick_way(
         &mut self,
         store: &Arc<CatalogStore>,
         progress: &Progress,
     ) -> Option<bool> {
         self.start_trust(store).await.ok()?;
-        self.refresh_keys(store, progress).await.ok()
+        let refreshed = self.refresh_keys(store, progress).await;
+        let is_fresh = refreshed.as_ref().ok().copied();
+        self.fleet().refreshed = Some(refreshed);
+        is_fresh
     }
 
     /// Collect what [`Conditions`] asks for. `chain` is there once the snapshot and the
@@ -631,6 +641,12 @@ impl StorePoller {
         fleet.early = Some(early);
         fleet.misfit = Some(Misfit::ordinary(NO_HISTORY));
         Ok(())
+    }
+
+    /// The next poll is one of another round.
+    #[cfg(test)]
+    pub(super) fn end_round(&mut self) {
+        self.fleet().refreshed = None;
     }
 
     /// Say that the early catalog is verified, and open it for reads.
