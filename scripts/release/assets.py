@@ -1,6 +1,7 @@
 """Package and verify Fusiform's installer assets on the release runners."""
 
 import argparse
+import filecmp
 import hashlib
 import json
 import os
@@ -33,6 +34,7 @@ APP_DIRS = {f"{parent}/" for name in APP_FILES for parent in PurePosixPath(name)
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
 MODULE_PAGE_ASSET = "module-fusiform.md"
+WORKFLOW = ".github/workflows/release.yml"
 STORE_SCHEMA = Path("crates/fusiform-store/src/schema.rs")
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
 GLIBC_FLOOR = (2, 28)
@@ -224,10 +226,8 @@ def validate_revision(revision):
         raise ValueError("expected a full 40-character Git commit SHA")
 
 
-def core_floor(dry_run):
+def core_floor():
     floor = os.environ.get("FUSIFORM_REQUIRES_CORE", "")
-    if not floor and dry_run:
-        return None
     if not re.fullmatch(TRIPLET, floor):
         raise ValueError("FUSIFORM_REQUIRES_CORE must be set to the confirmed MAJOR.MINOR.PATCH floor before publishing")
     return floor
@@ -243,7 +243,7 @@ def store_formats(source):
 
 def assemble(args):
     validate_revision(args.revision)
-    floor = core_floor(args.dry_run)
+    floor = core_floor()
     archives = [archive_path(args.directory, target, binary) for target in TARGETS for binary in BINARIES]
     files = {path.name for path in archives} | {f"{path.name}.sha256" for path in archives}
     actual = {path.name for path in args.directory.iterdir()}
@@ -262,10 +262,8 @@ def assemble(args):
                     archive_member(archive, target, binary)
                 if archive.testzip() is not None:
                     raise ValueError(f"{path}: ZIP integrity check failed")
-            # Verify both Windows targets even when they are withheld from publication.
-            if not target.startswith("windows-") or args.dry_run or args.publish_windows:
-                shutil.copyfile(path, args.output / path.name)
-                shutil.copyfile(sidecar, args.output / sidecar.name)
+            shutil.copyfile(path, args.output / path.name)
+            shutil.copyfile(sidecar, args.output / sidecar.name)
 
     page = args.output / MODULE_PAGE_ASSET
     shutil.copyfile(MODULE_PAGE, page)
@@ -276,11 +274,60 @@ def assemble(args):
     manifest: dict[str, object] = {
         "binaries": {binary: {"reports": args.revision} for binary in BINARIES},
         "stores": store_formats(STORE_SCHEMA.read_text(encoding="utf-8")),
+        "requires_core": floor,
     }
-    if floor is not None:
-        manifest["requires_core"] = floor
     (args.output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Verified {len(archives)} ZIPs and sidecars and the module page; prepared {len(list(args.output.iterdir()))} files in {args.output}")
+
+
+def check_release(args):
+    """Check that a finished folder is what `assemble` makes of its archives now."""
+    with tempfile.TemporaryDirectory() as scratch:
+        archives = Path(scratch) / "archives"
+        archives.mkdir()
+        for path in args.directory.iterdir():
+            if path.name.endswith((".zip", ".zip.sha256")):
+                shutil.copyfile(path, archives / path.name)
+        expected = Path(scratch) / "release"
+        assemble(argparse.Namespace(directory=archives, output=expected, revision=args.revision))
+        names = {path.name for path in args.directory.iterdir()} | {path.name for path in expected.iterdir()}
+        _, different, missing = filecmp.cmpfiles(args.directory, expected, names, shallow=False)
+    if different or missing:
+        raise ValueError(f"{args.directory} isn't the release of {args.revision}: {sorted(different + missing)}")
+    for path in sorted(args.directory.glob("*.json")) + sorted(args.directory.glob("*.zip")):
+        print(checksum(path).decode("ascii"), end="")
+
+
+def github(path):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, stdout=subprocess.PIPE).stdout)
+
+
+def tested_run(args):
+    """Print the id of the one run that made this commit's packages.
+
+    People install and test the packages of a run that was started by hand, and a
+    tag publishes exactly those. With two such runs nobody could tell which files
+    were tested, so that stops the release.
+    """
+    validate_revision(args.revision)
+    repository = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions"
+    artifacts = github(f"{repository}/artifacts?name=release-assets&per_page=100")["artifacts"]
+    ids = {
+        artifact["workflow_run"]["id"]
+        for artifact in artifacts
+        if not artifact["expired"] and artifact["workflow_run"]["head_sha"] == args.revision
+    }
+    runs = []
+    for run_id in sorted(ids):
+        run = github(f"{repository}/runs/{run_id}")
+        found = (run["event"], run["conclusion"], run["path"].partition("@")[0])
+        if found == ("workflow_dispatch", "success", WORKFLOW):
+            runs.append(run_id)
+    if not runs:
+        raise ValueError(f"no finished run made packages from {args.revision}; start this workflow by hand and test its files first")
+    if len(runs) > 1:
+        raise ValueError(f"runs {runs} all made packages from {args.revision}; delete those whose files weren't tested")
+    print(runs[0])
 
 
 def main():
@@ -301,8 +348,10 @@ def main():
     assembly.add_argument("directory", type=Path)
     assembly.add_argument("output", type=Path)
     assembly.add_argument("revision")
-    assembly.add_argument("--dry-run", action="store_true")
-    assembly.add_argument("--publish-windows", action="store_true")
+    finished = commands.add_parser("check-release")
+    finished.add_argument("directory", type=Path)
+    finished.add_argument("revision")
+    commands.add_parser("tested-run").add_argument("revision")
     commands.add_parser("check-floor")
     glibc = commands.add_parser("check-glibc")
     glibc.add_argument("binaries", nargs="+", type=Path)
@@ -315,7 +364,11 @@ def main():
         elif args.command == "assemble":
             assemble(args)
         elif args.command == "check-floor":
-            print(f"requires_core: {core_floor(dry_run=False)}")
+            print(f"requires_core: {core_floor()}")
+        elif args.command == "check-release":
+            check_release(args)
+        elif args.command == "tested-run":
+            tested_run(args)
         elif args.command == "check-glibc":
             check_glibc(args)
     except (BadZipFile, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:

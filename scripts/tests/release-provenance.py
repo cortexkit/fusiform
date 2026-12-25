@@ -209,19 +209,70 @@ esac
 
         output = self.repo / "target/assembled"
         command = f'cd "{ROOT}" && python3 -B "{ASSETS}" assemble "{directory}"'
-        result = self.shell(f'{command} "{output}" {self.rev} --dry-run', FUSIFORM_REQUIRES_CORE="0.25.12")
+        result = self.shell(f'{command} "{output}" {self.rev}', FUSIFORM_REQUIRES_CORE="0.25.12")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((output / app_zip.name).read_bytes(), app_zip.read_bytes())
         manifest = json.loads((output / "release-manifest.json").read_bytes())
         self.assertEqual(manifest["binaries"], {binary: {"reports": self.rev} for binary in ("ck-fusiform", "ck-models")})
         self.assertEqual(manifest["requires_core"], "0.25.12")
 
+        # A tag publishes this folder later, so it must still be the same then.
+        def check_release(revision=self.rev, floor="0.25.12"):
+            return self.shell(
+                f'cd "{ROOT}" && python3 -B "{ASSETS}" check-release "{output}" {revision}',
+                FUSIFORM_REQUIRES_CORE=floor,
+            )
+
+        result = check_release()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(app_zip.name, result.stdout)
+        for result in (check_release("0" * 40), check_release(floor="0.26.0")):
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("release-manifest.json", result.stderr)
+        page = output / "module-fusiform.md"
+        text = page.read_bytes()
+        page.write_bytes(text + b"changed\n")
+        self.assertIn("module-fusiform.md", check_release().stderr)
+        page.write_bytes(text)
+        self.put(output / "extra.txt", "")
+        self.assertIn("extra.txt", check_release().stderr)
+        (output / "extra.txt").unlink()
+        (output / app_zip.name).write_bytes(models_zip.read_bytes())
+        self.assertNotEqual(check_release().returncode, 0)
+
         with ZipFile(app_zip, "a") as archive:
             archive.writestr("THIRD-PARTY-NOTICES.md", "Unexpected root notices\n")
         self.write_checksum(app_zip)
-        result = self.shell(f'{command} "{output}-bad" {self.rev} --dry-run', FUSIFORM_REQUIRES_CORE="")
+        result = self.shell(f'{command} "{output}-bad" {self.rev}', FUSIFORM_REQUIRES_CORE="0.25.12")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unexpected ZIP member THIRD-PARTY-NOTICES.md", result.stderr)
+
+    def test_a_tag_takes_the_packages_of_exactly_one_tested_run(self):
+        self.put(self.tools / "gh", '''#!/bin/sh
+case "$2" in
+  *artifacts*) printf '%s' "$ARTIFACTS" ;;
+  *) id=${2##*/}; printf '{"event": "%s", "conclusion": "success", "path": ".github/workflows/release.yml@refs/heads/master"}' \
+       "$([ "$id" = 3 ] && echo push || echo workflow_dispatch)" ;;
+esac
+''')
+
+        def tested_run(*runs):
+            artifacts = [
+                {"expired": expired, "workflow_run": {"id": run, "head_sha": revision}}
+                for run, revision, expired in runs
+            ]
+            return self.shell(
+                f'python3 -B "{ASSETS}" tested-run {self.rev}',
+                GITHUB_REPOSITORY="cortexkit/fusiform",
+                ARTIFACTS=json.dumps({"artifacts": artifacts}),
+            )
+
+        one = (1, self.rev, False)
+        others = [(3, self.rev, False), (4, "0" * 40, False), (5, self.rev, True)]
+        result = tested_run(one, *others)
+        self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
+        self.assertIn("no finished run", tested_run(*others).stderr)
+        self.assertIn("runs [1, 2] all made packages", tested_run(one, (2, self.rev, False)).stderr)
 
     def test_stage_refuses_and_cleans_failed_signing_or_probe(self):
         self.put(self.repo / "scripts/release-build.sh", "#!/bin/sh\nexit 0\n")

@@ -1,9 +1,8 @@
 # fusiform
 
 > [!WARNING]
-> **Alpha.** Fusiform is in early development and is not yet released for general use.
-> Breaking changes will happen between versions, including changes to its settings,
-> stored data and interfaces. Pin an exact version if you depend on it.
+> **Alpha.** Model Catalog is part of the CortexKit alpha, which is open to everybody.
+> It works, but expect rough edges and changes between versions.
 
 Fusiform is the CortexKit catalog of AI models: what models exist, what each
 can do, and what it costs, across providers and modalities, with the full

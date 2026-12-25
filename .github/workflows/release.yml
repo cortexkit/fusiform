@@ -3,9 +3,14 @@ name: Release
 on:
   push:
     tags: ['v*']
-  # A manual run rehearses the same build, signing and verification without
-  # writing to GitHub Releases, even when the core floor is not set yet.
+  # A manual run makes the packages: it builds, tests, signs and checks them. People
+  # try exactly these files, and the tag on the same commit publishes them.
   workflow_dispatch:
+    inputs:
+      rehearse_publishing:
+        description: Do what a tag does with the packages of an earlier run on this commit, up to a draft release, and delete that draft
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,9 +27,6 @@ env:
   # installs the message bus that Fusiform publishes catalog changes to.
   # 0.25.37 is the first core that can install the macOS app.
   FUSIFORM_REQUIRES_CORE: '0.25.37'
-  # Both Windows targets must pass their native test suite before packaging.
-  # Without their archives, ck setup reports release-incomplete on Windows.
-  FUSIFORM_PUBLISH_WINDOWS: 'true'
 
 jobs:
   verify:
@@ -61,8 +63,8 @@ jobs:
           fi
           printf 'revision=%s\nversion=%s\n' "$revision" "$version" >> "$GITHUB_OUTPUT"
 
-      - name: Require a core floor and green push CI for a publishable tag
-        if: github.event_name == 'push'
+      - name: Require a core floor and green push CI before publishing
+        if: github.event_name == 'push' || inputs.rehearse_publishing
         shell: bash
         env:
           REVISION: ${{ steps.source.outputs.revision }}
@@ -91,6 +93,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.target }}
+    if: github.event_name == 'workflow_dispatch' && !inputs.rehearse_publishing
     needs: verify
     runs-on: ${{ matrix.runner }}
     # Allow time for tests as well as building and packaging. A cold Windows
@@ -193,7 +196,7 @@ jobs:
         if: runner.os == 'Linux'
         run: python scripts/release/assets.py check-glibc "$RELEASE_DIR/ck-fusiform" "$RELEASE_DIR/ck-models"
 
-      # For a publishable tag, verify already requires Test (ubuntu) to have
+      # Before anything is published, verify requires Test (ubuntu) to have
       # passed for this exact revision, so Linux x64 need not repeat the suite.
       - name: Test natively
         if: matrix.target != 'linux-x64'
@@ -210,7 +213,7 @@ jobs:
 
       # The release build uses Cargo's default features for both packages.
       - name: Generate ck-fusiform third-party notices
-        uses: &third-party-notices cortexkit/commons/.github/actions/third-party-notices@eab5798f49b5b69b9a16d1ea7dd845980ca7ccf0
+        uses: &third-party-notices cortexkit/commons/.github/actions/third-party-notices@2821cae466d14a7bd470215ab79b33406ec1bfd3
         with:
           manifest-paths: crates/fusiform-module/Cargo.toml
           target: ${{ steps.build.outputs.notices-target }}
@@ -418,15 +421,7 @@ jobs:
         shell: bash
         env:
           RELEASE_REVISION: ${{ needs.verify.outputs.revision }}
-        run: |
-          flags=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            flags+=(--dry-run)
-          fi
-          if [[ "$FUSIFORM_PUBLISH_WINDOWS" == true ]]; then
-            flags+=(--publish-windows)
-          fi
-          python3 scripts/release/assets.py assemble built-assets release-assets "$RELEASE_REVISION" "${flags[@]}"
+        run: python3 scripts/release/assets.py assemble built-assets release-assets "$RELEASE_REVISION"
 
       # Shared CortexKit release-text action from cortexkit/commons, pinned to a commit.
       - name: Write the release's title and text
@@ -439,11 +434,10 @@ jobs:
           manifest: release-assets/release-manifest.json
           first-version: 0.1.0
           changes: .cortexkit/release-notes/v${{ needs.verify.outputs.version }}.md
-          # Rehearsals must pass before docs.cortexkit.io serves the page; tag builds require it.
-          check-docs: ${{ github.event_name == 'push' }}
+          # The packages are made before docs.cortexkit.io serves the page. A tag requires it.
+          check-docs: false
 
-      - name: Show the release title and text in the rehearsal summary
-        if: github.event_name == 'workflow_dispatch'
+      - name: Show the release title and text in the summary
         shell: bash
         env:
           TITLE: ${{ steps.release-text.outputs.title }}
@@ -460,46 +454,84 @@ jobs:
           path: release-assets/
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-text
-          path: release-text/
-          if-no-files-found: error
-
   publish:
-    name: Verify uploaded draft and publish release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [verify, assemble]
+    name: Publish the tested packages
+    if: github.ref_type == 'tag' && github.event_name == 'push' || inputs.rehearse_publishing
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
+    env:
+      RELEASE_REVISION: ${{ needs.verify.outputs.revision }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.verify.outputs.revision }}
+          persist-credentials: false
+
+      - name: Find the run whose packages were tested
+        id: tested
+        run: |
+          run=$(python3 scripts/release/assets.py tested-run "$RELEASE_REVISION")
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "The packages are those of run $run." >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/download-artifact@v4
         with:
           name: release-assets
           path: release-assets
+          run-id: ${{ steps.tested.outputs.run }}
+          github-token: ${{ github.token }}
 
-      - uses: actions/download-artifact@v4
+      - name: Check the packages against this commit
+        run: python3 scripts/release/assets.py check-release release-assets "$RELEASE_REVISION"
+
+      - name: Write the release's title and text
+        uses: cortexkit/commons/.github/actions/release-text@fb38d47a94ec9b57926f247efc2aab981f929244 # release-text
         with:
-          name: release-text
-          path: release-text
+          module-id: fusiform
+          version: ${{ needs.verify.outputs.version }}
+          page: docs/module/fusiform.md
+          manifest: release-assets/release-manifest.json
+          first-version: 0.1.0
+          changes: .cortexkit/release-notes/v${{ needs.verify.outputs.version }}.md
+          check-docs: ${{ github.event_name == 'push' }}
 
       - name: Upload to a draft, verify remote bytes, then publish
         shell: bash
         env:
-          RELEASE_REVISION: ${{ needs.verify.outputs.revision }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          REHEARSAL: ${{ inputs.rehearse_publishing || false }}
         run: |
-          title=$(cat release-text/title.txt)
-          gh release create "$GITHUB_REF_NAME" release-assets/* --draft --verify-tag \
-            --title "$title" --notes-file release-text/text.md
-          gh release download "$GITHUB_REF_NAME" --pattern '*' --dir draft-assets
+          name="$GITHUB_REF_NAME"
+          flags=(--verify-tag)
+          if [[ "$REHEARSAL" == true ]]; then
+            # A draft makes no tag, and nobody outside the project sees it.
+            name="rehearsal-$GITHUB_RUN_ID"
+            flags=(--target "$RELEASE_REVISION")
+            trap 'gh release delete "$name" --yes' EXIT
+          # A run that stopped halfway leaves its draft behind.
+          elif draft=$(gh release view "$name" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "::error::$name is published already"
+              exit 1
+            fi
+            gh release delete "$name" --yes
+          fi
+          gh release create "$name" release-assets/* --draft "${flags[@]}" \
+            --title "$(cat release-text/title.txt)" --notes-file release-text/text.md
+          gh release download "$name" --pattern '*' --dir draft-assets
           diff -r release-assets draft-assets
-          tag_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$REHEARSAL" == true ]]; then
+            echo "The rehearsal ends here; its draft is deleted." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$name" --jq .sha)
           if [[ "$tag_revision" != "$RELEASE_REVISION" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME no longer refers to $RELEASE_REVISION; leaving the release as a draft"
+            echo "::error::tag $name no longer refers to $RELEASE_REVISION; leaving the release as a draft"
             exit 1
           fi
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release edit "$name" --draft=false --latest
