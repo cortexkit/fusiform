@@ -491,6 +491,23 @@ impl CatalogStore {
     }
 }
 
+/// `2026-12-22 05:10 UTC`, for messages to a person.
+pub fn utc_minute(at_ms: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(at_ms.div_euclid(1000)).map_or_else(
+        |_| format!("{at_ms} ms"),
+        |at| {
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02} UTC",
+                at.year(),
+                u8::from(at.month()),
+                at.day(),
+                at.hour(),
+                at.minute()
+            )
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
@@ -523,21 +540,4 @@ mod tests {
         assert_eq!(setting("synchronous"), "2");
         assert!(!path.with_file_name("new.db-wal").exists());
     }
-}
-
-/// `2026-12-22 05:10 UTC`, for messages to a person.
-pub fn utc_minute(at_ms: i64) -> String {
-    time::OffsetDateTime::from_unix_timestamp(at_ms.div_euclid(1000)).map_or_else(
-        |_| format!("{at_ms} ms"),
-        |at| {
-            format!(
-                "{:04}-{:02}-{:02} {:02}:{:02} UTC",
-                at.year(),
-                u8::from(at.month()),
-                at.day(),
-                at.hour(),
-                at.minute()
-            )
-        },
-    )
 }

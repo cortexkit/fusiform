@@ -224,3 +224,18 @@ pub(super) fn needed_room(store: &Path) -> u64 {
         size => size * ROOM_FACTOR,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With a write-ahead log, an installation writes its database twice.
+    #[test]
+    fn an_installation_fills_a_database_without_a_write_ahead_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let scratch = Scratch::beside(&dir.path().join("store.db")).unwrap();
+        let other = rusqlite::Connection::open(scratch.store.path()).unwrap();
+        let mode = other.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0));
+        assert_eq!(mode.unwrap(), "delete");
+    }
+}
