@@ -179,6 +179,10 @@ for bin in ck-fusiform ck-models; do
   if [[ ! "$out" =~ $revision_pattern || "${BASH_REMATCH[1]}" != "$HEAD_REV" ]]; then
     refuse_stage "$bin does not report revision $HEAD_REV: ${out:-<no version output>}"
   fi
+  # Built with `trial-key-list`: it trusts a key that anybody can sign with.
+  if [[ " $out " == *" trial "* ]]; then
+    refuse_stage "$bin is a trial build and must never be placed: $out"
+  fi
 done
 
 echo

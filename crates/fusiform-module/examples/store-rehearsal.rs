@@ -29,6 +29,8 @@ use serde_json::{json, Value};
 mod memory;
 #[path = "store-rehearsal/theft.rs"]
 mod theft;
+#[path = "store-rehearsal/trial.rs"]
+mod trial;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -57,6 +59,16 @@ const HISTORY_PROBES: [(&str, &str, &str); 10] = [
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [mode, data_dir, steps @ ..] = args.as_slice() {
+        if mode == "--trial" {
+            let steps: Vec<_> = steps
+                .iter()
+                .map(|step| step.to_string_lossy().into_owned())
+                .collect();
+            trial::run(Path::new(data_dir), &steps).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
     if let [mode, data_dir] = args.as_slice() {
         if mode == "--start" {
             rehearse_start(Path::new(data_dir)).await?;
@@ -109,6 +121,7 @@ async fn main() -> Result<ExitCode> {
          store-rehearsal --write-theft <base-url> <folder>\n       \
          store-rehearsal --theft <folder> <data-dir> <cutoff|thief|after>\n       \
          store-rehearsal --compare <data-dir> <data-dir>\n       \
+         store-rehearsal --trial <data-dir> <step>...\n       \
          store-rehearsal <base-url> <kid> <public-key-b64url> <source-store.db> <work-dir>"
     })?;
     let base = base.to_str().ok_or("base URL must be UTF-8")?;

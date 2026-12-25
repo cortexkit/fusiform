@@ -128,6 +128,11 @@ for bin in ck-fusiform ck-models; do
     echo "release-build.sh: $bin does not report revision $REV: ${version:-<no version output>}" >&2
     exit 1
   fi
+  # Built with `trial-key-list`: it trusts a key that anybody can sign with.
+  if [[ " $version " == *" trial "* ]]; then
+    echo "release-build.sh: $bin is a trial build and must never be released: $version" >&2
+    exit 1
+  fi
   printf '%-12s %s\n' "$bin" "$version"
 done
 

@@ -46,6 +46,8 @@ pub mod speed_twins;
 pub mod store_poll;
 pub mod temperature_ranges;
 mod time_windows;
+#[cfg(feature = "trial-key-list")]
+pub mod trial;
 pub mod wire_corrections;
 pub mod wire_families;
 

@@ -105,10 +105,11 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
     // Fleet convention, from CKCRED via SUBC: name, version, and build rev
     // before any config gate.
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!(
-            "{}",
-            fusiform_protocol::version_line("ck-fusiform", env!("CARGO_PKG_VERSION"))
-        );
+        let line = fusiform_protocol::version_line("ck-fusiform", env!("CARGO_PKG_VERSION"));
+        // The release scripts refuse a program that says this.
+        #[cfg(feature = "trial-key-list")]
+        let line = format!("{line} trial");
+        println!("{line}");
         return Ok(());
     }
 
@@ -148,7 +149,13 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
     // create nothing under the data home.
     fusiform_module::logging::init();
 
+    #[cfg(not(feature = "trial-key-list"))]
     let source = Source::for_module(Path::new(&cortexkit_store_types::resolve_config_home()));
+    #[cfg(feature = "trial-key-list")]
+    let source = {
+        tracing::warn!("this is a trial build, for test computers only: it trusts a public test key instead of the real one");
+        fusiform_module::trial::source()
+    };
     let handler = Fusiform::new(source, process_start);
     serve(handler, None).await?;
     Ok(())
@@ -378,7 +385,20 @@ impl ModuleHandler for Fusiform {
 
     async fn health(&self) -> HealthReport {
         // Health stays independent of store I/O, including while startup runs.
-        health::report(&self.signals, now_ms())
+        let report = health::report(&self.signals, now_ms());
+        #[cfg(feature = "trial-key-list")]
+        let report = {
+            let notice = fusiform_module::trial::NOTICE;
+            let detail = match &report.detail {
+                Some(detail) => format!("{notice}; {detail}"),
+                None => notice.into(),
+            };
+            HealthReport {
+                detail: Some(detail),
+                ..report
+            }
+        };
+        report
     }
 }
 

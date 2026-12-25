@@ -201,6 +201,9 @@ def verify_target(args):
             except ValueError as error:
                 raise ValueError(f"{path}: {error}") from error
             version = probe(executable, "--version")
+            # Built with `trial-key-list`: it trusts a key that anybody can sign with.
+            if "trial" in version.split():
+                raise ValueError(f"{path}: a trial build must never be released: {version!r}")
             reported = re.fullmatch(rf"{binary} (\S+) \({args.revision}\) schema \S+", version)
             if not reported or (binary == "ck-fusiform" and reported[1] != args.version):
                 raise ValueError(f"{path}: unexpected --version for {args.revision}: {version!r}")
