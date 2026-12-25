@@ -26,8 +26,8 @@ use super::{
 use crate::files;
 
 /// Free space that an installation needs in the data folder at its peak, for each byte
-/// of the stored database. In December 2026 it was 790 MB beside a database of 150 MB,
-/// because the new one is written through its own log first.
+/// of the stored database. In December 2026 it was 460 MB for a database of 158 MB,
+/// so half of this is a reserve.
 const ROOM_FACTOR: u64 = 6;
 /// Free space that an installation needs if the database is too small to hold a catalog.
 const FIRST_ROOM: u64 = 900_000_000;

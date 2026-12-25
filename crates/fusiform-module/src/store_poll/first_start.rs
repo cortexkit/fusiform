@@ -20,8 +20,8 @@ use super::{
 };
 use crate::{files, signals::Signals};
 
-/// Both contents, their write-ahead logs and the downloads need about 800 MB for a
-/// short time. A disk with less than this gets the history alone, which needs less.
+/// Both contents, the write-ahead log and the downloads need about 650 MB for a short
+/// time. A disk with less than this gets the history alone, which needs less.
 const ROOM: u64 = 1 << 30;
 
 impl StorePoller {
