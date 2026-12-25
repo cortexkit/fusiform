@@ -58,6 +58,7 @@ done
             ("crash", "exit 17", "version probe failed"),
             ("unknown", "echo 'test (unknown)'", "does not report revision"),
             ("wrong", f"echo 'test ({'a' * 40})'", "does not report revision"),
+            ("trial", f"echo 'test 1 ({self.rev}) schema 1 trial'", "is a trial build"),
         ]
         for name, probe, expected in cases:
             with self.subTest(name=name):
@@ -181,6 +182,10 @@ esac
             ({"omit_notices": True}, "missing ZIP members: Model Catalog.app/Contents/Resources/THIRD-PARTY-NOTICES.md"),
             ({"manifest_revision": "0" * 40}, "--manifest reports"),
             ({"extra_script": "# /Users/runner/build"}, "contains build paths"),
+            (
+                {"extra_script": f"[ $1 != --version ] || {{ echo 'ck-fusiform 0.1.0 ({self.rev}) schema 1 trial'; exit; }}"},
+                "a trial build must never be released",
+            ),
         ]:
             with self.subTest(error=error):
                 self.macos_archives(directory, **options)
@@ -231,6 +236,7 @@ esac
             ("sign", "--force", "exit 0"), ("verify", "--verify", "exit 0"),
             ("inspect", "-dv", "exit 0"), ("launch", "", "exit 18"),
             ("unstamped", "", "echo 'test (unknown)'"),
+            ("trial", "", f"echo 'test 1 ({self.rev}) schema 1 trial'"),
         ]:
             with self.subTest(name=name):
                 for bin in ["ck-fusiform", "ck-models"]:

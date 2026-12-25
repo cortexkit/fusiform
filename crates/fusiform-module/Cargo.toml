@@ -10,10 +10,18 @@ license = "MIT"
 # For tests, examples and benchmarks: loads the repository's documents and the seed into a
 # store. The released programs never enable it.
 test-support = ["fusiform-store/test-support"]
+# For test computers only: reads a relay on the same computer and trusts a public test
+# key. The release scripts refuse a program built with it. See scripts/trial-key-list.
+trial-key-list = ["dep:ed25519-dalek", "tokio/io-util", "tokio/net"]
 
 [[bin]]
 name = "ck-fusiform"
 path = "src/main.rs"
+
+[[bin]]
+name = "trial-relay"
+path = "src/bin/trial-relay.rs"
+required-features = ["trial-key-list"]
 
 [dependencies]
 fusiform-core = { path = "../fusiform-core" }
@@ -40,6 +48,7 @@ base64 = "0.22"
 blake3 = { workspace = true }
 bytes = "1"
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls-webpki-roots-no-provider", "socks"] }
+ed25519-dalek = { version = "2.2", optional = true }
 flate2 = "1"
 fs2 = "0.4"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum"] }
