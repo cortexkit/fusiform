@@ -74,6 +74,10 @@ reader that does not know the new schema, restore the pre-migration database cop
 `quality_kind_migration::v13_preserves_every_old_column_and_checks_kinds`,
 `quality_kind_migration::v15_preserves_v14_grade_rows_and_accepts_decision`).
 
+Migrations finish before the module opens the store for reads. The startup
+`PRAGMA quick_check` is separate: it runs on a read-pool connection one minute
+after the store opens for reads and records its result for health.
+
 ## 2. Observations
 
 An `observation` row records one upstream observation. The module never polls

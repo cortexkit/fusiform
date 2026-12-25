@@ -610,6 +610,18 @@ mod tests {
     }
 
     #[test]
+    fn store_quick_check_keeps_a_replacement_observation_over_a_late_startup_result() {
+        let s = open_store();
+        s.replace_store_quick_check("ok".into(), 200, 4);
+        s.record_store_quick_check("old database check failed".into(), 100, 30);
+        let metrics = report(&s, 1_000).metrics.unwrap();
+        assert_eq!(
+            metrics["store_quick_check"],
+            serde_json::json!({"result": "ok", "checked_at_ms": 200, "duration_ms": 4})
+        );
+    }
+
+    #[test]
     fn the_report_always_carries_the_numbers_it_was_derived_from() {
         let s = open_store();
         s.attempted(1_000);

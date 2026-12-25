@@ -122,7 +122,7 @@ Backup & Restore in Alfonso Desktop, choose a restore point, and select
 - **"the published store poll loop has had no activity".** Restart the module.
 - **The message bus has been unreachable for a minute.** Other modules then refresh on their own schedule instead of at once.
 - **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.
-- **"store quick_check returned: …".** The database check at start found a problem. It keeps serving. Restore the database from a backup if the damage is confirmed.
+- **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. Restore the database from a backup if the damage is confirmed.
 
 It reports **failing** only when its database could not be opened, and then it answers no reads.
 

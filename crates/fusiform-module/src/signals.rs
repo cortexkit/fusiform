@@ -811,11 +811,16 @@ impl Signals {
         self.store_open.store(1, Ordering::Relaxed);
     }
 
-    /// Retain the first startup page check, even if startup is invoked again.
+    /// Keep a newer database's check even if the startup scan finishes later.
     pub fn record_store_quick_check(&self, result: String, checked_at_ms: i64, duration_ms: u64) {
-        if self.store_quick_check().is_none() {
-            self.replace_store_quick_check(result, checked_at_ms, duration_ms);
-        }
+        self.store_quick_check.compare_and_swap(
+            &None::<std::sync::Arc<StoreQuickCheck>>,
+            Some(std::sync::Arc::new(StoreQuickCheck {
+                result,
+                checked_at_ms,
+                duration_ms,
+            })),
+        );
     }
 
     /// The database was replaced, so the startup check says nothing about it.
