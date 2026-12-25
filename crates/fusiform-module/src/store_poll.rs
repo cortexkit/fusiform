@@ -12,6 +12,7 @@ mod install;
 mod key_list;
 mod model_keys;
 mod retained;
+mod spool;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,7 @@ mod vault;
 
 use std::{
     fs::File,
-    io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom, Write},
     sync::Arc,
     time::Duration,
 };
@@ -48,6 +49,7 @@ pub use fusiform_release::validate_judgments;
 use install::{Machine, Scratch};
 use model_keys::{ApprovedEnd, ReleasePolicy, SnapshotFile};
 use retained::{Current, PackedSnapshot, Retained};
+use spool::{Packer, Spool};
 use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
 pub use vault::{DaemonVault, VaultRoute};
 
@@ -175,7 +177,7 @@ struct Replay {
     cache_from: Option<u64>,
     current: Current,
     last_observation: i64,
-    arrivals: BufWriter<File>,
+    arrivals: Packer,
     rules: ReaderRules,
     skip_warnings: Vec<(u64, usize)>,
     last_skips: Option<CurationSkippedWire>,
@@ -183,7 +185,7 @@ struct Replay {
 
 /// A replay that is complete and ready for the store.
 struct Finished {
-    spool: BufReader<File>,
+    spool: Spool,
     retained: Retained,
     chain: Option<Chain>,
     skip_warnings: Vec<(u64, usize)>,
@@ -214,7 +216,7 @@ impl Replay {
             rules,
             skip_warnings: Vec::new(),
             last_skips: None,
-            arrivals: BufWriter::new(step("open release replay spool", tempfile::tempfile())?),
+            arrivals: step("open release replay spool", Packer::new())?,
         };
         replay.note_document()?;
         Self::check_cursor(replay.cursor.as_ref(), replay.current.envelope())
@@ -243,11 +245,8 @@ impl Replay {
     }
 
     fn finish(self) -> Result<Finished, String> {
-        let spool = self.arrivals.into_inner();
-        let mut spool = step("flush release replay spool", spool)?;
-        step("rewind release replay spool", spool.rewind())?;
         Ok(Finished {
-            spool: BufReader::new(spool),
+            spool: step("finish release replay spool", self.arrivals.finish())?,
             retained: self.current.into_retained()?,
             chain: self.chain,
             skip_warnings: self.skip_warnings,
@@ -492,13 +491,11 @@ impl StorePoller {
         attested: &HistoryFile,
         kind: FileKind,
         progress: &Progress,
-    ) -> Result<BufReader<File>, String> {
+    ) -> Result<Spool, String> {
         let mut download = self.download(path, kind).await?.require_success().await?;
         let mut spool = self
             .worker
-            .run(path, || {
-                step("open history download spool", tempfile::tempfile())
-            })
+            .run(path, || step("open history download spool", Packer::new()))
             .await?;
         let mut digest = Hasher::default();
         // Batch streamed chunks so hashing and writing do not occupy a Tokio
@@ -529,8 +526,7 @@ impl StorePoller {
                     ));
                 }
                 step(&name, spool.write_all(&pending))?;
-                step(&name, spool.rewind())?;
-                Ok(BufReader::new(spool))
+                step(&name, spool.finish())
             })
             .await
     }
@@ -748,7 +744,7 @@ impl StorePoller {
         progress: &Progress,
         rebuild_from: Option<u64>,
         chain: Option<Chain>,
-    ) -> Result<(Replay, Option<BufReader<File>>), String> {
+    ) -> Result<(Replay, Option<Spool>), String> {
         let policy = self.policy()?;
         let snapshot_number = head.latest_snapshot;
         let head_release = head.release.get();

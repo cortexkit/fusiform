@@ -6,7 +6,7 @@
 
 use std::{
     fs,
-    io::{BufReader, Read, Seek},
+    io::{Read, Seek},
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -224,5 +224,3 @@ pub(super) fn needed_room(store: &Path) -> u64 {
         size => size * ROOM_FACTOR,
     }
 }
-
-pub(super) type Spool = BufReader<fs::File>;
