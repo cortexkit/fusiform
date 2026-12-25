@@ -37,6 +37,10 @@ bundle intact when running the signed executable. The macOS `ck-models` ZIP
 and all Linux and Windows ZIPs still contain a standalone executable and
 `THIRD-PARTY-NOTICES.md` at the root. ZIP and `.sha256` filenames are unchanged.
 
+A program whose `--version` says `trial` is refused. It was built with the feature
+`trial-key-list`, trusts a public test key and is for test computers only
+([`scripts/trial-key-list/`](../scripts/trial-key-list/README.md)).
+
 ## Rehearse without publishing
 
 Run the **Release** workflow manually (`workflow_dispatch`) from GitHub Actions.

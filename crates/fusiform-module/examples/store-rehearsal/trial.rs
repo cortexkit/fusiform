@@ -6,7 +6,7 @@
 //! It has no message bus.
 //!
 //! The steps are arguments, taken one after the other: `start=<program>`, `stop`,
-//! `sh=<command>`, `until=<text in the catalog.get line>`, `hold=<seconds>` and
+//! `sh=<command>`, `until=served` or `until=<refusal code>`, `hold=<seconds>` and
 //! `forget-vault`. scripts/trial-key-list/README.md has an example.
 
 use std::{
@@ -329,7 +329,12 @@ pub(super) async fn run(data_dir: &Path, steps: &[String]) -> Result<()> {
             "forget-vault" => *vault.lock().unwrap_or_else(|p| p.into_inner()) = None,
             "until" => {
                 let from = Instant::now();
-                while !watch.look().await?.contains(value) {
+                let refusal = format!("\"code\":\"{value}\"");
+                loop {
+                    let line = watch.look().await?;
+                    if line.starts_with(value) || line.contains(&refusal) {
+                        break;
+                    }
                     if from.elapsed() > WAIT {
                         return Err(format!("no {value:?} after {WAIT:?}").into());
                     }

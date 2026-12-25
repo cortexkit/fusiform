@@ -1,0 +1,275 @@
+# See a withdrawn model list on a test computer
+
+Model Catalog can withdraw its model list, for example after its signing key was stolen.
+This kit lets you do that to one Linux computer, so that you can check what your program
+does then. It uses the real module and the real models. Only the signing key is a test key.
+
+> **For test computers only.** The key that this kit trusts is public. Use a computer that
+> you can throw away, and [put the ordinary program back](#put-the-ordinary-program-back)
+> afterwards.
+
+You need a Linux x64 computer that `ck setup` has installed, 1 GB of free disk space, and
+these two programs:
+
+- `ck-fusiform-trial`: Model Catalog's module. It reads its models from
+  `http://127.0.0.1:8799/` instead of the internet, and trusts the test key.
+- `trial-relay`: answers at that address. It hands on the real models from
+  `https://models.cortexkit.io` and signs the list of keys that the module asks for.
+
+## Set it up
+
+The commands assume that both programs are in the current folder. If `XDG_DATA_HOME` is
+set, use `$XDG_DATA_HOME/cortexkit` instead of `~/.local/share/cortexkit` everywhere.
+
+1. Keep the ordinary program, and put the trial program in its place:
+
+   ```sh
+   chmod +x ck-fusiform-trial trial-relay
+   ck module stop fusiform
+   cp ~/.local/share/cortexkit/bin/ck-fusiform ck-fusiform-ordinary
+   install -m 755 ck-fusiform-trial ~/.local/share/cortexkit/bin/ck-fusiform
+   ~/.local/share/cortexkit/bin/ck-fusiform --version
+   ```
+
+   The last line has to end in `trial`. `ck upgrade` can put the ordinary program back, so
+   don't run it during the test, and check `--version` if something looks wrong.
+
+2. Start the relay in a second terminal, as the same user, and leave it running:
+
+   ```sh
+   ./trial-relay serve
+   ```
+
+3. Start the module:
+
+   ```sh
+   ck module start fusiform
+   ck health fusiform
+   ```
+
+   The health text and the log (`ck module logs fusiform`) say `this is a trial build`.
+
+The models are there after about a minute. The trial program doesn't trust a model list
+that the ordinary program stored before, so it loads everything again, about 15 MB.
+
+## Change the state
+
+Run these while everything is running. **The module looks once a minute, so each change
+takes up to 60 seconds to arrive.** Without a wait in between, one state follows the other
+in the order `nothing`, `verified`, `replaced`, `withdrawn`.
+
+| Command | What it means |
+| --- | --- |
+| `./trial-relay nothing` | The model store doesn't answer. |
+| `./trial-relay verified` | All is well. The relay starts with this. It also ends `nothing`. |
+| `./trial-relay replaced` | The key was stolen, and a new key goes on from the last daily snapshot. |
+| `./trial-relay withdrawn` | The key was stolen, and nothing replaces it. **This is final**, see [Start over](#start-over). |
+| `./trial-relay slow 4000` | Send at most 4000 kbit/s. `fast` ends that. |
+| `./trial-relay status` | Say what is served now. |
+
+To see the state, use any of these:
+
+```sh
+ck models status --json                                     # look at "trust"
+cat ~/.local/share/cortexkit/fusiform/catalog-trust.json    # the same without "proof_pending"
+ck models get --provider anthropic                          # what a reader gets
+```
+
+Your program should check the file, or `trust` in `catalog.status`. Don't use the module's
+health for this: it can say `ok` while the list is withdrawn.
+
+### `verified`
+
+- `trust`: `"state": "verified"`, an `id`, and `key_list_seq`, the number of the key list.
+- `catalog.get` answers, and its `trust_id` is that `id`.
+
+### `withdrawn`
+
+- `trust`: `"state": "withdrawn"`, a new `id`, `"proof_pending": false`, and a `reason`
+  such as `applied release 1194: its signer "models-1" is closed without a cutoff in
+  key-list sequence 3; waiting for a newer list`.
+- `catalog.get` and the other data tools refuse with the code `catalog_withdrawn`.
+  `catalog.status` still answers. The `detail` of the refusal is what the file says:
+
+  ```json
+  {"trust": {"format": "cortexkit-catalog-trust/v1", "state": "withdrawn",
+             "id": "ff1933ad1ce56f80bcb7b2e4adb62da7", "since_ms": 1798223478730,
+             "key_list_seq": 3, "reason": "applied release 1194: …"}}
+  ```
+
+- It stays like this, also after a restart of the module.
+- Your program has to stop using the models it has, and must not fall back to a table of
+  its own.
+
+### `replaced`
+
+First the same as `withdrawn`, with `"proof_pending": true` and a `reason` that ends in
+`the approved history is installed instead`. The module then loads the list again by
+itself. After about a minute it is `verified` with another new `id`.
+
+- What you read before belongs to the old `id`. Throw it away and read again.
+- The release number goes **down**, for example from 1194 to 1166. This is right: the
+  releases after the last daily snapshot no longer count. It stays there, because the
+  relay publishes no new releases with the second key.
+
+### `nothing`
+
+- On a computer that has models, nothing changes for readers. Health says that the store
+  doesn't answer.
+- On a new computer, `trust` has `"state": "first_release_pending"`, and `catalog.get`
+  refuses with the code `unavailable` and `waiting for a signing key list`. This isn't a
+  withdrawal: your program may use a table of its own meanwhile.
+
+To see this state on a computer that already has models, run `./trial-relay nothing`, stop
+the module, delete its data and its record in the vault, and start it again:
+
+```sh
+ck module stop fusiform
+rm -r ~/.local/share/cortexkit/fusiform
+ck auth module-secret delete --module fusiform --name applied-catalog
+ck module start fusiform
+```
+
+This also deletes your own grades and corrections on this computer.
+
+### The event on the message bus
+
+After each change to `withdrawn` or `verified`, the module writes the file and then
+publishes `ck.<account>.event.fusiform.catalog_trust.v1`:
+
+```json
+{"state": "withdrawn", "id": "ff1933ad1ce56f80bcb7b2e4adb62da7"}
+```
+
+It only wakes your program. Read the file or `catalog.status` then, and also look there
+from time to time, because an event can be lost. `catalog_changed` is published too.
+
+## How long it takes
+
+Measured on 2026-12-25 on a Linux computer with 2 processors, with these programs and the
+real models. A small program stood in for the CortexKit service and its vault, and asked
+ten times a second.
+
+| Change | Until it shows | What `catalog.get` answered meanwhile |
+| --- | --- | --- |
+| New computer, `nothing` for 70 s | – | `unavailable` all the time |
+| `nothing` → `verified`, new computer | 116 s: 50 s until the module looked again, then 66 s to load | `unavailable` |
+| New computer, `verified` from the start | 58 to 68 s | `unavailable` |
+| The same with `slow 4000` | 101 s | `unavailable` |
+| `verified` → `nothing` for 70 s | – | the models, as before |
+| `verified` → `replaced` | withdrawn after 44 s, back after 110 s; in a second try after 3 s and 56 s | the models, then `catalog_withdrawn` until the models were back |
+| `verified` → `withdrawn` | 53 s and 54 s | the models, then `catalog_withdrawn` |
+| `replaced` → `withdrawn` | 1.4 s, because the module was about to look | the models, then `catalog_withdrawn` |
+| Restart while withdrawn | 0.3 s | `catalog_withdrawn` |
+| Restart while verified | 1.0 s, same `id` | `unavailable` |
+| Trial program in place of the ordinary one | 53 s, new `id` | `unavailable`, while the file still said `verified` with the old `id` |
+
+Two things that a program can trip over:
+
+- The file changes up to 0.3 s before `catalog.get` does. So right after the first
+  `verified`, `catalog.get` can still say `unavailable` for a moment. Try again.
+- If you run `withdrawn` while the module is still loading after `replaced`, the state goes
+  from `withdrawn` to `withdrawn`: the same `id`, no event, another `reason`, and
+  `proof_pending` becomes `false`.
+
+Not tried: a real CortexKit service with its real vault, the event on a real message bus,
+and the `ck` commands on this page. They come from the sources of those programs.
+
+## Start over
+
+A key that was stolen never becomes good again, so `verified` is refused after `replaced`
+or `withdrawn`. `./trial-relay reset` starts a new list, but a computer that knows the old
+one refuses it, as it should. Make the computer forget the old list:
+
+```sh
+ck module stop fusiform
+./trial-relay reset
+rm ~/.local/share/cortexkit/fusiform/catalog-state.json
+rm ~/.local/share/cortexkit/fusiform/catalog-trust.json
+ck auth module-secret delete --module fusiform --name applied-catalog
+ck module start fusiform
+```
+
+`ck auth module-secret list --module fusiform` shows the record in the vault. The models are
+back after 51 to 73 seconds, with a new `id`.
+
+Without deleting the record in the vault, it seems to work and then doesn't: after
+`replaced`, the module knows from the record which releases were refused, and stays at the
+old release with `a signed history has refuted` in its health.
+
+## Put the ordinary program back
+
+```sh
+ck module stop fusiform
+install -m 755 ck-fusiform-ordinary ~/.local/share/cortexkit/bin/ck-fusiform
+rm -f ~/.local/share/cortexkit/fusiform/catalog-trust.json
+rm -f ~/.local/share/cortexkit/fusiform/catalog-trust-record.json
+rm -f ~/.local/share/cortexkit/fusiform/catalog-state.json
+ck auth module-secret delete --module fusiform --name applied-catalog
+ck module start fusiform
+~/.local/share/cortexkit/bin/ck-fusiform --version
+```
+
+Then stop the relay with Ctrl+C and delete `~/.local/state/ck-trial-relay.json`.
+
+**Delete all three files before the start.** The ordinary program never ends a withdrawal
+that it finds there, and it copies it into `catalog-trust-record.json`. With the files gone,
+the models were back after 0.3 s and at the newest release after 3 s.
+
+## A key list from the CortexKit service
+
+The module also accepts a key list from the CortexKit service (`ck-subc`), and takes the
+newer of the two. An ordinary installation has no such list today: released versions of
+`ck-subc` are built without it, so the module doesn't even ask
+(`KeyListRoute` in `crates/fusiform-module/src/store_poll/daemon_list.rs`).
+
+If a later version sends one, it can't get in the way. It is signed by another root key, and
+the trial program refuses it. Its log then says `the daemon's signing key list` with
+`wrong_root`, once a minute.
+
+## A new computer with the ordinary program
+
+**The first seconds.** Until it has models, the module answers `unavailable` with
+`Model Catalog is downloading its first catalog; try again shortly`
+(`FIRST_CATALOG_PENDING` in `crates/fusiform-module/src/lib.rs`). For the first 0.1 to
+0.4 seconds, before its database is open, it is `fusiform has no store open; no catalog can
+be read`, also from `catalog.status`. `trust` is `first_release_pending`. The first models
+came after 5.7 seconds in this measurement, and after 6 to 10 seconds in earlier ones on a
+good line. The price history follows (`docs/operations.md`, "The first start").
+
+**Without internet from the first start on.** It stays that way: the same `unavailable` and
+`first_release_pending`, for as long as there is no internet. The module tries once a
+minute, without longer pauses (`POLL_INTERVAL_MS` in
+`crates/fusiform-module/src/store_poll.rs`; four tries in 200 seconds when measured), so the
+models come within about a minute after the internet is there. Readers may use a table of
+their own until then (`docs/wire-contract.md`, "Catalog trust file and read envelopes").
+
+**With a key list, a new computer waits longer.** It serves nothing until the whole history
+is there, 58 to 68 seconds in this measurement, instead of about 6
+(`crates/fusiform-module/src/store_poll/first_start.rs`). The trial program shows this
+already. The ordinary program will do the same once it uses a key list.
+
+## For maintainers
+
+Build both programs on Linux x64 from a clean checkout. The result is in
+`dist/trial-key-list/`:
+
+```sh
+scripts/trial-key-list/build.sh
+```
+
+They are behind the Cargo feature `trial-key-list`. `scripts/release-build.sh`,
+`scripts/stage.sh` and the release workflow (`scripts/release/assets.py`) refuse a program
+whose `--version` says `trial`, and `crates/fusiform-module/tests/trial_build.rs` checks that
+the ordinary program contains neither the relay's address nor the test key.
+
+To take the program through the states without a CortexKit installation:
+
+```sh
+cargo build -p fusiform-module --example store-rehearsal
+trial-relay serve &
+target/debug/examples/store-rehearsal --trial <empty folder> \
+  start=dist/trial-key-list/ck-fusiform-trial until=served \
+  'sh=trial-relay replaced' until=catalog_withdrawn until=served \
+  'sh=trial-relay withdrawn' until=catalog_withdrawn hold=70
+```
