@@ -190,7 +190,8 @@ ck auth module-secret delete --module fusiform --name applied-catalog
 ck module start fusiform
 ```
 
-`ck auth module-secret list --module fusiform` shows the record in the vault. The models are
+Confirm the deletion when it asks. `ck auth module-secret list --module fusiform` shows
+whether the record is still in the vault. The models are
 back after 51 to 73 seconds, with a new `id`.
 
 Without deleting the record in the vault, it seems to work and then doesn't: after

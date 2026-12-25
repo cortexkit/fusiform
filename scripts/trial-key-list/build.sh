@@ -22,13 +22,14 @@ target=x86_64-unknown-linux-gnu
 if ! command -v zig >/dev/null || ! command -v cargo-zigbuild >/dev/null; then
   tools="$PWD/target/trial-tools"
   zig=zig-x86_64-linux-0.15.2
+  zigbuild="cargo-zigbuild-$target"
   mkdir -p "$tools"
-  if [ ! -x "$tools/$zig/zig" ] || [ ! -x "$tools/cargo-zigbuild" ]; then
+  if [ ! -x "$tools/$zig/zig" ] || [ ! -x "$tools/$zigbuild/cargo-zigbuild" ]; then
     (
       cd "$tools"
       curl -fsSL --retry 3 -o zig.tar.xz "https://ziglang.org/download/0.15.2/$zig.tar.xz"
       curl -fsSL --retry 3 -o zigbuild.tar.xz \
-        "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.23.0/cargo-zigbuild-$target.tar.xz"
+        "https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.23.0/$zigbuild.tar.xz"
       sha256sum --check <<EOF
 02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  zig.tar.xz
 c636e4f72b6f40a40ddf0414c8c6056f78b87eea3be0edf01f08d65fa028a373  zigbuild.tar.xz
@@ -37,7 +38,7 @@ EOF
       tar -xJf zigbuild.tar.xz
     )
   fi
-  export PATH="$tools/$zig:$tools:$PATH"
+  export PATH="$tools/$zig:$tools/$zigbuild:$PATH"
 fi
 
 cargo zigbuild --locked --release --target "$target.2.28" -p fusiform-module \
