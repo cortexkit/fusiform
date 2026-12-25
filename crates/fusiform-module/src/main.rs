@@ -508,8 +508,6 @@ impl StoreStartup {
                 return;
             }
         };
-        self.signals
-            .adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
         let archived_version = archive
             .as_ref()
             .map_or(0, |archive| archive.catalog_version);
@@ -583,6 +581,17 @@ impl StoreStartup {
             #[cfg(test)]
             self.store_check,
         ));
+        // These health reads can scan the era table. Do not gate catalog reads
+        // on them, but finish before polling can commit newer counts.
+        let (adopt_store, signals) = (Arc::clone(&store), Arc::clone(&self.signals));
+        if tokio::task::spawn_blocking(move || {
+            signals.adopt_from_store(&adopt_store, fusiform_core::SourceId::ModelsDev);
+        })
+        .await
+        .is_err()
+        {
+            self.signals.adoption_failed();
+        }
         if !bootstrap {
             tokio::spawn(fusiform_module::catalog_bus::run_publisher(
                 Arc::clone(&store),
