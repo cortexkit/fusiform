@@ -13,7 +13,8 @@ driven by `.github/workflows/release.yml`. Signed catalog releases served from
 2. Set `FUSIFORM_REQUIRES_CORE` in `.github/workflows/release.yml` to the
    confirmed `MAJOR.MINOR.PATCH` core floor. `scripts/release/assets.py` writes
    it into `release-manifest.json` as `requires_core`, and the release text says
-   the module needs that core version or newer.
+   the module needs that core version or newer. Do not publish the macOS app
+   until the floor is raised to a core release that can install app bundles.
 3. Write the change file for every version after `0.1.0`:
    `.cortexkit/release-notes/v<version>.md` (for example
    `.cortexkit/release-notes/v0.2.0.md` for version `0.2.0`). Use a few Markdown
@@ -26,6 +27,15 @@ driven by `.github/workflows/release.yml`. Signed catalog releases served from
    explicitly allows `.cortexkit/release-notes/` paths.
 4. Land the commit on `master` and wait for a green push run of `ci.yml` on that
    exact commit (including `Test (ubuntu)`).
+
+## Release ZIPs
+
+`ck-fusiform-darwin-arm64.zip` contains only the signed and notarized
+`Model Catalog.app`. Its executable is `Contents/MacOS/ck-fusiform` and its
+`THIRD-PARTY-NOTICES.md` is under `Contents/Resources/` inside the app. Keep the
+bundle intact when running the signed executable. The macOS `ck-models` ZIP
+and all Linux and Windows ZIPs still contain a standalone executable and
+`THIRD-PARTY-NOTICES.md` at the root. ZIP and `.sha256` filenames are unchanged.
 
 ## Rehearse without publishing
 

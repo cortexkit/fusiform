@@ -20,6 +20,8 @@ env:
   RUST_VERSION: 1.100.1
   # The public core release every alpha module is tested against. It also
   # installs the message bus that Fusiform publishes catalog changes to.
+  # Before publishing the macOS app, raise this to the first core that can
+  # install app bundles. That version is not known yet.
   FUSIFORM_REQUIRES_CORE: '0.25.12'
   # Both Windows targets must pass their native test suite before packaging.
   # Without their archives, ck setup reports release-incomplete on Windows.
@@ -231,6 +233,7 @@ jobs:
           output: ${{ env.RELEASE_NOTICES_DIR }}/ck-models/THIRD-PARTY-NOTICES.md
 
       - name: Import Developer ID certificate
+        id: signing
         if: runner.os == 'macOS'
         env:
           DEVELOPER_ID_APPLICATION_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_APPLICATION_CERTIFICATE_BASE64 }}
@@ -251,19 +254,70 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
           rm -f "$CERTIFICATE_PATH"
 
-      - name: Sign, package and notarize both macOS archives
+          # Use the same certificate for both programs and take the expected
+          # team for the app check from the certificate, not the finished app.
+          identities=$(security find-identity -v -p codesigning "$keychain")
+          identity=$(printf '%s\n' "$identities" | awk -F'"' '$2 ~ /^Developer ID Application:/ { print }')
+          pattern='^[[:space:]]*[0-9]+\)[[:space:]]+([0-9A-F]{40})[[:space:]]+"Developer ID Application: .+\(([A-Z0-9]{10})\)"[[:space:]]*$'
+          if [[ "$identity" == *$'\n'* || ! "$identity" =~ $pattern ]]; then
+            echo '::error::release requires exactly one valid Developer ID Application certificate with a team ID'
+            exit 1
+          fi
+          printf 'identity=%s\nteam-id=%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+
+      - name: Write the App Store Connect key file
         if: runner.os == 'macOS'
         env:
           APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          set +x
+          : "${APP_STORE_CONNECT_API_KEY:?missing App Store Connect API key}"
+          umask 077
+          printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$RUNNER_TEMP/notary-key.p8"
+
+      - name: Sign, package and notarize the Model Catalog app
+        if: matrix.target == 'darwin-arm64'
+        id: fusiform-app
+        uses: &macos-module-app cortexkit/commons/.github/actions/macos-module-app@5db5f8b186f6927203b2654dcbf17cdd814d1a7e
+        with:
+          module-id: fusiform
+          program: ${{ env.RELEASE_DIR }}/ck-fusiform
+          version: ${{ env.RELEASE_VERSION }}
+          notices: ${{ env.RELEASE_NOTICES_DIR }}/ck-fusiform/THIRD-PARTY-NOTICES.md
+          output: target/macos-app
+          identity: ${{ steps.signing.outputs.identity }}
+          api-key-path: ${{ runner.temp }}/notary-key.p8
+          api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          api-issuer-id: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+
+      - name: Check the finished Model Catalog app ZIP
+        if: matrix.target == 'darwin-arm64'
+        uses: *macos-module-app
+        with:
+          mode: check
+          module-id: fusiform
+          archive: ${{ steps.fusiform-app.outputs.archive }}
+          version: ${{ env.RELEASE_VERSION }}
+          notices: ${{ env.RELEASE_NOTICES_DIR }}/ck-fusiform/THIRD-PARTY-NOTICES.md
+          team-id: ${{ steps.signing.outputs.team-id }}
+
+      - name: Collect the Model Catalog ZIP and checksum
+        if: matrix.target == 'darwin-arm64'
+        env:
+          APP_ARCHIVE: ${{ steps.fusiform-app.outputs.archive }}
+          APP_CHECKSUM: ${{ steps.fusiform-app.outputs.checksum }}
+        run: |
+          mkdir -p target/release-assets
+          mv "$APP_ARCHIVE" "$APP_CHECKSUM" target/release-assets/
+
+      - name: Sign, package and notarize ck-models
+        if: runner.os == 'macOS'
+        env:
+          APP_STORE_CONNECT_API_KEY_PATH: ${{ runner.temp }}/notary-key.p8
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
-        run: |
-          : "${APP_STORE_CONNECT_API_KEY:?missing App Store Connect API key}"
-          export APP_STORE_CONNECT_API_KEY_PATH="$RUNNER_TEMP/notary-key.p8"
-          umask 077
-          printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$APP_STORE_CONNECT_API_KEY_PATH"
-          unset APP_STORE_CONNECT_API_KEY
-          bash scripts/release/macos-sign-notarize.sh "$RELEASE_DIR" target/release-assets "$RELEASE_TARGET" "$RELEASE_NOTICES_DIR"
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: bash scripts/release/macos-sign-notarize.sh "$RELEASE_DIR" target/release-assets "$RELEASE_NOTICES_DIR" "$SIGNING_IDENTITY"
 
       - name: Remove signing credentials
         if: always() && runner.os == 'macOS'
@@ -306,7 +360,7 @@ jobs:
           msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
           archive: target/release-assets/ck-models-${{ matrix.target }}.zip
 
-      - name: Check packaged binaries for build paths and Windows DLL imports, then checksum final ZIPs
+      - name: Check packaged binaries and verify or write final ZIP checksums
         run: python scripts/release/assets.py verify-target target/release-assets "$RELEASE_TARGET" "$RELEASE_VERSION" "$RELEASE_REVISION"
 
       - uses: actions/upload-artifact@v4
