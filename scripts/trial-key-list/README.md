@@ -289,5 +289,6 @@ target/debug/examples/store-rehearsal --trial <empty folder> \
 ```
 
 The first `hold` gives a new computer the time to load its history, and `catalog.status`
-says `history loading` or `history complete`. Without it, the key falls while the history
-is still loading. `trial-relay reset` starts a new list before the next empty folder.
+says `history loading` or `history complete`. Without it, `replaced` closes the key while
+the history is still loading. For another run, call `trial-relay reset` and give
+`store-rehearsal` another empty folder.
