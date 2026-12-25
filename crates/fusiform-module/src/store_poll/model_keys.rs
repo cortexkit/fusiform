@@ -152,6 +152,14 @@ impl ModelKeys {
         self.cutoffs.get(kid)
     }
 
+    /// The closed keys whose cutoff is at this release or later.
+    pub(super) fn closed_from(&self, release: u64) -> impl Iterator<Item = (&String, u64)> {
+        let cutoffs = self.cutoffs.iter();
+        cutoffs
+            .map(|(kid, cutoff)| (kid, cutoff.release))
+            .filter(move |(_, cutoff)| *cutoff >= release)
+    }
+
     pub(super) fn is_active(&self, kid: &str) -> bool {
         self.list.for_new(&PURPOSE, kid).is_ok()
     }

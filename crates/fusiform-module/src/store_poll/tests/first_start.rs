@@ -640,7 +640,7 @@ async fn first_start_installs_all_at_once_without_room_or_a_usable_snapshot() {
 }
 
 #[tokio::test]
-async fn first_start_is_not_used_by_a_store_with_history_or_under_a_key_list() {
+async fn first_start_is_not_used_by_a_store_with_history_or_under_a_key_list_without_a_vault() {
     let mut published = Published::new();
     let mut computer = published.plain().await.restart(&published);
     published.release();

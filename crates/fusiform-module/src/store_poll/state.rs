@@ -137,7 +137,8 @@ pub(super) fn verify_snapshot<U: ReplayUpstream>(
         || snapshot.state.upstream.hash(),
         snapshot.state.curation_set["version"].as_u64(),
         fact_hash(&snapshot.state.curation_set),
-    )
+    )?;
+    Ok(())
 }
 
 impl Verified {
@@ -170,6 +171,28 @@ impl Verified {
                 Ok(())
             },
         )
+    }
+}
+
+/// Why a release can't continue a replay.
+#[derive(Debug)]
+pub(super) enum Refused {
+    /// Its signature, its parent or one of its hashes is wrong.
+    Wrong(String),
+    /// Everything else, for example data that this build can't read.
+    Other(String),
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
+impl From<Refused> for String {
+    fn from(refused: Refused) -> Self {
+        let (Refused::Wrong(why) | Refused::Other(why)) = refused;
+        why
     }
 }
 
@@ -216,16 +239,16 @@ impl<U: ReplayUpstream> Verified<U> {
         release: &SignedRelease,
         keys: &ReleaseKeys,
         rules: &ReaderRules,
-    ) -> Result<Option<ReceivedCuration>, String> {
+    ) -> Result<Option<ReceivedCuration>, Refused> {
         // The caller discards the replay on error, so there is no need to
         // clone the complete upstream just to verify the next state.
-        let mut verify = || -> Result<_, String> {
+        let mut verify = || -> Result<_, Refused> {
             verify_change(Some(&self.envelope), release, keys, &rules.jumps)?;
             let raw = release.change.curation_set.as_ref();
             let previous_version = self.curation.set.version;
             let version = raw.map_or(Some(previous_version), |set| set["version"].as_u64());
             if raw.is_some() && version.is_some_and(|version| version <= previous_version) {
-                return Err("curation version does not advance".into());
+                return Err("curation version does not advance".to_owned().into());
             }
             let curation_hash = raw.map_or(self.envelope.curation_hash, fact_hash);
             self.upstream.apply(&release.change.upstream)?;
@@ -245,10 +268,11 @@ impl<U: ReplayUpstream> Verified<U> {
             self.envelope = release.envelope.clone();
             Ok(previous_curation)
         };
-        step(
-            &format!("verify release {}", release.envelope.release),
-            verify(),
-        )
+        let name = |why: String| format!("verify release {}: {why}", release.envelope.release);
+        verify().map_err(|refused| match refused {
+            Refused::Wrong(why) => Refused::Wrong(name(why)),
+            Refused::Other(why) => Refused::Other(name(why)),
+        })
     }
 }
 
@@ -278,33 +302,36 @@ fn verify_change(
     release: &SignedRelease,
     keys: &ReleaseKeys,
     jumps: &Jumps,
-) -> Result<(), String> {
+) -> Result<(), Refused> {
     let Release {
         envelope,
         change,
         signatures,
     } = release;
-    verify_envelope(envelope, signatures, keys).map_err(|e| e.to_string())?;
+    verify_envelope(envelope, signatures, keys).map_err(|e| Refused::Wrong(e.to_string()))?;
     jumps
         .check_follows(envelope, previous)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Refused::Wrong(e.to_string()))?;
+    let other = |why: &str| Err(Refused::Other(why.into()));
     if change.change_hash() != envelope.change_hash {
-        return Err("change_hash does not match the release's change".into());
+        return Err(Refused::Wrong(
+            "change_hash does not match the release's change".into(),
+        ));
     }
     if change.upstream.is_empty() && change.curation_set.is_none() {
-        return Err("release contains no changes".into());
+        return other("release contains no changes");
     }
     if !change
         .upstream
         .windows(2)
         .all(|pair| pair[0].key() < pair[1].key())
     {
-        return Err("upstream operations are not strictly sorted".into());
+        return other("upstream operations are not strictly sorted");
     }
     if previous
         .is_some_and(|previous| !envelope.chronology_follows(previous, !change.upstream.is_empty()))
     {
-        return Err("release times do not advance the verified chain".into());
+        return other("release times do not advance the verified chain");
     }
     Ok(())
 }
@@ -314,19 +341,21 @@ fn check_state(
     upstream: impl FnOnce() -> Result<Hash, String>,
     curation_version: Option<u64>,
     curation: Hash,
-) -> Result<(), String> {
+) -> Result<(), Refused> {
+    let wrong = |why: &str| Err(Refused::Wrong(why.into()));
     if curation_version != Some(envelope.curation_version) {
-        return Err("curation version does not match envelope".into());
+        let why = "curation version does not match envelope";
+        return Err(why.to_owned().into());
     }
     let upstream = upstream()?;
     if upstream != envelope.upstream_hash {
-        return Err("upstream_hash does not match verified state".into());
+        return wrong("upstream_hash does not match verified state");
     }
     if curation != envelope.curation_hash {
-        return Err("curation_hash does not match verified state".into());
+        return wrong("curation_hash does not match verified state");
     }
     if state_hash(curation, upstream) != envelope.state_hash {
-        return Err("state_hash does not match verified state".into());
+        return wrong("state_hash does not match verified state");
     }
     Ok(())
 }
@@ -458,7 +487,8 @@ mod tests {
             snapshot.envelope.release = number;
             snapshot.signatures = sign_envelope(&snapshot.envelope, "test", &key).unwrap();
             for result in [
-                verify_change(Some(&first.envelope), &release, &keys, &Jumps::none()),
+                verify_change(Some(&first.envelope), &release, &keys, &Jumps::none())
+                    .map_err(String::from),
                 verify_snapshot(&mut snapshot, &keys, &Jumps::none()),
             ] {
                 assert_eq!(result.is_ok(), accepted, "release {number}: {result:?}");

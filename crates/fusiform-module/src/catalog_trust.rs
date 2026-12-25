@@ -125,6 +125,8 @@ struct Active {
     notify_pending: Option<Timestamp>,
     /// What the public file says.
     public: Option<CatalogTrust>,
+    /// At the start, a trust file named a withdrawal, or could not be understood.
+    found_withdrawal: bool,
 }
 
 impl TrustManager {
@@ -239,6 +241,7 @@ impl TrustManager {
             unknown: None,
             needs_fetch: false,
             proven: true,
+            found_withdrawal: false,
         });
         // A computed trust state can be served even when disk space or permissions
         // prevent the projection from being written. Status is the fallback.
@@ -259,7 +262,13 @@ impl TrustManager {
         let path = beside(&file, STATE_NAME)?;
         let public = classify_read(read_catalog_trust(&file))?;
         let saved: Disk<Record> = classify_read(read_json(&path))?;
+        let saved_present = saved.present;
         let saved = saved.value.filter(|_| verify_private(&path).is_ok());
+        let saved_state = saved.as_ref().map(|saved| saved.status.trust.state);
+        let public_state = public.value.as_ref().map(|public| public.state);
+        let found_withdrawal = [(saved_present, saved_state), (public.present, public_state)]
+            .into_iter()
+            .any(|(present, state)| present && state.is_none_or(|state| state == Withdrawn));
         let known = saved.is_some();
         let mut unknown = None;
         let mut needs_fetch = false;
@@ -350,6 +359,7 @@ impl TrustManager {
             unknown,
             needs_fetch,
             proven: false,
+            found_withdrawal,
         });
         self.publish_status(active);
         self.synchronize(active, store)
@@ -603,6 +613,14 @@ impl TrustManager {
         })
     }
 
+    /// Both trust files were readable or missing at the start, neither named a
+    /// withdrawal, and there is none now.
+    pub(crate) fn never_withdrawn(&self) -> bool {
+        self.read(|active| {
+            !active.found_withdrawal && active.record.status.trust.state != Withdrawn
+        }) == Some(true)
+    }
+
     /// Whether other programs may have copies of a catalog from here.
     pub(crate) fn is_used(&self) -> bool {
         let state = |active: &Active| (active.unknown.is_none(), active.record.status.trust.state);
@@ -672,6 +690,12 @@ impl TrustManager {
             status.proof_pending = proof_pending;
             Ok(())
         })
+    }
+
+    /// From now on, this file cannot be written.
+    #[cfg(test)]
+    pub(crate) fn deny_write_for_tests(&self, path: Option<PathBuf>) {
+        *self.denied_write.lock().unwrap() = path;
     }
 
     #[cfg(test)]

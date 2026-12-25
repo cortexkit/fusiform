@@ -105,6 +105,14 @@ impl Summary {
         self.last.envelope.release
     }
 
+    pub(super) fn signers(&self) -> impl Iterator<Item = &String> {
+        self.signers.keys()
+    }
+
+    pub(super) fn has_jumps(&self) -> bool {
+        !self.jumps.is_empty()
+    }
+
     pub(super) fn version(&self) -> Version {
         Version {
             release: self.release(),
@@ -134,13 +142,20 @@ impl Entry {
     }
 }
 
+/// One replayed release.
+#[derive(Clone)]
+struct Step {
+    envelope: ReleaseEnvelope,
+    /// The digest up to here.
+    documents: Documents,
+}
+
 /// A chain while its releases are replayed.
 #[derive(Clone)]
 pub(super) struct Chain {
     /// `None` before the first release.
     summary: Option<Summary>,
-    /// The digest after each replayed release.
-    steps: Vec<(u64, Documents)>,
+    steps: Vec<Step>,
     /// The document at the watched release, or the last one before it.
     seen: Option<Identity>,
     watched: u64,
@@ -160,7 +175,10 @@ impl Chain {
     pub(super) fn after(proven: &Summary) -> Self {
         Self {
             summary: Some(proven.clone()),
-            steps: vec![(proven.release(), proven.documents)],
+            steps: vec![Step {
+                envelope: proven.last.envelope.clone(),
+                documents: proven.documents,
+            }],
             watched: 0,
             seen: None,
         }
@@ -192,6 +210,7 @@ impl Chain {
             state_hash: next.envelope.state_hash,
         };
         let kid = next.signature.kid.clone();
+        let envelope = next.envelope.clone();
         let documents = match &self.summary {
             Some(known) => known.documents.then(&next.envelope),
             None => Documents::NONE.then(&next.envelope),
@@ -220,7 +239,10 @@ impl Chain {
                 });
             }
         }
-        self.steps.push((release, documents));
+        self.steps.push(Step {
+            envelope,
+            documents,
+        });
         Ok(())
     }
 
@@ -235,6 +257,10 @@ impl Chain {
             });
             chain.cutoffs = cutoffs;
         }
+    }
+
+    pub(super) fn summary(&self) -> Option<&Summary> {
+        self.summary.as_ref()
     }
 
     pub(super) fn into_summary(self) -> Result<Summary, String> {
@@ -254,8 +280,34 @@ impl Chain {
 
     fn agrees_at(&self, release: u64, documents: Documents) -> bool {
         self.steps
-            .binary_search_by_key(&release, |(release, _)| *release)
-            .is_ok_and(|index| self.steps[index].1 == documents)
+            .binary_search_by_key(&release, |step| step.envelope.release)
+            .is_ok_and(|index| self.steps[index].documents == documents)
+    }
+
+    /// The documents that were replayed. [`Self::after`] begins with the one it
+    /// continues.
+    pub(super) fn envelopes(&self) -> impl Iterator<Item = &ReleaseEnvelope> {
+        self.steps.iter().map(|step| &step.envelope)
+    }
+
+    /// The last release that a signed history names.
+    pub(super) fn attested_release(&self) -> Option<u64> {
+        let attested = self.summary.as_ref()?.attested.as_ref()?;
+        Some(attested.release)
+    }
+
+    /// The version that `other` would be in the place of this chain's release with
+    /// its number.
+    pub(super) fn with_instead(&self, other: &ReleaseEnvelope) -> Version {
+        let before = self
+            .steps
+            .iter()
+            .rfind(|step| step.envelope.release < other.release);
+        let before = before.map_or(Documents::NONE, |step| step.documents);
+        Version {
+            release: other.release,
+            documents: before.then(other),
+        }
     }
 }
 
@@ -368,7 +420,7 @@ pub(super) enum Blocked {
 /// them (`false`). `new` was verified under `keys`.
 pub(super) fn acceptable(new: &Chain, bound: &Summary, keys: &ModelKeys) -> Result<bool, Blocked> {
     let release = bound.release();
-    let end = new.steps.last().map_or(0, |(release, _)| *release);
+    let end = new.steps.last().map_or(0, |step| step.envelope.release);
     if new.agrees_at(release, bound.documents) {
         return Ok(true);
     }

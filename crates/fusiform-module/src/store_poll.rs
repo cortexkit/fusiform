@@ -5,6 +5,7 @@ mod bound;
 mod current;
 mod daemon_list;
 mod download;
+mod early;
 mod first_start;
 mod fleet;
 mod history_day;
@@ -50,7 +51,7 @@ use install::{Machine, Scratch};
 use model_keys::{ApprovedEnd, ReleasePolicy, SnapshotFile};
 use retained::{Current, PackedSnapshot, Retained};
 use spool::{Packer, Spool};
-use state::{ReaderRules, SignedRelease, SignedSnapshot, Verified};
+use state::{ReaderRules, Refused, SignedRelease, SignedSnapshot, Verified};
 pub use vault::{DaemonVault, VaultRoute};
 
 /// Run the same signature checks and state transitions as the daemon poller.
@@ -83,8 +84,12 @@ const INTERVAL: Duration = Duration::from_millis(POLL_INTERVAL_MS as u64);
 
 enum ReplayError {
     Verification(String),
+    /// A signer, a signature, a parent or a hash is wrong.
+    Wrong(String),
     /// Another signed document than the one applied here, or one that leaves it out.
     OtherVersion(Box<Identity>),
+    /// The signed history does not lead to what is served before it was here.
+    Contradicts(String),
     Other(String),
 }
 
@@ -111,7 +116,10 @@ impl From<PollError> for String {
 impl From<ReplayError> for String {
     fn from(error: ReplayError) -> Self {
         match error {
-            ReplayError::Verification(detail) | ReplayError::Other(detail) => detail,
+            ReplayError::Verification(detail)
+            | ReplayError::Wrong(detail)
+            | ReplayError::Contradicts(detail)
+            | ReplayError::Other(detail) => detail,
             ReplayError::OtherVersion(other) => {
                 format!("release {} has two signed versions", other.envelope.release)
             }
@@ -280,7 +288,10 @@ impl Replay {
         let before = self
             .current
             .advance(&release, keys, &self.rules)
-            .map_err(ReplayError::Verification)?;
+            .map_err(|refused| match refused {
+                Refused::Wrong(why) => ReplayError::Wrong(why),
+                Refused::Other(why) => ReplayError::Verification(why),
+            })?;
         self.note_document()?;
         Self::check_cursor(self.cursor.as_ref(), self.current.envelope())
             .map_err(ReplayError::Verification)?;
@@ -389,6 +400,23 @@ fn check_head(envelope: &ReleaseEnvelope, head: &HeadBody) -> Result<(), String>
         return Err(format!("verified release does not match {HEAD_PATH}"));
     }
     Ok(())
+}
+
+/// Check who signed the list of history files in a snapshot. Returns the key's name.
+fn verify_attestation(
+    file: &SnapshotFile,
+    keys: &ReleasePolicy,
+    path: &str,
+) -> Result<String, String> {
+    let attestation = file.snapshot.history_attestation.as_ref();
+    let attestation = attestation.ok_or_else(|| format!("{path}: missing history_attestation"))?;
+    let kid = &attestation.signatures.kid;
+    let attestation_keys = keys.attestation(file, kid)?;
+    step(
+        "snapshot history attestation",
+        verify_history_attestation(attestation, &file.snapshot.envelope, &attestation_keys),
+    )?;
+    Ok(kid.clone())
 }
 
 /// Tell the rest of the module which release the store holds now.
@@ -546,9 +574,14 @@ impl StorePoller {
     }
 
     async fn head(&self, progress: &Progress) -> Result<HeadBody, String> {
+        Ok(self.signed_head(progress).await?.0)
+    }
+
+    /// The verified head and who signed it.
+    async fn signed_head(&self, progress: &Progress) -> Result<(HeadBody, String), String> {
         let Head { head, signatures } = self.json(HEAD_PATH, FileKind::Head, progress).await?;
         let policy = self.policy()?;
-        let head = self
+        let signed = self
             .worker
             .run(HEAD_PATH, move || {
                 let keys = policy.head(&signatures.kid)?;
@@ -556,15 +589,15 @@ impl StorePoller {
                     &format!("{HEAD_PATH} signature"),
                     verify_head(&head, &signatures, &keys),
                 )?;
-                Ok::<_, String>(head)
+                Ok::<_, String>((head, signatures.kid))
             })
             .await?;
-        if i64::try_from(head.release.get()).is_err() {
+        if i64::try_from(signed.0.release.get()).is_err() {
             return Err(format!(
                 "{HEAD_PATH}: release is outside the supported SQLite integer range"
             ));
         }
-        Ok(head)
+        Ok(signed)
     }
 
     /// The bytes of one release, or `None` if only the signed history can have it.
@@ -744,7 +777,7 @@ impl StorePoller {
         progress: &Progress,
         rebuild_from: Option<u64>,
         chain: Option<Chain>,
-    ) -> Result<(Replay, Option<Spool>), String> {
+    ) -> Result<(Replay, Option<Spool>), ReplayError> {
         let policy = self.policy()?;
         let snapshot_number = head.latest_snapshot;
         let head_release = head.release.get();
@@ -760,18 +793,7 @@ impl StorePoller {
                 let kid = &file.snapshot.signatures.kid;
                 let release_keys = keys.release(kid, snapshot_number)?;
                 state::verify_snapshot(&mut file.snapshot, &release_keys, &jumps)?;
-                let attestation = file.snapshot.history_attestation.as_ref();
-                let attestation = attestation
-                    .ok_or_else(|| format!("{snapshot_path}: missing history_attestation"))?;
-                let attestation_keys = keys.attestation(&file, &attestation.signatures.kid)?;
-                step(
-                    "snapshot history attestation",
-                    verify_history_attestation(
-                        attestation,
-                        &file.snapshot.envelope,
-                        &attestation_keys,
-                    ),
-                )?;
+                verify_attestation(&file, &keys, &snapshot_path)?;
                 let snapshot = file.snapshot;
                 Ok::<_, String>((
                     snapshot.envelope,
@@ -798,7 +820,7 @@ impl StorePoller {
             .json("v1/releases/1", FileKind::Release, progress)
             .await?;
         if first.envelope.release != 1 {
-            return Err("v1/releases/1: wrong release number".into());
+            return Err("v1/releases/1: wrong release number".to_owned().into());
         }
         let keys = policy.clone();
         let stamp = Arc::clone(progress);
@@ -851,37 +873,68 @@ impl StorePoller {
             let path = format!("v1/history/{}", file.file);
             // validate_history_files already checked every day path and their order.
             let day = history_day_name(&file.file)
-                .ok_or("history day path is invalid")?
+                .ok_or_else(|| "history day path is invalid".to_owned())?
                 .to_owned();
-            let input = self
+            let mut input = self
                 .attested_file(&path, file, FileKind::HistoryDay, progress)
                 .await?;
             let policy = policy.clone();
             let progress = Arc::clone(progress);
             let history_path = path.clone();
+            let is_early = self.early_catalog().is_some();
             replay = self
                 .worker
                 .run(&path, move || {
-                    step(
-                        &history_path,
-                        history_day::read(input, &day, |release| {
-                            let number = release.envelope.release;
-                            let keys = policy.release(&release.signatures.kid, number)?;
-                            replay.advance(release, &keys)?;
-                            progress(ProgressEvent::Verified);
-                            Ok(())
-                        }),
-                    )?;
-                    Ok::<_, String>(replay)
+                    let mut wrong = None;
+                    let read = history_day::read(&mut input, &day, |release| {
+                        let number = release.envelope.release;
+                        let advanced = policy
+                            .release(&release.signatures.kid, number)
+                            .map_err(ReplayError::Wrong)
+                            .and_then(|keys| replay.advance(release, &keys));
+                        if matches!(advanced, Err(ReplayError::Wrong(_))) {
+                            wrong = Some(number);
+                        }
+                        advanced?;
+                        progress(ProgressEvent::Verified);
+                        Ok(())
+                    });
+                    let Err(why) = step(&history_path, read) else {
+                        return Ok(replay);
+                    };
+                    // An active key names the hash of this file, so nobody else wrote
+                    // it. But what this build can't read has other hashes here too.
+                    let Some(number) = wrong.filter(|_| is_early) else {
+                        return Err(ReplayError::Other(why));
+                    };
+                    step(&history_path, input.rewind())?;
+                    Err(if history_day::understands(input, number) {
+                        ReplayError::Contradicts(format!(
+                            "the published history is wrong at release {number}: {why}; {}",
+                            early::MISUSED
+                        ))
+                    } else {
+                        ReplayError::Other(why)
+                    })
                 })
                 .await?;
             check_end(index + 1, replay.current.envelope())?;
         }
-        if replay.current.envelope().release != snapshot_number {
-            return Err("snapshot history does not end at the attested release".into());
-        }
-        if replay.current.envelope() != &envelope {
-            return Err("verified history does not reproduce the snapshot envelope".into());
+        let reached = replay.current.envelope();
+        let missed = if reached.release != snapshot_number {
+            Some("snapshot history does not end at the attested release")
+        } else if reached != &envelope {
+            Some("verified history does not reproduce the snapshot envelope")
+        } else {
+            None
+        };
+        if let Some(missed) = missed {
+            let chain = replay.chain.as_ref();
+            let contradiction = chain.and_then(|c| self.contradiction_in(c, snapshot_number));
+            return Err(match contradiction {
+                Some(why) => ReplayError::Contradicts(format!("{missed}: {why}")),
+                None => missed.to_owned().into(),
+            });
         }
         if let Some((chain, keys)) = replay.chain.as_mut().zip(policy.fleet()) {
             chain.attest(attestation.signatures.kid, keys.cutoffs());
@@ -972,7 +1025,7 @@ impl StorePoller {
                     // Keep the state on transport or disk failure. If
                     // verification fails, let the next poll rebuild it from
                     // a signed snapshot or archived history.
-                    if matches!(error, ReplayError::Verification(_)) {
+                    if matches!(error, ReplayError::Verification(_) | ReplayError::Wrong(_)) {
                         self.verified = None;
                     }
                     return Err(error);

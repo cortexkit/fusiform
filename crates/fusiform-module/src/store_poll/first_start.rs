@@ -5,18 +5,19 @@
 //! the place of that content in one transaction. So the store always holds one of the
 //! two, and a stop at any point needs no repair.
 //!
-//! This is for a build whose release keys are compiled in. A build that gets them from a
-//! signed key list serves nothing before the whole installation is there.
+//! A build whose release keys are compiled in does this on every new computer. A build
+//! that gets them from a signed key list does it only if nothing about the current
+//! catalog has to be proven by the history ([`Conditions`](super::early::Conditions)).
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use fusiform_release::HeadBody;
 use fusiform_store::{CatalogError, CatalogStore, ReplaceOptions, SignedRows};
 use serde_json::json;
 
 use super::{
-    adopt_release, step, translate, Current, Packer, Progress, ProgressEvent, Replay, Scratch,
-    Spool, StorePoller, HEAD_PATH,
+    adopt_release, check_head, step, translate, verify_attestation, Chain, Current, Packer,
+    Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller, HEAD_PATH,
 };
 use crate::{files, signals::Signals};
 
@@ -33,16 +34,22 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         signals: &Arc<Signals>,
     ) -> bool {
-        if self.fleet.is_some() {
-            return false;
-        }
         match self.update_current(store, signals).await {
-            Ok(Some(release)) => {
-                if signals.store_applied_release() != Some(release) {
+            Ok(Some((release, is_new))) => {
+                if is_new || signals.store_applied_release() != Some(release) {
                     signals.set_curation_skipped(self.last_skips.clone());
                     // Whoever sees the release must also see that its history is missing.
                     signals.set_history_loading(true);
                     adopt_release(store, signals, release).await;
+                }
+                if self.fleet.is_some() {
+                    if !self.serve_early(store).await {
+                        return false;
+                    }
+                    if is_new {
+                        // What failed before was that there was no catalog.
+                        signals.store_poll_result(None);
+                    }
                 }
                 signals.store_head_checked(crate::route::now_ms());
                 true
@@ -55,12 +62,13 @@ impl StorePoller {
         }
     }
 
+    /// Returns the release that the store has then, and whether it was stored now.
     async fn update_current(
         &mut self,
         store: &Arc<CatalogStore>,
         signals: &Arc<Signals>,
-    ) -> Result<Option<u64>, String> {
-        let stored = self.read_stored(store).await?;
+    ) -> Result<Option<(u64, bool)>, String> {
+        let mut stored = self.read_stored(store).await?;
         let empty = stored.cursor.is_none();
         let room = || (self.machine.free_space)(store.path()).is_none_or(|free| free >= ROOM);
         if (stored.complete && !empty) || (empty && !room()) {
@@ -72,7 +80,15 @@ impl StorePoller {
         let progress: Progress =
             Arc::new(move |_| stamps.store_replay_progress(crate::route::now_ms()));
         let progress = &progress;
-        let head = self.head(progress).await?;
+        let has_key_list = self.fleet.is_some();
+        let mut list_is_fresh = false;
+        if has_key_list {
+            match self.keys_for_quick_way(store, progress).await {
+                Some(is_fresh) => list_is_fresh = is_fresh,
+                None => return Ok(None),
+            }
+        }
+        let (head, head_signer) = self.signed_head(progress).await?;
         // A store with release 1 is complete, so there is nothing to serve first.
         if head.latest_snapshot <= 1 {
             return Ok(None);
@@ -81,17 +97,45 @@ impl StorePoller {
         if applied > release {
             return Err(format!("{HEAD_PATH}: store head moved backwards"));
         }
-        if applied == release {
-            return Ok(Some(applied));
+        let mut signers = BTreeSet::from([head_signer]);
+        if has_key_list {
+            // Ask before the downloads, and again when it is known who signed them.
+            self.allows_quick_way(&stored, list_is_fresh, head.latest_snapshot, &signers, None)
+                .await?;
         }
+        let early = self.early_catalog().cloned();
+        match &early {
+            Some(early) if applied == release => check_head(&early.last.envelope, &head)?,
+            // Nobody knows any more who signed what an earlier start left here.
+            None if has_key_list => stored.cursor = None,
+            _ => {}
+        }
+        if stored.applied() == release {
+            return Ok(Some((release, false)));
+        }
+        let chain = early.as_ref().map(Chain::after);
         let continued = self
-            .resume(&stored, &head, None, usize::MAX, progress)
+            .resume(&stored, &head, chain, usize::MAX, progress)
             .await?;
         let appends = continued.is_some();
         let replay = match continued {
             Some(replay) => replay,
-            None => self.replay_snapshot(&head, progress).await?,
+            None if early.is_some_and(|early| head.latest_snapshot <= early.release()) => {
+                return Err("the published releases do not continue the ones in use".into());
+            }
+            None => {
+                let (replay, attester) = self.replay_snapshot(&head, progress).await?;
+                signers.extend(attester);
+                replay
+            }
         };
+        let chain = replay.chain.clone();
+        if has_key_list {
+            let snapshot = head.latest_snapshot;
+            self.allows_quick_way(&stored, list_is_fresh, snapshot, &signers, chain.as_ref())
+                .await?;
+        }
+        let served = Arc::clone(store);
         let (store, snapshot) = (Arc::clone(store), head.latest_snapshot);
         let (machine, stamp) = (self.machine.clone(), Arc::clone(progress));
         let done = self
@@ -121,24 +165,33 @@ impl StorePoller {
             })
             .await?;
         self.adopt_replay(done.retained, done.skip_warnings, done.last_skips, None);
-        Ok(Some(release))
+        if let Some(chain) = chain {
+            self.keep_early(&served, chain, appends, signers).await?;
+        }
+        Ok(Some((release, true)))
     }
 
-    /// The newest snapshot as the first arrival, and the releases after it.
+    /// The newest snapshot as the first arrival, and the releases after it. Under a key
+    /// list, also who signed the snapshot's list of history files.
     async fn replay_snapshot(
         &self,
         head: &HeadBody,
         progress: &Progress,
-    ) -> Result<Replay, String> {
+    ) -> Result<(Replay, Option<String>), String> {
         let number = head.latest_snapshot;
         let cache_from = (head.release.get() > number + 1).then_some(number + 1);
-        let snapshot = self.snapshot(number, progress).await?.snapshot;
+        let file = self.snapshot(number, progress).await?;
         let policy = self.policy()?;
         let rules = self.reader_rules(&policy);
         let stamp = Arc::clone(progress);
-        let replay = self
+        let (replay, attester) = self
             .worker
             .run("start from the snapshot", move || {
+                let attester = policy
+                    .fleet()
+                    .map(|_| verify_attestation(&file, &policy, "snapshot"))
+                    .transpose()?;
+                let snapshot = file.snapshot;
                 let keys = policy
                     .release(&snapshot.signatures.kid, number)?
                     .into_owned();
@@ -156,7 +209,7 @@ impl StorePoller {
                 let spool = step("open release replay spool", Packer::new())?;
                 let mut replay = Replay {
                     cursor: None,
-                    chain: None,
+                    chain: policy.fleet().map(|_| Chain::new(0)),
                     rebuild_from: None,
                     cache_from,
                     current,
@@ -167,14 +220,17 @@ impl StorePoller {
                     skip_warnings: Vec::new(),
                     last_skips: None,
                 };
+                replay.note_document()?;
                 replay.spool(first, true, None)?;
                 stamp(ProgressEvent::Verified);
-                Ok::<_, String>(replay)
+                Ok::<_, String>((replay, attester))
             })
             .await?;
-        self.suffix(replay, head, usize::MAX, progress)
+        let replay = self
+            .suffix(replay, head, usize::MAX, progress)
             .await?
-            .ok_or_else(|| "a release after the snapshot is missing".into())
+            .ok_or("a release after the snapshot is missing")?;
+        Ok((replay, attester))
     }
 
     /// Put the whole history in the place of the current catalog.
