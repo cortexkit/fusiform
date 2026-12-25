@@ -368,9 +368,39 @@ jobs:
           path: target/release-assets/
           if-no-files-found: error
 
+  oldest-macos:
+    name: Start the finished programs on macOS 15
+    needs: [verify, build]
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-darwin-arm64
+          path: assets
+
+      # The build runs on a newer macOS. The mark is what a browser puts on a
+      # download, so macOS checks the signature and Apple's approval here.
+      - name: Start each program as a customer's download
+        env:
+          RELEASE_REVISION: ${{ needs.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          sw_vers
+          for binary in ck-fusiform ck-models; do
+            ditto -x -k "assets/$binary-darwin-arm64.zip" "$binary"
+            xattr -r -w com.apple.quarantine "0083;00000000;Safari;" "$binary"
+          done
+          spctl -a -t exec -vv "ck-fusiform/Model Catalog.app"
+          for program in "ck-fusiform/Model Catalog.app/Contents/MacOS/ck-fusiform" ck-models/ck-models; do
+            version=$("$program" --version)
+            echo "$version"
+            [[ "$version" == *"($RELEASE_REVISION)"* ]]
+          done
+
   assemble:
     name: Verify all assets and generate the release manifest
-    needs: [verify, build]
+    needs: [verify, build, oldest-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
