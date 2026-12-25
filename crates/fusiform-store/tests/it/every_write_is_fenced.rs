@@ -314,7 +314,7 @@ fn missing_fence_calls(text: &str) -> Vec<&str> {
 
 fn migration_handle_violations(text: &str) -> Vec<&str> {
     let open_body = text
-        .split("fn open_mode(descriptor: &StorageDescriptor, store_mode: bool)")
+        .split("fn open_mode(")
         .nth(1)
         .expect("open_mode() exists")
         .split("\n    }")

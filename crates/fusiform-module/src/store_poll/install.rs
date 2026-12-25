@@ -6,7 +6,7 @@
 
 use std::{
     fs,
-    io::{BufReader, Read, Seek},
+    io::{Read, Seek},
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -26,8 +26,8 @@ use super::{
 use crate::files;
 
 /// Free space that an installation needs in the data folder at its peak, for each byte
-/// of the stored database. In December 2026 it was 790 MB beside a database of 150 MB,
-/// because the new one is written through its own log first.
+/// of the stored database. In December 2026 it was 460 MB for a database of 158 MB,
+/// so half of this is a reserve.
 const ROOM_FACTOR: u64 = 6;
 /// Free space that an installation needs if the database is too small to hold a catalog.
 const FIRST_ROOM: u64 = 900_000_000;
@@ -204,7 +204,7 @@ impl Scratch {
         let path = path.to_str().ok_or_else(|| {
             CatalogError::Invariant("the path of the catalog folder is not UTF-8".into())
         })?;
-        let store = CatalogStore::open_for_store(&StorageDescriptor {
+        let store = CatalogStore::open_scratch(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "catalog-install".into(),
             isolation: Isolation::Module,
@@ -225,4 +225,17 @@ pub(super) fn needed_room(store: &Path) -> u64 {
     }
 }
 
-pub(super) type Spool = BufReader<fs::File>;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With a write-ahead log, an installation writes its database twice.
+    #[test]
+    fn an_installation_fills_a_database_without_a_write_ahead_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let scratch = Scratch::beside(&dir.path().join("store.db")).unwrap();
+        let other = rusqlite::Connection::open(scratch.store.path()).unwrap();
+        let mode = other.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0));
+        assert_eq!(mode.unwrap(), "delete");
+    }
+}

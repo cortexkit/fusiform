@@ -67,6 +67,11 @@ pub use curated::{
 pub use fact_overrides::{FactOverrideEra, NewFactOverride};
 pub use quality::{ModelMarkEra, QualityGrade, QualityGradeEra};
 
+/// The page cache of a scratch store, in KiB. Filling one touches the pages of the
+/// large indexes in no order. What doesn't fit is written, read again and written
+/// again: with SQLite's usual 2 MB, six times the size of the database.
+const SCRATCH_CACHE_KIB: i64 = 64_000;
+
 /// A lease-guarded, migrated catalog store.
 pub struct CatalogStore {
     // Fields drop in declaration order. Close readers before the writer so its
@@ -302,15 +307,44 @@ impl CatalogStore {
     /// fleet module shipped: a nested `astrocyte/cortexkit/astrocyte/store.db`
     /// alongside the real one.
     pub fn open(descriptor: &StorageDescriptor) -> Result<Self, CatalogError> {
-        Self::open_mode(descriptor, false)
+        Self::open_mode(descriptor, false, false)
     }
 
     pub fn open_for_store(descriptor: &StorageDescriptor) -> Result<Self, CatalogError> {
-        Self::open_mode(descriptor, true)
+        Self::open_mode(descriptor, true, false)
     }
 
-    fn open_mode(descriptor: &StorageDescriptor, store_mode: bool) -> Result<Self, CatalogError> {
+    /// Open an empty store that is filled once, copied by [`Self::replace_with`] and
+    /// then deleted. A crash loses it, and nothing reads it while it is written, so
+    /// it needs no write-ahead log, through which every page is written twice.
+    ///
+    /// The rollback journal is in memory, not off: [`Self::replace_with`] skips local
+    /// rows that break a constraint, and without a journal SQLite can't undo a
+    /// statement that failed half-way. `synchronous` stays on, because only the sync
+    /// reports a write that the disk refused late, and the digest, which is made from
+    /// this same database, wouldn't show the outdated page.
+    pub fn open_scratch(descriptor: &StorageDescriptor) -> Result<Self, CatalogError> {
+        Self::open_mode(descriptor, true, true)
+    }
+
+    fn open_mode(
+        descriptor: &StorageDescriptor,
+        store_mode: bool,
+        scratch: bool,
+    ) -> Result<Self, CatalogError> {
         let inner = open_sqlite(descriptor)?;
+        if scratch {
+            // The mode can only change while there is no other connection.
+            let mode: String = inner.with_conn(|conn| {
+                conn.pragma_update(None, "cache_size", -SCRATCH_CACHE_KIB)?;
+                conn.pragma_update_and_check(None, "journal_mode", "MEMORY", |row| row.get(0))
+            })?;
+            if !mode.eq_ignore_ascii_case("memory") {
+                return Err(CatalogError::Invariant(format!(
+                    "a scratch store stayed in journal mode {mode:?}"
+                )));
+            }
+        }
         // Test-only opt-in (enabled via dev-dependencies): drop the per-commit fsync
         // for stores under registered test folders. Writer pragmas are per connection,
         // and `inner` keeps one writer connection for its lifetime, so this covers

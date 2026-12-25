@@ -8,20 +8,20 @@
 //! This is for a build whose release keys are compiled in. A build that gets them from a
 //! signed key list serves nothing before the whole installation is there.
 
-use std::{fs::File, io::BufReader, sync::Arc};
+use std::sync::Arc;
 
 use fusiform_release::HeadBody;
 use fusiform_store::{CatalogError, CatalogStore, ReplaceOptions, SignedRows};
 use serde_json::json;
 
 use super::{
-    adopt_release, step, translate, Current, Progress, ProgressEvent, Replay, Scratch, StorePoller,
-    HEAD_PATH,
+    adopt_release, step, translate, Current, Packer, Progress, ProgressEvent, Replay, Scratch,
+    Spool, StorePoller, HEAD_PATH,
 };
 use crate::{files, signals::Signals};
 
-/// Both contents, their write-ahead logs and the downloads need about 800 MB for a
-/// short time. A disk with less than this gets the history alone, which needs less.
+/// Both contents, the write-ahead log and the downloads need about 650 MB for a short
+/// time. A disk with less than this gets the history alone, which needs less.
 const ROOM: u64 = 1 << 30;
 
 impl StorePoller {
@@ -104,12 +104,7 @@ impl StorePoller {
                 step("current catalog", files::point(store.path(), "current"))?;
                 let stored = if appends {
                     store
-                        .apply_spooled_store_releases(
-                            None::<BufReader<File>>,
-                            &mut done.spool,
-                            release,
-                            None,
-                        )
+                        .apply_spooled_store_releases(None::<Spool>, &mut done.spool, release, None)
                         .map(drop)
                 } else if empty {
                     fill(&store).map(drop)
@@ -158,7 +153,7 @@ impl StorePoller {
                     current.providers(),
                     &nothing,
                 )?;
-                let spool = step("open release replay spool", tempfile::tempfile())?;
+                let spool = step("open release replay spool", Packer::new())?;
                 let mut replay = Replay {
                     cursor: None,
                     chain: None,
@@ -167,7 +162,7 @@ impl StorePoller {
                     current,
                     // The snapshot is the first observation of this store.
                     last_observation: 1,
-                    arrivals: std::io::BufWriter::new(spool),
+                    arrivals: spool,
                     rules,
                     skip_warnings: Vec::new(),
                     last_skips: None,

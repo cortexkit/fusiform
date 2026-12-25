@@ -240,14 +240,21 @@ fn keep_old_database(old: &Connection, store: &Path, step: &dyn Fn()) -> Result<
     result
 }
 
+/// Open readers keep their snapshot during the swap only if the replaced database
+/// has a write-ahead log. SQLite's backup leaves it in that mode, whatever the mode
+/// of the database it copies.
+fn require_wal(live: &Connection) -> rusqlite::Result<()> {
+    let mode: String = live.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if mode.eq_ignore_ascii_case("wal") {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "cannot replace the store: it is in journal mode {mode:?}, not WAL"
+    )))
+}
+
 /// Page size and page count.
 fn layout(conn: &Connection) -> rusqlite::Result<(u64, u64)> {
-    let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
-    if !mode.eq_ignore_ascii_case("wal") {
-        return Err(invalid(format!(
-            "cannot replace the store: a database is in journal mode {mode:?}, not WAL"
-        )));
-    }
     let number = |name| conn.pragma_query_value(None, name, |row| row.get::<_, i64>(0));
     Ok((
         number("page_size")?.unsigned_abs(),
@@ -296,6 +303,7 @@ impl CatalogStore {
                 .adopt(&local, live, (&self.owner, epoch), &mut result.dropped)
                 .map_err(failed)?;
             (options.progress)(ReplaceStep::LocalRowsCarried);
+            require_wal(live)?;
             let (old_page, old_pages) = layout(live)?;
             let new = rebuilt.inner.with_conn(layout).map_err(|error| failed(error.into()))?;
             if new.0 != old_page {
@@ -498,4 +506,38 @@ pub fn utc_minute(at_ms: i64) -> String {
             )
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+
+    use crate::CatalogStore;
+
+    #[test]
+    fn a_scratch_store_writes_no_log_and_has_a_large_page_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.db");
+        let scratch = CatalogStore::open_scratch(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "scratch".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: path.to_string_lossy().into_owned(),
+            },
+        })
+        .unwrap();
+        let setting = |name: &str| {
+            let sql = format!("SELECT CAST({name} AS TEXT) FROM pragma_{name}");
+            let value = scratch
+                .inner
+                .with_conn(|conn| conn.query_row(&sql, [], |row| row.get::<_, String>(0)));
+            value.unwrap()
+        };
+        assert_eq!(setting("journal_mode"), "memory");
+        assert_eq!(setting("cache_size"), "-64000");
+        // FULL: the commit reports a write that the disk refused.
+        assert_eq!(setting("synchronous"), "2");
+        assert!(!path.with_file_name("new.db-wal").exists());
+    }
 }
