@@ -189,6 +189,12 @@ fn flow_refusal() -> HandlerOutcome {
     }
 }
 
+#[cfg(test)]
+type StoreCheck = Box<dyn FnOnce(&CatalogStore) -> String + Send>;
+
+// Let the first catalog reads use the disk before the full database scan starts.
+const STORE_QUICK_CHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(60);
+
 struct Fusiform {
     signals: Arc<Signals>,
     routes: Mutex<HashMap<RouteHandle, BoundRoute>>,
@@ -200,9 +206,9 @@ struct Fusiform {
     /// Reads the signing key list from the daemon. Set when the module is served.
     key_lists: Option<Arc<dyn KeyListRoute>>,
     #[cfg(test)]
-    after_store_check: Option<fn(&CatalogStore)>,
+    after_store_open: Option<fn(&CatalogStore)>,
     #[cfg(test)]
-    quick_check_result: Option<&'static str>,
+    store_check: Mutex<Option<StoreCheck>>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
     #[cfg(test)]
@@ -218,9 +224,9 @@ impl Fusiform {
             startup_source: Mutex::new(Some(source)),
             key_lists: None,
             #[cfg(test)]
-            after_store_check: None,
+            after_store_open: None,
             #[cfg(test)]
-            quick_check_result: None,
+            store_check: Mutex::new(None),
             #[cfg(test)]
             move_aside_at_ms: None,
             #[cfg(test)]
@@ -389,9 +395,13 @@ impl Fusiform {
             store: Arc::clone(&self.store),
             key_lists: self.key_lists.clone(),
             #[cfg(test)]
-            after_store_check: self.after_store_check,
+            after_store_open: self.after_store_open,
             #[cfg(test)]
-            quick_check_result: self.quick_check_result,
+            store_check: self
+                .store_check
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take(),
             #[cfg(test)]
             move_aside_at_ms: self.move_aside_at_ms,
             #[cfg(test)]
@@ -406,9 +416,9 @@ struct StoreStartup {
     store: Arc<Mutex<Option<Arc<CatalogStore>>>>,
     key_lists: Option<Arc<dyn KeyListRoute>>,
     #[cfg(test)]
-    after_store_check: Option<fn(&CatalogStore)>,
+    after_store_open: Option<fn(&CatalogStore)>,
     #[cfg(test)]
-    quick_check_result: Option<&'static str>,
+    store_check: Option<StoreCheck>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
     #[cfg(test)]
@@ -459,24 +469,9 @@ impl StoreStartup {
             }
         };
 
-        // Inspect the previous process's pages before applying releases.
-        // A read-pool connection avoids the poll writer, and the blocking pool
-        // keeps the SQLite scan off the async runtime's reader thread.
-        let check_store = Arc::clone(&store);
-        let checked_at_ms = now_ms();
-        let started = std::time::Instant::now();
-        let result = tokio::task::spawn_blocking(move || check_store.quick_check())
-            .await
-            .unwrap_or_else(|error| format!("quick_check task did not complete: {error}"));
         #[cfg(test)]
-        let result = self.quick_check_result.map_or(result, str::to_owned);
-        let duration_ms = started.elapsed().as_millis() as u64;
-        tracing::info!(result = %result, duration_ms, "store quick_check");
-        self.signals
-            .record_store_quick_check(result, checked_at_ms, duration_ms);
-        #[cfg(test)]
-        if let Some(after_store_check) = self.after_store_check {
-            after_store_check(&store);
+        if let Some(after_store_open) = self.after_store_open {
+            after_store_open(&store);
         }
 
         // Enroll the store with engram, the fleet's backup owner, by writing its
@@ -513,8 +508,6 @@ impl StoreStartup {
                 return;
             }
         };
-        self.signals
-            .adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
         let archived_version = archive
             .as_ref()
             .map_or(0, |archive| archive.catalog_version);
@@ -582,6 +575,23 @@ impl StoreStartup {
         }
         *self.store.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&store));
         self.signals.store_opened();
+        tokio::spawn(check_store_after_start(
+            Arc::clone(&store),
+            Arc::clone(&self.signals),
+            #[cfg(test)]
+            self.store_check,
+        ));
+        // These health reads can scan the era table. Do not gate catalog reads
+        // on them, but finish before polling can commit newer counts.
+        let (adopt_store, signals) = (Arc::clone(&store), Arc::clone(&self.signals));
+        if tokio::task::spawn_blocking(move || {
+            signals.adopt_from_store(&adopt_store, fusiform_core::SourceId::ModelsDev);
+        })
+        .await
+        .is_err()
+        {
+            self.signals.adoption_failed();
+        }
         if !bootstrap {
             tokio::spawn(fusiform_module::catalog_bus::run_publisher(
                 Arc::clone(&store),
@@ -609,6 +619,30 @@ impl StoreStartup {
             Err(error) => self.signals.store_startup_status(error),
         }
     }
+}
+
+async fn check_store_after_start(
+    store: Arc<CatalogStore>,
+    signals: Arc<Signals>,
+    #[cfg(test)] store_check: Option<StoreCheck>,
+) {
+    tokio::time::sleep(STORE_QUICK_CHECK_DELAY).await;
+    let checked_at_ms = now_ms();
+    let started = Instant::now();
+    // Use a read-pool connection on the blocking pool so the scan takes
+    // neither the writer lock nor an async runtime thread.
+    let result = tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        if let Some(check) = store_check {
+            return check(&store);
+        }
+        store.quick_check()
+    })
+    .await
+    .unwrap_or_else(|error| format!("quick_check task did not complete: {error}"));
+    let duration_ms = started.elapsed().as_millis() as u64;
+    tracing::info!(result = %result, duration_ms, "store quick_check");
+    signals.record_store_quick_check(result, checked_at_ms, duration_ms);
 }
 
 fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
@@ -643,7 +677,7 @@ mod store_boot_tests {
             Source::new("https://example.test/".into(), Vec::new()),
             Instant::now(),
         );
-        module.after_store_check = Some(|store| {
+        module.after_store_open = Some(|store| {
             // Opening also reads the cursor. Fail only the later startup read.
             rusqlite::Connection::open(store.path())
                 .unwrap()
@@ -885,7 +919,7 @@ mod store_boot_tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn catalog_trust_reads_survive_a_failed_quick_check() {
         let dir = tempfile::tempdir().unwrap();
         let descriptor = store_descriptor(dir.path());
@@ -893,22 +927,41 @@ mod store_boot_tests {
         apply_first_release(&store);
         drop(store);
 
-        let mut module = Fusiform::new(
+        let module = Fusiform::new(
             Source::new("http://127.0.0.1:1/".into(), Source::default().keys),
             Instant::now(),
         );
-        // A failed check is not proof that the tables used by reads are damaged.
-        module.quick_check_result = Some("injected check failure");
-        module
-            .boot_after_hello(&hello_ack(descriptor))
-            .unwrap()
-            .await
-            .unwrap();
+        let (entered, checking) = tokio::sync::oneshot::channel();
+        let (finish, held) = tokio::sync::oneshot::channel();
+        *module.store_check.lock().unwrap() = Some(Box::new(move |_| {
+            entered.send(()).unwrap();
+            let _ = held.blocking_recv();
+            "injected check failure".into()
+        }));
+        let startup = module.boot_after_hello(&hello_ack(descriptor)).unwrap();
+        checking.await.unwrap();
+
+        const GET: &[u8] = br#"{"name":"catalog.get","arguments":{"provider_id":"opencode","model_id":"signed-fixture"}}"#;
+        let catalog = read_reply(&module, GET).await;
+        assert!(catalog["models"]["opencode/signed-fixture"].is_object());
+        let report = module.health().await;
+        assert_ne!(report.status, HealthStatus::Failing);
+        assert!(report.metrics.unwrap()["store_quick_check"].is_null());
+
+        finish.send(()).unwrap();
+        startup.await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while module.signals.store_quick_check().is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
         let report = module.health().await;
         assert_eq!(report.status, HealthStatus::Degraded);
         assert!(report.detail.unwrap().contains("injected check failure"));
         let status = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
-        let catalog = read_reply(&module, br#"{"name":"catalog.get","arguments":{"provider_id":"opencode","model_id":"signed-fixture"}}"#).await;
+        let catalog = read_reply(&module, GET).await;
         assert_eq!(status["trust"]["state"], "verified");
         assert_eq!(catalog["trust_id"], status["trust"]["id"]);
         assert!(dir.path().join("catalog-trust.json").exists());

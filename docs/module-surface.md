@@ -181,14 +181,19 @@ revision and the protocol crate version, also without a daemon.
 1. The module connects to the supervisor and opens the database named by the
    `HELLO_ACK` storage descriptor without waiting for a settings view. It checks
    for legacy catalog history before opening it for writing (see §1).
-2. After migrations, a read-only pooled connection runs `PRAGMA quick_check`
-   on the blocking pool. The result, time and duration are retained for
-   health; a failed page check does not stop startup.
-3. The module adopts the applied release cursor and durable history metrics.
-4. The poller checks the signed head immediately, then once a minute.
+2. After migrations, the module reads which signed release is already stored,
+   advances the catalog version, and initializes trust. With a signing-key list
+   configured, reads still wait for proof against the vault.
+3. The module opens the store for reads without waiting for the durable
+   history metrics. It loads those metrics in the background before starting
+   the poller, which checks the signed head at once and then once a minute.
+4. One minute after opening the store for reads, a read-only pooled
+   connection runs `PRAGMA quick_check` on the blocking pool. The result, time
+   and duration are retained for health; neither the scan nor a failure stops
+   reads or polling.
 
-Tool calls before the store is open are refused with `unavailable`. Once it
-opens, status reports a null release and zero counts until a release applies;
+Tool calls before the store is open are refused with `unavailable`. On a fresh
+store, status reports a null release and zero counts until a release applies;
 other calls still return `unavailable`, never an empty catalog. Requests run
 off the connection's reader thread, so one slow read does not block health
 replies or other calls
@@ -258,7 +263,7 @@ started; catalog-history metrics survive a restart, while `store_open` and
 | `failures_ever`, `last_failure_age_ms`, `last_failure_class` | local process; signed-store poll errors have no class, so `last_failure_class` is `null` |
 | `observation_age_ms`, `last_write_age_ms`, `model_count`, `models_priced` | catalog |
 | `store_open` | process state |
-| `store_quick_check` | startup observation of store pages: `{ result, checked_at_ms, duration_ms }`, or `null` before the check runs |
+| `store_quick_check` | observation of store pages: `{ result, checked_at_ms, duration_ms }`, or `null` until a check finishes |
 
 Model counts are cached from the same store aggregates used by `catalog.status`,
 at startup and after applying a new signed release; checks that find an
@@ -278,6 +283,6 @@ but do not have a `last_failure_class`. `catalog.status` shows stored
 `store_quick_check.result` is `ok` or the first row returned by SQLite; if the
 check itself errors, it holds the error text instead. `checked_at_ms` is the
 Unix-epoch time when the check started and `duration_ms` is its elapsed time.
-The check runs once at startup and is not repeated by health requests, so it
-does not certify writes made later in the process's lifetime. Health reads
-the retained observation without I/O or a blocking lock.
+The startup check runs once in the background. It does not certify later
+writes, and a rebuild's check of the replacement database takes precedence.
+Health reads the retained observation without I/O or a blocking lock.

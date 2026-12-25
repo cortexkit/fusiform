@@ -399,12 +399,20 @@ impl CatalogStore {
                 // Seed and other bare era writes need not advance the version.
                 era_id: self.latest_era_id()?,
             };
-            let mut slot = self.aggregates.lock().unwrap_or_else(|e| e.into_inner());
             let at = now_ms();
-            if let Some(cached) = slot.as_ref().filter(|cached| {
-                cached.key == key && cached.stable_after.is_none_or(|bound| at > bound)
-            }) {
-                return Ok(cached.summary);
+            // Hold the cache lock only while copying or replacing the entry.
+            // A status request should not wait on a background count's scan.
+            let cached = self
+                .aggregates
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .filter(|cached| {
+                    cached.key == key && cached.stable_after.is_none_or(|bound| at > bound)
+                })
+                .map(|cached| cached.summary);
+            if let Some(summary) = cached {
+                return Ok(summary);
             }
             let (era_count, newest, corrected_until): (i64, Option<i64>, Option<i64>) = self
                 .raw_conn(|conn| {
@@ -430,11 +438,12 @@ impl CatalogStore {
             // Do not cache a count taken before all stored boundaries are past.
             let stable_after = newest.max(corrected_until);
             if stable_after.is_none_or(|bound| at > bound) {
-                *slot = Some(CachedCatalogAggregates {
-                    key,
-                    summary,
-                    stable_after,
-                });
+                *self.aggregates.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(CachedCatalogAggregates {
+                        key,
+                        summary,
+                        stable_after,
+                    });
             }
             Ok(summary)
         })?
