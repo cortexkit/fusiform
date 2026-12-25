@@ -246,6 +246,53 @@ fn fleet_early_gate_needs_every_condition() {
     }
 }
 
+/// The quick way and the poll after it share one answer of the vault, the daemon and the
+/// model store, whatever it was. Only an installation asks for the list once more.
+#[tokio::test]
+async fn fleet_early_round_asks_everybody_once() {
+    let started = || {
+        let mut module = new_computer();
+        let daemon = Daemon::new();
+        module.poller.use_daemon_lists(daemon.clone());
+        (module, daemon)
+    };
+    let lists = |module: &Module| {
+        let requests = module.requested();
+        requests.iter().filter(|path| *path == LIST).count()
+    };
+
+    for quick in [true, false] {
+        let (mut module, daemon) = started();
+        if !quick {
+            module.vault.set(Some(b"another format".to_vec()));
+        }
+        assert_eq!(module.round().await, [quick, true], "{}", module.issue());
+        assert_eq!(lists(&module), 2, "one is before the installation counts");
+        assert_eq!(daemon.take_calls(), [false, false]);
+        let calls = module.vault.take_calls();
+        let reads = calls.iter().filter(|call| call.ends_with("get"));
+        assert_eq!(reads.count(), 1);
+    }
+
+    // A failure is not asked for twice either, and the next round begins anew.
+    let (mut module, daemon) = started();
+    let list = module.take(LIST);
+    for _ in 0..2 {
+        assert_eq!(module.round().await, [false, false]);
+        assert!(module.issue().contains("404"), "{}", module.issue());
+        assert_eq!((lists(&module), daemon.take_calls()), (1, vec![false]));
+    }
+    serve_list(&module.fixture.replies, &list);
+    module.vault.take_calls();
+    module.vault.outage(Some(Outage::Unreachable));
+    let mut module = module.restart(|_| {});
+    assert_eq!(module.round().await, [false, false]);
+    assert_eq!(module.vault.take_calls().len(), 1);
+    assert_eq!(lists(&module), 0);
+    module.vault.outage(None);
+    assert_eq!(module.round().await, [true, true], "{}", module.issue());
+}
+
 /// Condition 1: the store holds no release.
 #[tokio::test]
 async fn fleet_early_needs_a_store_without_releases() {

@@ -32,7 +32,7 @@ impl Daemon {
         *self.local.lock().unwrap() = Ok(Some(list.to_vec()));
     }
 
-    fn take_calls(&self) -> Vec<bool> {
+    pub(super) fn take_calls(&self) -> Vec<bool> {
         std::mem::take(&mut self.calls.lock().unwrap())
     }
 }
