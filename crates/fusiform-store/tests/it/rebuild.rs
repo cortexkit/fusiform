@@ -19,16 +19,23 @@ const DIR: &str = "FUSIFORM_REBUILD_DIR";
 const STEP: &str = "FUSIFORM_REBUILD_STEP";
 const TAMPERED: &str = "SELECT value_json = 'true' FROM era WHERE id = 1";
 
-fn open(path: &Path, namespace: &str) -> CatalogStore {
-    CatalogStore::open_for_store(&StorageDescriptor {
+fn descriptor(path: &Path, namespace: &str) -> StorageDescriptor {
+    StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: namespace.into(),
         isolation: Isolation::Module,
         backend: StorageBackend::Sqlite {
             path: path.to_string_lossy().into_owned(),
         },
-    })
-    .unwrap()
+    }
+}
+
+fn open(path: &Path, namespace: &str) -> CatalogStore {
+    CatalogStore::open_for_store(&descriptor(path, namespace)).unwrap()
+}
+
+fn open_scratch(path: &Path) -> CatalogStore {
+    CatalogStore::open_scratch(&descriptor(path, "catalog-proof")).unwrap()
 }
 
 fn era(fact: &str, value: &str, at: i64) -> Value {
@@ -39,20 +46,23 @@ fn era(fact: &str, value: &str, at: i64) -> Value {
 /// `filler` rows of 2 KB each make the database large enough to be copied in
 /// several steps.
 fn base(filler: usize) -> Cursor<Vec<u8>> {
+    let large = format!("\"{}\"", "x".repeat(2_000));
+    base_of((0..=filler).map(|row| match row {
+        0 => era("limit.context", "1", 1_000),
+        row => era(&format!("filler.{row}"), &large, 1_000),
+    }))
+}
+
+fn base_of(eras: impl Iterator<Item = Value>) -> Cursor<Vec<u8>> {
     let mut tables: serde_json::Map<String, Value> = STORE_HISTORY_TABLES
         .iter()
         .map(|table| ((*table).to_owned(), json!([])))
         .collect();
     tables["observation"] =
         json!([{"id":1,"source":"models.dev","observed_at_ms":1_000,"outcome":"changed"}]);
-    let large = format!("\"{}\"", "x".repeat(2_000));
-    let eras: Vec<_> = (0..=filler)
-        .map(|row| {
-            let (fact, value) = match row {
-                0 => ("limit.context".to_owned(), "1"),
-                row => (format!("filler.{row}"), large.as_str()),
-            };
-            let mut era = era(&fact, value, 1_000);
+    let eras: Vec<_> = eras
+        .enumerate()
+        .map(|(row, mut era)| {
             era["id"] = json!(row + 1);
             era["boundary_kind"] = json!("seed");
             era
@@ -132,7 +142,7 @@ fn replay(dir: &Path, filler: usize) -> (CatalogStore, SignedRows) {
     let folder = dir.join("replay");
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir(&folder).unwrap();
-    let scratch = open(&folder.join("replay.db"), "catalog-proof");
+    let scratch = open_scratch(&folder.join("replay.db"));
     let rows = scratch
         .apply_spooled_store_releases(Some(base(filler)), spool().as_slice(), 2, None)
         .unwrap()
@@ -251,6 +261,86 @@ fn a_rebuilt_store_keeps_only_this_computers_own_rows() {
         one::<i64>(&path, "SELECT count(*) FROM override_mark_era"),
         3
     );
+}
+
+/// The copied database has no write-ahead log, and says so in its first page.
+#[test]
+fn the_swap_leaves_the_store_with_its_write_ahead_log() {
+    let mode = |path: &Path| one::<String>(path, "PRAGMA journal_mode");
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let store = open(&path, "default");
+    let (scratch, rows) = replay(dir.path(), 0);
+    assert_eq!(mode(scratch.path()), "delete", "the scratch has no log");
+    let options = ReplaceOptions {
+        keep_old: false,
+        free_space: None,
+        progress: &|_| (),
+    };
+    store
+        .replace_with(&scratch, rows, &options, &mut |_| Ok(()))
+        .unwrap();
+    // Another program sees the mode that the file itself names.
+    assert_eq!(mode(&path), "wal");
+    // An open read and a write don't wait for each other.
+    store
+        .with_read_snapshot(|| {
+            let before = store.catalog_version().unwrap();
+            store
+                .append_override_mark("p/m", Some(false), "during a read", 7)
+                .unwrap();
+            assert_eq!(store.catalog_version().unwrap(), before);
+        })
+        .unwrap();
+    drop(store);
+    assert_eq!(mode(&path), "wal");
+}
+
+#[test]
+fn a_scratch_store_gets_the_same_rows_as_an_ordinary_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (scratch, rows) = replay(dir.path(), FILLER);
+    let ordinary = open(&dir.path().join("store.db"), "default");
+    let again = ordinary
+        .apply_spooled_store_releases(Some(base(FILLER)), spool().as_slice(), 2, None)
+        .unwrap();
+    assert_eq!(again, Some(rows));
+    let digest = |store: &CatalogStore| store.signed_fingerprint(rows).unwrap().unwrap().hex();
+    assert_eq!(digest(&scratch), digest(&ordinary));
+    assert_eq!(scratch.quick_check(), "ok");
+}
+
+/// The indexes of `era` get their entries in no order, so a small page cache writes
+/// the same pages again and again, and a write-ahead log writes each of them twice.
+/// Linux counts what one thread writes; elsewhere only the settings are tested.
+#[cfg(target_os = "linux")]
+#[test]
+fn filling_a_scratch_store_writes_little_more_than_its_size() {
+    fn written() -> u64 {
+        let counters = std::fs::read_to_string("/proc/thread-self/io").unwrap();
+        let count = counters
+            .lines()
+            .find_map(|line| line.strip_prefix("wchar: "));
+        count.unwrap().parse().unwrap()
+    }
+    const ROWS: usize = 12_000;
+    let base = base_of((0..ROWS).map(|row| {
+        // The factor has no divisor in common with the count, so each name comes once.
+        let name = row * 7_919 % ROWS;
+        let mut era = era("limit.context", "1", 1_000);
+        era["model_id"] = json!(format!("{name:0>200}"));
+        era
+    }));
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = open_scratch(&dir.path().join("new.db"));
+    let before = written();
+    scratch
+        .apply_spooled_store_releases(Some(base), spool().as_slice(), 2, None)
+        .unwrap();
+    let written = written() - before;
+    let size = std::fs::metadata(scratch.path()).unwrap().len();
+    assert!(size > 5_000_000, "larger than SQLite's usual page cache");
+    assert!(written < size * 3 / 2, "{written} bytes for {size}");
 }
 
 /// Another build may have written the same value in another form.

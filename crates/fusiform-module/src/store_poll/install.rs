@@ -204,7 +204,7 @@ impl Scratch {
         let path = path.to_str().ok_or_else(|| {
             CatalogError::Invariant("the path of the catalog folder is not UTF-8".into())
         })?;
-        let store = CatalogStore::open_for_store(&StorageDescriptor {
+        let store = CatalogStore::open_scratch(&StorageDescriptor {
             module_id: "fusiform".into(),
             storage_namespace: "catalog-install".into(),
             isolation: Isolation::Module,
