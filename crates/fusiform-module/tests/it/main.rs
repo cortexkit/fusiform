@@ -38,6 +38,8 @@ mod store_fixture;
 mod structured_output;
 mod temperature;
 mod time_windows;
+#[cfg(windows)]
+mod windows_program_info;
 mod wire_claims;
 mod wire_fact_table;
 mod wire_families;

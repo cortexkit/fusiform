@@ -14,7 +14,7 @@ driven by `.github/workflows/release.yml`. Signed catalog releases served from
    confirmed `MAJOR.MINOR.PATCH` core floor. `scripts/release/assets.py` writes
    it into `release-manifest.json` as `requires_core`, and the release text says
    the module needs that core version or newer. The macOS app needs core
-   0.25.36 or newer, so the floor never goes below that.
+   0.25.37 or newer, so the floor never goes below that.
 3. Write the change file for every version after `0.1.0`:
    `.cortexkit/release-notes/v<version>.md` (for example
    `.cortexkit/release-notes/v0.2.0.md` for version `0.2.0`). Use a few Markdown

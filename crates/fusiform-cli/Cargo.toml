@@ -28,3 +28,9 @@ tokio = { workspace = true }
 tempfile = "3"
 # Chooses where that scratch directory goes (`exec_scratch_base`).
 fusiform-testkit = { workspace = true }
+
+[build-dependencies]
+cortexkit-windows-program-info = "0.1"
+
+[target.'cfg(windows)'.dev-dependencies]
+cortexkit-windows-program-info = "0.1"

@@ -25,7 +25,7 @@ fusiform-store = { path = "../fusiform-store" }
 subc-client-rs = { workspace = true, features = ["key-list"] }
 subc-protocol = { workspace = true }
 cortexkit-store-types = { workspace = true }
-cortexkit-tls = "=0.1.2"
+cortexkit-tls = "=0.1.3"
 cortexkit-trust = { version = "0.1", features = ["file-store"] }
 cortexkit-bus-client = "0.6.2"
 cortexkit-doctor = "=0.4.2"
@@ -73,3 +73,9 @@ fusiform-testkit = { workspace = true }
 # was a test that calls the flag setter directly and therefore cannot see the
 # read that is supposed to call it.
 rusqlite = { workspace = true, features = ["backup"] }
+
+[build-dependencies]
+cortexkit-windows-program-info = "0.1"
+
+[target.'cfg(windows)'.dev-dependencies]
+cortexkit-windows-program-info = "0.1"
