@@ -115,10 +115,9 @@ ckdev_run() {
 }
 
 # FUSIFORM_PREBUILT_DIR names a folder with the two macOS programs that the release
-# workflow built from this commit. Unzip the releases and put ck-models and a copy of
-# "Model Catalog.app/Contents/MacOS/ck-fusiform" in that folder. Nothing is compiled
-# here, and the standalone copies are signed again before probing; the app's signature
-# would not work outside the bundle. Both programs still have to report this revision.
+# workflow built from this commit. Then nothing is compiled here: release builds load
+# every core for minutes. The programs are signed again below with the identity of the
+# deployed module, and still have to report this revision.
 BUILT="${FUSIFORM_PREBUILT_DIR:-target/release}"
 if [ -z "${FUSIFORM_PREBUILT_DIR:-}" ]; then
   # Unfiltered and unpiped: this script's own refusals must reach the terminal
