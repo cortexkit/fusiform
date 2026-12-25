@@ -77,12 +77,14 @@ fn proxy_hint(setting: &proxy::ProxySetting) -> Option<&'static str> {
     match setting {
         proxy::ProxySetting::OnlyScript(proxy::ProxyScript::Address) => Some(
             "This computer takes its proxy from a script (PAC), which isn't supported; \
-             set HTTPS_PROXY to the proxy's address.",
+             enter the proxy's address in the settings of the CortexKit service.",
         ),
         // Windows has the detection switched on out of the box, so it doesn't
         // tell whether this network has a proxy at all.
         proxy::ProxySetting::OnlyScript(_) => {
-            Some("If your network needs a proxy, set HTTPS_PROXY to its address.")
+            Some(
+                "If your network needs a proxy, enter its address in the settings of the CortexKit service.",
+            )
         }
         _ => None,
     }

@@ -20,9 +20,8 @@ env:
   RUST_VERSION: 1.100.1
   # The public core release every alpha module is tested against. It also
   # installs the message bus that Fusiform publishes catalog changes to.
-  # Before publishing the macOS app, raise this to the first core that can
-  # install app bundles. That version is not known yet.
-  FUSIFORM_REQUIRES_CORE: '0.25.12'
+  # 0.25.36 is the first core that can install the macOS app.
+  FUSIFORM_REQUIRES_CORE: '0.25.36'
   # Both Windows targets must pass their native test suite before packaging.
   # Without their archives, ck setup reports release-incomplete on Windows.
   FUSIFORM_PUBLISH_WINDOWS: 'true'
@@ -278,7 +277,7 @@ jobs:
       - name: Sign, package and notarize the Model Catalog app
         if: matrix.target == 'darwin-arm64'
         id: fusiform-app
-        uses: &macos-module-app cortexkit/commons/.github/actions/macos-module-app@5db5f8b186f6927203b2654dcbf17cdd814d1a7e
+        uses: &macos-module-app cortexkit/commons/.github/actions/macos-module-app@43dd56f680310f2eef22b11b272d2497ef17caf0
         with:
           module-id: fusiform
           program: ${{ env.RELEASE_DIR }}/ck-fusiform

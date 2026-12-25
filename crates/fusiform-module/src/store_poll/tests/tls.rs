@@ -141,7 +141,7 @@ async fn check_downloads(roots: &Path, url: Url) {
         for secret in [PROXY_USER, PROXY_PASSWORD, PROXY_HOST] {
             assert!(!error.contains(secret), "proxy detail leaked: {error}");
         }
-        assert!(!error.contains("HTTPS_PROXY"), "{error}");
+        assert!(!error.contains("CortexKit service"), "{error}");
     }
 }
 
