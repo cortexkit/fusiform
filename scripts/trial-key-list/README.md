@@ -55,8 +55,8 @@ that the ordinary program stored before, so it loads everything again, about 15 
 ## Change the state
 
 Run these while everything is running. **The module looks once a minute, so each change
-takes up to 60 seconds to arrive.** Without a wait in between, one state follows the other
-in the order `nothing`, `verified`, `replaced`, `withdrawn`.
+takes up to 60 seconds to arrive.** In the order `nothing`, `verified`, `replaced`,
+`withdrawn` you see all four without starting over. Wait for each one to show first.
 
 | Command | What it means |
 | --- | --- |
