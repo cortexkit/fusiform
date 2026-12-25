@@ -669,8 +669,9 @@ impl TrustManager {
         })
     }
 
-    /// The stored rows are proven, and the list `seq` permits them. This is the only
-    /// way to `verified` under a key list. `proof_pending` means that a retired
+    /// The stored rows are proven, or a new computer got them from active keys alone, and
+    /// the list `seq` permits them. This is the only way to `verified` under a key list.
+    /// `proof_pending` means that a retired
     /// key's cutoff has to be checked yet.
     pub(crate) fn verified(
         &self,
@@ -692,7 +693,7 @@ impl TrustManager {
         })
     }
 
-    /// From now on, this file cannot be written.
+    /// From now on, writing the trust file at `path` fails.
     #[cfg(test)]
     pub(crate) fn deny_write_for_tests(&self, path: Option<PathBuf>) {
         *self.denied_write.lock().unwrap() = path;

@@ -1665,15 +1665,24 @@ in health ([`backup-and-restore.md`](backup-and-restore.md) §5). The trust id s
 because no trust was withdrawn. Without a record, nobody knows whether the copies of
 other programs are good, so the installed catalog gets a new id.
 
+A new computer is the exception: with a key list too it can be `verified` and serve the
+current catalog before the history has proven it, while `history_loading` is set in
+`catalog.status`. Dated reads, histories and writes then answer `unavailable`. The
+complete installation keeps the id. If it contradicts what was served, or a newer key list
+closes one of the signers, the catalog is `withdrawn` at once
+([`backup-and-restore.md`](backup-and-restore.md) §5 has the conditions).
+
 `catalog-trust.json` says the following while data reads answer `unavailable`:
 
 | Reason | File |
 | --- | --- |
 | the rows do not match, the store sent an old copy, a new storage version, or the vault has not answered yet | unchanged |
+| a new computer serves its first catalog, and a newer key list retires a signer before the history has proven it | unchanged |
 | there is no record in the vault, and the key list names a compromised model key or one closed without a cutoff | `withdrawn` with `proof_pending: true`, until the published catalog is installed |
 | a newer key list was used here and is missing now, a write was interrupted, or the file is `verified` under another id than the module's own state | deleted, and `catalog.status` answers `unavailable` |
 
-With a key list, only a proof writes `verified`. A start leaves the file as it is, or
+With a key list, only a proof writes `verified`, or a new computer whose first catalog is
+signed by active keys alone. A start leaves the file as it is, or
 writes that the catalog is withdrawn, and `catalog.status` says the same as the file.
 A withdrawn file wins over any older record. If the file is missing or names another
 period, or the module's own state has another id than the vault record, `verified`

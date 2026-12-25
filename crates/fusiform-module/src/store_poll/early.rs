@@ -16,9 +16,10 @@ use super::{
 /// What a contradiction means.
 pub(super) const MISUSED: &str = "either the signing key was misused, or the publisher is broken";
 
-/// Everything that the quick way needs, in the order of the section "With a key list"
-/// in the design and of "A new computer may serve the current catalog before the full
-/// proof is done" in the key list contract.
+/// Everything that the quick way needs. The numbers are those of the list in
+/// docs/backup-and-restore.md, section 5. They cover, one by one, what the key list
+/// contract asks for before "a new computer may serve the current catalog before the
+/// full proof is done".
 pub(super) struct Conditions<'a> {
     /// 1. The computer is new. The store holds no release except those of an earlier
     ///    quick start, the vault said that it has no record, and no trust file names a
