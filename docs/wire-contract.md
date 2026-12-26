@@ -1404,7 +1404,9 @@ paging omit the disclosure when no quality facts survive.
 
 `quality.decommission {model, reason, dry_run?: true}` and
 `quality.restore {model, reason, dry_run?: true}` are Mutating, preview-by-default
-tools. Unknown served keys and empty reasons refuse `bad_request`.
+tools. Unknown served keys and empty reasons refuse `bad_request`. With
+`withdraw: true`, either tool takes back this computer's own mark, also after its
+last served row disappears; without such a mark it refuses `no_coverage`.
 Only `dry_run: false` appends an era and advances `catalog_version` atomically;
 previews write nothing. Both responses have `dry_run`, `model`, `current` (last
 mark or null), `new`, `affected_count`, and `affected_ids` (at most ten row ids

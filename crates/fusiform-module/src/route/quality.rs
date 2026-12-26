@@ -154,7 +154,8 @@ pub(super) fn mark(
             (canonical.unwrap_or(id) == request.model).then(|| id.clone())
         })
         .collect();
-    if affected.is_empty() {
+    // The person's own mark can outlive the last row it reached.
+    if !request.withdraw && affected.is_empty() {
         return Err(RouteError::bad_request(format!("unknown model mark key {:?}; use a canonical model id carried by a current served row, or the provider/model row id when it has no canonical id", request.model)));
     }
     let published = || {

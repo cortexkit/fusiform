@@ -1251,6 +1251,43 @@ fn store_mode_marks_list_and_history_follow_local_decommission() {
 }
 
 #[test]
+fn a_local_mark_can_be_withdrawn_after_its_last_row_is_gone() {
+    let (store, _dir) = fixture_in_mode(false, true);
+    let model = "reseller/own";
+    let call = |withdraw: bool| {
+        let arguments =
+            json!({"model":model,"reason":"fixture","withdraw":withdraw,"dry_run":false});
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":"quality.decommission","arguments":arguments}))
+                .unwrap(),
+        )
+        .map(|response| serde_json::to_value(response).unwrap())
+    };
+    call(false).unwrap();
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: "reseller".into(),
+            model_id: "own".into(),
+            fact_key: FactKey::existence(),
+            value_json: json!("absent").to_string(),
+            boundary_at: Timestamp(2000),
+            boundary_kind: BoundaryKind::Observed,
+            observation_id: None,
+        }])
+        .unwrap();
+    assert!(!get(&store, json!({})).models.contains_key(model));
+    assert_eq!(call(false).unwrap_err().code, "bad_request");
+
+    let withdrawn = call(true).unwrap();
+    assert_eq!(withdrawn["affected_count"], 0);
+    assert_eq!(withdrawn["new"]["decommissioned"], false);
+    assert!(store.local_overrides_at(None).unwrap().marks.is_empty());
+    assert_eq!(call(true).unwrap_err().code, "no_coverage");
+}
+
+#[test]
 fn quality_grade_prefix_is_binary_in_both_inputs() {
     let (store, dir) = fixture_in_mode(false, true);
     let db = rusqlite::Connection::open(dir.path().join("quality.db")).unwrap();
