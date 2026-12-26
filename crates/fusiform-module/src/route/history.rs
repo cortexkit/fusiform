@@ -23,7 +23,7 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
         })
     {
         return Err(RouteError::bad_request(
-            "catalog.history does not include judgment facts; use quality.grades with a model to read judgment history",
+            "catalog.history does not include judgment facts; use quality.grades with a model to read grades and workload settings, or quality.marks for decommission marks",
         ));
     }
     if request.fact_key.is_some() && request.served != Some(true) {

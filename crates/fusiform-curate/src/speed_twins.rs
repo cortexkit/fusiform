@@ -357,8 +357,8 @@ pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     if let Some(threshold) = dimension[end..].strip_prefix(".above_context.") {
         end = dimension.len() - threshold.len() + threshold.find('.').unwrap_or(threshold.len());
     }
-    let (dimension, suffix) = dimension.split_at(end);
-    Some(format!("rate.{dimension}.mode.{mode}{suffix}"))
+    // The protocol has no key for a price per character, second or image in a level.
+    (end == dimension.len()).then(|| format!("rate.{dimension}.mode.{mode}"))
 }
 
 pub fn load_reporting_rejects(text: &str) -> (SpeedTwins, Vec<String>) {
@@ -490,6 +490,23 @@ pub fn overdue_at(rows: &SpeedTwins, now_ms: i64) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_prices_with_a_key_in_the_protocol_move_into_a_level() {
+        for (key, moved) in [
+            ("rate.input", Some("rate.input.mode.fast")),
+            (
+                "rate.input.above_context.200000",
+                Some("rate.input.above_context.200000.mode.fast"),
+            ),
+            ("rate.input_audio.per_second", None),
+            ("rate.input.per_character", None),
+            ("rate.cache_write.ttl.1h", None),
+            ("rate.input.mode.fast", None),
+        ] {
+            assert_eq!(mode_rate_key(key, "fast").as_deref(), moved, "{key}");
+        }
+    }
 
     #[test]
     fn speed_twins_summary_changes_only_when_separate_ids_change() {
