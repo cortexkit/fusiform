@@ -190,6 +190,8 @@ revision and the protocol crate version, also without a daemon.
 3. The module opens the store for reads without waiting for the durable
    history metrics. It loads those metrics in the background before starting
    the poller, which checks the signed head at once and then once a minute.
+   With a signing-key list configured, the poller also proves the stored
+   catalog, so it starts before the model counts and the last write are known.
 4. One minute after opening the store for reads, a read-only pooled
    connection runs `PRAGMA quick_check` on the blocking pool. The result, time
    and duration are retained for health; neither the scan nor a failure stops
@@ -272,6 +274,7 @@ Model counts are cached from the same store aggregates used by `catalog.status`,
 at startup and after applying a new signed release; checks that find an
 unchanged head leave them unchanged.
 Before the first successful count, `model_count` and `models_priced` are `null`.
+With a signing-key list configured, the catalog can already be served then.
 An age that has never been set is `null`, not zero.
 
 Health checks that the poll loop is active and the published

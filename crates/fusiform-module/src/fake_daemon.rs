@@ -41,7 +41,7 @@ pub(super) fn offline_source() -> Source {
 
 /// A vault that keeps the module's one record.
 #[derive(Default)]
-struct Vault(Mutex<Option<(u64, Value)>>);
+pub(super) struct Vault(Mutex<Option<(u64, Value)>>);
 
 #[async_trait::async_trait]
 impl VaultRoute for Vault {

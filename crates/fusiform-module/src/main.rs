@@ -216,6 +216,9 @@ struct Fusiform {
     after_store_open: Option<fn(&CatalogStore)>,
     #[cfg(test)]
     store_check: Mutex<Option<StoreCheck>>,
+    /// The start doesn't count models before the test drops the sender.
+    #[cfg(test)]
+    before_counts: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
     #[cfg(test)]
@@ -234,6 +237,8 @@ impl Fusiform {
             after_store_open: None,
             #[cfg(test)]
             store_check: Mutex::new(None),
+            #[cfg(test)]
+            before_counts: Mutex::new(None),
             #[cfg(test)]
             move_aside_at_ms: None,
             #[cfg(test)]
@@ -423,6 +428,8 @@ impl Fusiform {
                 .unwrap_or_else(|p| p.into_inner())
                 .take(),
             #[cfg(test)]
+            before_counts: self.before_counts.lock().unwrap().take(),
+            #[cfg(test)]
             move_aside_at_ms: self.move_aside_at_ms,
             #[cfg(test)]
             vault: self.vault.clone(),
@@ -439,6 +446,8 @@ struct StoreStartup {
     after_store_open: Option<fn(&CatalogStore)>,
     #[cfg(test)]
     store_check: Option<StoreCheck>,
+    #[cfg(test)]
+    before_counts: Option<std::sync::mpsc::Receiver<()>>,
     #[cfg(test)]
     move_aside_at_ms: Option<i64>,
     #[cfg(test)]
@@ -653,16 +662,29 @@ impl StoreStartup {
             #[cfg(test)]
             self.store_check,
         ));
-        // These health reads can scan the era table. Do not gate catalog reads
-        // on them, but finish before polling can commit newer counts.
-        let (adopt_store, signals) = (Arc::clone(&store), Arc::clone(&self.signals));
-        if tokio::task::spawn_blocking(move || {
-            signals.adopt_from_store(&adopt_store, fusiform_core::SourceId::ModelsDev);
-        })
-        .await
-        .is_err()
-        {
-            self.signals.adoption_failed();
+        // Do not gate catalog reads on what health takes over from the store, but
+        // finish before a poll can write the same signals. The counts scan the era
+        // table.
+        let source_id = fusiform_core::SourceId::ModelsDev;
+        let records = adopt(&store, &self.signals, move |signals, store| {
+            signals.adopt_records(store, source_id);
+        });
+        records.await;
+        #[cfg(test)]
+        let before_counts = self.before_counts;
+        let counts = adopt(&store, &self.signals, move |signals, store| {
+            #[cfg(test)]
+            if let Some(held) = before_counts {
+                let _ = held.recv();
+            }
+            signals.adopt_counts(store, source_id);
+        });
+        if uses_key_list {
+            // The first poll proves the stored catalog, and reads wait for that, so it
+            // doesn't wait for the counts. Newer ones replace them, never the reverse.
+            tokio::spawn(counts);
+        } else {
+            counts.await;
         }
         if !bootstrap {
             tokio::spawn(fusiform_module::catalog_bus::run_publisher(
@@ -689,6 +711,22 @@ impl StoreStartup {
                 }));
             }
             Err(error) => self.signals.store_startup_status(error),
+        }
+    }
+}
+
+/// Let health take over what the store knows, off the runtime.
+fn adopt(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    read: impl FnOnce(&Signals, &CatalogStore) + Send + 'static,
+) -> impl std::future::Future<Output = ()> + Send + 'static {
+    let (store, signals) = (Arc::clone(store), Arc::clone(signals));
+    async move {
+        let adopted = Arc::clone(&signals);
+        let reading = tokio::task::spawn_blocking(move || read(&adopted, &store));
+        if reading.await.is_err() {
+            signals.adoption_failed();
         }
     }
 }
@@ -992,6 +1030,56 @@ mod store_boot_tests {
             );
             assert_eq!(std::fs::read(&file).ok(), before);
         }
+    }
+
+    /// Counting reads the whole history, and the proof that opens reads must not wait
+    /// for that.
+    #[tokio::test]
+    async fn catalog_trust_startup_serves_a_proven_catalog_before_its_models_are_counted() {
+        const GET: &[u8] = br#"{"name":"catalog.get","arguments":{"provider_id":"zeta"}}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = store_descriptor(dir.path());
+        let vault = Arc::new(fake_daemon::Vault::default());
+        let list = fake_daemon::sign_key_list(1, &[(fake_daemon::KEY_ID, "active")]);
+        let (url, catalog) = fake_daemon::serve_catalog(Some(list)).await;
+        let source = || Source::with_trust_root(url.clone(), fake_daemon::trust_root(), None);
+        let store = Arc::new(CatalogStore::open_for_store(&descriptor).unwrap());
+        let mut poller = source().into_poller().unwrap();
+        poller.use_vault(vault.clone());
+        poller.poll(&store).await.unwrap();
+        drop((poller, store));
+        fake_daemon::stop(catalog).await;
+
+        let mut module = Fusiform::new(source(), Instant::now());
+        module.vault = Some(vault);
+        let (count, held) = std::sync::mpsc::channel();
+        module.before_counts = Mutex::new(Some(held));
+        let _startup = module.boot_after_hello(&hello_ack(descriptor)).unwrap();
+        let patience = std::time::Duration::from_secs(20);
+        let pause = || tokio::time::sleep(std::time::Duration::from_millis(5));
+        let served = tokio::time::timeout(patience, async {
+            while !matches!(
+                module.handle_tool(GET.to_vec()).await,
+                HandlerOutcome::Response(_)
+            ) {
+                pause().await;
+            }
+        });
+        served.await.expect("reads waited for the counts");
+        assert_eq!(module.signals.model_counts(), (None, None));
+        let metrics = module.health().await.metrics.unwrap();
+        for unknown in ["model_count", "models_priced", "last_write_age_ms"] {
+            assert!(metrics[unknown].is_null(), "{unknown}: {metrics}");
+        }
+        assert!(!metrics["observation_age_ms"].is_null());
+
+        drop(count);
+        let counted = tokio::time::timeout(patience, async {
+            while module.signals.model_counts().0.is_none() {
+                pause().await;
+            }
+        });
+        counted.await.expect("the counts arrive");
     }
 
     /// Without its poller, nobody can say what the key list permits.

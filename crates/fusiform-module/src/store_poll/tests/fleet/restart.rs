@@ -1,7 +1,12 @@
 //! What a restarted module may serve at once, and when it installs the published
 //! catalog again instead.
 
-use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicUsize};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
 
 use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
@@ -89,6 +94,51 @@ async fn fleet_update_waits_for_the_vault_while_the_catalog_is_served() {
     module.assert_served(3).await;
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(4).await;
+}
+
+/// The first try learns that the vault does not answer. After it, the same releases
+/// are not replayed again, and the stored rows are not digested again.
+#[tokio::test]
+async fn fleet_update_is_replayed_once_for_each_head_while_the_vault_is_away() {
+    let mut module = module().await;
+    module.vault.outage(Some(Outage::Unreachable));
+    let fetched = |module: &Module, release: u64| {
+        let path = format!("/v1/releases/{release}");
+        module.requested().contains(&path)
+    };
+    for release in [3, 4] {
+        publish_next(&mut module);
+        for poll in 0..3 {
+            let watch = Watch::new(module.dir.path(), None);
+            assert!(!module.tick().await);
+            let issue = module.issue();
+            assert!(issue.contains("did not take the record"), "{issue}");
+            module.assert_served(2).await;
+            assert_eq!(fetched(&module, release), poll == 0, "{release}: {poll}");
+            let digests = watch
+                .seen()
+                .iter()
+                .filter(|at| *at == "read store.db")
+                .count();
+            // Only a commit that failed leaves a doubt about the rows.
+            assert_eq!(digests, usize::from((release, poll) == (3, 0)));
+        }
+    }
+    module.vault.outage(None);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert_eq!(module.vault.release(), 4);
+    assert_eq!(module.installations(), 1);
+
+    // A key list that retires the signer of the stored catalog still counts at once.
+    module.vault.outage(Some(Outage::Unreachable));
+    publish_next(&mut module);
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+    }
+    module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    module.assert_reads(Reads::Withdrawn).await;
 }
 
 /// The stored rows were never recorded, or by a build that this one cannot read.
@@ -444,6 +494,12 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
             let fault = module.fault().unwrap();
             assert!(fault.contains("it needs 2500000000 bytes"), "{fault}");
         }
+        // A store that answers again has not made the disk any emptier.
+        let online = module.go_offline();
+        assert!(!module.tick().await);
+        module.go_online(online);
+        assert!(!module.tick().await);
+        assert_eq!(module.installations(), 1, "{write}");
         module.machine.set_free(free * 5 / 4);
         assert!(module.tick().await, "{}", module.issue());
         module.assert_served(2).await;
@@ -468,6 +524,73 @@ async fn fleet_installation_removes_leftovers_before_it_looks_for_room() {
     });
     assert!(module.tick().await, "{}", module.issue());
     module.assert_served(2).await;
+}
+
+/// Whether the history is complete decides how much room an installation needs. That
+/// question can wait for other readers of the store, and the runtime must go on
+/// meanwhile. Here it is what lets the readers end.
+#[tokio::test]
+async fn fleet_installation_looks_for_room_without_stopping_the_runtime() {
+    let mut module = module().await.restart(|dir| {
+        change_price(dir);
+        // Smaller databases are not asked that question.
+        let padding = "CREATE TABLE padding AS SELECT zeroblob(11000000) AS bytes";
+        execute(&dir.join(STORE), padding);
+    });
+    let [reading, may_end, gave_up] = [(); 3].map(|()| Arc::new(AtomicBool::new(false)));
+    let (store, started) = (Arc::clone(&module.store), Arc::clone(&reading));
+    let (end, late) = (Arc::clone(&may_end), Arc::clone(&gave_up));
+    // The disk is asked right before the store.
+    module.poller.machine.free_space = Arc::new(move |_| {
+        if started.load(Ordering::Relaxed) {
+            return Some(u64::MAX);
+        }
+        let (ready, waiting) = std::sync::mpsc::channel();
+        for _ in 0..4 {
+            let (store, ready) = (Arc::clone(&store), ready.clone());
+            let (end, late) = (Arc::clone(&end), Arc::clone(&late));
+            std::thread::spawn(move || {
+                let read = store.with_read_snapshot(|| {
+                    ready.send(()).unwrap();
+                    let since = Instant::now();
+                    while !end.load(Ordering::Relaxed) {
+                        if since.elapsed() > Duration::from_secs(5) {
+                            late.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                });
+                read.unwrap();
+            });
+        }
+        for _ in 0..4 {
+            waiting.recv().unwrap();
+        }
+        started.store(true, Ordering::Relaxed);
+        Some(u64::MAX)
+    });
+    let on_runtime = tokio::spawn(async move {
+        while !reading.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        may_end.store(true, Ordering::Relaxed);
+    });
+    assert!(module.tick().await, "{}", module.issue());
+    on_runtime.await.unwrap();
+    assert!(!gave_up.load(Ordering::Relaxed), "the runtime waited too");
+    module.assert_served(2).await;
+}
+
+/// An installation that ends at its last file has already replayed almost everything.
+#[tokio::test]
+async fn fleet_installation_that_fails_gives_its_memory_back() {
+    let mut module = module().await.restart(change_price);
+    let _ = module.take(DAY_TWO);
+    let before = crate::allocator::trims_asked_here();
+    assert!(!module.tick().await);
+    assert_eq!(module.installations(), 1);
+    assert!(crate::allocator::trims_asked_here() > before);
 }
 
 /// Single releases can lead to the head after an installation failed. Its fault must

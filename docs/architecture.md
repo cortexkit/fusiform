@@ -200,9 +200,9 @@ value. Local judgments never leave the computer.
   pool of threads each of them would keep the memory of a page.
 - On Linux with glibc, the module gives free memory back to the system
   (`allocator.rs`). Buffers from 256 KiB go back as soon as they are freed. The rest
-  goes back after large reads and updates: a thread of its own does it, at most once
-  in 5 seconds, and a request in between is postponed. No read or health answer waits
-  for it.
+  goes back after large reads, updates and installations that failed: a thread of its own
+  does it, at most once in 5 seconds, and a request in between is postponed. No read or
+  health answer waits for it.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
 - One best-effort task announces changes on the CortexKit message bus. It starts

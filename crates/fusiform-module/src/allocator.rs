@@ -86,6 +86,8 @@ impl Trimmer {
 /// Give free memory back to the system soon. This only leaves a note for a thread that
 /// does it, so a caller never waits for it.
 pub(crate) fn trim() {
+    #[cfg(test)]
+    ASKED.set(ASKED.get() + 1);
     static TRIMMER: OnceLock<Option<&'static Trimmer>> = OnceLock::new();
     let trimmer = TRIMMER.get_or_init(|| {
         if !cfg!(all(target_os = "linux", target_env = "gnu")) {
@@ -102,6 +104,18 @@ pub(crate) fn trim() {
     if let Some(trimmer) = trimmer {
         trimmer.ask();
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How often this thread has called [`trim`]. Tests run beside each other, so a count
+/// for the whole process would say nothing.
+#[cfg(test)]
+pub(crate) fn trims_asked_here() -> usize {
+    ASKED.get()
 }
 
 fn release_free_memory() {
