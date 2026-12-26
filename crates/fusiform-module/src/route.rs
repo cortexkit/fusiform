@@ -731,6 +731,13 @@ pub fn serve_correct(store: &CatalogStore, body: &[u8]) -> Result<CorrectRespons
             "a correction must carry a reason naming the defect record".to_string(),
         ));
     }
+    // The store checks this only when it writes, too late for the preview.
+    if request.affected_from_ms > request.affected_until_ms {
+        return Err(RouteError::bad_request(format!(
+            "a correction's window must not end ({}) before it starts ({})",
+            request.affected_until_ms, request.affected_from_ms
+        )));
+    }
 
     // Field ids arrive as the served vocabulary spells them, and are parsed
     // through the same serde representation a consumer reads. A field this does

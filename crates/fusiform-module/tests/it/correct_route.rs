@@ -189,6 +189,35 @@ fn a_correction_without_a_reason_is_refused() {
     assert!(err.message.contains("reason"));
 }
 
+/// A reversed window is refused by the preview and the commit alike.
+#[test]
+fn a_reversed_window_is_a_bad_request_with_and_without_commit() {
+    let f = fixture();
+    let eras = || {
+        let key = FactKey::rate(TokenClass::Input);
+        let history =
+            f.store
+                .fact_history(SourceId::ModelsDev, "anthropic", "claude-sonnet-4-5", &key);
+        history.unwrap().len()
+    };
+    let before = eras();
+    // The window starts in the bad era, so nothing else is wrong with it.
+    let preview = mutate(
+        ARGS,
+        r#""affected_from_ms":3000,
+    "affected_until_ms":8000"#,
+        r#""affected_from_ms":5000,
+    "affected_until_ms":4000"#,
+    );
+    let commit = mutate(&preview, r#""reason""#, r#""dry_run":false,"reason""#);
+    for args in [preview, commit] {
+        let err = correct(&f, &args).expect_err("a reversed window must be refused");
+        assert_eq!(err.code, "bad_request", "{}", err.message);
+        assert!(err.message.contains("before it starts"), "{}", err.message);
+    }
+    assert_eq!(eras(), before);
+}
+
 /// An unrecognised field is refused rather than skipped.
 ///
 /// Skipping would write a correction with a NARROWER extent than the operator

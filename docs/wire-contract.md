@@ -1737,8 +1737,10 @@ Response: `written`, `facts` (each `fact_key`, the `value` that stays in force,
 
 1. A correction names exactly one model; there is no wildcard
    (`correct_route::a_correction_cannot_name_all_models`).
-2. A blank reason, an empty field list or an unrecognised field is
+2. A blank reason, a window that ends before it starts, an empty field list or
+   an unrecognised field is
    `bad_request` (`correct_route::a_correction_without_a_reason_is_refused`,
+   `correct_route::a_reversed_window_is_a_bad_request_with_and_without_commit`,
    `correct_route::an_empty_field_list_is_refused`,
    `correct_route::an_unrecognised_field_is_refused_rather_than_dropped`).
 3. A correction the store's planner rejects (the cases in
