@@ -305,6 +305,12 @@ pub enum RateValue {
     },
     /// The source stated exactly zero. Not "free" — a stated zero. Whether a
     /// zero is a real price is the consumer's policy, not fusiform's.
+    ///
+    /// On a key that names a billing unit, such as `rate.request.per_request`,
+    /// the served JSON also has `per`, the quantity that costs zero. This
+    /// variant drops it, because a zero stays zero for any quantity, and a new
+    /// field here would break every program that builds the variant. A program
+    /// that needs the quantity reads it from the raw JSON.
     StatedZero {
         /// Present when the zero is ANOTHER row's statement, borrowed by
         /// open-weight inheritance or through a curated alias. Without it a
