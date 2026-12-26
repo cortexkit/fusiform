@@ -4,6 +4,120 @@ thread_local! {
     pub(super) static AFTER_UPSTREAM_READ: std::cell::Cell<Option<fn(&CatalogStore)>> = const { std::cell::Cell::new(None) };
 }
 
+type StatusHook = Box<dyn FnOnce(&CatalogStore) + Send>;
+
+/// Runs once, right after the counts of a status reply were read. Status is served
+/// on the blocking pool, where a hook of the test's own thread would not run, so
+/// this one names the store it is for.
+static AFTER_STATUS_COUNTS: Mutex<Option<(u64, StatusHook)>> = Mutex::new(None);
+
+pub(super) fn after_status_counts(store: &CatalogStore) {
+    let hook = AFTER_STATUS_COUNTS
+        .lock()
+        .unwrap()
+        .take_if(|(instance, _)| *instance == store.instance_id());
+    if let Some((_, write)) = hook {
+        write(store);
+    }
+}
+
+#[tokio::test]
+async fn status_describes_one_release_when_the_next_commits_meanwhile() {
+    use fusiform_store::{CurationSkip, ReleaseArrival, StoreRelease};
+    use std::sync::Arc;
+
+    let dir = crate::test_tempdir();
+    let store = CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: dir.path().join("status.db").to_str().unwrap().into(),
+        },
+    })
+    .unwrap();
+    // Each release brings one model.
+    let release = |number: u64| {
+        let at = number as i64 * 1000;
+        let row = json!({"source":"models.dev", "provider_id":"p", "model_id":format!("m{number}"),
+            "fact_key":"existence", "value_json":"\"present\"", "boundary_at_ms":at,
+            "boundary_kind":"asserted"});
+        ReleaseArrival {
+            published_at_ms: at,
+            release: StoreRelease {
+                release: number,
+                state_hash: format!("{number:064x}"),
+                curation_hash: format!("{number:064x}"),
+                applied_at_ms: at,
+            },
+            rows: [("era".into(), vec![row.as_object().unwrap().clone()])].into(),
+            upstream: None,
+        }
+    };
+    store
+        .apply_store_releases(Some(&Default::default()), &[release(1)])
+        .unwrap();
+    let report = json!({"count":1, "release":2, "entries":[
+        {"document":"fact-overrides", "entry":"p/m2 capability.future", "reason":"unknown fact key"}]});
+    let mut spool = Vec::new();
+    release(2)
+        .spool(
+            &mut spool,
+            Some(CurationSkip {
+                reader_revision: 1,
+                report,
+            }),
+        )
+        .unwrap();
+    *AFTER_STATUS_COUNTS.lock().unwrap() = Some((
+        store.instance_id(),
+        Box::new(move |store| {
+            store
+                .apply_spooled_store_releases(
+                    None::<std::io::Cursor<Vec<u8>>>,
+                    spool.as_slice(),
+                    2,
+                    None,
+                )
+                .unwrap();
+        }),
+    ));
+
+    let store = Arc::new(store);
+    let signals = Arc::new(crate::signals::Signals::for_store(
+        "https://example.test/".into(),
+    ));
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let outcome = crate::serve_request(
+            store.clone(),
+            signals.clone(),
+            br#"{"name":"catalog.status"}"#.to_vec(),
+        )
+        .await;
+        let subc_client_rs::HandlerOutcome::Response(bytes) = outcome else {
+            panic!("expected status: {outcome:?}");
+        };
+        let status: StatusResponse = serde_json::from_slice(&bytes).unwrap();
+        let published = status.store.unwrap();
+        seen.push((
+            status.model_count,
+            status.catalog_version,
+            published.release,
+            published.applied_at_ms,
+            status.curation_skipped.map(|skipped| skipped.release),
+        ));
+    }
+    assert_eq!(
+        seen,
+        [
+            (1, 1000, Some(1), Some(1000), None),
+            (2, 2000, Some(2), Some(2000), Some(2)),
+        ],
+        "each reply belongs to one release"
+    );
+}
+
 #[test]
 fn store_mode_read_keeps_one_snapshot_when_a_write_commits_during_render() {
     let (store, _dir) = paging_tests::fixture_in_mode(true);

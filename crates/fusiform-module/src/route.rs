@@ -254,6 +254,16 @@ fn encode_arguments(arguments: &serde_json::Value) -> Result<Vec<u8>, RouteError
 /// than in the handler so the wire contract is covered by a test that needs no
 /// socket.
 pub fn serve_tool_call(store: &CatalogStore, body: &[u8]) -> Result<ToolResponse, RouteError> {
+    serve_tool_call_from(store, body, None)
+}
+
+/// The same for a store that follows the signed releases at `store_url`, which
+/// `catalog.status` then reports with the release that its counts describe.
+pub(crate) fn serve_tool_call_from(
+    store: &CatalogStore,
+    body: &[u8],
+    store_url: Option<&str>,
+) -> Result<ToolResponse, RouteError> {
     // An empty body is a bare `catalog.get` with no arguments: the read an
     // operator means when they call the module with nothing.
     if body.is_empty() {
@@ -279,7 +289,7 @@ pub fn serve_tool_call(store: &CatalogStore, body: &[u8]) -> Result<ToolResponse
     let name = call.name.as_str();
     // Once the history is there, it stays.
     if has_history(store)? {
-        return dispatch(store, name, &args);
+        return dispatch(store, name, &args, store_url);
     }
     if needs_history(name, &call.arguments) {
         return Err(history_loading());
@@ -287,7 +297,7 @@ pub fn serve_tool_call(store: &CatalogStore, body: &[u8]) -> Result<ToolResponse
     // The history can arrive now. Everything about this reply has to come from the
     // same side of that.
     store
-        .with_read_snapshot(|| dispatch(store, name, &args))
+        .with_read_snapshot(|| dispatch(store, name, &args, store_url))
         .map_err(|e| store_error(&e))?
 }
 
@@ -325,11 +335,16 @@ fn unknown_id(store: &CatalogStore, refusal: RouteError) -> RouteError {
     }
 }
 
-fn dispatch(store: &CatalogStore, name: &str, args: &[u8]) -> Result<ToolResponse, RouteError> {
+fn dispatch(
+    store: &CatalogStore,
+    name: &str,
+    args: &[u8],
+    store_url: Option<&str>,
+) -> Result<ToolResponse, RouteError> {
     match name {
         TOOL_GET => serve_catalog_get(store, args).map(ToolResponse::Catalog),
         TOOL_HISTORY => serve_history(store, args).map(ToolResponse::History),
-        TOOL_STATUS => serve_status(store, args).map(ToolResponse::Status),
+        TOOL_STATUS => serve_status_from(store, args, store_url).map(ToolResponse::Status),
         TOOL_CORRECT => serve_correct(store, args).map(ToolResponse::Correct),
         TOOL_MARK_ARTIFACT => serve_mark_artifact(store, args).map(ToolResponse::MarkArtifact),
         TOOL_RETRACT_ARTIFACT => {
@@ -605,6 +620,14 @@ fn refuse_before_begin(begins: Option<Timestamp>, at: Option<Timestamp>) -> Resu
 
 /// Serve `catalog.status`: what fusiform has been doing.
 pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse, RouteError> {
+    serve_status_from(store, body, None)
+}
+
+fn serve_status_from(
+    store: &CatalogStore,
+    body: &[u8],
+    store_url: Option<&str>,
+) -> Result<StatusResponse, RouteError> {
     let request: StatusRequest = if body.is_empty() {
         StatusRequest::default()
     } else {
@@ -612,9 +635,11 @@ pub fn serve_status(store: &CatalogStore, body: &[u8]) -> Result<StatusResponse,
             .map_err(|e| RouteError::bad_request(format!("request did not parse: {e}")))?
     };
     let source = parse_source(request.source.as_deref())?;
+    // Kept in memory and published after its commit. Read before the snapshot,
+    // it can lag behind `catalog_version`, but never name a version beyond it.
     let rates_version = store.rates_version();
     store
-        .with_read_snapshot(|| status_snapshot(store, source, request, rates_version))
+        .with_read_snapshot(|| status_snapshot(store, source, request, rates_version, store_url))
         .map_err(|e| store_error(&e))?
 }
 
@@ -623,6 +648,7 @@ fn status_snapshot(
     source: SourceId,
     request: StatusRequest,
     rates_version: u64,
+    store_url: Option<&str>,
 ) -> Result<StatusResponse, RouteError> {
     let polls = store
         .recent_observations(source, request.polls.unwrap_or(10))
@@ -630,6 +656,9 @@ fn status_snapshot(
     let summary = store
         .catalog_aggregates(source)
         .map_err(|e| store_error(&e))?;
+
+    #[cfg(test)]
+    serving_regression_tests::after_status_counts(store);
 
     // Failed polls across the whole history, not just the poll window.
     //
@@ -653,11 +682,20 @@ fn status_snapshot(
     });
 
     let complete = has_history(store)?;
+    // The release and its skipped entries come from the snapshot of the counts,
+    // so that no reply describes one release with the counts of another.
+    let (published, curation_skipped) = match store_url {
+        Some(url) => (
+            Some(published_store_status(store, url)?),
+            curation_skipped(store)?,
+        ),
+        None => (None, None),
+    };
     Ok(StatusResponse {
         trust: None,
         source: source.as_str().to_string(),
-        store: None,
-        curation_skipped: None,
+        store: published,
+        curation_skipped,
         legacy_store_moved_to: None,
         bus_published_version: None,
         bus_publish_failures: 0,
@@ -712,6 +750,43 @@ fn status_snapshot(
             })
             .collect(),
     })
+}
+
+fn published_store_status(
+    store: &CatalogStore,
+    url: &str,
+) -> Result<fusiform_protocol::StoreStatusWire, RouteError> {
+    let applied = store.latest_store_release().map_err(|e| store_error(&e))?;
+    let (release, state_hash, curation_hash, applied_at_ms) =
+        applied.map_or((None, None, None, None), |row| {
+            (
+                Some(row.release),
+                Some(row.state_hash),
+                Some(row.curation_hash),
+                Some(row.applied_at_ms),
+            )
+        });
+    Ok(fusiform_protocol::StoreStatusWire {
+        url: url.into(),
+        release,
+        state_hash,
+        curation_hash,
+        applied_at_ms,
+        // The poller's own state, which the caller adds.
+        last_error: None,
+    })
+}
+
+fn curation_skipped(
+    store: &CatalogStore,
+) -> Result<Option<fusiform_protocol::CurationSkippedWire>, RouteError> {
+    store
+        .curation_skip_state()
+        .map_err(|e| store_error(&e))?
+        .and_then(|state| state.latest_report)
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| RouteError::unavailable(format!("stored curation skip report: {e}")))
 }
 
 /// Serve `catalog.correct`: record that fusiform's own record was wrong.

@@ -144,32 +144,13 @@ pub async fn serve_request(
         if let Some(refusal) = refusal(&signals, trust.as_ref()) {
             return refusal;
         }
-        let response = route::serve_tool_call(&store, &body).and_then(|mut response| {
+        let response = route::serve_tool_call_from(&store, &body, signals.store_url());
+        let response = response.map(|mut response| {
             if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
+                // Only what this process knows. What the store holds came with the counts.
                 status.legacy_store_moved_to = signals.legacy_store_moved_to();
-                if let Some(url) = signals.store_url() {
-                    let release = store
-                        .latest_store_release()
-                        .map_err(|error| route::store_error(&error))?;
-                    let (release, state_hash, curation_hash, applied_at_ms) =
-                        release.map_or((None, None, None, None), |row| {
-                            (
-                                Some(row.release),
-                                Some(row.state_hash),
-                                Some(row.curation_hash),
-                                Some(row.applied_at_ms),
-                            )
-                        });
-                    status.store = Some(fusiform_protocol::StoreStatusWire {
-                        url: url.into(),
-                        release,
-                        state_hash,
-                        curation_hash,
-                        applied_at_ms,
-                        last_error: signals.store_poll_error().map(|error| (*error).clone()),
-                    });
-                    status.curation_skipped =
-                        signals.curation_skipped().map(|report| (*report).clone());
+                if let Some(published) = &mut status.store {
+                    published.last_error = signals.store_poll_error().map(|error| (*error).clone());
                 }
                 status.bus_published_version = signals.bus_published_version();
                 status.bus_publish_failures = signals.bus_publish_failures();
@@ -183,7 +164,7 @@ pub async fn serve_request(
                     trust
                 },
             );
-            Ok(response)
+            response
         });
         let outcome = response_outcome(response);
         // The catalog may have been withdrawn or blocked while this was read.

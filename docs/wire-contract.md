@@ -1505,6 +1505,12 @@ rates are left out; and the `recorded_at_ms` and `reason` of grades and marks ar
 snapshot's. When the history arrives, `catalog_version` and `rates_version` both rise,
 one `catalog_changed` event is sent, and the trust `id` stays.
 
+`store.release` with its hashes, `curation_skipped`, `catalog_version` and every
+count come from one read snapshot, so one reply describes one release
+(`serving_regression_tests::status_describes_one_release_when_the_next_commits_meanwhile`).
+`rates_version`, `store.last_error` and the bus fields are this process's own
+state and can be from a moment before or after it.
+
 `store.url` is the signed catalog store base URL (always
 `https://models.cortexkit.io/` in the daemon; a custom URL in tests). The
 `source` field still
@@ -1552,7 +1558,8 @@ also advances it when it changes the published curation hash or replaces
 releases in an upgrade replay. A batch leaves it at the version of the last
 such release. It is kept in memory per store handle (not stored in a separate
 table), starts at zero on open until set at start or by a release, and never
-exceeds `catalog_version`.
+exceeds `catalog_version`. A status reply read while a release commits can still
+carry the value from before it; the next reply has the new one.
 Local writes of grades, effort grades, workload, decommission, overrides,
 corrections, and artifact marks or retractions do not advance it. Use
 `catalog_version` when an older producer does not report

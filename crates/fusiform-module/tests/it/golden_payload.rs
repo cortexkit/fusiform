@@ -2022,15 +2022,25 @@ fn render_status_case(case: StatusCase, poll_error: Option<&str>) -> serde_json:
         signals.record_legacy_store_moved_to("store.models-dev-20231114T221320Z.db".into());
     }
     if matches!(case, StatusCase::CurationSkipped) {
-        signals.record_curation_skipped(fusiform_protocol::CurationSkippedWire {
-            count: 1,
-            release: 1,
-            entries: vec![fusiform_protocol::CurationSkipWire {
-                document: "fact-overrides".into(),
-                entry: "provider/model capability.future".into(),
-                reason: "unknown fact key".into(),
-            }],
+        let marker = json!({
+            "skip": {"reader_revision": 1, "report": {
+                "count": 1,
+                "release": applied,
+                "entries": [{
+                    "document": "fact-overrides",
+                    "entry": "provider/model capability.future",
+                    "reason": "unknown fact key",
+                }],
+            }},
+            "high_water": {},
         });
+        rusqlite::Connection::open(store.path())
+            .unwrap()
+            .execute(
+                "UPDATE store_release SET curation_skips_json = ?1",
+                [marker.to_string()],
+            )
+            .unwrap();
     }
     let request = match case {
         StatusCase::CatalogRead(call) => call,
