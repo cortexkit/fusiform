@@ -547,7 +547,11 @@ The base rate is the upstream price when no price condition applies. An
 override or multiplier with an unsupported condition (including a combined
 condition that no rate key represents in full) is not served and produces a
 normalization finding. It does not suppress the base or other supported
-variants. Every served price is for an ordinary request, never a batch request:
+variants. Each multiplier for a service level prices the roles it names, in
+whatever order the upstream lists them. Two multipliers that apply to the same
+role and level at the same time are refused: that level's prices are withheld
+and ingest keeps the previously recorded ones.
+Every served price is for an ordinary request, never a batch request:
 a condition that excludes batch requests holds, so the rest of it decides, and
 a rule only for batch requests is not served. A dated rule with a supported
 start boundary still takes effect at that boundary. A `date` names a whole UTC

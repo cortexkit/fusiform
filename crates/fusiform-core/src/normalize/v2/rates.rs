@@ -78,7 +78,7 @@ struct Prices<'a, 'raw> {
     modes: Vec<Mode<'raw>>,
     mode_prices: BTreeMap<(String, ChargeBasis), Decimal>,
     shadowed_prices: BTreeMap<(String, ChargeBasis), Decimal>,
-    mode_factors: BTreeMap<ChargeBasis, BTreeMap<String, Vec<Decimal>>>,
+    mode_factors: BTreeMap<ChargeBasis, BTreeMap<String, Decimal>>,
     date_factors: Vec<&'raw RawValue>,
     refused_date_factors: Vec<Option<&'raw RawValue>>,
 }
@@ -665,7 +665,6 @@ impl<'raw> Prices<'_, 'raw> {
         };
         let mut products = BTreeMap::new();
         let mut shadowed = BTreeMap::new();
-        let mut derived = BTreeSet::new();
         let mut tiers = Vec::new();
         for raw in rules {
             let Ok(rule) = Object::parse(raw) else {
@@ -697,9 +696,6 @@ impl<'raw> Prices<'_, 'raw> {
         }
         for (tier, factor) in tiers {
             for (name, source) in self.targets(&tier) {
-                if source == ModeSource::BaseCost && !derived.insert(name.clone()) {
-                    continue;
-                }
                 let prices = if source == ModeSource::ShadowedTier {
                     &mut shadowed
                 } else {
@@ -750,10 +746,15 @@ impl<'raw> Prices<'_, 'raw> {
                 continue;
             }
             let key = (name.to_owned(), basis.clone());
-            let amount = match products.get(&key) {
-                Some(amount) => *amount,
-                None => self.dated_amount(base)?,
-            };
+            // With two factors for one price, using either or their product
+            // would guess a price the source never states.
+            if products.contains_key(&key) {
+                return Err(format!(
+                    "conflicting multipliers for {} in mode {name}",
+                    base.path
+                ));
+            }
+            let amount = self.dated_amount(base)?;
             if self.refuses_dated_price(base) {
                 self.refused.extend(rate_scope(
                     basis,
@@ -767,9 +768,7 @@ impl<'raw> Prices<'_, 'raw> {
                 self.mode_factors
                     .entry(basis.clone())
                     .or_default()
-                    .entry(name.to_owned())
-                    .or_default()
-                    .push(factor);
+                    .insert(name.to_owned(), factor);
             }
         }
         if !matched {
@@ -952,7 +951,7 @@ impl Prices<'_, '_> {
 
     /// Publish the prices of a service level above a context threshold: the
     /// `stated` ones, and for the other levels and bands the band price times
-    /// the level's multipliers.
+    /// the level's multiplier for that price.
     fn publish_combined(
         &mut self,
         bands: Vec<(ChargeBasis, u64, Decimal)>,
@@ -965,7 +964,7 @@ impl Prices<'_, '_> {
             let Some(modes) = mode_factors.get(&basis) else {
                 continue;
             };
-            for (name, factors) in modes {
+            for (name, factor) in modes {
                 let slot = (basis.clone(), tokens, name.clone());
                 // The source's own price wins. One that can't be read is
                 // refused, not replaced by a derived guess.
@@ -978,11 +977,8 @@ impl Prices<'_, '_> {
                     self.refused.insert(RefusedFactScope::Fact(key));
                     continue;
                 }
-                // Reuse the factors, not the ratio of rounded mode and base prices.
-                let amount = factors
-                    .iter()
-                    .try_fold(amount, |amount, factor| amount.product(*factor));
-                prices.insert(slot, (key.as_str().to_owned(), amount));
+                // Reuse the factor, not the ratio of rounded mode and base prices.
+                prices.insert(slot, (key.as_str().to_owned(), amount.product(*factor)));
             }
         }
         // A service tier can carry the name of a mode declared for another
