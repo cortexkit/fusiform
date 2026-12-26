@@ -915,12 +915,13 @@ pub fn serve_catalog_get(
     serve_catalog_get_with_limits(store, body, CATALOG_PAGE_BYTES, REPLY_FRAME_LIMIT_BYTES)
 }
 
+// Rendering measures the reply before dispatch adds its trust id, so both limits
+// below leave room for it.
+const TRUST_ID_BYTES: usize = b",\"trust_id\":\"0123456789abcdef0123456789abcdef\"".len();
 // The supervisor refuses any module reply frame larger than 4 MiB. A 3 MiB
 // compact page leaves headroom for the reply's envelope and framing.
-const CATALOG_PAGE_BYTES: usize = 3 * 1024 * 1024;
-// Rendering measures the reply before dispatch adds its trust id.
-const REPLY_FRAME_LIMIT_BYTES: usize =
-    4 * 1024 * 1024 - b",\"trust_id\":\"0123456789abcdef0123456789abcdef\"".len();
+const CATALOG_PAGE_BYTES: usize = 3 * 1024 * 1024 - TRUST_ID_BYTES;
+const REPLY_FRAME_LIMIT_BYTES: usize = 4 * 1024 * 1024 - TRUST_ID_BYTES;
 
 // Only refusals are remembered, never served responses. Curation comes from
 // signed releases applied to the store, which advance `catalog_version` in

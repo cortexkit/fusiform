@@ -883,7 +883,7 @@ one's exact `at_ms` for a dated read and leave it absent for a current read.
 Changing its presence or value is `bad_request`. Providers are ordered by ascending provider id (the model map
 is a `BTreeMap` keyed by `provider/model`); a provider is never split. Pages
 greedily include whole providers while the **actual compact serialized response**,
-including disclosures and the token, fits 3 MiB (3 × 1024 × 1024 bytes). This
+including disclosures, the token and `trust_id`, fits 3 MiB (3 × 1024 × 1024 bytes). This
 leaves envelope/framing headroom below the supervisor's 4 MiB per-module-reply
 frame limit. A single provider exceeding 3 MiB is returned alone, never dropped;
 a provider exceeding 4 MiB would require model-level paging.

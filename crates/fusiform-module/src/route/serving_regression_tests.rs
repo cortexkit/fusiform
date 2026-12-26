@@ -118,6 +118,90 @@ async fn status_describes_one_release_when_the_next_commits_meanwhile() {
     );
 }
 
+/// Serve page one of two providers as a consumer gets it. The second one carries
+/// `padding` bytes.
+async fn first_page_on_the_wire(padding: usize) -> (CatalogGetResponse, usize) {
+    use fusiform_store::{ReleaseArrival, StoreRelease};
+    use std::sync::Arc;
+
+    let dir = crate::test_tempdir();
+    let store = CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: dir.path().join("page.db").to_str().unwrap().into(),
+        },
+    })
+    .unwrap();
+    let row = |provider: &str, key: &str, value: String| {
+        json!({"source":"models.dev", "provider_id":provider, "model_id":"m", "fact_key":key,
+            "value_json":json!(value).to_string(), "boundary_at_ms":1000,
+            "boundary_kind":"asserted"})
+        .as_object()
+        .unwrap()
+        .clone()
+    };
+    let rows = vec![
+        row("a", "existence", "present".into()),
+        row("b", "existence", "present".into()),
+        row("b", "model.family", "x".repeat(padding)),
+    ];
+    store
+        .apply_store_releases(
+            Some(&Default::default()),
+            &[ReleaseArrival {
+                published_at_ms: 1000,
+                release: StoreRelease {
+                    release: 1,
+                    state_hash: "a".repeat(64),
+                    curation_hash: "b".repeat(64),
+                    applied_at_ms: 2000,
+                },
+                rows: [("era".into(), rows)].into(),
+                upstream: None,
+            }],
+        )
+        .unwrap();
+    let signals = Arc::new(crate::signals::Signals::for_store(
+        "https://example.test/".into(),
+    ));
+    signals.record_store_applied_release(1);
+    signals
+        .catalog_trust
+        .start(dir.path().join("catalog-trust.json"), None, &store, 2000)
+        .unwrap();
+    let outcome = crate::serve_request(
+        Arc::new(store),
+        signals,
+        br#"{"name":"catalog.get","arguments":{"paged":true}}"#.to_vec(),
+    )
+    .await;
+    let subc_client_rs::HandlerOutcome::Response(bytes) = outcome else {
+        panic!("expected a page: {outcome:?}");
+    };
+    let page: CatalogGetResponse = serde_json::from_slice(&bytes).unwrap();
+    assert!(page.trust_id.is_some());
+    (page, bytes.len())
+}
+
+#[tokio::test]
+async fn a_page_with_its_trust_id_stays_within_the_page_size() {
+    const PAGE: usize = 3 * 1024 * 1024;
+    let (_, size) = first_page_on_the_wire(1000).await;
+    let room = PAGE - size + 1000;
+
+    let (full, size) = first_page_on_the_wire(room).await;
+    assert_eq!(size, PAGE);
+    assert_eq!(full.models.len(), 2);
+    assert!(full.next_page_token.is_none());
+
+    let (split, size) = first_page_on_the_wire(room + 1).await;
+    assert_eq!(split.models.keys().collect::<Vec<_>>(), ["a/m"]);
+    assert!(split.next_page_token.is_some());
+    assert!(size <= PAGE);
+}
+
 #[test]
 fn store_mode_read_keeps_one_snapshot_when_a_write_commits_during_render() {
     let (store, _dir) = paging_tests::fixture_in_mode(true);
