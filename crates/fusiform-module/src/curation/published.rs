@@ -1921,7 +1921,7 @@ mod tests {
                         .unwrap();
                     served.model_lineage.lookup(model, None, None, false) == lineage.as_str()
                 }
-                ChargeBasis | PlanPrices | QuotaPools => {
+                ChargeBasis | CreditBilling | PlanPrices | QuotaPools => {
                     // These documents are served by plan.prices, not catalog.get.
                     let body =
                         serde_json::to_vec(&json!({"name":"plan.prices","arguments":{"at_ms":at}}))
@@ -1932,6 +1932,7 @@ mod tests {
                         PlanPrices => !response["prices"].as_array().unwrap().is_empty(),
                         QuotaPools => response["quota_pools"] == documents[name]["entries"],
                         ChargeBasis => response["charge_basis"] == documents[name]["entries"],
+                        CreditBilling => response["credit_billing"] == documents[name]["entries"],
                         _ => unreachable!(),
                     }
                 }

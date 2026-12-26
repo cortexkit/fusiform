@@ -496,8 +496,8 @@ impl ChargeBasis {
     pub const SUBSCRIPTION_INCLUDED: &str = "subscription_included";
 }
 
-/// Evidence for a charge-basis entry. For an entry that follows from a provider's
-/// list prices, this is models.dev's definition of its price field.
+/// Evidence for a billing entry. For a charge-basis entry that follows from a
+/// provider's list prices, this is models.dev's definition of its price field.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChargeBasisSource {
     #[serde(rename = "ref")]
@@ -542,8 +542,39 @@ pub struct PlanChargeBasisWire {
     pub source: ChargeBasisSource,
 }
 
+/// How bought credit or extra usage pays for calls on one sign-in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CreditBillingWire {
+    pub provider_id: String,
+    pub auth_method: ChargeAuthMethod,
+    /// `list_price` means the ordinary rates served without a sign-in filter.
+    pub basis: String,
+    /// Base rate keys to use in place of other base rate keys.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub billed_as: std::collections::BTreeMap<String, String>,
+    /// `base` means long prompts have no separate rate. Absent uses the list's rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above_context: Option<String>,
+    /// Rules the vendor has not stated. Amounts that rely on them are estimates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unstated: Vec<String>,
+    pub established_at_ms: i64,
+    /// The next entry's start, exclusive, even if it is in the future.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_by_ms: Option<i64>,
+    pub source: ChargeBasisSource,
+}
+
+impl CreditBillingWire {
+    pub const LIST_PRICE: &str = "list_price";
+    pub const BASE: &str = "base";
+    pub const ABOVE_CONTEXT: &str = "above_context";
+}
+
 /// Curated subscription prices, model-specific speed modes, quota pool memberships,
-/// and charge-basis timelines.
+/// and billing timelines.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanPricesResponse {
     /// Trust period of this read; absent only on older producers.
@@ -592,6 +623,12 @@ pub struct PlanPricesResponse {
     /// A plan missing from this list has an unknown basis.
     #[serde(default)]
     pub plan_charge_basis: Vec<PlanChargeBasisWire>,
+    /// The whole published bought-credit billing timeline, even when prices are
+    /// filtered by provider or read at a date. Unlike `charge_basis`, this includes
+    /// future starts: a scheduled start does not advance `rates_version`, so a
+    /// cached reply must already carry it. Sorted by provider, sign-in, then start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credit_billing: Vec<CreditBillingWire>,
 }
 
 /// Take back a mark on one poll.

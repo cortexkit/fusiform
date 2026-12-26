@@ -21,7 +21,8 @@ pub(super) type SignedSnapshot = Snapshot<Value>;
 // Revision 4 reads Moonshot's cache lifetimes, whose rows older builds skip.
 // Revision 5 reads curated models with a stated zero price per unit, such as
 // SearXNG's search. Older builds skip the whole row.
-const CURATION_READER_REVISION: u32 = 5;
+// Revision 6 reads the credit-billing document, which older builds skip whole.
+const CURATION_READER_REVISION: u32 = 6;
 
 /// A digest of the rows in reader-acceptance.json that each revision was the
 /// first to read, from revision 1. A loader that reads more needs a new revision
@@ -34,6 +35,7 @@ const ACCEPTED_AT_REVISION: [&str; CURATION_READER_REVISION as usize] = [
     "0a0ce16bac57a012ae715de3ff422cbff1ba1353f11bf7df9827c148762d6f0e",
     "fc3aef4c955dfddb748d205cc2bd315df1962d10a6d4cbb12b8e22e9f4a2627f",
     "423ead771c5a18582cb875c18b599db14d9a8010d923a399457274026b288848",
+    "bde477bf385e8b0ae7ad67c7e2f1a330561c4546dacad2511b97b249431eed84",
 ];
 
 /// The fact-override keys this reader revision understands. When the curate
@@ -471,7 +473,7 @@ mod tests {
              an older build skipped"
         );
         assert_eq!(
-            CURATION_READER_REVISION, 5,
+            CURATION_READER_REVISION, 6,
             "update the pinned list with the revision"
         );
     }

@@ -382,6 +382,86 @@ fn add_curation_release(
     );
 }
 
+#[tokio::test]
+async fn credit_billing_replays_signed_history_and_advances_rates_version() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let files = Arc::new(Mutex::new(archive_files(&snapshot, &key)));
+    let url = server(Arc::clone(&files));
+    let make_poller = || {
+        StorePoller::new(
+            url.clone(),
+            BTreeMap::from([(KID.into(), key.verifying_key())]),
+        )
+        .unwrap()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = poll_store(&descriptor(&dir, "credit-billing.db"));
+    let mut poller = make_poller();
+    assert_eq!(poller.poll(&store).await.unwrap(), 2);
+
+    let read = |store: &CatalogStore, date: Option<i64>| {
+        let request = json!({"name":"plan.prices", "arguments":{"at_ms":date}});
+        let value =
+            crate::route::serve_tool_call(store, &serde_json::to_vec(&request).unwrap()).unwrap();
+        serde_json::to_value(value).unwrap()
+    };
+    let first = 1_798_790_400_000_i64;
+    let second = first + 86_400_000;
+    assert!(read(&store, None).get("credit_billing").is_none());
+    let row = |date, quote| {
+        json!({
+            "provider_id":"zeta", "auth_method":"oauth", "basis":"list_price",
+            "established_at_ms":date, "review_by_ms":date + 5_184_000_000_i64,
+            "source":{"ref":"https://example.test/credits", "quote":quote},
+        })
+    };
+    let older = row(first, "First claim");
+    let newer = row(second, "Second claim");
+    let publish = |snapshot: &mut Snapshot, rows| {
+        snapshot.state.curation_set.vendor_facts.insert(
+            "credit-billing".into(),
+            json!({
+                "schema":"credit-billing/v1", "entries":rows,
+            }),
+        );
+        let mut files = files.lock().unwrap();
+        add_curation_release(&mut files, snapshot, &key);
+        files.insert("/v1/head".into(), signed_head(snapshot, 2, &key));
+    };
+    let version = store.rates_version();
+    publish(&mut snapshot, vec![older.clone()]);
+    assert_eq!(poller.poll(&store).await.unwrap(), 3);
+    let first_version = store.rates_version();
+    assert!(first_version > version);
+    assert_eq!(
+        read(&store, Some(first - 1))["credit_billing"],
+        json!([older])
+    );
+
+    publish(&mut snapshot, vec![newer.clone(), older.clone()]);
+    assert_eq!(poller.poll(&store).await.unwrap(), 4);
+    assert!(store.rates_version() > first_version);
+    let mut previous = older;
+    previous["until_ms"] = json!(second);
+    let expected = json!([previous, newer]);
+
+    let rebuilt = poll_store(&descriptor(&dir, "rebuilt.db"));
+    assert_eq!(make_poller().poll(&rebuilt).await.unwrap(), 4);
+    for store in [&store, &rebuilt] {
+        for date in [
+            None,
+            Some(first - 1),
+            Some(first),
+            Some(second - 1),
+            Some(second),
+            Some(second + 1),
+        ] {
+            assert_eq!(read(store, date)["credit_billing"], expected, "{date:?}");
+        }
+    }
+}
+
 fn descriptor(dir: &tempfile::TempDir, name: &str) -> StorageDescriptor {
     StorageDescriptor {
         module_id: "fusiform".into(),

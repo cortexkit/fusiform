@@ -10,6 +10,7 @@ mod bootstrap;
 mod cache_lifetimes;
 mod correct_route;
 mod creator_table;
+mod credit_billing;
 mod curated_document_size;
 mod curated_wire;
 mod display_names;

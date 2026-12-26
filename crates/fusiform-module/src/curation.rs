@@ -34,6 +34,7 @@ pub fn load_snapshot_curation(
         "billing-planes",
         "canonical-links",
         "charge-basis",
+        "credit-billing",
         "fact-overrides",
         "input-audio-per-token",
         "login-methods",
@@ -66,19 +67,27 @@ pub fn load_snapshot_curation(
         }
         (providers, models)
     });
+    let known_provider = |id: &str| {
+        seed_providers.contains(id)
+            || crate::curated_models::table()
+                .models
+                .keys()
+                .any(|(provider, _)| provider == id)
+    };
     let (_, rejects) = fusiform_curate::charge_basis::load_where(
         &docs["charge-basis"].to_string(),
-        |id| {
-            seed_providers.contains(id)
-                || crate::curated_models::table()
-                    .models
-                    .keys()
-                    .any(|(provider, _)| provider == id)
-        },
+        known_provider,
         fusiform_curate::plan_prices::known_keys(docs.get("plan-prices")),
     );
     if !rejects.is_empty() {
         return Err(format!("charge-basis: {}", rejects.join("; ")).into());
+    }
+    let (_, rejects) = fusiform_curate::credit_billing::load_where(
+        &docs["credit-billing"].to_string(),
+        known_provider,
+    );
+    if !rejects.is_empty() {
+        return Err(format!("credit-billing: {}", rejects.join("; ")).into());
     }
     fusiform_release::validate_plan_model_membership(&docs, |provider, model| {
         seed_models.contains(&(provider.to_owned(), model.to_owned()))

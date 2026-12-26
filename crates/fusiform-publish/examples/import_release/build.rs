@@ -109,11 +109,24 @@ pub fn read_state(conn: &Connection, data: &Path) -> ImportResult<(i64, State)> 
         [SOURCE],
         |row| row.get(0),
     )?;
+    let upstream = upstream_at(conn, at)?;
+    let curation_set = curation(conn, data)?;
+    // At import we have the full catalog, unlike a later release builder that
+    // receives only upstream changes and already approved curation.
+    if curation_set.vendor_facts.contains_key("credit-billing") {
+        let billing_documents = curation_set
+            .vendor_facts
+            .iter()
+            .filter(|(name, _)| matches!(name.as_str(), "credit-billing" | "curated-models"))
+            .map(|(name, doc)| (name.clone(), doc.clone()))
+            .collect();
+        release::validate_published(&billing_documents, &upstream)?;
+    }
     Ok((
         at,
         State {
-            upstream: upstream_at(conn, at)?,
-            curation_set: curation(conn, data)?,
+            upstream,
+            curation_set,
         },
     ))
 }

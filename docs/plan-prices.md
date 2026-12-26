@@ -29,6 +29,16 @@ Response:
 | `quota_pools` | optional list of established quota pool memberships (§5.3) |
 | `service_tier_models` | optional list of model-specific speed-mode rates and entitlements (§5.4) |
 | `charge_basis` | all dated billing-basis entries for provider/sign-in pairs through `resolved_at_ms`, even when prices are filtered by provider; hand-kept, or following from a provider's list prices; empty if none are established (see [wire contract §9](wire-contract.md#9-planprices)) |
+| `credit_billing` | the whole published timeline for bought credit or extra usage, including future starts, even when prices are filtered by provider or date; omitted if no entries are established |
+
+`credit_billing` describes paid extras, not the plan price or the usage already
+included in a plan. At the call's date, match the exact provider and sign-in
+method; a pair without a rule is unpriced, not free and not at the list price.
+An entry with `basis: "list_price"` uses the ordinary model prices, including
+the requested speed if there is a price for it. It may say that cache writes
+count as input, that long prompts use base prices, or that a rule is unstated
+and amounts that rely on it are estimates. See the [wire contract](wire-contract.md#9-planprices)
+and [worked examples](../test-vectors/credit-billing-v1/README.md).
 
 Each row in `prices`:
 

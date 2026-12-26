@@ -3603,6 +3603,7 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         service_tier_models,
         charge_basis: crate::charge_basis::timeline_at(charge_basis.entries, now),
         plan_charge_basis: crate::charge_basis::plan_timeline_at(charge_basis.plans, now),
+        credit_billing: crate::credit_billing::timeline(store).map_err(|e| store_error(&e))?,
     })
 }
 

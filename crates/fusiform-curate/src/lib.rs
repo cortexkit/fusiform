@@ -17,6 +17,7 @@ pub mod cache_lifetimes;
 pub mod canonical_links;
 pub mod charge_basis;
 pub mod creators;
+pub mod credit_billing;
 pub mod curated_models;
 pub mod fact_overrides;
 pub mod input_audio;

@@ -1,0 +1,33 @@
+{
+  "schema": "credit-billing/v1",
+  "entries": [
+    {
+      "provider_id": "anthropic",
+      "auth_method": "oauth",
+      "basis": "list_price",
+      "established_at_ms": 1798243200000,
+      "review_by_ms": 1803427200000,
+      "source": {
+        "ref": "https://support.claude.com/en/articles/12429409-using-extra-usage-and-resets",
+        "quote": "Usage credits are billed at standard API rates"
+      }
+    },
+    {
+      "provider_id": "openai",
+      "auth_method": "chatgpt",
+      "basis": "list_price",
+      "billed_as": {
+        "rate.cache_write": "rate.input"
+      },
+      "above_context": "base",
+      "unstated": ["above_context"],
+      "established_at_ms": 1798790400000,
+      "review_by_ms": 1803427200000,
+      "source": {
+        "ref": "https://learn.chatgpt.com/docs/pricing#token-rates",
+        "quote": "Codex credit billing has no separate cache-write charge.",
+        "note": "The credit table equals the list prices at 25 credits per dollar for every model that a ChatGPT sign-in can use, also at Fast and Ultrafast. No surcharge for long prompts is stated for Enterprise only (https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing: \"there is no 272K-input-token pricing threshold and no additional context-length charge\"). For Plus, Pro and Business the pages say nothing about it."
+      }
+    }
+  ]
+}

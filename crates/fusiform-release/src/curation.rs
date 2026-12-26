@@ -135,6 +135,11 @@ fn validate_vendor_documents(
             .and_then(|upstream| upstream.get(provider))
             .is_some_and(|row| row.models.contains_key(model))
     };
+    let admits_provider = |document: &str, provider: &str| {
+        let known = upstream.is_some_and(|rows| rows.contains_key(provider))
+            || curated.models.keys().any(|(id, _)| id == provider);
+        admits(document, provider.to_owned(), known)
+    };
 
     let mut refused = Vec::new();
     let mut planes = curate::billing_planes::Planes::new();
@@ -173,12 +178,10 @@ fn validate_vendor_documents(
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(&doc).1,
             ChargeBasis => {
                 let known_plan = curate::plan_prices::known_keys(documents.get("plan-prices"));
-                let known_provider = |provider: &str| {
-                    let known = upstream.is_some_and(|rows| rows.contains_key(provider))
-                        || curated.models.keys().any(|(id, _)| id == provider);
-                    admits(name, provider.to_owned(), known)
-                };
-                curate::charge_basis::load_where(&doc, known_provider, known_plan).1
+                curate::charge_basis::load_where(&doc, |id| admits_provider(name, id), known_plan).1
+            }
+            CreditBilling => {
+                curate::credit_billing::load_where(&doc, |id| admits_provider(name, id)).1
             }
             ModelCreators => curate::creators::parse_document(&doc).1,
             CuratedModels => continue,

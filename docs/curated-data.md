@@ -37,6 +37,7 @@ signed document or era rows when a read is served.
 | `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored in `plan_price_era` by signed releases; model groups served at the top level of `plan.prices`; `unit_policy` and `tier_vocabulary` come from the compiled copy |
 | `quota-pools.json` | sourced model membership of subscription quota windows | signed document history in `store_document_era`; `plan.prices` serves the document in force at the read instant |
 | `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed document history; `plan.prices` cuts the latest document's timeline at the read instant |
+| `credit-billing.json` | dated rules for usage paid with bought credit or extra usage, keyed by provider and sign-in method | signed document history; `plan.prices` serves the latest document's whole timeline |
 | `time-windows.json` | dated weekday price windows (peak hours), their exact multiplier and holiday exceptions, per provider or listed models | signed document history; `catalog.get` and `catalog.history` cut the latest document's timeline at the read instant and derive `rate.<role>.window.<name>` (§15) |
 | `models-dev-seed.json` | a copy of the upstream catalog for tests and benchmarks | never read or served by the daemon |
 | `curated-providers.json` | sourced provider identities models.dev does not list | test-side provider vector generation only; published and retained for completeness of the signed curation set, but never joined into served model rows |
@@ -171,6 +172,19 @@ Ollama plans have no claim, because calls beyond the included usage can be paid
 from the account's balance. Enterprise and Edu plans have none, because their
 billing depends on the contract.
 See [Wire contract §9](wire-contract.md#9-planprices).
+
+`credit-billing.json` uses schema `credit-billing/v1` and an `entries` array.
+Use the exact catalog provider id, a known sign-in method and a first-party
+quote. Keep previous entries and append a new dated entry when the rule
+changes; two entries for a pair cannot start at the same instant, and
+`until_ms` is computed at read time. A rule can start in the future; schedule
+review 60 days after the source was read, not 60 days after it takes effect.
+Only `list_price`, `above_context: "base"`, and `above_context` in `unstated`
+are established vocabulary. A `billed_as` replacement names ordinary
+`rate.<class>` token keys, not a mode or lifetime key; replacements cannot
+point to themselves or another replacement. A reader keeps unknown words,
+skips unreadable rows and omits the reply member if there are no entries. Stores
+whose signed set has no document still work.
 
 Plan API keys carry `subscription_included` only where the vendor's own page
 states that calls with the plan key (or at the plan's endpoint) draw on the plan

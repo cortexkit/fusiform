@@ -2336,6 +2336,82 @@ fn render_plan_prices(response: &serde_json::Value) -> String {
     {
         out.push_str(&format!("\n{policy}\n"));
     }
+    if let Some(entries) = response["credit_billing"]
+        .as_array()
+        .filter(|rows| !rows.is_empty())
+    {
+        out.push_str("\nBought credit or extra usage\n");
+        for entry in entries {
+            match serde_json::from_value(entry.clone()) {
+                Ok(entry) => out.push_str(&render_credit_billing(&entry)),
+                Err(_) => out.push_str("  billing unknown (malformed response)\n"),
+            }
+        }
+    }
+    out
+}
+
+fn render_credit_billing(entry: &fusiform_protocol::CreditBillingWire) -> String {
+    use fusiform_protocol::CreditBillingWire;
+    let sign_in = match entry.auth_method.0.as_str() {
+        "chatgpt" => "ChatGPT sign-in",
+        "oauth" => "OAuth sign-in",
+        "apikey" => "API key",
+        "antigravity" => "Antigravity sign-in",
+        "gateway" => "gateway sign-in",
+        other => other,
+    };
+    let known = entry.basis == CreditBillingWire::LIST_PRICE
+        && entry
+            .above_context
+            .as_deref()
+            .is_none_or(|mode| mode == CreditBillingWire::BASE);
+    let summary = if known {
+        "billed at the list price"
+    } else {
+        "billing unknown"
+    };
+    let mut out = format!("  {} ({sign_in}): {summary}\n", entry.provider_id);
+    out.push_str(&format!(
+        "      from {}",
+        format_instant(entry.established_at_ms)
+    ));
+    if let Some(end) = entry.until_ms {
+        out.push_str(&format!(" until {}", format_instant(end)));
+    }
+    out.push('\n');
+    if !known {
+        return out;
+    }
+    let token_class = |key: &str| key.strip_prefix("rate.").unwrap_or(key).replace('_', " ");
+    for (from, to) in &entry.billed_as {
+        if from == "rate.cache_write" && to == "rate.input" {
+            out.push_str("      Cache writes count as ordinary input, whatever their lifetime.\n");
+        } else {
+            out.push_str(&format!(
+                "      {} tokens are billed as {} tokens.\n",
+                token_class(from),
+                token_class(to)
+            ));
+        }
+    }
+    if entry.above_context.as_deref() == Some(CreditBillingWire::BASE) {
+        out.push_str("      Long prompts use the base price, with no long-prompt surcharge.\n");
+    }
+    if entry
+        .unstated
+        .iter()
+        .any(|rule| rule == CreditBillingWire::ABOVE_CONTEXT)
+    {
+        out.push_str("      The long-prompt rule is not stated for every plan; amounts that rely on it are estimates.\n");
+    }
+    if entry
+        .unstated
+        .iter()
+        .any(|rule| rule != CreditBillingWire::ABOVE_CONTEXT)
+    {
+        out.push_str("      Other billing rules are unstated; treat the amount as an estimate.\n");
+    }
     out
 }
 
@@ -4455,6 +4531,33 @@ mod tests {
             bad.is_err_and(|e| e.contains("--at needs epoch milliseconds")),
             "a non-numeric --at must be refused the same way get refuses it"
         );
+    }
+
+    #[test]
+    fn credit_billing_text_names_paid_extras_and_the_exceptions_after_prices() {
+        let document: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fusiform-module/data/credit-billing.json"
+        ))
+        .unwrap();
+        let mut reply = serde_json::json!({"prices":[{"provider_id":"openai", "tier":"plus"}]});
+        assert!(!render_plan_prices(&reply).contains("Bought credit or extra usage"));
+        reply["credit_billing"] = document["entries"].clone();
+        let text = render_plan_prices(&reply);
+        let (prices, extras) = text.split_once("Bought credit or extra usage\n").unwrap();
+        assert!(prices.contains("openai/plus"));
+        for expected in [
+            "anthropic (OAuth sign-in): billed at the list price",
+            "openai (ChatGPT sign-in): billed at the list price",
+            "Cache writes count as ordinary input",
+            "Long prompts use the base price",
+            "amounts that rely on it are estimates",
+            &format_instant(1_798_790_400_000),
+        ] {
+            assert!(
+                extras.contains(expected),
+                "{expected:?} is missing from {extras:?}"
+            );
+        }
     }
 
     #[test]

@@ -157,6 +157,74 @@ fn release_builder_validates_and_preserves_charge_basis_plans() {
 }
 
 #[test]
+fn release_builder_rejects_bad_credit_billing_but_keeps_future_starts() {
+    let curation: Value =
+        serde_json::from_slice(include_bytes!("../fixtures/curation.json")).unwrap();
+    let document: Value = serde_json::from_str(include_str!(
+        "../../fusiform-module/data/credit-billing.json"
+    ))
+    .unwrap();
+    let empty = FactIndex::from_snapshot_upstream(&Default::default())
+        .unwrap()
+        .to_bytes();
+    let (summary, _) = publish_step(MODELS, &empty, EVIDENCE, 0).unwrap();
+    let build = |document: Value| {
+        let mut curation = curation.clone();
+        curation["vendor_facts"]["credit-billing"] = document;
+        fusiform_release::build_release(&summary, &canonical_json(&curation), &[], 1, 1, 0)
+    };
+    let unsigned: Value = serde_json::from_slice(&build(document.clone()).unwrap()).unwrap();
+    assert_eq!(
+        unsigned["change"]["curation_set"]["vendor_facts"]["credit-billing"],
+        document
+    );
+
+    for (field, invalid, reason) in [
+        ("auth_method", json!("passkey"), "unknown auth_method"),
+        ("basis", json!("daily"), "unknown basis"),
+        ("above_context", json!("surcharge"), "unknown above_context"),
+        ("unstated", json!(["region"]), "unknown unstated"),
+        (
+            "billed_as",
+            json!({"rate.input":"rate.new_class"}),
+            "known rate.<class>",
+        ),
+        (
+            "billed_as",
+            json!({"rate.input.mode.fast":"rate.input"}),
+            "known rate.<class>",
+        ),
+        (
+            "billed_as",
+            json!({"rate.input":"rate.input"}),
+            "itself or another replacement",
+        ),
+        (
+            "billed_as",
+            json!({"rate.cache_write":"rate.input", "rate.input":"rate.output"}),
+            "itself or another replacement",
+        ),
+    ] {
+        let mut bad = document.clone();
+        bad["entries"][1][field] = invalid;
+        let error = build(bad).unwrap_err();
+        assert_eq!(error.class, "invalid_curation");
+        assert!(error.detail.contains(reason), "{error}");
+    }
+    let mut bad = document.clone();
+    bad["entries"]
+        .as_array_mut()
+        .unwrap()
+        .push(document["entries"][1].clone());
+    assert!(
+        build(bad)
+            .unwrap_err()
+            .detail
+            .contains("duplicate provider, auth method and date")
+    );
+}
+
+#[test]
 fn release_builder_validates_and_preserves_fireworks_service_levels() {
     let mut curation: Value =
         serde_json::from_slice(include_bytes!("../fixtures/curation.json")).unwrap();

@@ -8,6 +8,8 @@ one login method. Planes are authored in
 releases from `https://models.cortexkit.io`. The module stores their history in
 `store_document_era`, applies the stored document in force when a read is
 served, and never reads the repository file or a compiled copy at run time.
+For a subscription sign-in, the plane describes included usage; `plan.prices`
+describes bought credit or extra usage in `credit_billing`.
 
 Unit tests named below are in `crates/fusiform-module/src/route.rs`
 (`billing_plane_tests::…`) or `crates/fusiform-module/src/billing_planes.rs`;
