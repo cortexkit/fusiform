@@ -72,9 +72,9 @@ history needs a minute or more, and longer on a slow computer. Until it is there
   `ck health fusiform --verbose`. Health stays `ok`. After four failed attempts it is
   `degraded` and says what to do, with a signing-key list after the first one.
 - Reads with `--at`, histories, the past grades and marks of one model, and all writes
-  answer `unavailable`. After four failed attempts in a row the message says that
-  `ck models status` has the reason. So does a model or
-  provider that the current catalog doesn't have, because only the history knows whether it was withdrawn.
+  answer `unavailable`. So does a model or provider that the current catalog doesn't
+  have, because only the history knows whether it was withdrawn. After four failed
+  attempts in a row the message says that `ck models status` has the reason.
 - `--include-retired` doesn't show withdrawn models yet. A withdrawn price is left out
   instead of being `unpriced`. Subscription plans that were withdrawn are missing.
 - Aliases, and prices that a model takes over from its creator, are left out.
