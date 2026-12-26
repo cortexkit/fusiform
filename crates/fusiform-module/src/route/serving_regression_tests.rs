@@ -118,6 +118,73 @@ async fn status_describes_one_release_when_the_next_commits_meanwhile() {
     );
 }
 
+/// The note is a side detail: damaged, or in the shape of another build, it is
+/// left out, and an operator still gets the rest.
+#[tokio::test]
+async fn status_answers_without_a_skip_report_that_it_cannot_read() {
+    use fusiform_store::{ReleaseArrival, StoreRelease};
+    use std::sync::Arc;
+
+    let dir = crate::test_tempdir();
+    let store = CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: dir.path().join("note.db").to_str().unwrap().into(),
+        },
+    })
+    .unwrap();
+    let row = json!({"source":"models.dev", "provider_id":"p", "model_id":"m",
+        "fact_key":"existence", "value_json":"\"present\"", "boundary_at_ms":1000,
+        "boundary_kind":"asserted"});
+    store
+        .apply_store_releases(
+            Some(&Default::default()),
+            &[ReleaseArrival {
+                published_at_ms: 1000,
+                release: StoreRelease {
+                    release: 1,
+                    state_hash: "a".repeat(64),
+                    curation_hash: "b".repeat(64),
+                    applied_at_ms: 1000,
+                },
+                rows: [("era".into(), vec![row.as_object().unwrap().clone()])].into(),
+                upstream: None,
+            }],
+        )
+        .unwrap();
+    let store = Arc::new(store);
+    let signals = Arc::new(crate::signals::Signals::for_store(
+        "https://example.test/".into(),
+    ));
+    for note in [
+        json!({"skip":{"report":{"count":1}}}),
+        json!({"skip":{"reader_revision":1, "report":{"count":1}}, "high_water":{}}),
+    ] {
+        rusqlite::Connection::open(store.path())
+            .unwrap()
+            .execute(
+                "UPDATE store_release SET curation_skips_json = ?1",
+                [note.to_string()],
+            )
+            .unwrap();
+        let outcome = crate::serve_request(
+            store.clone(),
+            signals.clone(),
+            br#"{"name":"catalog.status"}"#.to_vec(),
+        )
+        .await;
+        let subc_client_rs::HandlerOutcome::Response(bytes) = outcome else {
+            panic!("expected status: {outcome:?}");
+        };
+        let status: StatusResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(status.store.unwrap().release, Some(1), "{note}");
+        assert_eq!(status.model_count, 1);
+        assert!(status.curation_skipped.is_none());
+    }
+}
+
 /// Serve page one of two providers as a consumer gets it. The second one carries
 /// `padding` bytes.
 async fn first_page_on_the_wire(padding: usize) -> (CatalogGetResponse, usize) {

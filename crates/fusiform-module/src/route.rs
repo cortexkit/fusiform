@@ -690,7 +690,7 @@ fn status_snapshot(
     let (published, curation_skipped) = match store_url {
         Some(url) => (
             Some(published_store_status(store, url)?),
-            curation_skipped(store)?,
+            curation_skipped(store),
         ),
         None => (None, None),
     };
@@ -780,16 +780,24 @@ fn published_store_status(
     })
 }
 
-fn curation_skipped(
-    store: &CatalogStore,
-) -> Result<Option<fusiform_protocol::CurationSkippedWire>, RouteError> {
+/// The stored report of skipped curation entries, or none if it can't be read. It
+/// is a side detail. A damaged report can also stop the poll, and this reply is
+/// where an operator finds the poll's error.
+fn curation_skipped(store: &CatalogStore) -> Option<fusiform_protocol::CurationSkippedWire> {
     store
         .curation_skip_state()
-        .map_err(|e| store_error(&e))?
-        .and_then(|state| state.latest_report)
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|e| RouteError::unavailable(format!("stored curation skip report: {e}")))
+        .map_err(|error| error.to_string())
+        .and_then(|state| {
+            state
+                .and_then(|state| state.latest_report)
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| error.to_string())
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = %error, "status leaves out the stored curation skip report");
+            None
+        })
 }
 
 /// Serve `catalog.correct`: record that fusiform's own record was wrong.

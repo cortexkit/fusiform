@@ -1516,7 +1516,7 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | Field | Meaning |
 | --- | --- |
 | `store` | signed store delivery status; older producers may omit it |
-| `curation_skipped` | omitted when the applied curation has no skips; otherwise `count`, the `release` of the report, and up to ten `entries` with `document`, `entry` and `reason` |
+| `curation_skipped` | omitted when the applied curation has no skips or the stored report can't be read, which the log names; otherwise `count`, the `release` of the report, and up to ten `entries` with `document`, `entry` and `reason` |
 | `legacy_store_moved_to` | optional archive filename; present only in the process that moved aside a legacy database |
 | `catalog_version` | §3; a cursor to compare, not a snapshot identity |
 | `rates_version` | rate change cursor in milliseconds; compare with a previous reply, not a snapshot identity |
