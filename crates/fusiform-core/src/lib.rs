@@ -154,14 +154,6 @@ impl Modality {
             other => Modality::Other(other.to_string()),
         }
     }
-
-    /// Whether this modality is counted in tokens.
-    ///
-    /// Used to reason about whether a token limit is even applicable — never
-    /// to decide whether a zero limit is meaningful, which is unconditional.
-    pub fn is_token_shaped(&self) -> bool {
-        matches!(self, Modality::Text)
-    }
 }
 
 /// How an era's boundary instant was determined.
