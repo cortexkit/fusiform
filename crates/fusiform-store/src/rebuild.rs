@@ -154,7 +154,8 @@ impl LocalRows {
             "observation_artifact_event",
             &format!(
                 "SELECT e.action, e.reason, e.recorded_at_ms, e.observation_id, o.source, \
-                 o.observed_at_ms, o.outcome FROM observation_artifact_event e \
+                 o.observed_at_ms, o.outcome, o.normalized_hash \
+                 FROM observation_artifact_event e \
                  LEFT JOIN observation o ON o.id = e.observation_id \
                  WHERE e.id > {} ORDER BY e.id",
                 base.observation_artifact_event
@@ -164,7 +165,7 @@ impl LocalRows {
         let applied_at = read_rows(
             old,
             "store_release times",
-            "SELECT applied_at_ms, release FROM store_release",
+            "SELECT applied_at_ms, release, state_hash, curation_hash FROM store_release",
             lost,
         );
         let version = read_rows(
@@ -413,12 +414,15 @@ impl CatalogStore {
                 };
                 let observation = match known {
                     Some(id) => Some(id),
+                    // Two versions of a release can name the same instant, and only
+                    // the hash tells their observations apart.
                     None => tx
                         .prepare_cached(
                             "SELECT id FROM observation WHERE source = ?1 AND observed_at_ms = ?2 \
-                         AND outcome = ?3 ORDER BY id LIMIT 1",
+                         AND outcome = ?3 AND (?4 IS NULL OR normalized_hash = ?4) \
+                         ORDER BY id LIMIT 1",
                         )?
-                        .query_row(params_from_iter(&row[4..7]), |found| found.get(0))
+                        .query_row(params_from_iter(&row[4..8]), |found| found.get(0))
                         .optional()?,
                 };
                 let Some(observation) = observation else {
@@ -466,11 +470,13 @@ impl CatalogStore {
                 )?;
             }
             for row in &local.applied_at {
-                if let [Value::Integer(at), Value::Integer(release)] = row[..] {
+                if matches!(row[..2], [Value::Integer(_), Value::Integer(_)]) {
+                    // Another version of the same number was applied just now.
                     tx.prepare_cached(
-                        "UPDATE store_release SET applied_at_ms = ?1 WHERE release = ?2",
+                        "UPDATE store_release SET applied_at_ms = ?1 WHERE release = ?2 \
+                         AND state_hash = ?3 AND curation_hash = ?4",
                     )?
-                    .execute([at, release])?;
+                    .execute(params_from_iter(row))?;
                 }
             }
             dropped.append(&mut refused);

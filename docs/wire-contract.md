@@ -1554,8 +1554,9 @@ names the data source, not how it was delivered. `store.release` is the latest
 applied release number, or null before the first verified release. Its
 `state_hash`, `curation_hash` and `applied_at_ms` are present once a release has
 been applied. `applied_at_ms` is this consumer's application time in Unix
-milliseconds; the release's publication time is not stored and is not
-reported. `last_error`, when present, is the same store poll error text health
+milliseconds. It stays when the same release is installed again; another version
+under the same number gets its own. The release's publication time is not stored and
+is not reported. `last_error`, when present, is the same store poll error text health
 reports. A successful store poll clears it. Health also reports
 `store_applied_release`, null until the release is known and
 restored from the local store on startup.

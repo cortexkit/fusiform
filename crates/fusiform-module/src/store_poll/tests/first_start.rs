@@ -16,7 +16,7 @@ use crate::{
 const TRUST: &str = "catalog-trust.json";
 
 /// A release that brings what `edit` changes in the published state.
-fn release_with(
+pub(super) fn release_with(
     snapshot: &mut Snapshot,
     key: &SigningKey,
     edit: impl FnOnce(&mut Upstream),
