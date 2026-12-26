@@ -931,8 +931,7 @@ impl StorePoller {
         let answered = std::mem::replace(&mut fleet.answered, head.is_ok());
         let head = head?;
         if !answered {
-            // Earlier failures were about a store that did not answer. Try again now.
-            fleet.schedule = Schedule::default();
+            fleet.schedule.answered_again();
         }
         self.compare_head(store, &head, progress).await?;
         let fleet = self.fleet_ref();

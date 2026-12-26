@@ -67,6 +67,15 @@ pub(super) struct Schedule {
 }
 
 impl Schedule {
+    /// Earlier failures were about a store that did not answer. The disk is still the
+    /// one that was full.
+    pub(super) fn answered_again(&mut self) {
+        *self = Self {
+            room: self.room,
+            ..Self::default()
+        };
+    }
+
     pub(super) fn ready(&self, about: ([u8; 32], u64), now: Instant) -> bool {
         self.tried != Some(about) || self.due.is_none_or(|due| now >= due)
     }

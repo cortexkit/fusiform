@@ -489,6 +489,12 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
             let fault = module.fault().unwrap();
             assert!(fault.contains("it needs 2500000000 bytes"), "{fault}");
         }
+        // A store that answers again has not made the disk any emptier.
+        let online = module.go_offline();
+        assert!(!module.tick().await);
+        module.go_online(online);
+        assert!(!module.tick().await);
+        assert_eq!(module.installations(), 1, "{write}");
         module.machine.set_free(free * 5 / 4);
         assert!(module.tick().await, "{}", module.issue());
         module.assert_served(2).await;
