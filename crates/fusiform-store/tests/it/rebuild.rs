@@ -547,6 +547,28 @@ fn a_full_disk_costs_the_kept_copy_before_the_repair() {
     assert!(!one::<bool>(&path, TAMPERED));
 }
 
+/// The first copy can be the only place of a row that its rebuild could not carry over.
+#[test]
+fn a_rebuild_that_loses_nothing_leaves_an_earlier_copy_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    let store = open(&path, "default");
+    let first = replace(&store, 0, None, &|_| ()).unwrap();
+    assert_eq!((first.dropped.len(), first.copy_error), (1, None));
+
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE era SET value_json = 'true' WHERE id = 1", [])
+        .unwrap();
+    let second = replace(&store, 0, None, &|_| ()).unwrap();
+    assert!(!one::<bool>(&path, TAMPERED));
+    assert!(second.dropped.is_empty(), "{:?}", second.dropped);
+    assert!(second.copy_error.unwrap().contains("an earlier one"));
+    let kept = path.with_file_name(REPLACED_STORE_FILE);
+    let forged = "SELECT count(*) FROM era WHERE correction_reason = 'forged'";
+    assert_eq!(one::<i64>(&kept, forged), 1);
+}
+
 #[test]
 fn an_unconfirmed_digest_leaves_the_store_as_it_is() {
     let dir = tempfile::tempdir().unwrap();

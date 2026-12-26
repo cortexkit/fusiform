@@ -355,6 +355,35 @@ async fn fleet_installation_keeps_what_was_set_on_this_computer() {
     module.assert_served(4).await;
 }
 
+/// Rows that an installation could not carry over are only in the old database then, so
+/// both reports about them have to name that file.
+#[tokio::test]
+async fn fleet_installation_names_the_file_that_keeps_what_it_lost() {
+    let mut module = module().await.restart(|dir| {
+        change_price(dir);
+        // A correction that repeats a value that never held, and a tag that isn't text.
+        execute(
+            &dir.join(STORE),
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, \
+             correction_reason) VALUES ('models.dev','zeta','mini','model.name','\"Forged\"',\
+             1900000000000,'corrected','[]',1,2,'x'); \
+             INSERT INTO observation (source, observed_at_ms, outcome, etag) \
+             VALUES ('models.dev', 5, 'unchanged', CAST(X'FF' AS TEXT))",
+        );
+    });
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+    let fault = module.fault().expect("a report");
+    for part in [
+        format!("local rows dropped: 1 (still in {REPLACED_STORE_FILE})"),
+        format!("made on this computer, and {REPLACED_STORE_FILE} is the only copy: observation ("),
+    ] {
+        assert!(fault.contains(&part), "{fault}");
+    }
+    assert!(module.dir.path().join(REPLACED_STORE_FILE).exists());
+}
+
 #[tokio::test]
 async fn fleet_update_finds_a_row_added_while_the_module_ran() {
     let mut module = module().await;

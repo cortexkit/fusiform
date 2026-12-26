@@ -26,8 +26,8 @@ use crate::{
     advance_catalog_version_in, CatalogError, CatalogStore, SignedFingerprint, SignedRows,
 };
 
-/// The replaced database, kept beside the store for diagnosis. There is never
-/// more than one.
+/// The replaced database, kept beside the store. There is never more than one. It can be
+/// the only place of rows made on this computer that the new database lacks.
 pub const REPLACED_STORE_FILE: &str = "store.before-rebuild.db";
 const REPLACED_STORE_TEMP: &str = "store.before-rebuild.tmp";
 /// Pages copied at a time, 4 MB with the usual page size.
@@ -45,9 +45,9 @@ pub enum ReplaceStep {
 }
 
 pub struct ReplaceOptions<'a> {
-    /// Keep the old database in [`REPLACED_STORE_FILE`] if that is possible. If the
-    /// new one lacks a row made on this computer, the old one is always kept, and
-    /// nothing is replaced when it can't be.
+    /// Keep the old database in [`REPLACED_STORE_FILE`] if that is possible and the file
+    /// doesn't exist yet. If the new one lacks a row made on this computer, the old one
+    /// is always kept, and nothing is replaced when it can't be.
     pub keep_old: bool,
     /// Free bytes on the store's disk, or `None` when that is unknown.
     pub free_space: Option<u64>,
@@ -363,7 +363,11 @@ impl CatalogStore {
             let must_keep = !result.lost.is_empty() || !result.dropped.is_empty();
             if options.keep_old || must_keep {
                 let copy = old_pages * old_page;
-                let kept = if free - needed < copy {
+                let earlier = self.path.with_file_name(REPLACED_STORE_FILE);
+                let kept = if !must_keep && earlier.exists() {
+                    // It may hold rows of a person that nothing else has.
+                    Err(format!("{REPLACED_STORE_FILE} is an earlier one"))
+                } else if free - needed < copy {
                     if must_keep {
                         short = Some((needed + copy, free));
                     }

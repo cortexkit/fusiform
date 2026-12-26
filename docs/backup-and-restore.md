@@ -37,7 +37,8 @@ Not declared, deliberately:
   into the snapshot; copying the files separately could capture a torn pair.
 - The lease file. It names a writer on this machine; a restored store takes a
   fresh lease when the module opens it.
-- `store.before-rebuild.db` (§5): a changed database kept for diagnosis.
+- `store.before-rebuild.db` (§5): a database that was replaced. A backup doesn't include
+  it, although it can hold the only copy of grades or marks made on this computer.
 - With a signing-key list configured, `catalog-state.json` and `catalog-trust.json`.
   A restored store must be checked again, so neither may come back with it.
 
@@ -256,13 +257,17 @@ What is served early ends in two ways:
   corrections, artifact marks and failed polls. A correction that does not repeat
   the value in force is dropped, and so is an artifact mark on a poll that the new
   catalog doesn't have, such as the poll of a refuted version; health says so. If a
-  damaged table cannot be read, health names the rows that were lost. Any other error
+  damaged table cannot be read at two tries, health names what was lost. Any other error
   while these rows are read ends the installation, and the old database stays in use
   until the next try.
-- Rows that somebody changed stay beside the store as `store.before-rebuild.db`, one
-  file at most. It is skipped when the disk has no room for it. It is for diagnosis
-  only and can be deleted. If the new database lacks a row made on this computer, the old
-  one is kept there in any case, and nothing is replaced while there is no room for it.
+- If the new database lacks a row made on this computer, the old one stays beside the
+  store as `store.before-rebuild.db`, and nothing is replaced while there is no room for
+  it. **Don't delete that file before you have looked for your grades, marks and
+  corrections in it.** Both health messages above name it, but only until the module
+  restarts.
+- A database with rows that somebody changed is kept there too, for diagnosis, if the disk
+  has room and the file doesn't exist yet. There is one such file at most, and only an
+  installation that loses rows itself replaces it.
 - An installation that fails is tried again after 1, 2, 5, 10 and then every 30
   minutes, and at once when a newer release or key list appears or the store answers
   again. If the disk was full although the estimate said otherwise, the next try waits
