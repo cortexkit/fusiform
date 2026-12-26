@@ -459,20 +459,20 @@ fn row_sets(kind: VendorDocument) -> &'static [RowSet] {
     }
 }
 
-struct Candidate<'a> {
+pub(crate) struct Candidate<'a> {
     path: &'static [&'static str],
     key: Option<&'a str>,
     index: usize,
-    value: &'a Value,
+    pub(crate) value: &'a Value,
 }
 
-fn project(
+/// Check a document's envelope and list its rows. A reader can skip a row it
+/// can't read, but not an envelope, so a new document has to pass this too.
+pub(crate) fn document_rows<'a>(
     name: &str,
     kind: VendorDocument,
-    raw: &Value,
-    out: &mut ReceivedDocuments,
-    rejects: impl Fn(&str) -> Vec<String>,
-) -> Result<Value, String> {
+    raw: &'a Value,
+) -> Result<Vec<Candidate<'a>>, String> {
     if !raw.is_object() {
         return Err(format!("{name}: expected a JSON object"));
     }
@@ -514,6 +514,17 @@ fn project(
             }
         }
     }
+    Ok(candidates)
+}
+
+fn project(
+    name: &str,
+    kind: VendorDocument,
+    raw: &Value,
+    out: &mut ReceivedDocuments,
+    rejects: impl Fn(&str) -> Vec<String>,
+) -> Result<Value, String> {
+    let candidates = document_rows(name, kind, raw)?;
     if rejects(&raw.to_string()).is_empty() {
         return Ok(raw.clone());
     }

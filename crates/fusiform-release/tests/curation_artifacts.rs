@@ -374,6 +374,48 @@ fn received_bad_known_document_envelope_is_not_skipped() {
     }
 }
 
+/// A reader stops for good at a release whose document has a bad envelope.
+#[test]
+fn a_new_document_needs_the_envelope_that_a_reader_accepts() {
+    let (parent, _) = legacy_carbon_curation();
+    for (name, collection) in [
+        ("login-methods", "models"),
+        ("canonical-links", "links"),
+        ("model-aliases", "aliases"),
+    ] {
+        let docs = |doc: Value| std::collections::BTreeMap::from([(name.to_owned(), doc)]);
+        let next = |docs: &std::collections::BTreeMap<String, Value>| {
+            let (_, mut curation) = legacy_carbon_curation();
+            curation.version += 1;
+            curation.vendor_facts = docs.clone();
+            build_next_with_curation(&parent, &curation)
+        };
+        let mut wrong = json!({"schema": format!("{name}/v2")});
+        wrong[collection] = json!([]);
+        let wrong = docs(wrong);
+        let expected = format!("{name}: expected schema {name}/v1");
+        assert_eq!(validate_received(&wrong).unwrap_err(), expected);
+        assert_eq!(
+            validate_published(&wrong, &Upstream::new()).unwrap_err(),
+            expected
+        );
+        assert_eq!(next(&wrong).unwrap_err().detail, expected);
+
+        // Documents written before the field existed don't have a schema.
+        for schema in [None, Some(format!("{name}/v1"))] {
+            let mut doc = json!({});
+            if let Some(schema) = schema {
+                doc["schema"] = json!(schema);
+            }
+            doc[collection] = json!([]);
+            let docs = docs(doc);
+            validate_published(&docs, &Upstream::new()).unwrap();
+            next(&docs).unwrap();
+            assert_eq!(validate_received(&docs).unwrap().documents, docs);
+        }
+    }
+}
+
 #[test]
 fn received_judgments_keep_known_siblings_and_skip_unreadable_values() {
     let first: Release = serde_json::from_slice(include_bytes!(

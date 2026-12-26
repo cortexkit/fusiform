@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use fusiform_curate as curate;
 use serde_json::Value;
 
+use crate::received::document_rows;
 use crate::{CurationSet, EffortGrade, Grade, Upstream, VendorDocument, WorkloadEffort};
 
 type Documents = BTreeMap<String, Value>;
@@ -223,6 +224,11 @@ fn validate_vendor_documents(
             },
         };
         accepted(name, ((), rejects))?;
+    }
+    if !stored {
+        for (name, raw) in documents {
+            document_rows(name, document_kind(name)?, raw)?;
+        }
     }
     Ok(())
 }
