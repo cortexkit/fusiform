@@ -397,7 +397,7 @@ impl ModuleHandler for Fusiform {
 
     async fn health(&self) -> HealthReport {
         // Health stays independent of store I/O, including while startup runs.
-        let report = health::report(&self.signals, now_ms());
+        let report = health::asked(&self.signals, now_ms());
         #[cfg(feature = "trial-key-list")]
         let report = {
             let notice = fusiform_module::trial::NOTICE;
@@ -828,6 +828,18 @@ mod store_boot_tests {
         let report = fusiform_module::health::report(&module.signals, now_ms());
         assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
         assert!(report.detail.unwrap().contains("store_release"));
+    }
+
+    #[tokio::test]
+    async fn health_counts_silence_only_while_it_is_asked() {
+        let source = Source::new("https://example.test/".into(), Vec::new());
+        let module = Fusiform::new(source, Instant::now());
+        module.signals.store_opened();
+        module.signals.attempted(now_ms() - 10 * 60 * 60_000);
+        let report = module.health().await;
+        assert_eq!(report.status, HealthStatus::Degraded);
+        let detail = report.detail.unwrap();
+        assert_eq!(detail, "waiting for verified store head");
     }
 
     #[tokio::test]

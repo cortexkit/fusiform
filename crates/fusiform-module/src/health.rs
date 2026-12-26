@@ -174,6 +174,12 @@ fn unchecked_reason(signals: &Signals) -> Reason {
     }
 }
 
+/// The report for the daemon, which also notes that somebody asked.
+pub fn asked(signals: &Signals, now_ms: i64) -> HealthReport {
+    signals.health_asked(now_ms, tokio::time::Instant::now());
+    report(signals, now_ms)
+}
+
 /// The only way in which a report stops being `Ok`, so that it always has a reason.
 fn degrade(report: &mut HealthReport, reasons: &mut Vec<Reason>, reason: Reason) {
     reasons.push(reason);
@@ -385,7 +391,8 @@ fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reaso
         .into_iter()
         .chain(checked_age)
         .chain(signals.store_replay_progress_age_ms(now_ms))
-        .min();
+        .min()
+        .map(|age| signals.watched_silence_ms(age, now_ms));
     match activity_age {
         Some(age) if age > STORE_LOOP_SILENT_AFTER_MS => degraded(
             Reason::LoopStopped,
@@ -690,6 +697,104 @@ mod tests {
         let (new, _) = only(Reason::FirstCatalog);
         new.store_poll_result(Some("The proxy couldn't be reached.".into()));
         assert_eq!(sentence(&new), Reason::Proxy.summary());
+    }
+
+    /// Health is asked twice a minute, and the loop runs once a minute, as long as
+    /// nothing stops it.
+    struct Day {
+        signals: Signals,
+        started: tokio::time::Instant,
+        wall: i64,
+        monotonic: i64,
+    }
+
+    impl Day {
+        const HOUR: i64 = 60 * 60_000;
+
+        fn new() -> Self {
+            let started = tokio::time::Instant::now();
+            let day = Self {
+                signals: Signals::for_store("https://models.example/".into())
+                    .with_process_start(started),
+                started,
+                wall: 1_000 * Self::HOUR,
+                monotonic: 0,
+            };
+            day.signals.store_opened();
+            day
+        }
+
+        fn ask(&self) -> HealthReport {
+            let monotonic = Duration::from_millis(self.monotonic as u64);
+            self.signals
+                .health_asked(self.wall, self.started + monotonic);
+            report(&self.signals, self.wall)
+        }
+
+        fn half_a_minute(&mut self) -> HealthReport {
+            self.wall += 30_000;
+            self.monotonic += 30_000;
+            self.ask()
+        }
+
+        fn works(&mut self, minutes: i64) {
+            for _ in 0..minutes {
+                self.half_a_minute();
+                self.signals.attempted(self.wall + 30_000);
+                self.signals.store_head_checked(self.wall + 30_000);
+                let report = self.half_a_minute();
+                assert_eq!(report.status, HealthStatus::Ok, "{report:?}");
+            }
+        }
+
+        /// How long health takes to say that the loop is stuck.
+        fn until_stuck(&mut self) -> i64 {
+            let from = self.monotonic;
+            loop {
+                let detail = self.half_a_minute().detail.unwrap();
+                let passed = self.monotonic - from;
+                if detail.contains("no activity") {
+                    return passed;
+                }
+                assert!(passed < Self::HOUR, "{detail}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_computer_that_slept_does_not_make_the_loop_look_stuck() {
+        // The monotonic clock stops during sleep on Linux and macOS, and not on Windows.
+        for monotonic in [5_000, 10 * Day::HOUR] {
+            let mut day = Day::new();
+            day.works(20);
+            day.wall += 10 * Day::HOUR;
+            day.monotonic += monotonic;
+            let woke = day.ask();
+            let detail = woke.detail.unwrap();
+            assert!(!detail.contains("no activity"), "{detail}");
+            assert_eq!(woke.status, HealthStatus::Degraded, "the head is old");
+            assert_ne!(woke.summary.unwrap(), Reason::LoopStopped.summary());
+            day.works(20);
+        }
+    }
+
+    #[test]
+    fn a_stuck_loop_is_reported_as_fast_as_ever() {
+        let limit = STORE_LOOP_SILENT_AFTER_MS..=STORE_LOOP_SILENT_AFTER_MS + 60_000;
+        // How the wall clock jumps before the loop stops: not at all, by a night, and
+        // back by two days because somebody set it.
+        for jump in [0, 10 * Day::HOUR, -48 * Day::HOUR] {
+            let mut day = Day::new();
+            day.works(20);
+            day.wall += jump;
+            let passed = day.until_stuck();
+            assert!(
+                limit.contains(&passed),
+                "{passed} ms after a jump of {jump}"
+            );
+            let summary = day.ask().summary.unwrap();
+            assert_eq!(summary, Reason::LoopStopped.summary());
+        }
     }
 
     #[test]
