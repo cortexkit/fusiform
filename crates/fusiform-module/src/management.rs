@@ -47,13 +47,7 @@ where
             call.method
         ));
     }
-    // The tool refuses a call without arguments, but `params` is optional here.
-    let arguments = if call.params.is_null() {
-        json!({})
-    } else {
-        call.params
-    };
-    let tool_call = json!({"name": TOOL_PLAN_PRICES, "arguments": arguments});
+    let tool_call = json!({"name": TOOL_PLAN_PRICES, "arguments": call.params});
     match call_tool(tool_call.to_string().into_bytes()).await {
         // The reply is already JSON. Wrapping its bytes keeps them identical to
         // what the tool sends.

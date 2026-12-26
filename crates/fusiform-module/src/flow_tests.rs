@@ -335,6 +335,20 @@ async fn a_phone_reads_plan_prices_exactly_as_the_tool_answers() {
         let reply = response(request(&mut harness, phone, body.clone()).await);
         assert_eq!(reply["result"]["prices"][0]["tier"], "plus", "{body}");
     }
+    let mut every_plan = Vec::new();
+    for body in [
+        json!({"name": "plan.prices"}),
+        json!({"name": "plan.prices", "arguments": null}),
+        json!({"name": "plan.prices", "arguments": {}}),
+    ] {
+        let mut reply = response(request(&mut harness, tool, body.clone()).await);
+        assert_eq!(reply["prices"][0]["tier"], "plus", "{body}");
+        // The clock is the only thing that differs between the calls.
+        reply["resolved_at_ms"].take();
+        every_plan.push(reply);
+    }
+    assert_eq!(every_plan[0], every_plan[2], "no arguments and {{}}");
+    assert_eq!(every_plan[1], every_plan[2], "null and {{}}");
     harness.shutdown().await;
 }
 

@@ -3386,8 +3386,15 @@ thread_local! {
 
 /// Serve the curated subscription prices.
 fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResponse, RouteError> {
-    let request: PlanPricesRequest = serde_json::from_slice(args)
-        .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?;
+    let request: PlanPricesRequest = if args.is_empty() {
+        PlanPricesRequest {
+            provider_id: None,
+            at_ms: None,
+        }
+    } else {
+        serde_json::from_slice(args)
+            .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?
+    };
 
     let now = request.at_ms.unwrap_or_else(now_ms);
     let rows = store
