@@ -77,6 +77,35 @@ fn is_mode_rate(key: &str) -> bool {
     key.starts_with(RATE) && key.contains(".mode.")
 }
 
+fn stamp_rate_provenance(facts: &mut Facts, provider: &str, basis: &str, model: Option<&str>) {
+    let family = facts
+        .get("model.family")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let marker = serde_json::to_value(fusiform_protocol::money::InheritedFrom {
+        provider_id: provider.to_string(),
+        family,
+        basis: basis.to_string(),
+        model_id: model.map(str::to_string),
+        mapping: None,
+    })
+    .expect("a struct of strings serialises");
+    for (key, value) in facts.iter_mut() {
+        // A billing rule refers to a rate but doesn't carry an amount itself.
+        if !key.starts_with(RATE) || value["state"] == "billed_as" {
+            continue;
+        }
+        let Some(obj) = value.as_object_mut() else {
+            continue;
+        };
+        // An existing marker names the original price source, not this hop.
+        if !obj.contains_key("inherited_from") {
+            obj.insert("inherited_from".to_string(), marker.clone());
+        }
+    }
+}
+
 /// Drop inputs that were only fetched to derive the requested facts.
 pub fn narrow_to_requested(facts: &mut Facts, prefixes: Option<&Vec<String>>) {
     if let Some(prefixes) = prefixes {

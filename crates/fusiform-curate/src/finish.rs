@@ -6,7 +6,8 @@ use crate::{
     cache_lifetimes, fact_for_the_wire, is_effort_fact, is_mode_rate,
     name_the_provenance_of_a_pre_0_11_row, narrow_to_requested,
     speed_twins::{FireworksVariants, SpeedTwin, SpeedTwins, FIREWORKS_PROVIDER, VARIANT_OF},
-    CurationSet, Facts, RawFacts, RecordedEffortGrade, RecordedWorkloadEffort, ServedState, RATE,
+    stamp_rate_provenance, CurationSet, Facts, RawFacts, RecordedEffortGrade,
+    RecordedWorkloadEffort, ServedState, RATE,
 };
 use fusiform_protocol::{BillingRuleWire, CatalogGetResponse, PlaneWire};
 
@@ -662,34 +663,7 @@ fn apply_billing_plane(
         facts.retain(|key, _| !is_mode_rate(key));
     }
     if plane.kind == PlaneKind::QuotaProxy && plane.borrows_rates_from().is_none() {
-        let marker = serde_json::to_value(fusiform_protocol::money::InheritedFrom {
-            provider_id: plane.provider_id.clone(),
-            family: facts
-                .get("model.family")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
-            basis: "quota_proxy".to_string(),
-            model_id: None,
-            mapping: None,
-        })
-        .expect("a struct of strings serialises");
-        for (key, value) in facts.iter_mut() {
-            // A billed-as rule carries no price; its target rate carries the
-            // quota-proxy marker instead.
-            if !key.starts_with(RATE) || value["state"] == "billed_as" {
-                continue;
-            }
-            let Some(obj) = value.as_object_mut() else {
-                continue;
-            };
-            if obj.contains_key("inherited_from") {
-                // Already borrowed (inherited or aliased): keep the original
-                // marker, which names the row the price really comes from.
-                continue;
-            }
-            obj.insert("inherited_from".to_string(), marker.clone());
-        }
+        stamp_rate_provenance(facts, &plane.provider_id, "quota_proxy", None);
     }
 
     // Targets and tier suffixes come from the pre-rule view. Resolving against
