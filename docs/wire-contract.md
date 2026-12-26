@@ -1046,7 +1046,9 @@ entry in the disclosure. It is a curated identity claim, not an observation.
 
 Any non-null upstream identity wins without a disclosure, even if it disagrees.
 `at_ms` reads never apply links. Named, bulk and paged current reads all fill
-only null or absent identities and disclose each applied link. Fact-prefix
+only null or absent identities and disclose each applied link. An alias that
+serves its target's linked identity has its own entry, with the alias id in
+`model`. Fact-prefix
 filters still apply: `model.` and `model.canonical_id`
 include the value and disclosure; `rate.` alone includes neither. Neither the
 stored fact nor its history changes. Sources and review rules are in
