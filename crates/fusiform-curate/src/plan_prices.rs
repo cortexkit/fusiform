@@ -360,6 +360,21 @@ fn load(doc: &str, authoring: bool) -> (Vec<PlanPrice>, Vec<String>) {
     (rows, rejects)
 }
 
+/// Refuse cells that take effect after a new document can be published. Replay
+/// treats a plan's latest date as its current claim, so a later change to the
+/// plan could start such a price early or bring a cancelled one back.
+pub fn validate_in_force(plans: &[PlanPrice], published_at_ms: i64) -> Result<(), String> {
+    for plan in plans {
+        if plan.boundary_at_ms > published_at_ms {
+            return Err(format!(
+                "{}/{}: boundary_at_ms {} is in the future; publish this price on the day it takes effect",
+                plan.provider_id, plan.tier, plan.boundary_at_ms
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Validate one model speed-tier list, including when it is read back from
 /// the stored plan era.
 pub fn validate_model_service_tiers(

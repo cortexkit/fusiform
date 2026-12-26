@@ -263,6 +263,13 @@ Load rules (rejected rows are reported with their cell index):
 - the same `(provider_id, tier, boundary_at_ms)` twice is rejected, because one
   copy would be silently ignored.
 
+A new document can't carry a price that takes effect later: `curation-write` refuses
+a `boundary_at_ms` in the future and says to publish the price on the day it takes
+effect. Replay treats a plan's latest boundary as its current claim, so a later
+change to the plan could start an announced price early or bring a cancelled one
+back. A signed document that already has such a cell stays readable, and replays as
+before.
+
 The shipped file has no rejects (`the_shipped_file_has_no_rejects`).
 
 The daemon never applies this file at start. First install imports the

@@ -17,6 +17,11 @@ const KID: &str = "test-key";
 const PUBLIC_KEY: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
 
 fn fake_store(tamper_release: bool) -> String {
+    fake_store_with(tamper_release, |_| ())
+}
+
+/// A store whose first release also carries what `edit` adds.
+fn fake_store_with(tamper_release: bool, edit: impl FnOnce(&mut State)) -> String {
     // RFC 8032 test vector; this key has no authority outside the fake store.
     let signing = SigningKey::from_bytes(&[
         0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c,
@@ -38,6 +43,18 @@ fn fake_store(tamper_release: bool) -> String {
         .unwrap(),
         curation_set,
     };
+    edit(&mut state);
+    let first_facts = state.upstream.iter().flat_map(|(provider, row)| {
+        row.models.iter().flat_map(move |(model, facts)| {
+            facts.iter().map(move |(fact, value)| ChangeOp::Set {
+                provider: provider.clone(),
+                model: model.clone(),
+                fact: fact.clone(),
+                value: value.clone(),
+            })
+        })
+    });
+    let first_facts = first_facts.collect();
     let sign_release = |state: &State, change: Change| {
         let n = state.curation_set.version;
         let upstream_hash = upstream_state_hash(&state.upstream);
@@ -63,12 +80,7 @@ fn fake_store(tamper_release: bool) -> String {
     let first = sign_release(
         &state,
         Change {
-            upstream: vec![ChangeOp::Set {
-                provider: "google".to_owned(),
-                model: "neon".to_owned(),
-                fact: "capability.reasoning_options".to_owned(),
-                value: options,
-            }],
+            upstream: first_facts,
             curation_set: Some(state.curation_set.clone()),
         },
     );
@@ -171,14 +183,18 @@ async fn invoke(url: &str, out: &Path, command: &[&str]) -> Result<()> {
 }
 
 async fn vendor(url: &str, dir: &Path, file: &str) -> Result<()> {
-    let input = dir.join("alias.json");
+    vendor_document(url, dir, "model-aliases", file).await
+}
+
+async fn vendor_document(url: &str, dir: &Path, document: &str, file: &str) -> Result<()> {
+    let input = dir.join("document.json");
     fs::write(&input, file).unwrap();
     invoke(
         url,
         dir,
         &[
             "vendor",
-            "model-aliases",
+            document,
             "--file",
             input.to_str().unwrap(),
             "--note",
@@ -254,6 +270,47 @@ async fn rejects_tampered_later_release_before_writing() {
         .unwrap_err();
     assert!(error.contains("change_hash does not match"), "{error}");
     assert!(!dir.path().join("request.json").exists());
+}
+
+fn plan_file(boundary_at_ms: i64) -> String {
+    json(json!({"cells":[{
+        "provider_id":"google", "tier":"pro", "name":"Pro", "boundary_at_ms":boundary_at_ms,
+        "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
+        "source_ref":"https://example.test/prices", "established_by":"fixture",
+        "established_at_ms":1000, "review_by_ms":2000,
+    }]}))
+}
+
+#[tokio::test]
+async fn refuses_a_plan_price_before_the_day_it_takes_effect() {
+    const FAR_FUTURE: i64 = 4_000_000_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let file = plan_file(FAR_FUTURE);
+    let error = vendor_document(&fake_store(false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("google/pro") && error.contains("on the day it takes effect"),
+        "{error}"
+    );
+    assert!(!dir.path().join("request.json").exists());
+
+    // A signed document that already has one must not stop other changes.
+    let signed = fake_store_with(false, |state| {
+        state
+            .curation_set
+            .vendor_facts
+            .insert("plan-prices".into(), serde_json::from_str(&file).unwrap());
+    });
+    vendor(&signed, dir.path(), &alias_file("neon"))
+        .await
+        .unwrap();
+    fs::remove_file(dir.path().join("request.json")).unwrap();
+    let file = plan_file(1000);
+    vendor_document(&fake_store(false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap();
+    assert!(dir.path().join("request.json").exists());
 }
 
 #[tokio::test]
