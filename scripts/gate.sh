@@ -100,7 +100,12 @@ step cortexkit-layout scripts/check-cortexkit-layout.sh
 step shell-guard-self-test python3 scripts/check-shell-exit-guard.py --self-test
 step shell-guard python3 scripts/check-shell-exit-guard.py
 step release-checks python3 -B -m unittest discover -s scripts/release -p 'test_check_*.py'
-step release-provenance python3 -B scripts/tests/release-provenance.py
+# macOS's own Python is too old for this one: it would skip every test and say OK.
+newer_python=python3
+for candidate in python3.14 python3.13 python3.12 python3.11; do
+    if command -v "$candidate" >/dev/null; then newer_python=$candidate; break; fi
+done
+step release-provenance "$newer_python" -B scripts/tests/release-provenance.py
 step wire-crate-version wire_version
 
 if [ "$fast_only" -eq 0 ]; then

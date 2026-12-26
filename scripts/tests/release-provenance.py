@@ -247,7 +247,7 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unexpected ZIP member THIRD-PARTY-NOTICES.md", result.stderr)
 
-    def tested_run(self, *pages):
+    def find_tested_run(self, *pages):
         self.put(self.tools / "gh", '''#!/bin/sh
 case "$2" in
   *artifacts*)
@@ -278,17 +278,17 @@ esac
     def test_a_tag_takes_the_packages_of_exactly_one_tested_run(self):
         one = (1, self.rev, False)
         others = [(3, self.rev, False), (4, "0" * 40, False), (5, self.rev, True)]
-        result = self.tested_run([one, *others], [one])
+        result = self.find_tested_run([one, *others], [one])
         self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
-        self.assertIn("no finished run", self.tested_run(others).stderr)
+        self.assertIn("no finished run", self.find_tested_run(others).stderr)
 
     def test_a_tag_finds_a_tested_run_on_the_next_artifact_page(self):
-        result = self.tested_run([(3, self.rev, False)] * 100, [(1, self.rev, False)])
+        result = self.find_tested_run([(3, self.rev, False)] * 100, [(1, self.rev, False)])
         self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
 
     def test_a_tag_refuses_matching_runs_split_across_artifact_pages(self):
         mixed = [(1, self.rev, False)] + [(3, self.rev, False)] * 99
-        result = self.tested_run(mixed, [(2, self.rev, False)])
+        result = self.find_tested_run(mixed, [(2, self.rev, False)])
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("runs [1, 2] all made packages", result.stderr)
