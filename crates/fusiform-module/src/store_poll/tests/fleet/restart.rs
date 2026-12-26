@@ -582,6 +582,17 @@ async fn fleet_installation_looks_for_room_without_stopping_the_runtime() {
     module.assert_served(2).await;
 }
 
+/// An installation that ends at its last file has already replayed almost everything.
+#[tokio::test]
+async fn fleet_installation_that_fails_gives_its_memory_back() {
+    let mut module = module().await.restart(change_price);
+    let _ = module.take(DAY_TWO);
+    let before = crate::allocator::trims_asked_here();
+    assert!(!module.tick().await);
+    assert_eq!(module.installations(), 1);
+    assert!(crate::allocator::trims_asked_here() > before);
+}
+
 /// Single releases can lead to the head after an installation failed. Its fault must
 /// end then.
 #[tokio::test]

@@ -1202,7 +1202,11 @@ impl StorePoller {
                 fleet.waiting = None;
                 return Ok(head.release.get());
             }
-            Err(failure) => failure,
+            Err(failure) => {
+                // The replay can have used as much memory as a complete one.
+                crate::allocator::trim();
+                failure
+            }
         };
         let reason = match failure {
             Failure::List => {
