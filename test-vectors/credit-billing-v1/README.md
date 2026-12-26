@@ -3,7 +3,7 @@
 `plan-prices-credit-billing.json` shows the `credit_billing` part of a
 `plan.prices` reply on 2 January 2027 at 12:00 UTC. `list-prices.json` shows
 the corresponding ordinary list rates from `catalog.get`, without
-`auth_method`. `cases.json` gives fourteen calls and their expected results.
+`auth_method`. `cases.json` gives fifteen calls and their expected results.
 
 Find the entry for the exact provider and sign-in method at the call's
 `at_ms`. An entry starts at `established_at_ms` and ends just before `until_ms`,
@@ -16,7 +16,9 @@ readers may be reusing a cached reply. Claude extra usage starts on
 unpriced. An unknown `basis` or `above_context` value is also unpriced.
 
 For `basis: "list_price"`, take the ordinary `rate.*` values in force when the
-call was made. For each token class:
+call was made. If the row itself says that a class is billed as another, as every row here
+does for `rate.reasoning` with `rate.output`, start from that other class. Then, for each
+token class:
 
 1. Start with `rate.<class>`. If `billed_as` names it, take the replacement
    key and discard the cache lifetime.
@@ -29,8 +31,9 @@ call was made. For each token class:
    either price alone.
 
 Time windows still apply if a vendor has any; neither provider in these
-examples has one. A missing price for any class of tokens makes the whole
-call unpriced. Prices are units per million tokens, with one unit worth
+examples has one. If one class of tokens has no price, the call's
+amount is incomplete; the examples then say `unpriced`. A reader can still count the parts
+that have a price, as long as it shows that something is missing. Prices are units per million tokens, with one unit worth
 `10^-exponent` US dollars. Line amounts and totals are in billionths of a
 dollar. `price_is_estimated` is true if the amount relies on a rule named in
 `unstated`, or if `unstated` contains a word the reader doesn't know. It says

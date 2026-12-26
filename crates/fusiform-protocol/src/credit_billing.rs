@@ -18,7 +18,9 @@ pub struct CreditRateKey {
 /// One class of tokens in a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CreditUsage<'a> {
-    /// The base key, such as `rate.input` or `rate.cache_write`.
+    /// The base key, such as `rate.input` or `rate.cache_write`. If the model's row
+    /// says itself that a class is `billed_as` another, give that other one: for
+    /// reasoning this is `rate.output` on nearly every row.
     pub class: &'a str,
     /// The cache lifetime of a write if it is known, such as `1h`.
     pub lifetime: Option<&'a str>,

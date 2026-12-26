@@ -87,6 +87,15 @@ fn price_nanos(rate: &Value) -> Option<i128> {
     }
 }
 
+/// The class that the row's own `billed_as` leads to, such as output for reasoning.
+fn own_class(rates: &Value, class: &str) -> String {
+    let key = format!("rate.{class}");
+    match (rates[&key]["state"].as_str(), rates[&key]["key"].as_str()) {
+        (Some("billed_as"), Some(target)) => target.to_owned(),
+        _ => key,
+    }
+}
+
 fn unpriced(reason: impl Into<String>) -> Value {
     json!({"state":"unpriced", "reason":reason.into()})
 }
@@ -119,7 +128,7 @@ fn calculate(call: &Call, rules: &[CreditBillingWire], rates: &Value) -> Value {
         let (stem, lifetime) = class
             .split_once(".ttl.")
             .map_or((class.as_str(), None), |(stem, ttl)| (stem, Some(ttl)));
-        let base = format!("rate.{stem}");
+        let base = own_class(rates, stem);
         let replacement = rule.billed_as.get(&base);
         let base = replacement.unwrap_or(&base);
         let context_prefix = format!("{base}.above_context.");
@@ -187,7 +196,7 @@ fn check_shared_rule(
             .split_once(".ttl.")
             .map_or((class.as_str(), None), |(stem, ttl)| (stem, Some(ttl)));
         let usage = CreditUsage {
-            class: &format!("rate.{stem}"),
+            class: &own_class(rates, stem),
             lifetime,
             level: Some(&call.level),
             prompt_tokens: call.prompt_tokens,
@@ -227,7 +236,7 @@ fn credit_billing_examples_price_calls_from_the_served_rules() {
     );
     let list_prices: Value = serde_json::from_str(sample!("list-prices.json")).unwrap();
     let cases: Vec<Case> = serde_json::from_str(sample!("cases.json")).unwrap();
-    assert_eq!(cases.len(), 14);
+    assert_eq!(cases.len(), 15);
     for Case {
         name,
         call,

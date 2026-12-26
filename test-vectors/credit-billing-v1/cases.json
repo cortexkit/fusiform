@@ -325,6 +325,57 @@
     }
   },
   {
+    "name": "chatgpt-credit-fast-long-prompt-with-reasoning",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "fast",
+      "prompt_tokens": 310000,
+      "tokens": {
+        "input": 10000,
+        "cache_read": 300000,
+        "output": 2000,
+        "reasoning": 1000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "640000000",
+      "price_is_estimated": true,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input.mode.fast",
+          "nanos_per_million": "16000000000",
+          "nanos": "160000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 300000,
+          "key": "rate.cache_read.mode.fast",
+          "nanos_per_million": "800000000",
+          "nanos": "240000000"
+        },
+        {
+          "class": "output",
+          "tokens": 2000,
+          "key": "rate.output.mode.fast",
+          "nanos_per_million": "80000000000",
+          "nanos": "160000000"
+        },
+        {
+          "class": "reasoning",
+          "tokens": 1000,
+          "key": "rate.output.mode.fast",
+          "nanos_per_million": "80000000000",
+          "nanos": "80000000"
+        }
+      ]
+    }
+  },
+  {
     "name": "chatgpt-credit-ultrafast",
     "call": {
       "model": "openai/gpt-6.2-sol",
