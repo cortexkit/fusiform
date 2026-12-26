@@ -126,6 +126,6 @@ Backup & Restore in Alfonso Desktop, choose a restore point, and select
 - **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.
 - **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. Restore the database from a backup if the damage is confirmed.
 
-It reports **failing** only when its database could not be opened, and then it answers no reads.
+It reports **failing** only when its database could not be opened, and then it answers no reads. If the disk is full, make room: Model Catalog tries again at least once a minute and needs no restart. The same line says whether it is trying again. If it isn't, repair what the line names and restart the module.
 
 If a model you expect is missing, check `ck models get --provider <id> --include-retired`. A model shown as `absent` was withdrawn by its provider.

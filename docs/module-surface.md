@@ -197,6 +197,13 @@ revision and the protocol crate version, also without a daemon.
    and duration are retained for health; neither the scan nor a failure stops
    reads or polling.
 
+If the store doesn't open because the disk is full or a read or write failed for the
+moment, the module tries again by itself: after a second, then after pauses that
+double up to a minute. Once it opens, the start goes on from step 2 as usual
+(`main.rs`: `a_store_that_could_not_be_written_opens_later_without_a_restart`). A
+damaged store, one that a newer version has written, and a missing permission are
+final until the module is restarted (`open_failures.rs` in `fusiform-store`).
+
 Tool calls before the store is open are refused with `unavailable`. On a fresh
 store, status reports a null release and zero counts until a release applies;
 other calls still return `unavailable`, never an empty catalog. Requests run
@@ -228,7 +235,7 @@ The health report is computed from in-memory signals only: no lock, no disk.
 
 | Status | When |
 | --- | --- |
-| `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`) |
+| `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`). The detail names the reason, and says so if the module is trying again (§3) |
 | `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
 | `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |

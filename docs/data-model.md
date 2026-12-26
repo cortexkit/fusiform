@@ -302,9 +302,12 @@ the version go backwards (`history::a_restore_cannot_rewind_the_catalog_version`
 `store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`),
 and a clock that steps backwards still yields a larger value
 (`history::the_catalog_version_survives_a_backwards_clock`). After a
-restore it can still fall in two cases: the clock was set back too, or the write
-at start fails, for example on a full disk. Reads open all the same and serve the
-restored version until a later write advances it. A failed poll does not advance
+restore it can still fall in two cases: the clock was set back too, or this write
+at start fails. The store is open by then, so reads open all the same and serve the
+restored version until a later write advances it. Opening the store takes a write of
+its own. On a full disk that one fails first: no read is answered then, and the
+module tries again until it goes through ([`module-surface.md`](module-surface.md)
+§3). A failed poll does not advance
 it (`tick::a_failure_does_not_advance_the_version`).
 
 The version answers "has anything changed since I last looked". It does not
