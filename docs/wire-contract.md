@@ -264,8 +264,8 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `model.canonical_id` | advisory | upstream canonical model id, or `null` |
 | `model.status` | advisory | upstream lifecycle label verbatim, or `null`; on current reads, `"deprecated"` may come from a sourced override of the stored `null`, disclosed in `fact_overrides` (§5.8) when the vendor deprecates a model models.dev has not yet marked. A curated row may state `"announced"`: the maker has priced the model but not opened its API. Such a row has no `wire.*` fact; treat the model as not existing yet and read only its prices |
 | `model.release_date` | advisory | models.dev's release date verbatim, a valid `YYYY-MM-DD` or `YYYY-MM` string; absent means unknown. Dates retain their published precision and do not say when a provider began offering the model |
-| `model.type` | advisory | models.dev's own sparse type label, verbatim from its open-ended vocabulary; absent or null upstream means no fact: unlabelled, never chat or text; distinct from curated `model.kind` |
-| `model.kind` | advisory | `"decision"` or `"extraction"`, on curated rows only; otherwise no fact (§4.6) |
+| `model.type` | advisory | models.dev's own sparse type label, verbatim from its open-ended vocabulary; absent or null upstream means no fact: unlabelled, never chat or text; `decision` and `extraction` also set `model.kind` |
+| `model.kind` | advisory | `"decision"` or `"extraction"`, stated by a curated row or read from upstream's `model.type`; otherwise no fact (§4.6) |
 | `wire.npm` | advisory | `{"value": "<published client package>", "from": "model" or "provider"}`; otherwise no fact |
 | `wire.api` | advisory | `{"value": "<base URL>", "from": "model", "provider" or "curated"}`; otherwise no fact; corrections/withholding disclosed in `wire_corrections` |
 | `wire.shape` | advisory | `{"value": "<published request shape>", "from": "model"}`; otherwise no fact |
@@ -487,8 +487,8 @@ Structured output is a model-level claim only: it is omitted when models.dev
 has no key, and it does not establish that any particular route enforces JSON
 schema. Route behavior may differ, so alias projection does not carry this fact.
 
-`model.type` follows the upstream's vocabulary rather than fusiform's curated
-`model.kind` (`decision`/`extraction`). Unknown and empty strings are preserved,
+`model.type` follows the upstream's vocabulary rather than the closed set of
+`model.kind` (`decision`/`extraction`, §4.6). Unknown and empty strings are preserved,
 not mapped to a closed set or inferred from modalities. Like `model.status`,
 the label is included on an alias when the target publishes it. Curated rows are
 served whole from `curated-models.json`, so they do not inherit either label
@@ -787,10 +787,11 @@ set `MODEL_KINDS` in the protocol crate:
 
 Neither kind writes conversational replies.
 
-1. Only curated rows state it ([`curated-data.md`](curated-data.md) §4).
-   models.dev publishes no such field and fusiform never infers one, so every
-   upstream row lacks the key
-   (`wire_fact_table::the_wire_fact_table_matches_what_the_producer_emits`).
+1. A curated row states it ([`curated-data.md`](curated-data.md) §4). On an
+   upstream row it repeats models.dev's `model.type` when that is `decision` or
+   `extraction`, on current and dated reads. It is derived on each read and
+   never stored. Every other label, and a missing one, leaves the key absent;
+   nothing else is inferred from the row.
 2. **Absent means not stated.** It never means `chat`, and a consumer must not
    default it to `chat`.
 3. **A consumer must refuse chat work on any row whose `model.kind` is present

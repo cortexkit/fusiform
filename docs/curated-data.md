@@ -499,9 +499,10 @@ Load rules:
 
 `model.kind` says what work the model does: `decision` (a typed choice among
 options the request defines) or `extraction` (typed values read, computed or
-estimated from the input). Neither writes replies. Only curated rows state it;
-fusiform never infers it for a models.dev row, so it is absent there, and
-absent means "not stated", never `chat`. A consumer must refuse chat work on a
+estimated from the input). Neither writes replies. A curated row states it. A
+models.dev row serves it only where upstream's `model.type` is `decision` or
+`extraction`: the value is that label, derived on each read and not stored.
+Absent means "not stated", never `chat`. A consumer must refuse chat work on a
 row whose `model.kind` is present and is not `chat`
 ([`wire-contract.md`](wire-contract.md) §4.6).
 
