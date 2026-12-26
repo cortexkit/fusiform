@@ -529,6 +529,12 @@ Rate keys can carry selectors whose values come from the upstream:
   excess; that is the provider's billing rule. A text context band can
   override just the cache price. The band still carries the upstream text
   input and output prices, at their base amounts unless overridden.
+  Take the highest crossed threshold **of each class**. A threshold counts for a
+  class if any key of that class names it, also one with a level or a lifetime. If
+  the exact key is then missing, the tokens are unpriced: neither the price below
+  the threshold nor another lifetime's price applies. A class without any threshold
+  keeps its price at every length. If only the row's other classes have thresholds,
+  the source doesn't say so itself, so treat that amount as an estimate.
 - **Modes**: `rate.<class>.mode.<name>`, the full rate for a named service
   level, from an upstream request option or a separately served twin
   (`mode_rates::a_rate_read_returns_mode_rates_shaped_like_base_rates`). A
