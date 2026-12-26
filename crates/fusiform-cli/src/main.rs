@@ -51,7 +51,7 @@ use std::{
 
 mod catalog_render;
 
-use fusiform_store::prefix;
+use fusiform_core::upstream_facts::prefix;
 use std::fmt::Write as _;
 use subc_client_rs::consumer::{CallOptions, ConsumerOptions, SubcConsumer};
 use subc_protocol::{BindIdentity, RouteTarget};
@@ -735,7 +735,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 a.insert("polls".into(), serde_json::json!(n));
             }
             Ok((
-                fusiform_module::route::TOOL_STATUS,
+                fusiform_protocol::TOOL_STATUS,
                 serde_json::Value::Object(a),
             ))
         }
@@ -762,7 +762,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 a.insert("include_retired".into(), serde_json::json!(true));
             }
             Ok((
-                fusiform_module::route::TOOL_GET,
+                fusiform_protocol::TOOL_GET,
                 serde_json::Value::Object(a),
             ))
         }
@@ -782,7 +782,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             if args.served {
                 body["served"] = true.into();
             }
-            Ok((fusiform_module::route::TOOL_HISTORY, body))
+            Ok((fusiform_protocol::TOOL_HISTORY, body))
         }
         Verb::Correct => {
             let provider = args.provider.as_ref().ok_or(MODEL_FORMS)?;
@@ -807,7 +807,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .collect::<Result<_, _>>()?;
 
             Ok((
-                fusiform_module::route::TOOL_CORRECT,
+                fusiform_protocol::TOOL_CORRECT,
                 serde_json::json!({
                     "provider_id": provider,
                     "model_id": model,
@@ -831,7 +831,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 body.insert("at_ms".into(), serde_json::json!(at));
             }
             Ok((
-                fusiform_module::route::TOOL_PLAN_PRICES,
+                fusiform_protocol::TOOL_PLAN_PRICES,
                 serde_json::Value::Object(body),
             ))
         }
@@ -844,7 +844,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .as_ref()
                 .ok_or("mark-artifact needs --reason naming the evidence record")?;
             Ok((
-                fusiform_module::route::TOOL_MARK_ARTIFACT,
+                fusiform_protocol::TOOL_MARK_ARTIFACT,
                 serde_json::json!({
                     "observation_id": observation,
                     "reason": reason,
@@ -863,7 +863,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .as_ref()
                 .ok_or("retract-artifact needs --reason: withdrawing a mark changes what every consumer of last_changed_at reads")?;
             Ok((
-                fusiform_module::route::TOOL_RETRACT_ARTIFACT,
+                fusiform_protocol::TOOL_RETRACT_ARTIFACT,
                 serde_json::json!({
                     "observation_id": observation,
                     "reason": reason,
@@ -1162,7 +1162,7 @@ async fn call(
     let raw = consumer
         .call(
             RouteTarget::ToolProvider {
-                module_id: fusiform_module::MODULE_ID.to_string(),
+                module_id: fusiform_protocol::MODULE_ID.to_string(),
             },
             identity,
             body,
@@ -2044,7 +2044,7 @@ fn add_fact_prefixes(
 /// Translate a served fact key into the wire form of its typed correction field.
 fn field_id_for_fact_key(key: &str) -> Result<serde_json::Value, String> {
     use fusiform_core::{upstream_facts::FactKey, FieldId};
-    use fusiform_store::rate_key::{ABOVE_CONTEXT, MODE};
+    use fusiform_core::upstream_facts::rate_key::{ABOVE_CONTEXT, MODE};
 
     if key.starts_with(prefix::RATE) && key.contains(ABOVE_CONTEXT) {
         return Err(format!(
@@ -4037,14 +4037,14 @@ mod tests {
         let caps = body(&["get", "--capabilities"]);
         assert_eq!(
             rates["fact_prefixes"],
-            serde_json::json!([fusiform_store::prefix::RATE]),
+            serde_json::json!([fusiform_core::upstream_facts::prefix::RATE]),
             "--rates must send the rate prefix"
         );
         assert_eq!(
             caps["fact_prefixes"],
             serde_json::json!([
-                fusiform_store::prefix::CAPABILITY,
-                fusiform_store::prefix::LIMIT
+                fusiform_core::upstream_facts::prefix::CAPABILITY,
+                fusiform_core::upstream_facts::prefix::LIMIT
             ]),
             "--capabilities must send both the capability and limit planes: \
              a limit is a capacity claim and an operator asking about \
@@ -4197,7 +4197,7 @@ mod tests {
                 .collect();
             let args = parse_args(full).expect("these arguments must parse");
             let (tool, payload) = request_for(&args).expect("this request must build");
-            assert_eq!(tool, fusiform_module::route::TOOL_PLAN_PRICES);
+            assert_eq!(tool, fusiform_protocol::TOOL_PLAN_PRICES);
             payload
         };
 

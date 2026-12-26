@@ -124,6 +124,9 @@ pub const TOOL_RETRACT_ARTIFACT: &str = "catalog.retract_artifact";
 /// rather than a bug.
 pub const TOOL_PLAN_PRICES: &str = "plan.prices";
 
+/// The registered destination for Fusiform tool calls.
+pub const MODULE_ID: &str = "fusiform";
+
 pub const TOOLS: &[&str] = &[
     TOOL_GET,
     TOOL_HISTORY,
