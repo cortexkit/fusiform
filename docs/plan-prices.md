@@ -250,7 +250,8 @@ Load rules (rejected rows are reported with their cell index):
 
 - every provenance field is required;
 - a cell with neither a price nor a refusal, or with both, is rejected;
-- a price missing any of its four parts is rejected;
+- a price missing any of its four parts, or with an `exponent` that doesn't fit in 32
+  bits, is rejected;
 - a present `name` must be a non-empty, trimmed string of at most 128 characters;
 - a new priced cell must have a sourced `name`, except for OpenAI's `pro_100`,
   `pro_200` and `pro_500`, whose mapping to current names is not established.

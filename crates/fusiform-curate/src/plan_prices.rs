@@ -215,11 +215,17 @@ fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
                 ));
                 continue;
             };
+            let Ok(exponent) = i32::try_from(exponent) else {
+                rejects.push(at(&format!(
+                    "price exponent {exponent} is outside the supported range"
+                )));
+                continue;
+            };
             // Published documents are reparsed during verification and replay.
             // Keep these strings owned so discarding the rows frees them.
             Some(Amount {
                 minor_units,
-                exponent: exponent as i32,
+                exponent,
                 currency: currency.to_owned(),
                 period: period.to_owned(),
             })

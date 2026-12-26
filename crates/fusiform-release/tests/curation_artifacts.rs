@@ -414,6 +414,36 @@ fn refuses_rejected_plan_price_row() {
     );
 }
 
+#[test]
+fn plan_price_exponents_outside_the_served_range_are_refused() {
+    let docs = |exponent: i64| {
+        let mut doc = plan_with_model_speed_tier();
+        let cell = doc["cells"][0].as_object_mut().unwrap();
+        cell.remove("model_service_tiers");
+        cell["price"]["exponent"] = json!(exponent);
+        std::collections::BTreeMap::from([("plan-prices".into(), doc)])
+    };
+    for exponent in [i32::MIN, 2, i32::MAX].map(i64::from) {
+        let docs = docs(exponent);
+        validate_published(&docs, &Upstream::new()).unwrap();
+        assert_eq!(validate_received(&docs).unwrap().documents, docs);
+    }
+    for exponent in [
+        i64::from(i32::MIN) - 1,
+        i64::from(i32::MAX) + 1,
+        4_294_967_298,
+    ] {
+        let docs = docs(exponent);
+        let reason = format!("cell 0: price exponent {exponent} is outside the supported range");
+        let error = validate_published(&docs, &Upstream::new()).unwrap_err();
+        assert!(error.contains(&reason), "{error}");
+        check_refusal(|set| set["vendor_facts"] = json!(docs), &reason);
+        let received = validate_received(&docs).unwrap();
+        assert_eq!(received.documents["plan-prices"]["cells"], json!([]));
+        assert_eq!(received.skips.report(9).unwrap().count, 1);
+    }
+}
+
 fn plan_with_model_speed_tier() -> Value {
     json!({"cells": [{
         "provider_id": "p", "tier": "pro", "name": "Pro", "boundary_at_ms": 1000,
