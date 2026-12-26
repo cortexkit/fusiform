@@ -229,6 +229,8 @@ fn validate_vendor_documents(
         for (name, raw) in documents {
             document_rows(name, document_kind(name)?, raw)?;
         }
+        let rejects = curate::curated_models::authoring_rejects(&curated.models);
+        accepted("curated-models", ((), rejects))?;
     }
     Ok(())
 }

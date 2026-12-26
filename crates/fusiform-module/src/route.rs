@@ -1382,8 +1382,14 @@ fn serve_catalog_get_snapshot(
         let bases = window_bases(prefixes);
         prefixes.extend(bases);
     }
-    let curated_prefixes = request.fact_prefixes.clone();
+    let mut curated_prefixes = request.fact_prefixes.clone();
     if plane.is_some() {
+        if let Some(prefixes) = &mut curated_prefixes {
+            if prefixes.iter().any(|p| "wire.family".starts_with(p)) {
+                // The plane's protocol isn't for a model that is only announced.
+                prefixes.push("model.status".to_string());
+            }
+        }
         // Carry every rate and the real family through the existing named,
         // bulk and alias paths. Their intermediate filters now retain these
         // inputs; only the final plane view narrows to the caller's filter.

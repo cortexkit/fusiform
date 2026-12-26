@@ -303,7 +303,9 @@ pub fn apply_curated_row(
     }
     let mut facts = row.facts.clone();
     add_provider_name(provider_name, &mut facts);
-    if let Some(correction) = rules.wire_corrections.and_then(|rows| {
+    if crate::curated_models::is_announced(&facts) {
+        facts.retain(|key, _| !key.starts_with("wire."));
+    } else if let Some(correction) = rules.wire_corrections.and_then(|rows| {
         crate::wire_corrections::apply_provider_api(
             rows,
             &row.provider_id,

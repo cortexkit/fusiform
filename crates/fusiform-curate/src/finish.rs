@@ -213,11 +213,11 @@ pub fn project_plane(
                     && format!("{}/{}", correction.provider, correction.model) == *identity
             }) {
                 // The plane's sources verify its protocol for plain requests.
-                if let Some(family) = declared
-                    .wire_family
-                    .as_ref()
-                    .filter(|_| !crate::render::speaks_only_a_live_protocol(facts))
-                {
+                if let Some(family) = declared.wire_family.as_ref().filter(|_| {
+                    !crate::render::speaks_only_a_live_protocol(facts)
+                        && !(crate::curated_models::is_announced(facts)
+                            && response.curated.iter().any(|row| &row.model == identity))
+                }) {
                     facts.insert("wire.family".to_string(), serde_json::json!(family));
                 }
             }

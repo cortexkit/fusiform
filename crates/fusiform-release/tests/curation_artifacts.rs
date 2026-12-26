@@ -416,6 +416,48 @@ fn a_new_document_needs_the_envelope_that_a_reader_accepts() {
     }
 }
 
+fn curated_model(facts: Value) -> std::collections::BTreeMap<String, Value> {
+    let doc = json!({"schema":"curated-models/v1", "models":[{
+        "provider_id":"p", "model_id":"m", "auth_methods":["apikey"], "facts":facts,
+        "source_ref":"https://example.test/m", "established_at_ms":1,
+        "review_by_ms":1 + 60 * 86_400_000_i64,
+    }]});
+    std::collections::BTreeMap::from([("curated-models".into(), doc)])
+}
+
+/// Neither the drafting tool nor the builder takes the document, but a signed
+/// one stays readable.
+fn check_refused_only_when_new(docs: &std::collections::BTreeMap<String, Value>, detail: &str) {
+    let error = validate_published(docs, &Upstream::new()).unwrap_err();
+    assert!(error.contains(detail), "{error}");
+    check_refusal(|set| set["vendor_facts"] = json!(docs), detail);
+    let (_, mut curation) = legacy_carbon_curation();
+    curation.vendor_facts = docs.clone();
+    decode_curation(&serde_json::to_vec(&curation).unwrap()).unwrap();
+    let received = validate_received(docs).unwrap();
+    assert_eq!(&received.documents, docs);
+    assert!(received.skips.report(1).is_none());
+}
+
+#[test]
+fn a_new_announced_model_cannot_carry_an_address() {
+    for (key, value) in [
+        (
+            "wire.api",
+            json!({"value":"https://api.example.test/v1", "from":"curated"}),
+        ),
+        ("wire.family", json!("openai.responses")),
+    ] {
+        let open = curated_model(json!({key: value}));
+        validate_published(&open, &Upstream::new()).unwrap();
+        let announced = curated_model(json!({"model.status":"announced", key: value}));
+        check_refused_only_when_new(
+            &announced,
+            &format!("curated p/m: an announced model has no API yet, so it must not carry {key}"),
+        );
+    }
+}
+
 #[test]
 fn received_judgments_keep_known_siblings_and_skip_unreadable_values() {
     let first: Release = serde_json::from_slice(include_bytes!(

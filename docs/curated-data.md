@@ -418,7 +418,10 @@ output tokenization is model-specific rather than a provider-wide conversion.
 
 A row with `model.status: "announced"` describes a model that its maker has
 priced and introduced but not opened on its API. It carries the announced
-prices and no `wire.*` fact, so there is no address to call it at. Consumers
+prices and no `wire.*` fact, so there is no address to call it at. No read gives
+it one: a provider's default address and a billing plane's protocol skip the row
+(`billing_plane_tests::an_announced_model_never_gets_an_address_or_a_protocol`),
+and a new document that states a `wire.*` fact on it is refused. Consumers
 must treat it as a model that doesn't exist yet and may only read its prices.
 This is for a model that a plan already includes, because usage of the plan is valued
 at the maker's API prices ([`billing-planes.md`](billing-planes.md)). Like every curated
