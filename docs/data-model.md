@@ -531,8 +531,10 @@ On a reader revision change, the consumer verifies the signed archive even
 if the applied release is still the head. It uses the earliest positive skip
 marker, not a clear marker, as the replay watermark. The rows in
 `crates/fusiform-curate/fixtures/reader-acceptance.json` show what the reader
-accepts and since which revision; a test fails when it accepts more without a new
-one (`reading_more_curation_needs_a_new_reader_revision`). This is one of the two
+accepts and since which revision, and a digest beside the revision records the rows
+that each one was the first to read. A test fails when the reader accepts more
+without a new revision
+(`reading_more_curation_needs_a_new_reader_revision`). This is one of the two
 exceptions to append-only era history (§3.1):
 upgrade replay removes only curation-derived rows with IDs above the recorded
 high-water marks and rebuilds those tails from the verified releases. IDs,

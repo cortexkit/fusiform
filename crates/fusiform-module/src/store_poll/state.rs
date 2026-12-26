@@ -13,7 +13,8 @@ pub(super) type SignedRelease = Release<Value>;
 pub(super) type SignedSnapshot = Snapshot<Value>;
 
 // Bump when a loader changes which signed curation rows it understands. The rows
-// in fusiform-curate/fixtures/reader-acceptance.json show such a change. A store
+// in fusiform-curate/fixtures/reader-acceptance.json show such a change, and
+// ACCEPTED_AT_REVISION records what each revision reads of them. A store
 // whose skipped entries were recorded under an older revision replays curation
 // from the first skip, so the rows an older build skipped get applied.
 // Revision 3 reads the time-windows document, which older builds skip whole.
@@ -21,6 +22,19 @@ pub(super) type SignedSnapshot = Snapshot<Value>;
 // Revision 5 reads curated models with a stated zero price per unit, such as
 // SearXNG's search. Older builds skip the whole row.
 const CURATION_READER_REVISION: u32 = 5;
+
+/// A digest of the rows in reader-acceptance.json that each revision was the
+/// first to read, from revision 1. A loader that reads more needs a new revision
+/// with its own line. Don't change a line instead: computers that already have
+/// that revision would never apply the rows that they skipped under it.
+#[cfg(test)]
+const ACCEPTED_AT_REVISION: [&str; CURATION_READER_REVISION as usize] = [
+    "68dd8cae63fda0fd266066f0617a37f5b4d0a164b270b796f046dac7f94d38a4",
+    "8b5cb4666d704285fbf31f54afaf0d86882d8ab8563c46c80b3f4b811b7b3aac",
+    "0a0ce16bac57a012ae715de3ff422cbff1ba1353f11bf7df9827c148762d6f0e",
+    "fc3aef4c955dfddb748d205cc2bd315df1962d10a6d4cbb12b8e22e9f4a2627f",
+    "423ead771c5a18582cb875c18b599db14d9a8010d923a399457274026b288848",
+];
 
 /// The fact-override keys this reader revision understands. When the curate
 /// crate learns a key, the test below fails until the revision is bumped and
@@ -502,15 +516,28 @@ mod tests {
                 (Some(_), Some(why)) => panic!("{about}: no longer read: {why}"),
                 (None, None) => panic!(
                     "{about}: the reader accepts this now. Set CURATION_READER_REVISION to \
-                     {NEXT} and \"since\" of this case to {NEXT}. Without a new revision, a \
+                     {NEXT} and \"since\" of this case to {NEXT}, and add its line to \
+                     ACCEPTED_AT_REVISION. Without a new revision, a \
                      computer whose older build skipped such a row never applies it"
                 ),
             }
         }
-        for revision in 1..=CURATION_READER_REVISION {
+        for (revision, recorded) in (1..).zip(ACCEPTED_AT_REVISION) {
+            let read: Vec<_> = cases
+                .iter()
+                .filter(|case| case.since == Some(revision))
+                .map(|case| Value::Object(case.curation.clone()))
+                .collect();
             assert!(
-                cases.iter().any(|case| case.since == Some(revision)),
+                !read.is_empty(),
                 "no case shows what revision {revision} reads"
+            );
+            let digest = fact_hash(&Value::Array(read)).to_string();
+            assert_eq!(
+                digest, recorded,
+                "the cases of revision {revision} changed. If the loaders read more now, leave \
+                 them as they were and add a case with \"since\" {NEXT}, for a new \
+                 CURATION_READER_REVISION {NEXT}"
             );
         }
         // A list can grow by a name that no case could foresee.
