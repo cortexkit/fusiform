@@ -1175,12 +1175,12 @@ impl StorePoller {
             Scratch::remove_leftovers(path);
             Ok::<_, String>(((machine.free_space)(path), needed_room(&measured)))
         });
-        let (free, needed) = room.await.map_err(PollError::Trust)?;
+        let (free, estimate) = room.await.map_err(PollError::Trust)?;
         let now = (self.machine.now)();
         let fleet = self.fleet();
         let keys = fleet.keys_in_force()?;
         let about = (*keys.list().document_digest(), head.release.get());
-        let needed = needed.max(fleet.schedule.room);
+        let needed = estimate.max(fleet.schedule.room);
         if let Some(free) = free.filter(|free| *free < needed) {
             let why = format!(
                 "could not install the published catalog: it needs {needed} bytes of free disk space, not {free}"
@@ -1230,8 +1230,10 @@ impl StorePoller {
             }
             Failure::Store(error) => {
                 if let Some(free) = free.filter(|_| error.is_disk_full()) {
-                    // So much was free, and it was not enough.
-                    self.fleet().schedule.room = free.saturating_add(free / 4);
+                    // So much was free, and it was not enough. If that is far more than
+                    // the estimate, another program filled the disk meanwhile.
+                    let more = free.saturating_add(free / 4);
+                    self.fleet().schedule.room = more.min(estimate.saturating_mul(2));
                 }
                 error.to_string()
             }

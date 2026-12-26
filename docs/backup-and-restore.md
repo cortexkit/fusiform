@@ -271,7 +271,8 @@ What is served early ends in two ways:
 - An installation that fails is tried again after 1, 2, 5, 10 and then every 30
   minutes, and at once when a newer release or key list appears or the store answers
   again. If the disk was full although the estimate said otherwise, the next try waits
-  until a quarter more is free than before. Health names the reason.
+  until a quarter more is free than before, but never for more than twice the estimate.
+  Health names the reason.
 - The published releases have to contain the ones used here before, unless the key
   list refuses those. A store that ends earlier is an old copy: the module waits for
   its newer releases.

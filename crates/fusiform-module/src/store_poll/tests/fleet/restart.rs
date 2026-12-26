@@ -503,7 +503,7 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
     let mut writes = Vec::new();
     for number in 0.. {
         let mut module = module().await.restart(change_price);
-        let free = 2_000_000_000;
+        let free = 1_200_000_000;
         module.machine.set_free(free);
         module.vault.watch(module.dir.path());
         let watch = Watch::new(module.dir.path(), Some((number, Fault::Full)));
@@ -521,7 +521,7 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
             assert!(!module.tick().await);
             assert_eq!(module.installations(), 1, "{write}");
             let fault = module.fault().unwrap();
-            assert!(fault.contains("it needs 2500000000 bytes"), "{fault}");
+            assert!(fault.contains("it needs 1500000000 bytes"), "{fault}");
         }
         // A store that answers again has not made the disk any emptier.
         let online = module.go_offline();
@@ -535,6 +535,34 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
     }
     for expected in ["scratch store.db", "commit store.db"] {
         assert!(writes.iter().any(|write| write == expected), "{writes:?}");
+    }
+}
+
+/// Another program can fill a large disk for a moment. What was free before says nothing
+/// about the room that an installation needs then.
+#[tokio::test]
+async fn fleet_installation_is_tried_again_after_a_large_disk_was_full_for_a_moment() {
+    let mut commit = None;
+    for is_full in [false, true] {
+        let mut module = module().await.restart(change_price);
+        module.machine.set_free(40_000_000_000);
+        let plan = commit.filter(|_| is_full).map(|at| (at, Fault::Full));
+        let watch = Watch::new(module.dir.path(), plan);
+        let served = module.tick().await;
+        let seen = watch.seen();
+        drop(watch);
+        assert_eq!(served, !is_full, "{}", module.issue());
+        if !is_full {
+            // The run without a fault says which write is the one of the database.
+            commit = seen.iter().position(|write| write == "commit store.db");
+            assert!(commit.is_some(), "{seen:?}");
+            continue;
+        }
+        assert!(!module.tick().await, "the next try is not due yet");
+        assert_eq!(module.installations(), 1);
+        module.machine.pass(1);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
     }
 }
 
