@@ -50,10 +50,13 @@ no other keys are accepted.
 If startup recognizes history from direct models.dev polling, it records the
 archive name and catalog version in `store.db.archive-pending` before renaming
 the database and any SQLite sidecars to `store.models-dev-<UTC timestamp>.db`
-and matching sidecar names in the same folder. On restart it finishes the same
-archive, without checkpointing the old store. The module starts with a fresh
-`store.db`; neither catalog history nor local judgments are copied. The intent
-is removed once the new catalog version is committed above the archived one.
+and matching sidecar names in the same folder. That file is written beside its
+final name and renamed when it is on the disk. On restart the module finishes
+the same archive, without checkpointing the old store. If an older version left
+an unreadable file and nothing was renamed yet, it is written again; otherwise
+startup stops and says what to do. The module starts with a fresh `store.db`;
+neither catalog history nor local judgments are copied. The intent is removed
+once the new catalog version is committed above the archived one.
 The archive stays on disk and `catalog.status` and `ck models status` name it
 for that process. A failed rename prevents startup rather than discarding data.
 

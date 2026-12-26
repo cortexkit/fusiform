@@ -1551,9 +1551,10 @@ from an older module's response still decode
 `rates_version` takes the newly issued `catalog_version` (`max(now_ms, current + 1)`)
 at each process start, so readers refetch rates after a restart, and when a
 signed release writes or withdraws an era for `rate.*`, `existence`,
-`model.canonical_id`, `model.family`, or `model.open_weights`. A signed release
-also advances it when it changes the published curation hash or replaces
-releases in an upgrade replay. A batch leaves it at the version of the last
+`model.canonical_id`, `model.family`, `model.open_weights`, or
+`capability.reasoning` (which decides whether `rate.reasoning` is served as a
+billing rule). A signed release also advances it when it changes the published
+curation hash or replaces releases in an upgrade replay. A batch leaves it at the version of the last
 such release. It is kept in memory per store handle (not stored in a separate
 table), starts at zero on open until set at start or by a release, and never
 exceeds `catalog_version`.
@@ -1736,13 +1737,27 @@ Request: `provider_id`, `model_id`, `fields`, `affected_from_ms`,
 example `{"field":"rate","class":"input"}`, `{"field":"limit","limit":"context"}`,
 `{"field":"existence"}`.
 
+A price is named in one way only. `rate` names the text and audio token prices, and
+`mode_rate` the same prices in a mode
+(`{"field":"mode_rate","class":"input","mode":"fast"}`). Every other upstream price is
+named by its exact key, for example
+`{"field":"rate_key","key":"rate.input_video.per_second"}`: image and video prices, the
+cached audio price, prices per character or per second, and all prices above a context
+tier. A `rate_key` that one of the other two can name, or that the upstream can't have, is
+`refused`
+(`correction_extent::a_rate_key_field_names_only_prices_without_an_older_field`,
+`correct_route::a_media_price_is_corrected_by_its_key_alone`). Prices that fusiform
+derives, such as inherited ones, have no record of their own to correct.
+
 Response: `written`, `facts` (each `fact_key`, the `value` that stays in force,
 `current_since_ms`), `affected_from_ms`, `affected_until_ms`, `reason`.
 
 1. A correction names exactly one model; there is no wildcard
    (`correct_route::a_correction_cannot_name_all_models`).
-2. A blank reason, an empty field list or an unrecognised field is
+2. A blank reason, a window that ends before it starts, an empty field list or
+   an unrecognised field is
    `bad_request` (`correct_route::a_correction_without_a_reason_is_refused`,
+   `correct_route::a_reversed_window_is_a_bad_request_with_and_without_commit`,
    `correct_route::an_empty_field_list_is_refused`,
    `correct_route::an_unrecognised_field_is_refused_rather_than_dropped`).
 3. A correction the store's planner rejects (the cases in

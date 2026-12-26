@@ -2043,32 +2043,16 @@ fn add_fact_prefixes(
 
 /// Translate a served fact key into the wire form of its typed correction field.
 fn field_id_for_fact_key(key: &str) -> Result<serde_json::Value, String> {
-    use fusiform_core::{upstream_facts::FactKey, FieldId};
-    use fusiform_store::rate_key::{ABOVE_CONTEXT, MODE};
-
-    if key.starts_with(prefix::RATE) && key.contains(ABOVE_CONTEXT) {
-        return Err(format!(
-            "{key} is a tiered rate; tier corrections carry a threshold this \
-             command cannot address yet"
-        ));
-    }
     let fields = correction_fields();
-    let field = fields.get(key).cloned().or_else(|| {
-        let (base, mode) = key.split_once(MODE)?;
-        let FieldId::Rate { class } = fields.get(base)? else {
-            return None;
-        };
-        let field = FieldId::ModeRate {
-            class: *class,
-            mode: mode.to_owned(),
-        };
-        let fact = FactKey::for_field(field.clone())?;
-        (fact.as_str() == key).then_some(field)
-    });
+    // Prices in a mode or above a context tier can't be listed, only recognized.
+    let field = fields
+        .get(key)
+        .cloned()
+        .or_else(|| fusiform_core::upstream_facts::price_correction_field(key));
     let Some(field) = field else {
         return Err(format!(
             "{key:?} is not a fact this catalog can correct; expected one of: {}\n\
-             Mode rates use rate.<class>.mode.<name>.",
+             A token price can add .above_context.<tokens>, .mode.<name>, or both in that order.",
             fields
                 .keys()
                 .map(String::as_str)
@@ -2082,8 +2066,8 @@ fn field_id_for_fact_key(key: &str) -> Result<serde_json::Value, String> {
 
 fn correction_fields() -> &'static std::collections::BTreeMap<String, fusiform_core::FieldId> {
     use fusiform_core::{
-        upstream_facts::FactKey, CapabilityId, FieldId, LimitId, ModelAttributeId, TokenClass,
-        WireAttributeId,
+        upstream_facts::{price_correction_field, price_keys, FactKey},
+        CapabilityId, FieldId, LimitId, ModelAttributeId, WireAttributeId,
     };
     use std::{collections::BTreeMap, sync::LazyLock};
 
@@ -2126,18 +2110,7 @@ fn correction_fields() -> &'static std::collections::BTreeMap<String, fusiform_c
                 ]
                 .map(|capability| FieldId::Capability { capability }),
             )
-            .chain(
-                [
-                    TokenClass::Input,
-                    TokenClass::Output,
-                    TokenClass::CacheRead,
-                    TokenClass::CacheWrite,
-                    TokenClass::Reasoning,
-                    TokenClass::InputAudio,
-                    TokenClass::OutputAudio,
-                ]
-                .map(|class| FieldId::Rate { class }),
-            )
+            .chain(price_keys().filter_map(price_correction_field))
             .filter_map(|field| {
                 FactKey::for_field(field.clone()).map(|key| (key.as_str().to_owned(), field))
             })
@@ -2772,9 +2745,19 @@ mod tests {
         );
         assert!(field_id_for_fact_key("rate.typo").is_err());
         assert!(field_id_for_fact_key("rate.input.mode.BAD").is_err());
-        assert!(field_id_for_fact_key("rate.input.above_context.200000")
-            .unwrap_err()
-            .contains("threshold"));
+        assert!(field_id_for_fact_key("rate.input_image.mode.BAD").is_err());
+        for key in [
+            "rate.input_video",
+            "rate.input_video.per_second",
+            "rate.output_image.mode.priority",
+            "rate.input.above_context.200000",
+            "rate.input.above_context.200000.mode.fast",
+        ] {
+            assert_eq!(
+                field_id_for_fact_key(key).unwrap(),
+                serde_json::json!({"field":"rate_key","key":key})
+            );
+        }
     }
 
     #[test]

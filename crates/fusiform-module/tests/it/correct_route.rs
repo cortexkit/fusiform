@@ -189,6 +189,35 @@ fn a_correction_without_a_reason_is_refused() {
     assert!(err.message.contains("reason"));
 }
 
+/// A reversed window is refused by the preview and the commit alike.
+#[test]
+fn a_reversed_window_is_a_bad_request_with_and_without_commit() {
+    let f = fixture();
+    let eras = || {
+        let key = FactKey::rate(TokenClass::Input);
+        let history =
+            f.store
+                .fact_history(SourceId::ModelsDev, "anthropic", "claude-sonnet-4-5", &key);
+        history.unwrap().len()
+    };
+    let before = eras();
+    // The window starts in the bad era, so nothing else is wrong with it.
+    let preview = mutate(
+        ARGS,
+        r#""affected_from_ms":3000,
+    "affected_until_ms":8000"#,
+        r#""affected_from_ms":5000,
+    "affected_until_ms":4000"#,
+    );
+    let commit = mutate(&preview, r#""reason""#, r#""dry_run":false,"reason""#);
+    for args in [preview, commit] {
+        let err = correct(&f, &args).expect_err("a reversed window must be refused");
+        assert_eq!(err.code, "bad_request", "{}", err.message);
+        assert!(err.message.contains("before it starts"), "{}", err.message);
+    }
+    assert_eq!(eras(), before);
+}
+
 /// An unrecognised field is refused rather than skipped.
 ///
 /// Skipping would write a correction with a NARROWER extent than the operator
@@ -209,6 +238,79 @@ fn an_unrecognised_field_is_refused_rather_than_dropped() {
         "the error must name the field: {}",
         err.message
     );
+}
+
+/// A media price is corrected by its exact key, and only that key is withheld.
+#[test]
+fn a_media_price_is_corrected_by_its_key_alone() {
+    let f = fixture();
+    let era = |key: &str, units: i64, at: i64, boundary_kind: BoundaryKind| NewEra {
+        source: SourceId::ModelsDev,
+        provider_id: "anthropic".into(),
+        model_id: "claude-sonnet-4-5".into(),
+        fact_key: FactKey::from_stored(key.into()),
+        value_json: format!(
+            r#"{{"state":"priced","units":{units},"exponent":9,"currency":"USD"}}"#
+        ),
+        boundary_at: Timestamp(at),
+        boundary_kind,
+        observation_id: None,
+    };
+    let (video, cached) = ("rate.input_video", "rate.cached_input_video");
+    f.store
+        .append_eras(&[
+            era(video, 9, 1_000, BoundaryKind::Seed),
+            era(cached, 8, 1_000, BoundaryKind::Seed),
+            era(video, 2, FIXED_AT, BoundaryKind::Observed),
+            era(cached, 1, FIXED_AT, BoundaryKind::Observed),
+        ])
+        .unwrap();
+    let args = |field: &str| {
+        let args = mutate(ARGS, r#"{"field":"rate","class":"input"}"#, field);
+        mutate(&args, r#""reason""#, r#""dry_run":false,"reason""#)
+    };
+    let response = correct(
+        &f,
+        &args(r#"{"field":"rate_key","key":"rate.input_video"}"#),
+    )
+    .unwrap_or_else(|e| panic!("{}: {}", e.code, e.message));
+    assert_eq!(response.facts.len(), 1);
+    assert_eq!(response.facts[0].fact_key, video);
+
+    let inside = |key: &str| {
+        let key = FactKey::from_stored(key.into());
+        let at = Timestamp(5_000);
+        f.store
+            .value_at(
+                SourceId::ModelsDev,
+                "anthropic",
+                "claude-sonnet-4-5",
+                &key,
+                at,
+            )
+            .unwrap()
+    };
+    assert!(matches!(inside(video), PointInTime::Corrected { .. }));
+    for other in [cached, "rate.input"] {
+        assert!(
+            !matches!(inside(other), PointInTime::Corrected { .. }),
+            "{other}"
+        );
+    }
+
+    // A second spelling and a key the upstream can't have are refused.
+    for (key, expected) in [
+        ("rate.input", r#"{"field":"rate","class":"input"}"#),
+        ("rate.input_vidoe", "not a price key"),
+    ] {
+        let err = correct(
+            &f,
+            &args(&format!(r#"{{"field":"rate_key","key":"{key}"}}"#)),
+        )
+        .expect_err("this key must be refused");
+        assert_eq!(err.code, "refused");
+        assert!(err.message.contains(expected), "{}", err.message);
+    }
 }
 
 /// An empty field list is refused.

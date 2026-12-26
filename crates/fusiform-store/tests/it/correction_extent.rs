@@ -7,9 +7,11 @@
 //! following it partitions the wrong charges while every other check passes.
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use fusiform_core::normalize::{normalize_models_dev_v2_with, NormalizedCatalog};
+use fusiform_core::upstream_facts::{price_correction_field, price_keys};
 use fusiform_core::{
-    BoundaryKind, CapabilityId, Correction, FieldId, LimitId, ModelAttributeId, SourceId,
-    Timestamp, TokenClass,
+    BoundaryKind, CapabilityId, ChargeUnitEvidence, Correction, FieldId, LimitId, ModelAttributeId,
+    SourceId, Timestamp, TokenClass,
 };
 use fusiform_store::{CatalogStore, FactKey, NewEra};
 
@@ -151,27 +153,6 @@ fn every_served_fact_has_a_field_id() {
     // FieldId variant fails to compile in `FactKey::for_field`.
     let nameable: Vec<String> = [
         FieldId::Existence,
-        FieldId::Rate {
-            class: TokenClass::Input,
-        },
-        FieldId::Rate {
-            class: TokenClass::Output,
-        },
-        FieldId::Rate {
-            class: TokenClass::CacheRead,
-        },
-        FieldId::Rate {
-            class: TokenClass::CacheWrite,
-        },
-        FieldId::Rate {
-            class: TokenClass::Reasoning,
-        },
-        FieldId::Rate {
-            class: TokenClass::InputAudio,
-        },
-        FieldId::Rate {
-            class: TokenClass::OutputAudio,
-        },
         FieldId::Limit {
             limit: LimitId::Context,
         },
@@ -235,6 +216,7 @@ fn every_served_fact_has_a_field_id() {
         },
     ]
     .into_iter()
+    .chain(price_keys().filter_map(price_correction_field))
     .filter_map(FactKey::for_field)
     .map(|k| k.as_str().to_string())
     .collect();
@@ -251,6 +233,111 @@ fn every_served_fact_has_a_field_id() {
     );
 }
 
+/// Normalize with evidence that google bills audio per token, as the module's
+/// shipped audio source tables state, so the audio prices are produced.
+fn normalized(document: &[u8]) -> NormalizedCatalog {
+    let evidence = ChargeUnitEvidence::input_audio_per_token(["google"])
+        .with_output_audio_per_token(["google"]);
+    normalize_models_dev_v2_with(document, &evidence)
+        .unwrap()
+        .catalog
+}
+
+/// Real upstream rows, plus made-up ones for the fields no row in the excerpt has.
+fn every_fact_catalog() -> NormalizedCatalog {
+    const FIXTURE: &[u8] =
+        include_bytes!("../../../fusiform-core/fixtures/models-dev-excerpt.json");
+    let mut fixture: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
+    fixture["anthropic"]["models"]["claude-sonnet-4-5"]["api"] =
+        serde_json::json!({"responses": {"sdk": {"aisdk": "@ai-sdk/anthropic"}}});
+    fixture["anthropic"]["models"]["claude-sonnet-4-5"]["type"] =
+        serde_json::json!("transcription");
+    fixture["google"]["models"]["token-witness"] = serde_json::json!({
+        "type": "realtime", "api": {}, "capabilities": {},
+        "cost": {
+            "audio": {"input": {"price": 1, "unit": "token", "cache": {"read": 0.1}},
+                "output": {"price": 2, "unit": "token"}},
+            "image": {"input": {"price": 1, "cache": {"read": 0.1}}, "output": {"price": 2}},
+            "video": {"input": {"price": 1, "cache": {"read": 0.1}}, "output": {"price": 2}}
+        }
+    });
+    fixture["google"]["models"]["unit-witness"] = serde_json::json!({
+        "type": "realtime", "api": {}, "capabilities": {},
+        "cost": {
+            "text": {"input": {"price": 1, "unit": "character"}},
+            "audio": {"input": {"price": 1, "unit": "minute"}},
+            "video": {"input": {"price": 1, "unit": "minute"}}
+        }
+    });
+    normalized(&serde_json::to_vec(&fixture).unwrap())
+}
+
+/// Every price the normalizer produces can be corrected, with one field each.
+///
+/// Reads the shipped copy of the upstream as well, so a price that a later
+/// upstream adds is caught when that copy is refreshed, not when somebody needs
+/// to correct it.
+#[test]
+fn every_upstream_price_has_a_correction_field() {
+    use fusiform_store::ingest::fact_keys_of;
+
+    const SEED: &[u8] = include_bytes!("../../../fusiform-module/data/models-dev-seed.json");
+    for catalog in [every_fact_catalog(), normalized(SEED)] {
+        for model in catalog.models() {
+            for key in fact_keys_of(model) {
+                if !key.as_str().starts_with("rate.") {
+                    continue;
+                }
+                let field = price_correction_field(key.as_str())
+                    .unwrap_or_else(|| panic!("no field names {} of {}", key.as_str(), model.key));
+                assert_eq!(FactKey::for_field(field), Some(key));
+            }
+        }
+    }
+}
+
+/// The exact key names a price only if no older field does and the upstream can
+/// have it, so that no price has two spellings.
+#[test]
+fn a_rate_key_field_names_only_prices_without_an_older_field() {
+    let by_key = |key: &str| FieldId::RateKey { key: key.into() };
+    for key in [
+        "rate.output_video",
+        "rate.input_image.mode.priority",
+        "rate.input.per_character",
+        "rate.input_video.per_second",
+        "rate.output.above_context.200000",
+        "rate.cached_input_image.above_context.200000.mode.fast",
+    ] {
+        assert_eq!(price_correction_field(key), Some(by_key(key)));
+        assert_eq!(
+            FactKey::for_field(by_key(key)),
+            Some(FactKey::from_stored(key.into()))
+        );
+        assert_eq!(
+            serde_json::to_value(by_key(key)).unwrap(),
+            serde_json::json!({"field": "rate_key", "key": key})
+        );
+    }
+    for older in ["rate.input", "rate.output_audio", "rate.input.mode.fast"] {
+        assert!(price_correction_field(older).is_some());
+        assert_eq!(FactKey::for_field(by_key(older)), None, "{older}");
+    }
+    for unknown in [
+        "limit.context",
+        "rate.input_vidoe",
+        "rate.input.mode.Fast",
+        "rate.input.mode.fast.above_context.200000",
+        "rate.input.above_context.0",
+        "rate.input.above_context.0200",
+        "rate.input.per_character.mode.fast",
+        "rate.input.window.peak",
+    ] {
+        assert_eq!(price_correction_field(unknown), None, "{unknown}");
+        assert_eq!(FactKey::for_field(by_key(unknown)), None, "{unknown}");
+    }
+}
+
 /// The closed vocabulary matches what the normalizer actually produces.
 ///
 /// `SERVED_FACT_NAMESPACE` is hand-maintained, so on its own it is a claim
@@ -259,33 +346,10 @@ fn every_served_fact_has_a_field_id() {
 /// asserting against it would keep passing.
 #[test]
 fn the_closed_vocabulary_matches_the_normalizer() {
-    use fusiform_core::normalize::normalize_models_dev_v2_with;
-    use fusiform_core::ChargeUnitEvidence;
     use fusiform_store::ingest::{fact_keys_of, SERVED_FACT_NAMESPACE};
 
-    const FIXTURE: &[u8] =
-        include_bytes!("../../../fusiform-core/fixtures/models-dev-excerpt.json");
-    // With evidence for the fixture's google provider, as the module's shipped
-    // audio source tables state, so both audio rate keys are produced.
-    let mut fixture: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
-    fixture["anthropic"]["models"]["claude-sonnet-4-5"]["api"] =
-        serde_json::json!({"responses": {"sdk": {"aisdk": "@ai-sdk/anthropic"}}});
-    fixture["anthropic"]["models"]["claude-sonnet-4-5"]["type"] =
-        serde_json::json!("transcription");
-    fixture["google"]["models"]["audio-witness"] = serde_json::json!({
-        "type": "realtime", "api": {}, "capabilities": {},
-        "cost": {"audio": {"input": {"price": 1, "unit": "token"},
-            "output": {"price": 2, "unit": "token"}}}
-    });
-    let outcome = normalize_models_dev_v2_with(
-        &serde_json::to_vec(&fixture).unwrap(),
-        &ChargeUnitEvidence::input_audio_per_token(["google"])
-            .with_output_audio_per_token(["google"]),
-    )
-    .unwrap();
-
     let mut produced: Vec<String> = Vec::new();
-    for model in outcome.catalog.models() {
+    for model in every_fact_catalog().models() {
         for k in fact_keys_of(model) {
             let k = k.as_str().to_string();
             // Tiered and mode keys carry an upstream threshold or mode name

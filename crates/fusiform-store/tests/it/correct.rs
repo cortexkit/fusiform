@@ -773,7 +773,22 @@ fn a_window_ending_before_the_first_era_has_nothing_to_correct() {
     assert!(refused[0]
         .to_string()
         .contains("no value was recorded at or before"));
-    assert_eq!(plan(&f, &fields, 100, 1_000).rows.len(), 1);
+}
+
+/// A window may start before the first record, but like any other it needs a
+/// wrong value inside it.
+#[test]
+fn a_window_starting_before_the_first_era_must_reach_a_different_value() {
+    let f = fixture();
+    let fields = [FieldId::Rate {
+        class: TokenClass::Input,
+    }];
+    // The first value, recorded at 1_000, is the one in force now.
+    assert!(matches!(
+        refusals(&f, &fields, 100, 1_000)[..],
+        [CorrectionRefusal::ValueUnchangedAcrossWindow { .. }]
+    ));
+    assert_eq!(plan(&f, &fields, 100, BAD_FROM).rows.len(), 1);
 }
 
 /// A second correction landing between plan and apply is also refused.

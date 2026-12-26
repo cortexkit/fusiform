@@ -251,6 +251,13 @@ pub enum FieldId {
     /// re-examine every base-rate charge. Unlike a tier, the mode name is part
     /// of the id, so this maps to exactly one fact key.
     ModeRate { class: TokenClass, mode: String },
+    /// Any other upstream price, named by its exact fact key: a media price, a
+    /// price per character or per second, or a price above a context tier.
+    ///
+    /// Only for keys that `Rate` and `ModeRate` can't name, so that no price has
+    /// two spellings. [`upstream_facts::price_correction_field`] decides which
+    /// one a key gets.
+    RateKey { key: String },
     /// So a tombstone correction — this model was recorded as present after it
     /// was actually retired — is expressible without claiming a rate was wrong.
     Existence,

@@ -33,6 +33,12 @@ impl FactKey {
                 }
                 Self::rate_in_mode(class, &mode)
             }
+            // A key with an older field, or one that no upstream price has,
+            // names nothing here.
+            FieldId::RateKey { key } => match price_correction_field(&key) {
+                Some(FieldId::RateKey { .. }) => Self(key),
+                _ => return None,
+            },
             FieldId::Existence => Self::existence(),
             FieldId::ProviderName => Self::provider("name"),
             FieldId::Limit { limit } => Self::limit(match limit {
@@ -121,6 +127,75 @@ pub mod rate_key {
     pub fn is_mode_rate(key: &str) -> bool {
         key.starts_with(super::prefix::RATE) && key.contains(MODE)
     }
+}
+
+/// Every price key the normalizer can produce, before a context tier or a mode
+/// is added to it, with the token class that the older correction fields
+/// [`crate::FieldId::Rate`] and [`crate::FieldId::ModeRate`] name it by.
+const PRICE_KEYS: &[(&str, Option<crate::TokenClass>)] = &[
+    ("rate.input", Some(crate::TokenClass::Input)),
+    ("rate.output", Some(crate::TokenClass::Output)),
+    ("rate.cache_read", Some(crate::TokenClass::CacheRead)),
+    ("rate.cache_write", Some(crate::TokenClass::CacheWrite)),
+    ("rate.reasoning", Some(crate::TokenClass::Reasoning)),
+    ("rate.input_audio", Some(crate::TokenClass::InputAudio)),
+    ("rate.output_audio", Some(crate::TokenClass::OutputAudio)),
+    ("rate.cached_input_audio", None),
+    ("rate.input_image", None),
+    ("rate.cached_input_image", None),
+    ("rate.output_image", None),
+    ("rate.input_video", None),
+    ("rate.cached_input_video", None),
+    ("rate.output_video", None),
+    ("rate.input.per_character", None),
+    ("rate.input_audio.per_second", None),
+    ("rate.input_video.per_second", None),
+];
+
+/// The keys of all upstream prices that have no context tier and no mode.
+pub fn price_keys() -> impl Iterator<Item = &'static str> {
+    PRICE_KEYS.iter().map(|(key, _)| *key)
+}
+
+/// The one field that names an upstream price in a correction, or `None` for a
+/// key that the normalizer can't produce.
+pub fn price_correction_field(key: &str) -> Option<crate::FieldId> {
+    use crate::FieldId;
+    let (rest, mode) = match key.split_once(rate_key::MODE) {
+        Some((rest, mode)) => (rest, Some(mode)),
+        None => (key, None),
+    };
+    let (base, tier) = match rest.split_once(rate_key::ABOVE_CONTEXT) {
+        Some((base, tokens)) => (base, Some(tokens)),
+        None => (rest, None),
+    };
+    let &(_, class) = PRICE_KEYS.iter().find(|(name, _)| *name == base)?;
+    if mode.is_some_and(|mode| !crate::normalize::is_servable_mode_name(mode)) {
+        return None;
+    }
+    // The normalizer writes a positive number without leading zeros.
+    if tier.is_some_and(|tier| {
+        !tier
+            .parse::<u64>()
+            .is_ok_and(|tokens| tokens > 0 && tokens.to_string() == tier)
+    }) {
+        return None;
+    }
+    // A price per character or per second has no key with a condition.
+    let per_unit = base.matches('.').count() > 1;
+    if per_unit && (tier.is_some() || mode.is_some()) {
+        return None;
+    }
+    Some(match (class, tier, mode) {
+        (Some(class), None, None) => FieldId::Rate { class },
+        (Some(class), None, Some(mode)) => FieldId::ModeRate {
+            class,
+            mode: mode.to_owned(),
+        },
+        _ => FieldId::RateKey {
+            key: key.to_owned(),
+        },
+    })
 }
 
 impl FactKey {

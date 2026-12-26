@@ -1292,6 +1292,10 @@ fn every_field_id() -> Vec<fusiform_core::FieldId> {
             class: TokenClass::Input,
             mode: "fast".to_string(),
         },
+        // One representative of the prices that are named by their exact key.
+        FieldId::RateKey {
+            key: "rate.input_video".to_string(),
+        },
         FieldId::Limit {
             limit: LimitId::Context,
         },

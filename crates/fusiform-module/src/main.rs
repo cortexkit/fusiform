@@ -1258,6 +1258,61 @@ mod store_boot_tests {
         assert_store_archive_restart_preserves_wal(false, &["-wal"]).await;
     }
 
+    /// Older builds could leave a part of the intent under its final name.
+    #[tokio::test]
+    async fn store_archive_restart_writes_an_unreadable_intent_again() {
+        for part in ["", r#"{"archive_name":"store.models-dev-2023"#] {
+            let dir = tempfile::tempdir().unwrap();
+            let (descriptor, _) = legacy_store(dir.path());
+            let pending = dir.path().join("store.db.archive-pending");
+            let temp = dir.path().join(".store.db.archive-pending.tmp");
+            std::fs::write(&pending, part).unwrap();
+            std::fs::write(&temp, "{").unwrap();
+
+            let module = start(descriptor).await;
+            let status = module.health().await;
+            assert!(module.store.lock().unwrap().is_some(), "{status:?}");
+            let historical = rusqlite::Connection::open_with_flags(
+                dir.path().join(ARCHIVE),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .unwrap();
+            let newest: i64 = historical
+                .query_row("SELECT MAX(observed_at_ms) FROM observation", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(newest, 300, "archive must retain the WAL change");
+            assert!(!pending.exists());
+            assert!(!temp.exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn store_archive_restart_stops_on_an_unreadable_intent_after_a_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let (descriptor, _) = legacy_store(dir.path());
+        let pending = dir.path().join("store.db.archive-pending");
+        std::fs::write(&pending, "{").unwrap();
+        let moved = dir.path().join(format!("{ARCHIVE}-wal"));
+        std::fs::rename(dir.path().join("store.db-wal"), &moved).unwrap();
+
+        let module = start(descriptor).await;
+        assert!(module.store.lock().unwrap().is_none());
+        let report = module.health().await;
+        assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
+        let detail = report.detail.unwrap();
+        assert!(
+            detail.contains(&pending.display().to_string())
+                && detail.contains("Delete this file and start again"),
+            "{detail}"
+        );
+        assert_eq!(std::fs::read(&pending).unwrap(), b"{");
+        assert!(moved.is_file());
+        assert!(dir.path().join("store.db").is_file());
+        assert!(!dir.path().join("store.db-wal").exists());
+    }
+
     #[tokio::test]
     async fn store_archive_restart_after_main_keeps_fresh_store_and_advances_versions() {
         const OLD_VERSION: i64 = 9_000_000_000_000;
