@@ -48,7 +48,7 @@ mod local_overrides;
 mod page_plan;
 mod quality;
 mod quality_efforts;
-use page_plan::{serve_planned_page, PageRender, ProviderRange, PAGE_PLANS};
+use page_plan::{serve_planned_page, PageInputs, PageRender, ProviderRange, PAGE_PLANS};
 
 #[cfg(test)]
 #[path = "route/canonical_link_tests.rs"]
@@ -412,6 +412,7 @@ fn upstream_history(
     // Reached only when the read found nothing, so the ordinary path pays no
     // extra query.
     let inherited_from = if rows.is_empty() {
+        let now = read_clock();
         let published = crate::curation::PublishedCuration::load(store, None)
             .map_err(RouteError::unavailable)?;
         let tables = published.tables();
@@ -427,6 +428,7 @@ fn upstream_history(
             &request.provider_id,
             &request.model_id,
             tables.curated_models,
+            now,
         )? {
             if row.facts.contains_key(&fact_key) {
                 return Ok(HistoryResponse {
@@ -461,7 +463,7 @@ fn upstream_history(
                 eras: Vec::new(),
                 curated: None,
                 last_changed_at_ms: None,
-                inherited_from: Some(alias_origin(store, source, alias)),
+                inherited_from: Some(alias_origin(store, source, alias, now)),
                 ..HistoryResponse::default()
             });
         }
@@ -492,6 +494,7 @@ fn upstream_history(
             &request.provider_id,
             &request.model_id,
             &fact,
+            now,
         )
     } else {
         None
@@ -971,6 +974,7 @@ impl WholeCatalogKey {
         request: &CatalogGetRequest,
         source: SourceId,
         frame_limit: usize,
+        instant: Timestamp,
     ) -> Result<Option<Self>, RouteError> {
         // Exhaustive: a new request field must be considered for cache identity.
         let CatalogGetRequest {
@@ -1002,9 +1006,50 @@ impl WholeCatalogKey {
             fact_prefixes,
             include_retired: *include_retired,
             frame_limit,
-            timestamp_width: at_ms.unwrap_or_else(now_ms).to_string().len(),
+            timestamp_width: instant.0.to_string().len(),
         }))
     }
+}
+
+/// When a read is evaluated: once for everything in its reply, including the reads
+/// inside it and the pages after the first.
+#[derive(Clone, Copy)]
+struct ReadTime {
+    instant: Timestamp,
+    /// Whether the caller asked for this instant. Otherwise it came from the clock,
+    /// and the read keeps what only a current read has: aliases, billing planes and
+    /// inherited rates, and no uncertain values.
+    dated: bool,
+}
+
+impl ReadTime {
+    fn of(request: &CatalogGetRequest, taken: Option<Timestamp>) -> Self {
+        Self {
+            instant: request
+                .at_ms
+                .map(Timestamp)
+                .or(taken)
+                .unwrap_or_else(read_clock),
+            dated: request.at_ms.is_some(),
+        }
+    }
+
+    fn at(self) -> Option<Timestamp> {
+        self.dated.then_some(self.instant)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CLOCK: std::cell::Cell<Option<Timestamp>> = const { std::cell::Cell::new(None) };
+}
+
+fn read_clock() -> Timestamp {
+    #[cfg(test)]
+    if let Some(now) = TEST_CLOCK.get() {
+        return now;
+    }
+    Timestamp(now_ms())
 }
 
 struct OversizedCatalog {
@@ -1073,9 +1118,12 @@ fn serve_catalog_get_request(
         oversized,
         page,
         None,
+        page.map(|page| page.inputs.when.instant),
     )
 }
 
+/// `taken` is the instant of the read that this one is a part of.
+#[allow(clippy::too_many_arguments)]
 fn serve_catalog_get_prepared(
     store: &CatalogStore,
     request: CatalogGetRequest,
@@ -1084,6 +1132,7 @@ fn serve_catalog_get_prepared(
     oversized: &Mutex<Option<OversizedCatalog>>,
     page: Option<PageRender<'_>>,
     prepared: Option<&dated_model::DatedModel>,
+    taken: Option<Timestamp>,
 ) -> Result<CatalogGetResponse, RouteError> {
     // with_read_snapshot pins one commit for upstream rows, curation, and all
     // nested reads used to build page plans, resolve aliases, or join judgments.
@@ -1097,11 +1146,13 @@ fn serve_catalog_get_prepared(
                 oversized,
                 page,
                 prepared,
+                taken,
             )
         })
         .map_err(|e| store_error(&e))?
 }
 
+#[allow(clippy::too_many_arguments)]
 fn serve_catalog_get_snapshot(
     store: &CatalogStore,
     mut request: CatalogGetRequest,
@@ -1110,6 +1161,7 @@ fn serve_catalog_get_snapshot(
     oversized: &Mutex<Option<OversizedCatalog>>,
     page: Option<PageRender<'_>>,
     prepared: Option<&dated_model::DatedModel>,
+    taken: Option<Timestamp>,
 ) -> Result<CatalogGetResponse, RouteError> {
     let source = parse_source(request.source.as_deref())?;
     if request.page_token.is_some() && !request.paged {
@@ -1184,13 +1236,15 @@ fn serve_catalog_get_snapshot(
         owned_tables = published.tables();
         &owned_tables
     };
+    // The reads above began the snapshot, so nothing in it was written after this.
+    let when = ReadTime::of(&request, taken);
     let range = page.map(|page| page.range);
     let plane = select_billing_plane(&request, tables.billing_planes)?;
     // Refusal size describes the served projection, not the support facts fetched below.
     let whole_key = if frame_limit == NOT_SENT {
         None
     } else {
-        WholeCatalogKey::new(store, &request, source, frame_limit)?
+        WholeCatalogKey::new(store, &request, source, frame_limit, when.instant)?
     };
     let requested_prefixes = request.fact_prefixes.clone();
     request.fact_prefixes = request.fact_prefixes.as_ref().map(|prefixes| {
@@ -1346,7 +1400,7 @@ fn serve_catalog_get_snapshot(
         ));
     }
 
-    let at = request.at_ms.map(Timestamp);
+    let at = when.at();
 
     // A one-instant named read loads the same request-owned inputs that a
     // served history reuses at each of its boundaries; the overrides, curated
@@ -1390,48 +1444,27 @@ fn serve_catalog_get_snapshot(
 
     let aliases = tables.aliases;
     let named = request.provider_id.is_some() && request.model_id.is_some();
-    // Borrowed from the parsed current curation; owned when read from the
-    // store's history for a point-in-time read.
+    // Borrowed from the parsed curation, which holds the claims in force at the read's
+    // instant; owned when a prepared model brings its own.
     let mut curated: Vec<std::borrow::Cow<'_, crate::curated_models::CuratedModel>> = Vec::new();
-    if let Some(at) = at {
+    if let Some(prepared) = prepared {
         // The claim in force at the instant, from the store's history of the
         // curated file. The upstream-wins rule is asked at the same instant:
         // a curated row stands aside wherever models.dev had the model present
         // then, exactly as a current read stands aside while it is present now.
-        let eras = match prepared {
-            Some(prepared) => prepared.curated_era_at(at).cloned().into_iter().collect(),
-            None => store
-                .curated_models_at(at.0, request.provider_id.as_deref())
-                .map_err(|e| store_error(&e))?,
-        };
-        for era in eras {
-            if request
-                .model_id
-                .as_deref()
-                .is_some_and(|m| m != era.model_id)
-            {
-                continue;
+        if let Some(claim) = prepared.curated_at(when.instant) {
+            let publishes = prepared
+                .read_model(&claim.provider_id, &claim.model_id, when.instant)
+                .0
+                .is_some_and(|model| model.is_present());
+            if curate::curated_applies(publishes, false) {
+                curated.push(std::borrow::Cow::Owned(crate::curated_models::from_store(
+                    claim.clone(),
+                )));
             }
-            let Some(claim) = era.claim else {
-                continue;
-            };
-            let publishes = match prepared {
-                Some(prepared) => prepared
-                    .read_model(&era.provider_id, &era.model_id, at)
-                    .0
-                    .is_some_and(|model| model.is_present()),
-                None => {
-                    upstream_publishes_at(store, source, &era.provider_id, &era.model_id, Some(at))?
-                }
-            };
-            if !curate::curated_applies(publishes, false) {
-                continue;
-            }
-            curated.push(std::borrow::Cow::Owned(crate::curated_models::from_store(
-                claim,
-            )));
         }
     } else {
+        // Skip what the read doesn't cover before asking the store about it.
         for ((provider, model), row) in &tables.curated_models.models {
             if range.is_some_and(|r| !r.contains(provider)) {
                 continue;
@@ -1444,10 +1477,17 @@ fn serve_catalog_get_snapshot(
             {
                 continue;
             }
-            // Upstream wins only while it currently publishes the model; a
-            // withdrawn upstream row gives way. Check the store, not the
-            // filtered response.
-            if curated_in_effect(store, source, provider, model, tables.curated_models)?.is_some() {
+            // Upstream wins only while it publishes the model; a withdrawn
+            // upstream row gives way. Check the store, not the filtered response.
+            let served = curated_in_effect(
+                store,
+                source,
+                provider,
+                model,
+                tables.curated_models,
+                when.instant,
+            )?;
+            if served.is_some() {
                 curated.push(std::borrow::Cow::Borrowed(row));
             }
         }
@@ -1496,10 +1536,6 @@ fn serve_catalog_get_snapshot(
             retired_ids.push((provider, model, retired_at_ms, successor));
         }
     }
-    if let Some(range) = range {
-        curated.retain(|row| range.contains(&row.provider_id));
-        retired_ids.retain(|(provider, _, _, _)| range.contains(provider));
-    }
     if let (Some(provider_id), Some(model_id)) =
         (request.provider_id.as_deref(), request.model_id.as_deref())
     {
@@ -1510,7 +1546,7 @@ fn serve_catalog_get_snapshot(
                 provider_id,
                 model_id,
                 alias,
-                at,
+                when,
                 request.fact_prefixes.as_ref(),
                 tables,
             )?;
@@ -1520,7 +1556,7 @@ fn serve_catalog_get_snapshot(
                 response,
                 plane,
                 requested_prefixes.as_ref(),
-                at,
+                when,
                 prepared,
                 tables,
                 None,
@@ -1533,9 +1569,7 @@ fn serve_catalog_get_snapshot(
         (
             CatalogSnapshot {
                 source,
-                // The requested instant on a point-in-time read, as on every
-                // other path, so the response says which instant it describes.
-                resolved_at: at.unwrap_or_else(|| Timestamp(now_ms())),
+                resolved_at: when.instant,
                 catalog_version: match prepared {
                     Some(prepared) => prepared.version,
                     None => store.catalog_version().map_err(|e| store_error(&e))?,
@@ -1549,14 +1583,20 @@ fn serve_catalog_get_snapshot(
     } else if let (Some(provider_id), Some(model_id)) =
         (request.provider_id.as_deref(), request.model_id.as_deref())
     {
-        single_model_snapshot(store, source, provider_id, model_id, at, &request, prepared)?
+        single_model_snapshot(
+            store,
+            source,
+            provider_id,
+            model_id,
+            when,
+            &request,
+            prepared,
+        )?
     } else {
         let query = CatalogQuery {
             source,
-            #[cfg(test)]
-            at: at.or_else(release_import_tests::current_at),
-            #[cfg(not(test))]
-            at,
+            at: Some(when.instant),
+            uncertainty: when.dated,
             presence: if request.include_retired {
                 Presence::IncludingRetired
             } else {
@@ -1631,13 +1671,11 @@ fn serve_catalog_get_snapshot(
             }
         });
     }
-    let historical_overrides = at
-        .map(|at| match prepared {
-            Some(prepared) => Ok(prepared.overrides_at(at)),
-            None => crate::fact_overrides::at(store, at.0, request.provider_id.as_deref()),
-        })
-        .transpose()
-        .map_err(|e| store_error(&e))?;
+    // Without a prepared model, the curation above was already read at this instant.
+    let prepared_overrides = prepared.map(|prepared| prepared.overrides_at(when.instant));
+    let historical_overrides = when
+        .dated
+        .then(|| prepared_overrides.as_ref().unwrap_or(tables.fact_overrides));
     let auth_method = plane
         .as_ref()
         .and_then(|plane| plane.declared)
@@ -1645,10 +1683,10 @@ fn serve_catalog_get_snapshot(
     let mut response = render(
         source,
         snapshot,
-        at,
+        when,
         Some((store, tables.creators)),
         request.fact_prefixes.as_ref(),
-        historical_overrides.as_ref(),
+        historical_overrides,
         at.is_none().then_some((tables, auth_method)),
     );
     if !named {
@@ -1672,6 +1710,7 @@ fn serve_catalog_get_snapshot(
             request.fact_prefixes.as_ref(),
             range,
             tables,
+            when,
         )?;
     }
     if let Some(range) = range {
@@ -1689,7 +1728,7 @@ fn serve_catalog_get_snapshot(
         {
             None
         } else {
-            read_provider_name(store, source, &row.provider_id, at)?
+            read_provider_name(store, source, &row.provider_id, when.instant)?
         };
         curate::apply_curated_row(
             &mut response,
@@ -1697,9 +1736,7 @@ fn serve_catalog_get_snapshot(
             name.as_deref(),
             curate::CuratedRowRules {
                 wire_corrections: at.is_none().then_some(tables.wire_corrections),
-                fact_overrides: historical_overrides
-                    .as_ref()
-                    .unwrap_or(tables.fact_overrides),
+                fact_overrides: historical_overrides.unwrap_or(tables.fact_overrides),
             },
             method,
             curated_prefixes.as_ref(),
@@ -1712,10 +1749,10 @@ fn serve_catalog_get_snapshot(
         response,
         plane,
         requested_prefixes.as_ref(),
-        at,
+        when,
         prepared,
         tables,
-        page.map(|page| page.inputs.judgments),
+        page.map(|page| page.inputs),
         history_sample,
     )?;
     // Observed plane rows keep their envelope when billing rules remove all
@@ -1759,12 +1796,10 @@ fn serve_catalog_get_snapshot(
         let size = compact_size(&response)?;
         if size > frame_limit {
             if let Some(key) = whole_key {
-                // with_read_snapshot pins the key and the render to one commit;
-                // only the wall-clock timestamp's serialized width can change.
-                if response.resolved_at_ms.to_string().len() == key.timestamp_width {
-                    *oversized.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(OversizedCatalog { key, size });
-                }
+                // The key and the render have the same instant, and
+                // with_read_snapshot pins both to one commit.
+                *oversized.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(OversizedCatalog { key, size });
             }
             return Err(oversized_catalog_error(size, frame_limit));
         }
@@ -2382,12 +2417,13 @@ fn finish_plane_view(
     mut response: CatalogGetResponse,
     plane: Option<SelectedPlane<'_>>,
     requested_prefixes: Option<&Vec<String>>,
-    at: Option<Timestamp>,
+    when: ReadTime,
     prepared: Option<&dated_model::DatedModel>,
     tables: &curate::CurationSet<'_>,
-    judgments: Option<&CatalogJudgments>,
+    page: Option<&PageInputs<'_>>,
     history_sample: bool,
 ) -> Result<CatalogGetResponse, RouteError> {
+    let at = when.at();
     if at.is_none() {
         curate::apply_login_methods(
             tables.login_methods,
@@ -2395,14 +2431,13 @@ fn finish_plane_view(
             plane.as_ref().map(|plane| plane.wire.auth_method.as_str()),
         );
     }
-    let historical_rules = at
-        .map(|at| match prepared {
-            Some(prepared) => Ok(prepared.lifetimes_at(at).cloned().unwrap_or_default()),
-            None => crate::cache_lifetimes::at(store, at.0, None),
-        })
-        .transpose()
-        .map_err(|e| store_error(&e))?;
-    let lifetimes = historical_rules.as_ref().unwrap_or(tables.cache_lifetimes);
+    let prepared_rules = prepared.map(|prepared| {
+        prepared
+            .lifetimes_at(when.instant)
+            .cloned()
+            .unwrap_or_default()
+    });
+    let lifetimes = prepared_rules.as_ref().unwrap_or(tables.cache_lifetimes);
     let current = at.is_none().then_some(tables);
     let owned_judgments;
     // A served-history sample never carries judgments: their history is read
@@ -2410,8 +2445,8 @@ fn finish_plane_view(
     let judgments = if history_sample {
         owned_judgments = CatalogJudgments::default();
         &owned_judgments
-    } else if let Some(judgments) = judgments {
-        judgments
+    } else if let Some(page) = page {
+        page.judgments
     } else {
         owned_judgments = CatalogJudgments::load(
             store,
@@ -2455,12 +2490,7 @@ fn finish_plane_view(
                 if let Some(id) = curate::plane_rate_target(speed_twins, identity, facts, provider)
                 {
                     let (origin, withheld) = store
-                        .read_model(
-                            source,
-                            provider,
-                            id,
-                            Some(Timestamp(response.resolved_at_ms)),
-                        )
+                        .read_model(source, provider, id, Some(when.instant))
                         .map_err(|e| store_error(&e))?;
                     // A model that models.dev doesn't offer can still have a
                     // hand-kept row, for example one that the maker has priced
@@ -2475,16 +2505,22 @@ fn finish_plane_view(
                             .collect();
                         Some((facts, reasoning_withheld))
                     } else {
-                        curated_in_effect(store, source, provider, id, tables.curated_models)?.map(
-                            |row| {
-                                let facts = row
-                                    .facts
-                                    .iter()
-                                    .map(|(key, value)| (key.clone(), value.to_string()))
-                                    .collect();
-                                (facts, false)
-                            },
-                        )
+                        curated_in_effect(
+                            store,
+                            source,
+                            provider,
+                            id,
+                            tables.curated_models,
+                            when.instant,
+                        )?
+                        .map(|row| {
+                            let facts = row
+                                .facts
+                                .iter()
+                                .map(|(key, value)| (key.clone(), value.to_string()))
+                                .collect();
+                            (facts, false)
+                        })
                     };
                     if let Some((mut facts, reasoning_withheld)) = donor {
                         facts.extend(
@@ -2565,7 +2601,17 @@ fn finish_plane_view(
                         .models
                         .contains_key(&format!("{}/{}", row.provider_id, row.base_model_id))
                 };
-                let mut twins = dated_model::DatedSpeedTwins::load(store, source, selects_base)?;
+                let loaded;
+                let current = match page {
+                    Some(page) => &page.current_twins,
+                    None => {
+                        loaded = crate::curation::PublishedCuration::current_speed_twins(store)
+                            .map_err(RouteError::unavailable)?;
+                        &loaded
+                    }
+                };
+                let mut twins =
+                    dated_model::DatedSpeedTwins::load(store, source, current, selects_base)?;
                 if let Some(fireworks) = &fireworks {
                     twins.extend(store, source, &fireworks.pairs, selects_base)?;
                 }
@@ -2589,11 +2635,7 @@ fn finish_plane_view(
                             .iter()
                             .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
                 })) {
-            let fireworks = crate::speed_twins::fireworks_at(
-                store,
-                source,
-                Timestamp(response.resolved_at_ms),
-            )?;
+            let fireworks = crate::speed_twins::fireworks_at(store, source, when.instant)?;
             for (key, pair) in fireworks.pairs {
                 pairs.entry(key).or_insert(pair);
             }
@@ -2601,7 +2643,14 @@ fn finish_plane_view(
         } else {
             Default::default()
         };
-        read_speed_twin_cards(store, source, &mut response, method.as_deref(), &pairs)?;
+        read_speed_twin_cards(
+            store,
+            source,
+            &mut response,
+            method.as_deref(),
+            &pairs,
+            when.instant,
+        )?;
         if wants_variants {
             curate::annotate_fireworks_variants(&variants, &mut response);
         }
@@ -2612,7 +2661,7 @@ fn finish_plane_view(
     // brings the provider's definitions in its prepared inputs.
     let windows = curate::time_windows::eras_at(
         prepared.map_or(tables.time_windows, |prepared| &prepared.time_windows),
-        at.map_or(response.resolved_at_ms, |at| at.0),
+        when.instant.0,
     );
     curate::finish_view(
         &mut response,
@@ -2701,6 +2750,7 @@ fn read_speed_twin_cards(
     response: &mut CatalogGetResponse,
     auth_method: Option<&str>,
     twins: &curate::speed_twins::SpeedTwins,
+    instant: Timestamp,
 ) -> Result<(), RouteError> {
     for row in twins.values() {
         let base = format!("{}/{}", row.provider_id, row.base_model_id);
@@ -2710,12 +2760,7 @@ fn read_speed_twin_cards(
             continue;
         }
         let present = store
-            .read_model(
-                source,
-                &row.provider_id,
-                &row.twin_model_id,
-                Some(Timestamp(response.resolved_at_ms)),
-            )
+            .read_model(source, &row.provider_id, &row.twin_model_id, Some(instant))
             .map_err(|error| store_error(&error))?
             .0
             .is_some_and(|model| model.is_present());
@@ -2730,13 +2775,22 @@ fn read_speed_twin_cards(
         } else {
             // Named base reads still use the twin's full served context, not its
             // stored zeros or a differently selected billing plane.
-            let args = serde_json::json!({
-                "provider_id": row.provider_id, "model_id": row.twin_model_id,
-                "auth_method": auth_method, "fact_prefixes": ["rate."],
-            });
-            let mut served = serve_catalog_get(
+            let request = CatalogGetRequest {
+                provider_id: Some(row.provider_id.clone()),
+                model_id: Some(row.twin_model_id.clone()),
+                auth_method: auth_method.map(str::to_owned),
+                fact_prefixes: Some(vec!["rate.".into()]),
+                ..CatalogGetRequest::default()
+            };
+            let mut served = serve_catalog_get_prepared(
                 store,
-                &serde_json::to_vec(&args).expect("request serializes"),
+                request,
+                CATALOG_PAGE_BYTES,
+                NOT_SENT,
+                &OVERSIZED_CATALOG,
+                None,
+                None,
+                Some(instant),
             )?;
             let Some(facts) = served.models.remove(&twin) else {
                 continue;
@@ -2753,7 +2807,7 @@ fn single_model_snapshot(
     source: SourceId,
     provider_id: &str,
     model_id: &str,
-    at: Option<Timestamp>,
+    when: ReadTime,
     request: &CatalogGetRequest,
     prepared: Option<&dated_model::DatedModel>,
 ) -> Result<(CatalogSnapshot, Vec<fusiform_protocol::RetiredModelWire>), RouteError> {
@@ -2778,7 +2832,7 @@ fn single_model_snapshot(
     // approves without noticing, and the acquisition has no diff: nothing about
     // adding `provider_id` to a request says a different function now computes
     // the field a guard reads.
-    let resolved_at = at.unwrap_or_else(|| Timestamp(now_ms()));
+    let (resolved_at, at) = (when.instant, when.at());
     let (found, withheld) = match prepared {
         Some(prepared) => prepared.read_model(provider_id, model_id, resolved_at),
         None => store
@@ -2997,7 +3051,7 @@ fn single_model_snapshot(
 fn render(
     source: SourceId,
     snapshot: CatalogSnapshot,
-    at: Option<Timestamp>,
+    when: ReadTime,
     inherit: Option<(&CatalogStore, &crate::creators::Creators)>,
     requested_prefixes: Option<&Vec<String>>,
     historical_overrides: Option<&crate::fact_overrides::FactOverrides>,
@@ -3065,11 +3119,19 @@ fn render(
             historical_overrides,
             current,
         );
-        if let (Some((store, creators)), None) = (inherit, at) {
+        if let (Some((store, creators)), false) = (inherit, when.dated) {
             let added = response.fact_overrides[start..]
                 .iter()
                 .any(|o| o.fact_key == "rate.reasoning");
-            inherit_rate_for(store, source, creators, &mut facts, model_id, added);
+            inherit_rate_for(
+                store,
+                source,
+                creators,
+                &mut facts,
+                model_id,
+                added,
+                when.instant,
+            );
         }
         narrow_to_requested(&mut facts, requested_prefixes);
         response.models.insert(identity, facts);
@@ -3082,13 +3144,11 @@ fn read_provider_name(
     store: &CatalogStore,
     source: SourceId,
     provider_id: &str,
-    at: Option<Timestamp>,
+    at: Timestamp,
 ) -> Result<Option<String>, RouteError> {
-    match at {
-        None => store.provider_display_name(source, provider_id),
-        Some(at) => store.provider_display_name_at(source, provider_id, at),
-    }
-    .map_err(|e| store_error(&e))
+    store
+        .provider_display_name_at(source, provider_id, at)
+        .map_err(|e| store_error(&e))
 }
 
 /// Whether fusiform serves anything under this provider id.
@@ -3121,7 +3181,7 @@ fn provider_is_served(
         .map_err(|e| store_error(&e))
 }
 
-/// Whether models.dev publishes this model at an instant (`None` for now): the
+/// Whether models.dev publishes this model at an instant: the
 /// store's row for it at that instant says `existence: present`.
 ///
 /// Asked through `read_model`, the read the named path uses to decide whether
@@ -3134,21 +3194,22 @@ fn upstream_publishes_at(
     source: SourceId,
     provider_id: &str,
     model_id: &str,
-    at: Option<Timestamp>,
+    at: Timestamp,
 ) -> Result<bool, RouteError> {
     let (found, _) = store
-        .read_model(source, provider_id, model_id, at)
+        .read_model(source, provider_id, model_id, Some(at))
         .map_err(|e| store_error(&e))?;
     Ok(found.is_some_and(|model| model.is_present()))
 }
 
-/// The curated row for this id, when it is served on a current read.
+/// The curated row for this id, when it is served at an instant. `curated` holds
+/// the claims in force then.
 ///
-/// Point-in-time reads do not ask here: they read the claim in force at their
-/// instant from the store's history of the curated file, and apply the same
-/// upstream-wins rule at that instant (see `serve_catalog_get_with_cache`).
+/// A named point-in-time read does not ask here: it brings the history of its
+/// one model, and applies the same upstream-wins rule to it (see
+/// `serve_catalog_get_snapshot`).
 ///
-/// Upstream wins only while it currently publishes the model. A model
+/// Upstream wins only while it publishes the model. A model
 /// models.dev listed and then withdrew is still known to the store, as a
 /// retired row, but upstream no longer offers it, so the curated row is served
 /// in its place, whole: none of the withdrawn row's stored facts are mixed in.
@@ -3169,6 +3230,7 @@ fn curated_in_effect<'a>(
     provider_id: &str,
     model_id: &str,
     curated: &'a curate::curated_models::Table,
+    at: Timestamp,
 ) -> Result<Option<&'a crate::curated_models::CuratedModel>, RouteError> {
     let key = (provider_id.to_string(), model_id.to_string());
     let Some(row) = curated.models.get(&key) else {
@@ -3179,7 +3241,7 @@ fn curated_in_effect<'a>(
     if curated.held.contains_key(&key) {
         return Ok(None);
     }
-    let present = upstream_publishes_at(store, source, provider_id, model_id, None)?;
+    let present = upstream_publishes_at(store, source, provider_id, model_id, at)?;
     Ok(curate::curated_applies(present, false).then_some(row))
 }
 
@@ -3297,7 +3359,7 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|id| {
-            read_provider_name(store, SourceId::ModelsDev, id, Some(Timestamp(now)))
+            read_provider_name(store, SourceId::ModelsDev, id, Timestamp(now))
                 .map(|name| (id.to_owned(), name))
         })
         .collect::<Result<BTreeMap<_, _>, _>>()?;
@@ -3683,11 +3745,14 @@ fn inheritance_origin(
     provider_id: &str,
     model_id: &str,
     fact: &FactKey,
+    now: Timestamp,
 ) -> Option<fusiform_protocol::money::InheritedFrom> {
     if !fact.as_str().starts_with(fusiform_store::prefix::RATE) {
         return None;
     }
-    let (found, _withheld) = store.read_model(source, provider_id, model_id, None).ok()?;
+    let (found, _withheld) = store
+        .read_model(source, provider_id, model_id, Some(now))
+        .ok()?;
     let model = found?;
 
     let mut facts: BTreeMap<String, serde_json::Value> = model
@@ -3699,7 +3764,7 @@ fn inheritance_origin(
         })
         .collect();
 
-    inherit_rate_for(store, source, creators, &mut facts, model_id, false);
+    inherit_rate_for(store, source, creators, &mut facts, model_id, false, now);
 
     serde_json::from_value(facts.get(fact.as_str())?.get("inherited_from")?.clone()).ok()
 }
@@ -3711,6 +3776,7 @@ fn inherit_rate_for(
     facts: &mut curate::Facts,
     model_id: &str,
     reasoning_was_added: bool,
+    now: Timestamp,
 ) {
     let Some((creator, family)) = curate::inheritance_source(creators, facts, reasoning_was_added)
     else {
@@ -3723,7 +3789,7 @@ fn inherit_rate_for(
     }
     // Do not turn a missing or unreadable creator card into a refusal of the
     // reseller's own row; it still has established non-price facts to serve.
-    let Ok((Some(origin), _)) = store.read_model(source, creator, model_id, None) else {
+    let Ok((Some(origin), _)) = store.read_model(source, creator, model_id, Some(now)) else {
         return;
     };
     curate::inherit_rates(
@@ -3775,12 +3841,12 @@ fn serve_named_alias(
     provider_id: &str,
     model_id: &str,
     alias: &crate::aliases::Alias,
-    at: Option<Timestamp>,
+    when: ReadTime,
     prefixes: Option<&Vec<String>>,
     tables: &curate::CurationSet<'_>,
 ) -> Result<CatalogGetResponse, RouteError> {
     let target = format!("{}/{}", alias.target_provider_id, alias.target_model_id);
-    if at.is_some() {
+    if when.dated {
         // An alias is today's reading of a route's code, and fusiform never
         // observed the alias id, so there is no past to report under it.
         // Serving the target's past under the alias would claim the route
@@ -3799,6 +3865,7 @@ fn serve_named_alias(
         alias,
         prefixes,
         tables,
+        when,
     )?
     .ok_or_else(|| {
         RouteError::no_coverage(format!(
@@ -3820,6 +3887,7 @@ fn serve_named_alias(
 /// the rate markers name the target's `model.family`, and a `--rates` read
 /// would otherwise filter that input away and mark every rate with an empty
 /// family. The widening is dropped again before the entry is returned.
+#[allow(clippy::too_many_arguments)]
 fn aliased_response(
     store: &CatalogStore,
     source: SourceId,
@@ -3828,6 +3896,7 @@ fn aliased_response(
     alias: &crate::aliases::Alias,
     prefixes: Option<&Vec<String>>,
     tables: &curate::CurationSet<'_>,
+    when: ReadTime,
 ) -> Result<Option<CatalogGetResponse>, RouteError> {
     let target_request = CatalogGetRequest {
         provider_id: Some(alias.target_provider_id.clone()),
@@ -3853,7 +3922,7 @@ fn aliased_response(
         source,
         &alias.target_provider_id,
         &alias.target_model_id,
-        None,
+        when,
         &target_request,
         None,
     )?;
@@ -3865,7 +3934,7 @@ fn aliased_response(
     let response = render(
         source,
         snapshot,
-        None,
+        when,
         Some((store, tables.creators)),
         wide.as_ref(),
         None,
@@ -3874,7 +3943,7 @@ fn aliased_response(
     if response.models.is_empty() {
         return Ok(None);
     }
-    let name = read_provider_name(store, source, provider_id, None)?;
+    let name = read_provider_name(store, source, provider_id, when.instant)?;
     Ok(curate::project_alias(
         response,
         provider_id,
@@ -3906,6 +3975,7 @@ fn add_aliases_to_bulk(
     prefixes: Option<&Vec<String>>,
     range: Option<&ProviderRange>,
     tables: &curate::CurationSet<'_>,
+    when: ReadTime,
 ) -> Result<(), RouteError> {
     for (provider_id, model_id) in aliases.keys() {
         if provider_filter.is_some_and(|p| p != provider_id)
@@ -3924,6 +3994,7 @@ fn add_aliases_to_bulk(
             alias,
             prefixes,
             tables,
+            when,
         )?
         else {
             continue;
@@ -3941,13 +4012,14 @@ fn alias_origin(
     store: &CatalogStore,
     source: SourceId,
     alias: &crate::aliases::Alias,
+    now: Timestamp,
 ) -> fusiform_protocol::money::InheritedFrom {
     let family = store
         .read_model(
             source,
             &alias.target_provider_id,
             &alias.target_model_id,
-            None,
+            Some(now),
         )
         .ok()
         .and_then(|(found, _)| found)

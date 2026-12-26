@@ -545,6 +545,7 @@ fn decommission_preview_commit_restore_and_cached_pages() {
         &CatalogGetRequest::default(),
         SourceId::ModelsDev,
         REPLY_FRAME_LIMIT_BYTES,
+        read_clock(),
     )
     .unwrap();
     assert!(
@@ -572,6 +573,7 @@ fn decommission_preview_commit_restore_and_cached_pages() {
         &CatalogGetRequest::default(),
         SourceId::ModelsDev,
         REPLY_FRAME_LIMIT_BYTES,
+        read_clock(),
     )
     .unwrap();
     assert!(before != after);
@@ -688,6 +690,7 @@ fn quality_grade_commit_refreshes_named_provider_and_cached_pages() {
         &CatalogGetRequest::default(),
         SourceId::ModelsDev,
         REPLY_FRAME_LIMIT_BYTES,
+        read_clock(),
     )
     .unwrap();
     let mut commit = args;
@@ -710,6 +713,7 @@ fn quality_grade_commit_refreshes_named_provider_and_cached_pages() {
         &CatalogGetRequest::default(),
         SourceId::ModelsDev,
         REPLY_FRAME_LIMIT_BYTES,
+        read_clock(),
     )
     .unwrap();
     assert!(

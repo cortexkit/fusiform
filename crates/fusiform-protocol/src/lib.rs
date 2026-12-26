@@ -548,8 +548,8 @@ pub struct PlanPricesResponse {
     pub trust_id: Option<String>,
     /// Every row in force, including refusals.
     pub prices: Vec<PlanPriceWire>,
-    /// The instant this answer describes, for round-tripping with a later
-    /// read. Same contract as `CatalogGetResponse::resolved_at_ms`.
+    /// The instant this answer describes. Send it back as `at_ms` to repeat the
+    /// read later.
     pub resolved_at_ms: i64,
     /// What the `tier` field names, stated so a consumer doesn't have to guess.
     ///
@@ -691,7 +691,8 @@ pub struct CatalogGetRequest {
     /// Resolve the catalog at this instant, in epoch milliseconds.
     ///
     /// Absent means now — and the response records which instant "now" resolved
-    /// to, so the same read is repeatable.
+    /// to. A read with this field can be repeated exactly. One without it can't,
+    /// because aliases, inherited rates and billing planes have no recorded past.
     #[serde(default)]
     pub at_ms: Option<i64>,
 
@@ -836,6 +837,10 @@ pub struct CatalogGetResponse {
     /// decision time:  read catalog.get      -> record resolved_at_ms = T
     /// replay:         catalog.get {at_ms:T} -> the values in force at T
     /// ```
+    ///
+    /// The replay repeats the first read exactly only if that one was dated too.
+    /// A current read also serves what has no recorded past, such as aliases,
+    /// inherited rates and billing planes, and a dated read leaves those out.
     ///
     /// A replayed read may carry `uncertain` entries. Fusiform polls on a
     /// cadence, so an instant between two polls has a value that was in

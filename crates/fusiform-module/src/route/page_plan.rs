@@ -15,10 +15,26 @@ impl ProviderRange {
     }
 }
 
-/// The curation and judgments shared by every range render in one paging attempt.
+/// What every range render in one paging attempt shares.
 pub(super) struct PageInputs<'a> {
+    pub when: ReadTime,
     pub tables: &'a curate::CurationSet<'a>,
     pub judgments: &'a CatalogJudgments,
+    /// Today's speed twins, which a dated read pairs rates by. Empty for a current
+    /// read, which has them in `tables`, and for one without rates.
+    pub current_twins: curate::speed_twins::SpeedTwins,
+}
+
+impl PageInputs<'_> {
+    /// How many price-window definitions have started. They can be published ahead
+    /// of their start, so the clock alone changes which of them a current read serves.
+    fn windows_started(&self) -> usize {
+        self.tables
+            .time_windows
+            .iter()
+            .filter(|window| window.established_at_ms <= self.when.instant.0)
+            .count()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -37,6 +53,7 @@ struct PagePlan {
     upstream_providers: BTreeSet<String>,
     shared_watermarks: (i64, Vec<i64>),
     stable_after: Option<i64>,
+    windows_started: usize,
     measured_at: i64,
     envelope_bytes: usize,
 }
@@ -87,7 +104,7 @@ impl PagePlanCache {
             .position(|p| p.budget == budget && p.key.same_page_shape(&key));
         let mut plan = if let Some(i) = index.filter(|&i| {
             let p = &cached[i];
-            p.key == key && p.shared_watermarks == shared && p.past_all_boundaries()
+            p.key == key && p.shared_watermarks == shared && p.holds_for(inputs)
         }) {
             cached.remove(i)
         } else {
@@ -118,11 +135,13 @@ impl PagePlanCache {
 }
 
 impl PagePlan {
-    fn past_all_boundaries(&self) -> bool {
-        self.key.at_ms.is_some()
-            || self
-                .stable_after
-                .is_none_or(|bound| self.measured_at > bound && now_ms() > bound)
+    /// Whether nothing starts or ends between these measurements and the read's instant.
+    fn holds_for(&self, inputs: &PageInputs<'_>) -> bool {
+        inputs.when.dated
+            || self.windows_started == inputs.windows_started()
+                && self
+                    .stable_after
+                    .is_none_or(|bound| self.measured_at > bound && inputs.when.instant.0 > bound)
     }
 
     /// The page that starts behind a provider. Tokens are versioned provider
@@ -215,18 +234,26 @@ pub(super) fn serve_planned_page(
     let mut shape = request.clone();
     shape.paged = false;
     shape.page_token = None;
-    let mut key = WholeCatalogKey::new(store, &shape, source, frame_limit)?
-        .expect("paging validation excludes named and plane requests");
-    if let Some(cursor) = cursor {
-        key.timestamp_width = cursor.resolved_at_ms.to_string().len();
-    }
     let published = crate::curation::PublishedCuration::load(store, request.at_ms)
         .map_err(RouteError::unavailable)?;
     let tables = published.tables();
+    // Every page of one read describes page one's instant, which the token carries.
+    let when = ReadTime::of(&request, cursor.map(|c| Timestamp(c.resolved_at_ms)));
+    let key = WholeCatalogKey::new(store, &shape, source, frame_limit, when.instant)?
+        .expect("paging validation excludes named and plane requests");
     let judgments = CatalogJudgments::load(store, request.at_ms, request.fact_prefixes.as_deref())?;
+    let wants_rates = request.fact_prefixes.as_deref().is_none_or(admits_rates);
+    let current_twins = if when.dated && wants_rates {
+        crate::curation::PublishedCuration::current_speed_twins(store)
+            .map_err(RouteError::unavailable)?
+    } else {
+        Default::default()
+    };
     let inputs = PageInputs {
+        when,
         tables: &tables,
         judgments: &judgments,
+        current_twins,
     };
     let after = cursor.map(|c| c.provider.as_str());
     let PlannedPage { range, has_more } =
@@ -246,11 +273,6 @@ pub(super) fn serve_planned_page(
             inputs: &inputs,
         }),
     )?;
-    if let Some(cursor) = cursor {
-        // A continuation page reports page one's resolved_at_ms, so every page
-        // of one read names the same instant.
-        response.resolved_at_ms = cursor.resolved_at_ms;
-    }
     retain_range(&mut response, &range);
     response.next_page_token = if has_more {
         range.through.map(|provider| {
@@ -292,9 +314,6 @@ pub(super) fn serve_planned_page(
                 inputs: &inputs,
             }),
         )?;
-        if let Some(cursor) = cursor {
-            response.resolved_at_ms = cursor.resolved_at_ms;
-        }
         response.next_page_token = Some(page_token(
             request.at_ms.is_some(),
             response.catalog_version,
@@ -327,7 +346,7 @@ fn start_plan(
 ) -> Result<PagePlan, RouteError> {
     let source = key.source;
     let tables = inputs.tables;
-    let measured_at = now_ms();
+    let measured_at = inputs.when.instant.0;
     let previous = previous.filter(|p| {
         p.key.catalog_version <= key.catalog_version
             && p.key.latest_era_id <= key.latest_era_id
@@ -380,7 +399,7 @@ fn start_plan(
         !creator_changed
             && p.shared_watermarks == shared_watermarks
             && p.key.latest_model_mark_id == key.latest_model_mark_id
-            && p.past_all_boundaries()
+            && p.holds_for(inputs)
             && (key.at_ms.is_some() || stable_after.is_none_or(|bound| measured_at > bound))
     });
     // An alias reads its target's upstream row as well as its own identity.
@@ -409,21 +428,13 @@ fn start_plan(
     }
     let snapshot = CatalogSnapshot {
         source,
-        resolved_at: Timestamp(request.at_ms.unwrap_or_else(now_ms)),
+        resolved_at: inputs.when.instant,
         catalog_version: key.catalog_version,
         models: Vec::new(),
         withheld: Vec::new(),
         uncertain: Vec::new(),
     };
-    let envelope = render(
-        source,
-        snapshot,
-        request.at_ms.map(Timestamp),
-        None,
-        None,
-        None,
-        None,
-    );
+    let envelope = render(source, snapshot, inputs.when, None, None, None, None);
     // Width rather than a cached timestamp keeps page one's resolved_at a read
     // instant, while allowing the plan to survive ordinary clock ticks.
     let envelope_bytes =
@@ -436,6 +447,7 @@ fn start_plan(
         upstream_providers,
         shared_watermarks,
         stable_after,
+        windows_started: inputs.windows_started(),
         measured_at,
         envelope_bytes,
     })
@@ -786,6 +798,41 @@ mod tests {
             [0; 4],
             "another reader's shape evicted this one"
         );
+    }
+
+    #[test]
+    fn a_price_window_that_starts_remeasures_the_page() {
+        let (store, _dir) = super::super::paging_tests::store_with_a_change_at_5000(false);
+        let cache = PagePlanCache::new();
+        let oversized = Mutex::new(None);
+        // How many times a current read of page one rendered, and what it served.
+        let read_at = |now| {
+            TEST_CLOCK.set(Some(Timestamp(now)));
+            CATALOG_RENDER_COUNT.with(|count| count.set(0));
+            let page = store
+                .with_read_snapshot(|| {
+                    serve_planned_page(
+                        &cache,
+                        &store,
+                        CatalogGetRequest {
+                            paged: true,
+                            ..Default::default()
+                        },
+                        SourceId::ModelsDev,
+                        None,
+                        (usize::MAX, usize::MAX),
+                        &oversized,
+                    )
+                })
+                .unwrap()
+                .unwrap();
+            TEST_CLOCK.set(None);
+            let windows = page.time_windows.len();
+            (CATALOG_RENDER_COUNT.with(|count| count.get()), windows)
+        };
+        assert_eq!(read_at(4000), (3, 0), "two providers and the page");
+        assert_eq!(read_at(4500), (1, 0), "only the page");
+        assert_eq!(read_at(6000), (3, 1), "the window changed the sizes");
     }
 
     #[test]

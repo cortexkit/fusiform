@@ -123,12 +123,19 @@ different questions (`catalog.status` carries only the second).
 
 | Field | Answers | Use it for |
 | --- | --- | --- |
-| `resolved_at_ms` | which instant this response describes | replaying a read: send it back as `at_ms` |
+| `resolved_at_ms` | which instant this response describes | telling a past read from a current one, and repeating a dated read |
 | `catalog_version` | whether the store has changed since you last looked | a high-water mark that only moves forward |
 
-1. `resolved_at_ms` is always concrete. A read without `at_ms` records the
-   instant "now" resolved to, and sending that instant back as `at_ms` returns
-   the same values (`served_corrections::a_read_can_be_replayed_by_the_instant_it_resolved`).
+1. `resolved_at_ms` is always concrete. A read without `at_ms` takes "now" from
+   the clock once, and uses it for everything in the reply and for every page
+   (`paging_tests::every_page_of_a_current_read_describes_the_instant_of_page_one`).
+   Only a dated read can be repeated exactly: while the stored history is
+   unchanged, the same `at_ms` returns the same values
+   (`served_corrections::a_read_can_be_replayed_by_the_instant_it_resolved`).
+   Sending the instant of a current read back as `at_ms` asks for a dated read
+   instead. It serves the recorded facts and curation in force then, without
+   what only current reads have, such as aliases, inherited rates and billing
+   planes, and it can name `uncertain` values.
 2. `catalog_version` is `max(now_ms, previous + 1)` at each process start
    (`history::a_process_start_advances_the_catalog_version_without_a_poll`),
    each applied signed release (including one that changes only curation, and
@@ -907,8 +914,9 @@ If the store's current version differs from the token's, the continuation is
 refused with its own code, `catalog_changed`, so a reader can recognise it
 without matching message text. Retrying the same token cannot repair it.
 Discard partial pages and begin a new read from page one. An unchanged version means unchanged stored content,
-so subsequent pages truthfully report the first page's instant. Current reads
-remain current reads internally: converting them into `at_ms` reads would skip
+and every page is evaluated at the first page's instant, so a price window that
+starts between two pages changes neither. Current reads remain current reads
+internally: converting them into `at_ms` reads would skip
 serve-time inheritance and aliases, and use recorded eras for curated rows.
 Historical paging is supported by repeating the explicit `at_ms` on every page.
 

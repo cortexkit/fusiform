@@ -67,15 +67,15 @@ impl PublishedCuration {
     pub(crate) fn current_speed_twins(
         store: &fusiform_store::CatalogStore,
     ) -> Result<curate::speed_twins::SpeedTwins, String> {
-        let docs = store
-            .store_documents_at(None)
+        let doc = store
+            .store_document_at("speed-twins", i64::MAX)
             .map_err(|err| err.to_string())?;
-        docs.get("speed-twins").map_or_else(
+        doc.map_or_else(
             || Ok(curate::speed_twins::SpeedTwins::new()),
             |doc| {
                 accepted(
                     "speed-twins",
-                    curate::speed_twins::load_reporting_rejects(doc),
+                    curate::speed_twins::load_reporting_rejects(&doc),
                 )
             },
         )
