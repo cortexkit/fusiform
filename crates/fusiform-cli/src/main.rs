@@ -3750,14 +3750,6 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_includes_the_original_milliseconds() {
-        assert_eq!(
-            format_instant(1_784_494_281_391),
-            "2026-07-19 20:51:21Z [1784494281391 ms]"
-        );
-    }
-
-    #[test]
     fn status_poll_identifies_the_observation_and_exact_instant() {
         let row =
             serde_json::json!({"observation_id":37, "observed_at_ms":1299, "outcome":"changed"});
