@@ -112,3 +112,66 @@ fn publisher_keeps_a_pairing_whose_withdrawn_base_priced_the_level() {
     assert!(base.contains_key("route.mode_wire_ids"));
     assert!(twin.contains_key("model.mode_of"));
 }
+
+#[test]
+fn publisher_lends_no_price_of_a_withdrawn_creator_model() {
+    let row = |facts: &[(&str, &str)]| -> fusiform_curate::RawFacts {
+        facts
+            .iter()
+            .map(|(key, raw)| (key.to_string(), raw.to_string()))
+            .collect()
+    };
+    // An alias of the reseller's row serves that row's facts, so it follows the same rule.
+    let mut alias = crate::aliases::aliases().values().next().unwrap().clone();
+    alias.target_provider_id = "synthetic-reseller".into();
+    alias.target_model_id = "glm-x".into();
+    let aliases = fusiform_curate::aliases::Aliases::from([(
+        ("synthetic-alias".to_string(), "glm-x".to_string()),
+        alias,
+    )]);
+    let inherits = |existence: &str| {
+        let mut upstream = crate::seed::upstream_state().unwrap();
+        for (provider, facts) in [
+            (
+                "zai",
+                row(&[
+                    ("existence", existence),
+                    (
+                        "rate.input",
+                        r#"{"state":"priced","units":700,"exponent":9,"currency":"USD"}"#,
+                    ),
+                ]),
+            ),
+            (
+                "synthetic-reseller",
+                row(&[
+                    ("existence", r#""present""#),
+                    ("model.family", r#""glm""#),
+                    ("model.open_weights", "true"),
+                ]),
+            ),
+        ] {
+            upstream
+                .models
+                .entry(provider.into())
+                .or_default()
+                .insert("glm-x".into(), facts);
+        }
+        let published = curate(
+            upstream,
+            &fusiform_curate::CurationSet {
+                aliases: &aliases,
+                ..crate::curation::embedded()
+            },
+            &fusiform_curate::Quality::default(),
+        );
+        ["synthetic-reseller/glm-x", "synthetic-alias/glm-x"]
+            .map(|id| published.models[id].contains_key("rate.input"))
+    };
+    assert_eq!(
+        inherits(r#""present""#),
+        [true, true],
+        "control: the row and its alias"
+    );
+    assert_eq!(inherits(r#""absent""#), [false, false]);
+}

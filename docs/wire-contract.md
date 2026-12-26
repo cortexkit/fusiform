@@ -770,6 +770,8 @@ Open-weight inheritance rules, each with its test in `crates/fusiform-module/src
    (`inheritance_tests::a_point_in_time_read_does_not_inherit`).
 6. A family with no curated creator inherits nothing
    (`inheritance_tests::an_uncurated_family_inherits_nothing`).
+7. A model that its creator has withdrawn lends no price
+   (`inheritance_tests::a_withdrawn_creator_model_lends_no_price`).
 
 The marker survives decoding in every rate state that carries it
 (`wire_types_decode_the_wire::a_borrowed_marker_survives_the_published_type_in_every_state`).

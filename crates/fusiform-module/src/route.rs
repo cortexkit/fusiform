@@ -3879,6 +3879,11 @@ fn inherit_rate_for(
     let Ok((Some(origin), _)) = store.read_model(source, creator, model_id, Some(now)) else {
         return;
     };
+    // A withdrawn row keeps its stored prices, but its creator no longer
+    // publishes them, so there is nothing left to lend.
+    if !origin.is_present() {
+        return;
+    }
     curate::inherit_rates(
         facts,
         creator,
