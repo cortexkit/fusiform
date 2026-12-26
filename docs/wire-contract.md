@@ -1131,14 +1131,19 @@ optional `notes`, `established_by`, `established_at_ms` and `review_by_ms`.
 An entry is either a REPLACEMENT, whose `replaces` is the upstream value it
 corrects, or an ADDITION, whose `replaces` is always present and `null`: a
 fact models.dev publishes no value for, sourced from the vendor's own
-documentation. The added facts are `capability.server_side_fallback`,
-`capability.mid_conversation_system`, `capability.allowed_fallback_models`,
-`route.refusal_fallback.bio`, `route.refusal_fallback.cyber`,
-`capability.effort_change_cache`, `capability.preserved_reasoning`,
-`capability.persistent_reasoning`, `capability.reasoning_default`,
-`limit.audio_tokens_per_second`,
-`rate.input_image`, `rate.output_image`, `rate.cached_input_audio` and
-`rate.standby.per_second`.
+documentation. The added facts are `limit.audio_tokens_per_second`,
+`capability.server_side_fallback`, `capability.mid_conversation_system`,
+`capability.allowed_fallback_models`, `route.refusal_fallback.bio`,
+`route.refusal_fallback.cyber`, `capability.effort_change_cache`,
+`capability.preserved_reasoning`, `capability.persistent_reasoning`,
+`capability.reasoning_default`, `rate.input_image`, `rate.output_image`,
+`rate.cached_input_audio`, `rate.standby.per_second`, `rate.reasoning`,
+`capability.aspect_ratios`, `capability.output_audio`,
+`limit.output_duration_ms`, `limit.output_audio_tokens_per_second`,
+`limit.output_video_tokens_per_second.resolution.360p`,
+`limit.output_video_tokens_per_second.resolution.720p`,
+`limit.output_video_tokens_per_second.resolution.1080p` and
+`limit.output_video_tokens_per_second.resolution.4k`.
 
 For example, a current `google/gemini-4-argon` read serves
 `limit.output: 65536` where models.dev publishes 32,768, Google's cap for a
@@ -1222,7 +1227,9 @@ Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
    an alias route reaching the model another way never carries them
    (`fact_overrides::the_antigravity_route_to_opus_does_not_carry_server_side_fallback`).
    A curated row (§5.6) is fusiform's own data and replaces no upstream value,
-   so no override applies to it.
+   so no override for its model applies to it. The provider-wide
+   `rate.reasoning` addition does, and is disclosed, if the row has a priced
+   `rate.output` and no `rate.reasoning` of its own.
 5. **Filters apply.** A fact-prefix filter that excludes the fact excludes the
    disclosure too
    (`fact_overrides::a_filter_excluding_the_fact_serves_and_discloses_nothing`).

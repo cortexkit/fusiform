@@ -191,6 +191,19 @@ fn cohere_embed_image_input_additions_yield_to_upstream() {
     }
 }
 
+/// A reader written from the contract may refuse an addition it doesn't list.
+#[test]
+fn the_wire_contract_lists_every_added_fact() {
+    const DOC: &str = include_str!("../../../../docs/wire-contract.md");
+    let (_, list) = DOC.split_once("The added facts are").unwrap();
+    let listed: Vec<_> = list
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .flat_map(|line| line.split('`').skip(1).step_by(2))
+        .collect();
+    assert_eq!(listed, fusiform_module::fact_overrides::ADDED_FACTS);
+}
+
 /// GPT-Live-1.2's standby price is a sourced addition: models.dev publishes
 /// only the model's active audio and video minute prices. It serves on current
 /// reads and on dated reads from its established instant, and not before.
