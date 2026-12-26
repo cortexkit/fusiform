@@ -323,4 +323,6 @@ Limits:
   installation shows the second one. Until then the applied one is served.
 
 A `store.db` that SQLite cannot open still stops the module at start, with or without
-a key list. Restore it from a backup, or move it aside and start again.
+a key list. Restore it from a backup, or move it aside and start again. The same helps if
+a block of the disk stays unreadable, which no installation can repair
+([`operations.md`](operations.md), "Is fusiform healthy and current?").
