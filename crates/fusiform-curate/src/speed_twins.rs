@@ -338,11 +338,12 @@ pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     if crate::is_mode_rate(key) || key.contains(".ttl.") {
         return None;
     }
-    let (dimension, suffix) = dimension
-        .split_once('.')
-        .map_or((dimension, String::new()), |(dimension, suffix)| {
-            (dimension, format!(".{suffix}"))
-        });
+    // The protocol names a context tier before the level.
+    let mut end = dimension.find('.').unwrap_or(dimension.len());
+    if let Some(threshold) = dimension[end..].strip_prefix(".above_context.") {
+        end = dimension.len() - threshold.len() + threshold.find('.').unwrap_or(threshold.len());
+    }
+    let (dimension, suffix) = dimension.split_at(end);
     Some(format!("rate.{dimension}.mode.{mode}{suffix}"))
 }
 

@@ -1068,8 +1068,9 @@ the twin id are priced from the twin row, not from the base.
 
 On current reads, each derived mode rate copies the twin's served value in the same read context,
 including `inherited_from`. Plain reads copy the twin's own rates; apikey
-billing-plane reads copy its Moonshot Highspeed proxy card. Context selectors
-follow the mode selector (`rate.input.mode.fast.above_context.<n>`). Other API
+billing-plane reads copy its Moonshot Highspeed proxy card. A twin's
+context-tier price keeps the context selector first, as in every combined key
+(`rate.input.above_context.<n>.mode.fast`, §4.1). Other API
 mode rates remain stripped from quota proxies. Fact filters widen internally
 to obtain the twin rates, then narrow back to exactly the requested keys.
 On dated reads, the current pairing selects the twin, but the rate comes

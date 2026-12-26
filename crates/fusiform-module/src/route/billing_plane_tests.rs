@@ -666,22 +666,30 @@ fn speed_twins_plane_rates_preserve_origins_and_filter_last() {
     let bulk = get(&store, request(provider, None, "apikey", None)).unwrap();
     let base = &bulk.models["kimi-code-plan-global/k3.1-pro"];
     let twin = &bulk.models["kimi-code-plan-global/k3.1-pro-highspeed"];
+    let mut tiers = 0;
     for (key, value) in twin.iter().filter(|(key, _)| key.starts_with("rate.")) {
         assert!(
             !key.contains(".mode."),
             "API modes must still be stripped: {key}"
         );
-        let dimension = key.strip_prefix("rate.").unwrap();
-        let mode_key = match dimension.split_once('.') {
-            Some((dimension, suffix)) => format!("rate.{dimension}.mode.fast.{suffix}"),
-            None => format!("rate.{dimension}.mode.fast"),
-        };
+        let mode_key = format!("{key}.mode.fast");
         assert_eq!(&base[&mode_key], value, "{mode_key}");
+        if key.contains(".above_context.") {
+            assert!(
+                fusiform_protocol::served_fact_key_matches(
+                    "rate.<role>.above_context.<n>.mode.<value>",
+                    &mode_key
+                ),
+                "{mode_key}"
+            );
+            tiers += 1;
+        }
         assert_eq!(
             value["inherited_from"]["model_id"],
             "kimi-k3.1-pro-highspeed"
         );
     }
+    assert_eq!(tiers, 3);
     assert_eq!(base["rate.input"]["units"], 100);
     assert_eq!(base["rate.input.mode.fast"]["units"], 200);
     assert_eq!(
@@ -803,6 +811,12 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
     append(LAUNCH, twin, "existence", &json!("present"));
     append(LAUNCH, twin, "rate.input", &input);
     append(LAUNCH, twin, "rate.output", &output);
+    append(
+        LAUNCH,
+        twin,
+        "rate.input.above_context.32",
+        &priced(8_000_000_000),
+    );
     append(LAUNCH + 1, base, "rate.input", &priced(3_000_000_000));
     let read = |at, named| {
         let mut args =
@@ -844,6 +858,20 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
     assert_eq!(listed["fact_keys"], json!([input_key]));
     let listed_served = history(json!({"fact_prefix":"rate.input.mode","served":true}));
     assert_eq!(listed_served["served_by_key"][input_key], served["served"]);
+
+    let tier_key = "rate.input.above_context.32.mode.fast";
+    let tier = get(
+        &store,
+        json!({"provider_id":provider,"model_id":base,"at_ms":LAUNCH,"fact_prefixes":[tier_key]}),
+    )
+    .unwrap();
+    assert_eq!(
+        tier.models[&model],
+        BTreeMap::from([(tier_key.to_owned(), priced(8_000_000_000))])
+    );
+    let tier = history(json!({"fact_key":tier_key,"served":true}));
+    assert_eq!(tier["served"][1]["from_ms"], LAUNCH);
+    assert_eq!(tier["served"][1]["source"], "speed_twin");
 
     let input_withdrawn = LAUNCH + 60_000;
     let twin_withdrawn = LAUNCH + 120_000;
