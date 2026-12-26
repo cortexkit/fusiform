@@ -45,7 +45,6 @@ arc-swap = "1"
 
 async-trait = { workspace = true }
 base64 = "0.22"
-blake3 = { workspace = true }
 bytes = "1"
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls-webpki-roots-no-provider", "socks"] }
 ed25519-dalek = { version = "2.2", optional = true }
@@ -63,6 +62,7 @@ tracing = "0.1"
 libc = "0.2.189"
 
 [dev-dependencies]
+blake3 = { workspace = true }
 fusiform-module = { path = ".", features = ["test-support"] }
 fusiform-store = { path = "../fusiform-store", features = ["test-support"] }
 cortexkit-doctor-conformance = "=0.4.2"
