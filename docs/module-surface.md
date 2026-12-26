@@ -232,6 +232,7 @@ The health report is computed from in-memory signals only: no lock, no disk.
 | `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
 | `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
+| `degraded` | the newest signed change in the store lies more than an hour ahead of this computer's clock. The detail says by about how much the clock is behind (`health.rs`: `a_clock_that_is_behind_is_named_from_one_hour_on`) |
 | `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
 | `ok` | a recently verified head with no sustained fetch, storage or bus problem. While the history of a new computer is loading, the detail says so, and a release verified in the last 4 minutes counts like a head (`health.rs`: `a_history_that_takes_longer_than_a_head_stays_fresh_is_ok`) |
 | `ok` | after an update of the program that reads more of the signed curation, while the stored curation is derived again. The detail says that the catalog is being brought up to date; reads answer from the stored catalog until the result takes its place. `degraded` once this fails, until a poll succeeds, or if no release was verified for 4 minutes (`health.rs`: `a_curation_replay_is_ok_until_it_fails_or_stops`) |
@@ -244,6 +245,12 @@ lowers `ok` to `degraded`, never raises health to `failing`, and is appended to
 the detail when serving is already unhealthy. Serving and polling continue;
 see [`backup-and-restore.md`](backup-and-restore.md) §4 for investigation and
 restore guidance.
+
+A clock that is behind never stops reads: they are answered as of the newest
+signed change ([`data-model.md`](data-model.md) §3.5). It is `degraded` because
+prices that start later then start late, and only a person can set the clock. Like
+the page check, it never raises health to `failing` and is appended to a serving
+problem.
 
 The bus reason clears on reconnect, including when the catalog has not changed.
 It does not prevent startup or catalog reads and does not override a serving

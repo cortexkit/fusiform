@@ -43,6 +43,9 @@ const BUS_UNREACHABLE_AFTER: Duration = Duration::from_secs(60);
 const BUS_UNREACHABLE_DETAIL: &str =
     "bus_unreachable: catalog change notifications cannot reach ck-bus; catalog reads are unaffected";
 
+/// Two computers never agree to the minute, and a reader loses nothing by it.
+pub(crate) const CLOCK_BEHIND_AFTER_MS: i64 = 60 * 60_000;
+
 const HISTORY_LOADING_DETAIL: &str =
     "the price history is still loading; current models and prices are served";
 
@@ -145,6 +148,24 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             report.status = HealthStatus::Degraded;
         }
     }
+    // Reads are answered as of the newest signed change then, so nothing is missing.
+    // But a price that starts later starts late here, and only a person can set the
+    // clock.
+    let behind = signals.clock_behind_ms(now_ms);
+    if let Some(behind) = behind.filter(|behind| *behind > CLOCK_BEHIND_AFTER_MS) {
+        let detail = format!(
+            "this computer's clock is about {} behind the newest signed release; set the \
+             clock. Models and prices are served as of that release",
+            hours(behind)
+        );
+        report.detail = Some(match report.detail.take() {
+            Some(d) if report.status != HealthStatus::Ok => format!("{d}; also, {detail}"),
+            _ => detail,
+        });
+        if report.status == HealthStatus::Ok {
+            report.status = HealthStatus::Degraded;
+        }
+    }
     let bus_age = signals.bus_unreachable_age(tokio::time::Instant::now());
     if let Some(metrics) = &mut report.metrics {
         metrics["process_bus_unreachable_age_ms"] =
@@ -162,6 +183,16 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
         }
     }
     report
+}
+
+/// More than an hour, in the unit that a person would use.
+fn hours(ms: i64) -> String {
+    let hours = (ms + 30 * 60_000) / (60 * 60_000);
+    match hours {
+        1 => "1 hour".into(),
+        2..48 => format!("{hours} hours"),
+        _ => format!("{} days", (hours + 12) / 24),
+    }
 }
 
 /// Whether the poller derives the stored curation again while the catalog is served.
@@ -589,6 +620,41 @@ mod tests {
             assert_eq!(after.status, before.status);
             assert_eq!(after.detail, before.detail);
         }
+    }
+
+    #[test]
+    fn a_clock_that_is_behind_is_named_from_one_hour_on() {
+        const HOUR: i64 = 60 * 60_000;
+        let signals = open_store();
+        let quiet = report(&signals, 0);
+        signals.record_newest_signed_change(50 * HOUR);
+        for now in [50 * HOUR - 5 * 60_000, 49 * HOUR, 90 * HOUR] {
+            signals.store_head_checked(now);
+            let report = report(&signals, now);
+            assert_eq!(report.status, HealthStatus::Ok, "{report:?}");
+            assert_eq!(report.detail, quiet.detail);
+        }
+        for (now, behind) in [
+            (49 * HOUR - 1, "about 1 hour behind"),
+            (45 * HOUR, "about 5 hours behind"),
+            (0, "about 2 days behind"),
+        ] {
+            signals.store_head_checked(now);
+            let report = report(&signals, now);
+            assert_eq!(report.status, HealthStatus::Degraded);
+            let detail = report.detail.unwrap();
+            assert!(detail.contains(behind), "{detail}");
+            assert!(detail.contains("set the clock"), "{detail}");
+        }
+
+        // A problem with serving comes first, and a missing store stays the worst.
+        let silent = STORE_LOOP_SILENT_AFTER_MS + 1;
+        let detail = report(&signals, silent).detail.unwrap();
+        assert!(detail.starts_with("the published store poll"), "{detail}");
+        assert!(detail.contains("also, this computer's clock"), "{detail}");
+        let none = Signals::new();
+        none.record_newest_signed_change(50 * HOUR);
+        assert_eq!(report(&none, 0).status, HealthStatus::Failing);
     }
 
     #[test]

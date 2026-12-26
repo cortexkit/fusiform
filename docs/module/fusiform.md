@@ -99,7 +99,8 @@ reports a missing database, a schema that needs a newer Model Catalog build,
 a missing or unreadable backup descriptor,
 and a models.dev database that was moved aside. It also reports when no
 signed release has been applied yet or the last applied release is more than
-24 hours old. That age is not the time of the last successful online check;
+24 hours old, and when this computer's clock is more than an hour behind the
+newest signed release. The age is not the time of the last successful online check;
 use `ck models status` for live information.
 
 The checks don't change files or apply fixes. If SQLite sidecars are present,
@@ -120,6 +121,7 @@ Backup & Restore in Alfonso Desktop, choose a restore point, and select
 - **"the price history is still loading".** This is normal in the first minutes on a new computer. Current models and prices already work. If it stays for longer, the same line names the reason.
 - **"the catalog is being brought up to date after an update of the program".** This can take a few minutes after an update, and nothing is wrong: the status stays **ok**, and models and prices stay available. If it fails or stops, the status becomes **degraded** and the same line names the reason.
 - **"the published store poll loop has had no activity".** Restart the module.
+- **"this computer's clock is about … behind the newest signed release".** Set the clock. Until then, models and prices are served as of that release.
 - **The message bus has been unreachable for a minute.** Other modules then refresh on their own schedule instead of at once.
 - **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.
 - **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. Restore the database from a backup if the damage is confirmed.
