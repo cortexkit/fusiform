@@ -1773,7 +1773,7 @@ See [catalog trust samples](../test-vectors/catalog-trust-v1/README.md).
 
 ## 8. Writes
 
-Every tool that writes previews by default, the `quality.*` ones (§5.10) included: `dry_run` defaults to `true`,
+Every tool that writes previews by default, the `quality.*` ones (§5.9) included: `dry_run` defaults to `true`,
 so an omitted flag cannot write (`deps::an_omitted_dry_run_previews_rather_than_writes`).
 
 ### 8.1 `catalog.correct`
