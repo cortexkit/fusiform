@@ -1,9 +1,27 @@
 //! Seams for tests, compiled only with the `test-support` feature.
 
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::RwLock,
 };
+
+thread_local! {
+    static READS: RefCell<BTreeMap<&'static str, usize>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Run `work` and say how often this thread read each counted part of a store
+/// meanwhile. A part that was not read is left out.
+pub fn count_reads<T>(work: impl FnOnce() -> T) -> (T, BTreeMap<&'static str, usize>) {
+    READS.take();
+    let done = work();
+    (done, READS.take())
+}
+
+pub(crate) fn count_read(part: &'static str) {
+    READS.with_borrow_mut(|reads| *reads.entry(part).or_default() += 1);
+}
 
 static NO_FSYNC_FOLDERS: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 

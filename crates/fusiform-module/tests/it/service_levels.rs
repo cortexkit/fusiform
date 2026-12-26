@@ -133,6 +133,33 @@ fn fireworks_service_levels_pair_and_keep_the_twin_prices() {
     }
 }
 
+/// The search for uncertain values goes through the history of every provider, and
+/// a reply about the current catalog has no use for its result.
+#[test]
+fn current_fireworks_reads_do_not_search_the_history_for_uncertain_values() {
+    let (store, _dir) = fireworks_store();
+    let spot = format!("{ROUTER}-spot");
+    for (args, searches) in [
+        (json!({"provider_id":PROVIDER,"model_id":BASE}), 0),
+        (json!({"provider_id":PROVIDER,"model_id":&spot}), 0),
+        (json!({"provider_id":PROVIDER}), 0),
+        // A reply about the past still names them, by one search of its own.
+        (json!({"provider_id":PROVIDER,"at_ms":RELEASE}), 1),
+    ] {
+        let (reply, reads) =
+            fusiform_store::test_support::count_reads(|| get(&store, args.clone()));
+        let wire_ids = &reply["models"][format!("{PROVIDER}/{BASE}")]["route.mode_wire_ids"];
+        assert!(
+            args.get("at_ms").is_some() || args["model_id"] == spot || wire_ids["spot"] == spot
+        );
+        assert_eq!(
+            reads.get("uncertainty").copied().unwrap_or(0),
+            searches,
+            "{args}"
+        );
+    }
+}
+
 #[test]
 fn fireworks_service_levels_refuse_a_different_model_and_keep_native_rates() {
     let mut upstream = seed();

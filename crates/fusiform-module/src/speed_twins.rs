@@ -4,7 +4,6 @@
 pub use fusiform_curate::speed_twins::*;
 
 use fusiform_core::{SourceId, Timestamp};
-use fusiform_store::serve::{CatalogQuery, FactFilter};
 use fusiform_store::CatalogStore;
 
 use crate::route::{store_error, RouteError};
@@ -46,14 +45,13 @@ pub(crate) fn fireworks_at(
     let Some(rule) = rule_at(store, at.0)? else {
         return Ok(FireworksResolution::default());
     };
-    let mut query = CatalogQuery::at(source, at);
-    query.facts = FactFilter::Prefixes(
-        ["existence", "model.canonical_id", "rate."]
-            .map(str::to_owned)
-            .into(),
-    );
     let snapshot = store
-        .read_catalog_for_provider(&query, Some(FIREWORKS_PROVIDER))
+        .read_provider_rows(
+            source,
+            FIREWORKS_PROVIDER,
+            at,
+            &["existence", "model.canonical_id", "rate."],
+        )
         .map_err(|error| store_error(&error))?;
     let mut resolution = rule.resolve_upstream(
         snapshot.models.iter().map(|model| {
@@ -68,7 +66,6 @@ pub(crate) fn fireworks_at(
         snapshot
             .withheld
             .iter()
-            .filter(|withheld| withheld.provider_id == FIREWORKS_PROVIDER)
             .map(|withheld| (withheld.model_id.as_str(), withheld.fact_key.as_str())),
     );
     report_notices(&mut resolution);

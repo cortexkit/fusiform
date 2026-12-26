@@ -205,6 +205,8 @@ impl CatalogStore {
         at_ms: i64,
         provider_id: Option<&str>,
     ) -> Result<Vec<FactOverrideEra>, CatalogError> {
+        #[cfg(feature = "test-support")]
+        crate::test_support::count_read("fact_override_era");
         let raw = self.raw_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT provider_id, model_id, fact_key, boundary_at_ms, value_json, replaces_json, \

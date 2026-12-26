@@ -1026,6 +1026,8 @@ impl CatalogStore {
         document: &str,
         at: i64,
     ) -> Result<Option<(String, i64)>, CatalogError> {
+        #[cfg(feature = "test-support")]
+        crate::test_support::count_read("store_document_era");
         self.raw_conn(|conn| {
             Ok(conn.query_row(
                 "SELECT document_json, recorded_at_ms FROM store_document_era WHERE document = ?1 AND recorded_at_ms <= ?2 \
@@ -1044,6 +1046,8 @@ impl CatalogStore {
         &self,
         at: Option<i64>,
     ) -> Result<BTreeMap<String, String>, CatalogError> {
+        #[cfg(feature = "test-support")]
+        crate::test_support::count_read("store_document_era");
         self.raw_conn(|conn| {
             let mut sql = conn.prepare("SELECT document, document_json FROM store_document_era d WHERE document_json IS NOT NULL AND id = (
                 SELECT last.id FROM store_document_era last WHERE last.document = d.document AND last.recorded_at_ms <= ?1
