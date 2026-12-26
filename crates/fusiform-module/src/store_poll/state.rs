@@ -12,7 +12,8 @@ use super::{step, ReleaseKeys};
 pub(super) type SignedRelease = Release<Value>;
 pub(super) type SignedSnapshot = Snapshot<Value>;
 
-// Bump when a loader changes which signed curation rows it understands. A store
+// Bump when a loader changes which signed curation rows it understands. The rows
+// in fusiform-curate/fixtures/reader-acceptance.json show such a change. A store
 // whose skipped entries were recorded under an older revision replays curation
 // from the first skip, so the rows an older build skipped get applied.
 // Revision 3 reads the time-windows document, which older builds skip whole.
@@ -459,6 +460,76 @@ mod tests {
             CURATION_READER_REVISION, 5,
             "update the pinned list with the revision"
         );
+    }
+
+    /// Some curation, and the reader revision that first read all of it. Revision 1
+    /// stands for everything before there was a second one. Null means that this
+    /// reader still skips something in it.
+    #[derive(serde::Deserialize)]
+    struct Accepted {
+        about: String,
+        since: Option<u32>,
+        curation: serde_json::Map<String, Value>,
+    }
+
+    #[test]
+    fn reading_more_curation_needs_a_new_reader_revision() {
+        use fusiform_curate::{attachment_limits, billing_planes, curated_models, wire_families};
+
+        const CORPUS: &str =
+            include_str!("../../../fusiform-curate/fixtures/reader-acceptance.json");
+        const NEXT: u32 = CURATION_READER_REVISION + 1;
+        let cases: Vec<Accepted> = serde_json::from_str(CORPUS).unwrap();
+        for case in &cases {
+            let mut raw = serde_json::json!({
+                "version":1, "approved_at_ms":null, "approved_drafts":[], "grades":{},
+                "effort_grades":{}, "kind_grades":{}, "workload_efforts":{},
+                "decommissioned":{}, "vendor_facts":{},
+            });
+            raw.as_object_mut().unwrap().extend(case.curation.clone());
+            let skipped = match ReaderRules::default().project(&raw) {
+                Ok(curation) => curation.skip_report(1).map(|report| format!("{report:?}")),
+                Err(error) => Some(error),
+            };
+            let about = &case.about;
+            match (case.since, skipped) {
+                (Some(since), None) => assert!(
+                    since <= CURATION_READER_REVISION,
+                    "{about}: read since revision {since}, but this is revision \
+                     {CURATION_READER_REVISION}"
+                ),
+                (None, Some(_)) => {}
+                (Some(_), Some(why)) => panic!("{about}: no longer read: {why}"),
+                (None, None) => panic!(
+                    "{about}: the reader accepts this now. Set CURATION_READER_REVISION to \
+                     {NEXT} and \"since\" of this case to {NEXT}. Without a new revision, a \
+                     computer whose older build skipped such a row never applies it"
+                ),
+            }
+        }
+        for revision in 1..=CURATION_READER_REVISION {
+            assert!(
+                cases.iter().any(|case| case.since == Some(revision)),
+                "no case shows what revision {revision} reads"
+            );
+        }
+        // A list can grow by a name that no case could foresee.
+        let documents = fusiform_release::VendorDocument::ALL.iter();
+        let facts = fusiform_protocol::SERVED_FACTS.iter().map(|fact| fact.key);
+        let names = documents
+            .map(|(_, name)| *name)
+            .chain(facts.filter(|key| !key.contains('<')))
+            .chain(curated_models::UNIT_BILLED_RATE_KEYS.iter().copied())
+            .chain(attachment_limits::KEYS.iter().copied())
+            .chain(billing_planes::AUTH_METHODS.iter().copied())
+            .chain(wire_families::TOKENS.iter().copied());
+        for name in names {
+            assert!(
+                CORPUS.contains(&format!("{name:?}")),
+                "the loaders know {name:?} now. Set CURATION_READER_REVISION to {NEXT}, and add \
+                 a case with it and \"since\" {NEXT}"
+            );
+        }
     }
 
     /// A release after a gap decodes and can carry a genuine signature, so

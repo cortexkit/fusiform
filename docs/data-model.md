@@ -521,7 +521,10 @@ curation that had skips. Startup restores the latest report for `catalog.status`
 and health only if it has skips and its curation hash still matches the cursor.
 On a reader revision change, the consumer verifies the signed archive even
 if the applied release is still the head. It uses the earliest positive skip
-marker, not a clear marker, as the replay watermark. This is one of the two
+marker, not a clear marker, as the replay watermark. The rows in
+`crates/fusiform-curate/fixtures/reader-acceptance.json` show what the reader
+accepts and since which revision; a test fails when it accepts more without a new
+one (`reading_more_curation_needs_a_new_reader_revision`). This is one of the two
 exceptions to append-only era history (§3.1):
 upgrade replay removes only curation-derived rows with IDs above the recorded
 high-water marks and rebuilds those tails from the verified releases. IDs,
