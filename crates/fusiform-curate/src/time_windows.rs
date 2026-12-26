@@ -130,13 +130,17 @@ fn validate(row: &TimeWindowWire, known_model: impl Fn(&str, &str) -> bool) -> R
             return Err("models must be absent or nonempty".into());
         }
         let mut ids = BTreeSet::new();
+        let mut unknown = Vec::new();
         for model in models {
             if model.trim().is_empty() || !ids.insert(model) {
                 return Err(format!("empty or duplicate model id {model:?}"));
             }
             if !known_model(&row.provider, model) {
-                return Err(format!("{}/{model} is not a catalog model", row.provider));
+                unknown.push(format!("{}/{model} is not a catalog model", row.provider));
             }
+        }
+        if !unknown.is_empty() {
+            return Err(unknown.join("; "));
         }
     }
     validate_spans(&row.spans)?;

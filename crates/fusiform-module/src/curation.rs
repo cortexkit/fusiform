@@ -10,7 +10,6 @@ use fusiform_curate::CurationSet;
 use serde_json::Value;
 
 mod published;
-pub use fusiform_release::validate_published;
 #[cfg(feature = "test-support")]
 pub(crate) use published::document_rows;
 pub(crate) use published::{

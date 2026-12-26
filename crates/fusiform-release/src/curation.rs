@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fusiform_curate as curate;
 use serde_json::Value;
@@ -8,24 +9,22 @@ use crate::{CurationSet, EffortGrade, Grade, Upstream, VendorDocument, WorkloadE
 
 type Documents = BTreeMap<String, Value>;
 
-/// Check vendor documents before an operator writes a draft. Model references
-/// in login allowlists, quota pools and model speed tiers must be known.
+/// Check every document of a set as a new one. Model references in login
+/// allowlists, quota pools and model speed tiers must be known.
 pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<(), String> {
-    validate_vendor_documents(documents, Some(upstream), false)?;
-    let held = documents
-        .get("curated-models")
-        .map(curated)
-        .transpose()?
-        .unwrap_or_default()
-        .held;
-    validate_plan_model_membership(documents, |provider, model| {
-        // The plan document here can be an already published one. Its plans keep
-        // naming a model that is put on hold later.
-        upstream
-            .get(provider)
-            .is_some_and(|row| row.models.contains_key(model))
-            || held.contains_key(&(provider.to_owned(), model.to_owned()))
-    })
+    validate_vendor_documents(documents, Some(upstream), false, None).map(drop)
+}
+
+/// Check a draft that replaces the document `changed` in a signed set. A draft
+/// can repair only one document, so a name that the catalog no longer has is
+/// refused there and only reported from the other documents. Otherwise two
+/// documents naming a withdrawn model would block each other's repair.
+pub fn validate_draft(
+    documents: &Documents,
+    changed: &str,
+    upstream: &Upstream,
+) -> Result<Vec<String>, String> {
+    validate_vendor_documents(documents, Some(upstream), false, Some(changed))
 }
 
 /// Check model references when a plan-prices document is first applied. An
@@ -73,20 +72,22 @@ pub fn validate_plan_model_membership(
 
 /// Check the publisher's already-stored documents without reauthoring them.
 pub(crate) fn validate_stored_documents(documents: &Documents) -> Result<(), String> {
-    validate_vendor_documents(documents, None, true)
+    validate_vendor_documents(documents, None, true, None).map(drop)
 }
 
 pub(crate) fn validate_new_release_documents(documents: &Documents) -> Result<(), String> {
     // The draft was checked against upstream. A withdrawal after approval must
     // not prevent the approved release from being built.
-    validate_vendor_documents(documents, None, false)
+    validate_vendor_documents(documents, None, false, None).map(drop)
 }
 
+/// Returns the outdated names that don't refuse the set, see [`validate_draft`].
 fn validate_vendor_documents(
     documents: &Documents,
     upstream: Option<&Upstream>,
     stored: bool,
-) -> Result<(), String> {
+    changed: Option<&str>,
+) -> Result<Vec<String>, String> {
     use VendorDocument::*;
 
     let curated = documents
@@ -94,7 +95,7 @@ fn validate_vendor_documents(
         .map(curated)
         .transpose()?
         .unwrap_or_default();
-    let aliases = documents
+    let (aliases, retired) = documents
         .get("model-aliases")
         .map(|raw| {
             let doc = raw.to_string();
@@ -103,29 +104,62 @@ fn validate_vendor_documents(
             } else {
                 curate::aliases::load_reporting_rejects(&doc)
             };
-            accepted("model-aliases", loaded)
+            Ok::<_, String>((
+                accepted("model-aliases", loaded)?,
+                curate::aliases::load_retired(&doc),
+            ))
         })
         .transpose()?
         .unwrap_or_default();
+
+    let is_new = |name: &str| !stored && changed.is_none_or(|changed| changed == name);
+    let outdated = RefCell::new(BTreeSet::new());
+    // Whether the document may name this model or provider.
+    let admits = |document: &str, id: String, known: bool| {
+        if known || upstream.is_none() {
+            return true;
+        }
+        if is_new(document) {
+            return false;
+        }
+        outdated.borrow_mut().insert(format!(
+            "{document} names {id}, which the catalog no longer has"
+        ));
+        true
+    };
+    let has_model = |provider: &str, model: &str| {
+        upstream
+            .and_then(|upstream| upstream.get(provider))
+            .is_some_and(|row| row.models.contains_key(model))
+    };
+
+    let mut refused = Vec::new();
     let mut planes = curate::billing_planes::Planes::new();
     for (name, raw) in documents {
         let doc = raw.to_string();
         let rejects = match document_kind(name)? {
-            ModelAliases => continue,
-            AttachmentLimits => match upstream {
-                Some(upstream) => {
-                    curate::attachment_limits::load_where(&doc, |provider, model| {
-                        upstream
-                            .get(provider)
-                            .is_some_and(|row| row.models.contains_key(model))
-                            || curated
-                                .models
-                                .contains_key(&(provider.to_owned(), model.to_owned()))
+            // Only a draft is checked for alias targets that don't exist.
+            ModelAliases if changed.is_none() => continue,
+            ModelAliases => aliases
+                .iter()
+                .filter_map(|((provider, model), alias)| {
+                    let target = format!("{}/{}", alias.target_provider_id, alias.target_model_id);
+                    let known = has_model(&alias.target_provider_id, &alias.target_model_id);
+                    (!admits(name, target.clone(), known)).then(|| {
+                        format!(
+                            "{provider}/{model} targets {target}, absent from verified upstream"
+                        )
                     })
-                    .1
-                }
-                None => curate::attachment_limits::load_stored(&doc).1,
-            },
+                })
+                .collect(),
+            AttachmentLimits => {
+                curate::attachment_limits::load_where(&doc, |provider, model| {
+                    let id = (provider.to_owned(), model.to_owned());
+                    let known = has_model(provider, model) || curated.models.contains_key(&id);
+                    admits(name, format!("{provider}/{model}"), known)
+                })
+                .1
+            }
             // The document map orders billing-planes before fact-overrides.
             BillingPlanes => {
                 let (loaded, rejects) = curate::billing_planes::load_reporting_rejects(&doc);
@@ -136,20 +170,12 @@ fn validate_vendor_documents(
             CanonicalLinks => curate::canonical_links::load_reporting_rejects(&doc).1,
             ChargeBasis => {
                 let known_plan = curate::plan_prices::known_keys(documents.get("plan-prices"));
-                match upstream {
-                    Some(upstream) => {
-                        curate::charge_basis::load_where(
-                            &doc,
-                            |provider| {
-                                upstream.contains_key(provider)
-                                    || curated.models.keys().any(|(id, _)| id == provider)
-                            },
-                            known_plan,
-                        )
-                        .1
-                    }
-                    None => curate::charge_basis::load_stored_reporting_rejects(&doc, known_plan).1,
-                }
+                let known_provider = |provider: &str| {
+                    let known = upstream.is_some_and(|rows| rows.contains_key(provider))
+                        || curated.models.keys().any(|(id, _)| id == provider);
+                    admits(name, provider.to_owned(), known)
+                };
+                curate::charge_basis::load_where(&doc, known_provider, known_plan).1
             }
             ModelCreators => curate::creators::parse_document(&doc).1,
             CuratedModels => continue,
@@ -170,12 +196,9 @@ fn validate_vendor_documents(
             }
             LoginMethods => {
                 curate::login_methods::load_where(&doc, &curated.models, |provider, model| {
-                    upstream.is_none_or(|upstream| {
-                        upstream
-                            .get(provider)
-                            .is_some_and(|row| row.models.contains_key(model))
-                            || aliases.contains_key(&(provider.to_owned(), model.to_owned()))
-                    })
+                    let id = (provider.to_owned(), model.to_owned());
+                    let known = has_model(provider, model) || aliases.contains_key(&id);
+                    admits(name, format!("{provider}/{model}"), known)
                 })
                 .1
             }
@@ -187,64 +210,89 @@ fn validate_vendor_documents(
             }
             WireCorrections => curate::wire_corrections::load_reporting_rejects(&doc).1,
             WireFamilies => curate::wire_families::load_reporting_rejects(&doc).1,
-            PlanPrices if upstream.is_some() => curate::plan_prices::load_reporting_rejects(&doc).1,
+            PlanPrices if upstream.is_some() => {
+                let (plans, mut rejects) = curate::plan_prices::load_reporting_rejects(&doc);
+                let members = curate::plan_prices::validate_model_service_tier_membership(
+                    &plans,
+                    |provider, model| {
+                        let id = (provider.to_owned(), model.to_owned());
+                        // A published plan keeps naming a model that is put on
+                        // hold later. A new one can't start with a held model.
+                        let offered = if changed == Some(name.as_str()) {
+                            curated.is_active(&id)
+                        } else {
+                            curated.models.contains_key(&id)
+                        };
+                        let known = offered
+                            || has_model(provider, model)
+                            || (aliases.contains_key(&id) && !retired.contains_key(&id));
+                        admits(name, format!("{provider}/{model}"), known)
+                    },
+                );
+                rejects.extend(members.err());
+                rejects
+            }
             PlanPrices => curate::plan_prices::load_stored_reporting_rejects(&doc).1,
-            QuotaPools => match upstream {
-                Some(upstream) => {
-                    let retired = documents
-                        .get("model-aliases")
-                        .map_or_else(BTreeMap::new, |raw| {
-                            curate::aliases::load_retired(&raw.to_string())
-                        });
-                    curate::quota_pools::load_where(&doc, |provider, model| {
-                        upstream
-                            .get(provider)
-                            .is_some_and(|row| row.models.contains_key(model))
-                            || {
-                                let id = (provider.to_owned(), model.to_owned());
-                                aliases.contains_key(&id) && !retired.contains_key(&id)
-                            }
-                    })
-                    .1
-                }
-                None => curate::quota_pools::load_stored_reporting_rejects(&doc).1,
-            },
+            QuotaPools => {
+                curate::quota_pools::load_where(&doc, |provider, model| {
+                    let id = (provider.to_owned(), model.to_owned());
+                    let known = has_model(provider, model)
+                        || (aliases.contains_key(&id) && !retired.contains_key(&id));
+                    admits(name, format!("{provider}/{model}"), known)
+                })
+                .1
+            }
             // A window's model scope must name rows the draft catalog serves, so
             // a typo cannot leave a priced model without its peak rate.
-            TimeWindows => match upstream {
-                Some(upstream) => {
-                    curate::time_windows::load_where(&doc, |provider, model| {
-                        upstream
-                            .get(provider)
-                            .is_some_and(|row| row.models.contains_key(model))
-                    })
-                    .1
-                }
-                None => curate::time_windows::load_stored_reporting_rejects(&doc).1,
-            },
-        };
-        accepted(name, ((), rejects))?;
-    }
-    if !stored {
-        for (name, raw) in documents {
-            let kind = document_kind(name)?;
-            for row in document_rows(name, kind, raw)? {
-                let field = match kind {
-                    CuratedProviders => "id",
-                    TimeWindows | WireCorrections => "provider",
-                    _ => "provider_id",
-                };
-                // Replies name a model `provider/model`, so a provider with a
-                // slash could take the name of another provider's model.
-                if let Some(provider) = row.value[field].as_str()
-                    && provider.contains('/')
-                {
-                    return Err(format!("{name}: {field} {provider:?} contains a slash"));
-                }
+            TimeWindows => {
+                curate::time_windows::load_where(&doc, |provider, model| {
+                    let known = has_model(provider, model);
+                    admits(name, format!("{provider}/{model}"), known)
+                })
+                .1
             }
+        };
+        refused.extend(accepted(name, ((), rejects)).err());
+    }
+    if refused.is_empty() {
+        for (name, raw) in documents.iter().filter(|(name, _)| is_new(name)) {
+            refused.extend(check_new_document(name, raw, &curated).err());
         }
+    }
+    let outdated = outdated.into_inner();
+    if refused.is_empty() {
+        Ok(outdated.into_iter().collect())
+    } else {
+        refused.extend(outdated);
+        Err(refused.join("; "))
+    }
+}
+
+/// Rules for a newly written document that the loaders don't have, because a
+/// signed document may break them.
+fn check_new_document(
+    name: &str,
+    raw: &Value,
+    curated: &curate::curated_models::Table,
+) -> Result<(), String> {
+    let kind = document_kind(name)?;
+    let field = match kind {
+        VendorDocument::CuratedProviders => "id",
+        VendorDocument::TimeWindows | VendorDocument::WireCorrections => "provider",
+        _ => "provider_id",
+    };
+    for row in document_rows(name, kind, raw)? {
+        // Replies name a model `provider/model`, so a provider with a slash
+        // could take the name of another provider's model.
+        if let Some(provider) = row.value[field].as_str()
+            && provider.contains('/')
+        {
+            return Err(format!("{name}: {field} {provider:?} contains a slash"));
+        }
+    }
+    if kind == VendorDocument::CuratedModels {
         let rejects = curate::curated_models::authoring_rejects(&curated.models);
-        accepted("curated-models", ((), rejects))?;
+        accepted(name, ((), rejects))?;
     }
     Ok(())
 }

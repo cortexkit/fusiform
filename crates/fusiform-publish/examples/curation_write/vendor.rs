@@ -3,9 +3,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use fusiform_curate::{aliases, plan_prices};
-use fusiform_module::{curation::validate_published, store_poll::VerifiedStoreHead};
-use fusiform_release::{Upstream, VendorDocument, validate_plan_model_membership};
+use fusiform_curate::plan_prices;
+use fusiform_module::store_poll::VerifiedStoreHead;
+use fusiform_release::{VendorDocument, validate_draft};
 use serde_json::{Value, value::RawValue};
 
 use super::{Request, Result, json, metadata, segment};
@@ -56,13 +56,9 @@ impl Input {
         let state = &head.state;
         let mut documents = state.curation_set.vendor_facts.clone();
         let previous = documents.insert(self.document.clone(), self.value.clone());
-        validate_published(&documents, &state.upstream)?;
-        match self.kind {
-            VendorDocument::ModelAliases => check_alias_targets(&state.upstream, &self.file)?,
-            VendorDocument::PlanPrices => {
-                check_new_plan_prices(&self.file, &documents, &state.upstream)?;
-            }
-            _ => {}
+        let warnings = validate_draft(&documents, &self.document, &state.upstream)?;
+        if self.kind == VendorDocument::PlanPrices {
+            check_new_plan_prices(&self.file)?;
         }
         if head
             .vendor_documents
@@ -74,7 +70,15 @@ impl Input {
                 self.document
             ));
         }
-        let diff = summarize(self.kind, previous.as_ref(), &self.value);
+        let mut summary = format!(
+            "{}: {}",
+            self.document,
+            summarize(self.kind, previous.as_ref(), &self.value)
+        );
+        for warning in warnings {
+            summary.push_str("\nWarning: ");
+            summary.push_str(&warning);
+        }
         // Insert the validated JSON text, including its whitespace, without re-encoding it.
         let body = format!(
             r#"{{"value":{},"note":{},"source":{},"review_by":{}}}"#,
@@ -86,7 +90,7 @@ impl Input {
         Ok(Request {
             path: format!("/v1/curation/vendor-facts/{}", segment(&self.document)),
             body,
-            summary: format!("{}: {diff}", self.document),
+            summary,
             subdirectory: None,
         })
     }
@@ -119,33 +123,9 @@ fn is_date(text: &str) -> bool {
     year > 0 && (1..=days).contains(&day)
 }
 
-fn check_alias_targets(upstream: &Upstream, file: &str) -> Result<()> {
-    for ((provider, model), alias) in aliases::load_reporting_rejects(file).0 {
-        if !upstream
-            .get(&alias.target_provider_id)
-            .is_some_and(|facts| facts.models.contains_key(&alias.target_model_id))
-        {
-            return Err(format!(
-                "model-aliases: {provider}/{model} targets {}/{}, absent from verified upstream",
-                alias.target_provider_id, alias.target_model_id
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Only a new plan-prices document has to meet these rules. A signed one can
-/// break them and must not hold up a change to another document.
-fn check_new_plan_prices(
-    file: &str,
-    documents: &BTreeMap<String, Value>,
-    upstream: &Upstream,
-) -> Result<()> {
-    validate_plan_model_membership(documents, |provider, model| {
-        upstream
-            .get(provider)
-            .is_some_and(|row| row.models.contains_key(model))
-    })?;
+/// Only a new plan-prices document has to meet this rule. A signed one can
+/// break it and must not hold up a change to another document.
+fn check_new_plan_prices(file: &str) -> Result<()> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the clock is after 1970")

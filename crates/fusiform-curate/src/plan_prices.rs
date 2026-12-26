@@ -429,6 +429,7 @@ pub fn validate_model_service_tier_membership(
     plans: &[PlanPrice],
     known_model: impl Fn(&str, &str) -> bool,
 ) -> Result<(), String> {
+    let mut unknown = Vec::new();
     for plan in plans {
         for id in plan
             .model_service_tiers
@@ -439,14 +440,18 @@ pub fn validate_model_service_tier_membership(
                 .split_once('/')
                 .is_some_and(|(provider, model)| known_model(provider, model))
             {
-                return Err(format!(
+                unknown.push(format!(
                     "{}/{}: unknown catalog model {id:?}",
                     plan.provider_id, plan.tier
                 ));
             }
         }
     }
-    Ok(())
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(unknown.join("; "))
+    }
 }
 
 fn parse_quota_value(

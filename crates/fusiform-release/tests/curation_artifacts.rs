@@ -1,6 +1,6 @@
 use fusiform_release::{
     ArtifactRefusal, CurationSet, ProviderFacts, Release, ReleaseEnvelope, Upstream, build_release,
-    canonical_json, decode_curation, validate_published, validate_received,
+    canonical_json, decode_curation, validate_draft, validate_published, validate_received,
 };
 use serde_json::{Value, json};
 
@@ -534,6 +534,118 @@ fn a_release_cannot_add_a_provider_with_a_slash_but_can_drop_one() {
     assert_eq!(error.class, "invalid_summary");
     assert_eq!(error.detail, r#"provider id "p/a" contains a slash"#);
     build(json!({"op":"remove", "provider":"p/a", "model":"b", "fact":"model.name"})).unwrap();
+}
+
+/// A withdrawn model can stand in several documents, and a draft repairs one.
+#[test]
+fn a_draft_is_refused_for_outdated_names_in_its_own_document_only() {
+    const REVIEW: i64 = 1 + 60 * 86_400_000;
+    let mut plan = plan_with_model_speed_tier();
+    plan["cells"][0]["provider_id"] = json!("openai");
+    plan["cells"][0]["model_service_tiers"][0]["models"] = json!(["openai/gone"]);
+    let docs = std::collections::BTreeMap::from([
+        (
+            "attachment-limits".to_owned(),
+            json!({"schema":"attachment-limits/v1", "providers":[{
+                "provider_id":"openai", "established_at_ms":1, "review_by_ms":REVIEW,
+                "notes":"endpoint evidence", "limits":[{
+                    "fact":"limit.request_bytes", "models":["gone"],
+                    "rule":{"kind":"fixed", "value":123},
+                    "source_ref":"https://developers.openai.com/api/docs/guides/images-vision",
+                    "quote":"source quote", "notes":"source notes",
+                }],
+            }]}),
+        ),
+        (
+            "charge-basis".into(),
+            json!({"schema":"charge-basis/v1", "entries":[{
+                "provider_id":"closed", "auth_method":"apikey", "basis":"metered_api",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+                "source":{"ref":"https://example.test/api", "quote":"Synthetic metered API."},
+            }]}),
+        ),
+        (
+            "login-methods".into(),
+            json!({"models":[{
+                "provider_id":"openai", "model_id":"gone", "auth_methods":["apikey"],
+                "source_ref":"https://example.test/login", "quote":"Synthetic login",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+            }]}),
+        ),
+        (
+            "model-aliases".into(),
+            json!({"aliases":[{
+                "provider_id":"openai", "model_id":"alias",
+                "target":{"provider_id":"openai", "model_id":"gone"},
+                "basis":"Synthetic route", "source_ref":"https://example.test/route",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+            }]}),
+        ),
+        ("plan-prices".into(), plan),
+        (
+            "quota-pools".into(),
+            json!({"schema":"quota-pools/v1", "entries":[{
+                "provider_id":"openai", "pool_id":"Weekly",
+                "models":["openai/gone", "openai/live", "openai/lost"],
+                "source_ref":"https://example.test/quota", "quote":"Synthetic pool membership",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+            }]}),
+        ),
+        (
+            "time-windows".into(),
+            json!({"schema":"time-windows/v1", "entries":[{
+                "provider":"openai", "window":"peak", "models":["gone"],
+                "multiplier":{"numerator":2, "denominator":1}, "timezone":"UTC",
+                "spans":[{"weekdays":[1], "start_minute":0, "end_minute":60}], "exceptions":[],
+                "established_at_ms":1, "review_by_ms":REVIEW,
+                "source_ref":"https://example.test/peak", "quote":"Synthetic peak",
+            }]}),
+        ),
+    ]);
+    let upstream = Upstream::from([(
+        "openai".into(),
+        ProviderFacts {
+            provider: Default::default(),
+            models: [("live".into(), Default::default())].into(),
+        },
+    )]);
+    let warning =
+        |(name, id): (&str, &str)| format!("{name} names {id}, which the catalog no longer has");
+    let outdated = [
+        ("attachment-limits", "openai/gone"),
+        ("charge-basis", "closed"),
+        ("login-methods", "openai/gone"),
+        ("model-aliases", "openai/gone"),
+        ("plan-prices", "openai/gone"),
+        ("quota-pools", "openai/gone"),
+        ("quota-pools", "openai/lost"),
+        ("time-windows", "openai/gone"),
+    ];
+    let mut other = docs.clone();
+    other.insert("canonical-links".into(), json!({"links":[]}));
+    assert_eq!(
+        validate_draft(&other, "canonical-links", &upstream).unwrap(),
+        outdated.map(warning)
+    );
+    for name in docs.keys() {
+        let error = validate_draft(&docs, name, &upstream).unwrap_err();
+        assert!(error.starts_with(&format!("{name}: ")), "{error}");
+        for entry in outdated {
+            if entry.0 == name {
+                assert!(!error.contains(&warning(entry)), "{error}");
+                let id = entry.1.trim_start_matches("openai/");
+                assert!(error.contains(id), "{name}: {error}");
+            } else {
+                assert!(error.contains(&warning(entry)), "{name}: {error}");
+            }
+        }
+    }
+
+    // The builder doesn't refuse such a name either.
+    let (parent, mut curation) = legacy_carbon_curation();
+    curation.version += 1;
+    curation.vendor_facts = docs;
+    build_next_with_curation(&parent, &curation).unwrap();
 }
 
 #[test]

@@ -370,6 +370,90 @@ async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
 }
 
 #[tokio::test]
+async fn two_documents_that_name_withdrawn_models_can_be_repaired_one_by_one() {
+    let login = |models: &[&str]| {
+        let rows: Vec<_> = models
+            .iter()
+            .map(|model| {
+                json!({"provider_id":"google", "model_id":model, "auth_methods":["apikey"],
+                    "source_ref":"https://example.test/login", "quote":"Synthetic login",
+                    "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64})
+            })
+            .collect();
+        json!({"schema":"login-methods/v1", "models":rows})
+    };
+    let pools = |models: &[&str]| {
+        json!({"schema":"quota-pools/v1", "entries":[{
+            "provider_id":"google", "pool_id":"weekly", "models":models,
+            "source_ref":"https://example.test/quota", "quote":"Synthetic pool",
+            "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]})
+    };
+    let signed = || {
+        fake_store_with(false, |state| {
+            let documents = &mut state.curation_set.vendor_facts;
+            documents.insert("login-methods".into(), login(&["gone", "neon"]));
+            documents.insert(
+                "quota-pools".into(),
+                pools(&["google/gone", "google/lost", "google/neon"]),
+            );
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (repaired_login, repaired_pools) = (login(&["neon"]), pools(&["google/neon"]));
+    for (document, repaired) in [
+        ("login-methods", &repaired_login),
+        ("quota-pools", &repaired_pools),
+    ] {
+        let out = dir.path().join(document);
+        fs::create_dir(&out).unwrap();
+        vendor_document(&signed(), &out, document, &repaired.to_string())
+            .await
+            .unwrap();
+        assert!(out.join("request.json").exists());
+    }
+
+    let (url, keys) = validate_store(
+        &signed(),
+        &[PinnedKey::new(KID.to_owned(), PUBLIC_KEY.to_owned())],
+    )
+    .unwrap();
+    let head = StorePoller::new(url, keys)
+        .map_err(|error| error.to_string())
+        .unwrap()
+        .read_verified_head()
+        .await
+        .unwrap();
+    let prepare = |document: &str, file: serde_json::Value| {
+        vendor::Input::new(
+            document,
+            &file.to_string(),
+            "test note".into(),
+            "https://example.test/source".into(),
+            "2027-01-18".into(),
+        )
+        .unwrap()
+        .prepare(&head)
+    };
+    let request = prepare("login-methods", repaired_login).unwrap();
+    for model in ["gone", "lost"] {
+        let warning =
+            format!("\nWarning: quota-pools names google/{model}, which the catalog no longer has");
+        assert!(request.summary.contains(&warning), "{}", request.summary);
+    }
+    let error = prepare("quota-pools", pools(&["google/gone", "google/lost"]))
+        .err()
+        .unwrap();
+    for expected in [
+        r#"model "google/gone" is neither"#,
+        r#"model "google/lost" is neither"#,
+        "login-methods names google/gone",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[tokio::test]
 async fn rejects_draft_effort_outside_verified_reasoning_options() {
     let dir = tempfile::tempdir().unwrap();
     let error = invoke(
