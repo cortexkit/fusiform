@@ -1418,7 +1418,9 @@ the same `history_begins_at_ms` reported by `catalog.status`. Each segment has
 `from_ms`, `until_ms` (`null` means still in force), and `state`: `value`,
 `absent`, or `refused`. A value segment also has `value` and `source`:
 `upstream`, `override`, `curated`, `cache_lifetime`, `speed_twin`, or
-`time_window`. A
+`time_window`. An upstream row's `model.kind` and `wire.family` have no eras of
+their own; they carry `upstream`, the source of the `model.type` and `wire.*`
+facts they are read from. A
 `speed_twin` segment derives from the paired twin's stored rate in force at
 that instant. A `time_window` segment is a `rate.<role>.window.<name>` key: the
 base rate in force times the price-window definition in force, starting no

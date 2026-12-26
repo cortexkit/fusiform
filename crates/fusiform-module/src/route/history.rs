@@ -316,11 +316,15 @@ fn segment_at(
             }
             // The resolver discloses which override or curated row it
             // chose. Compare that claim and the rendered upstream value
-            // with the final value. After checking speed twins above, the
-            // remaining dated rate derivation is the cache-lifetime rule.
+            // with the final value. The kind and the protocol family have no
+            // era of their own on an upstream row: rendering reads them off the
+            // stored model.type and wire.* facts. After those and the speed
+            // twins above, the remaining derivation is the cache-lifetime rule.
             segment.source = Some(if curated.as_ref() == Some(value) {
                 HistorySource::Curated
-            } else if upstream.as_ref() == Some(value) {
+            } else if upstream.as_ref() == Some(value)
+                || matches!(key, curate::model_kind::KEY | "wire.family")
+            {
                 HistorySource::Upstream
             } else {
                 HistorySource::CacheLifetime

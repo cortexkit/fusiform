@@ -1150,11 +1150,11 @@ fn serve_catalog_get_snapshot(
             }
         }
         // The quality.grade.decision guard can widen the filter to include
-        // model.kind. Fetch model.type too so render_row can derive the kind.
-        if wide.iter().any(|p| "model.kind".starts_with(p)) {
-            for fact in ["model.type", "existence"] {
+        // model.kind, so this comes after it.
+        if wide.iter().any(|p| curate::model_kind::KEY.starts_with(p)) {
+            for fact in curate::model_kind::INPUTS {
                 if !wide.iter().any(|p| fact.starts_with(p)) {
-                    wide.push(fact.to_string());
+                    wide.push((*fact).to_string());
                 }
             }
         }

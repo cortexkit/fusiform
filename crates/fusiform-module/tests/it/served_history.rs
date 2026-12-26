@@ -230,6 +230,57 @@ fn served_history_refuses_typos_but_covers_removed_curated_models() {
 const BOOT: i64 = 1_800_000_000_000;
 
 #[test]
+fn served_history_attributes_a_derived_kind_and_family_to_upstream() {
+    use fusiform_core::{BoundaryKind, Timestamp};
+    use fusiform_protocol::HistorySource;
+    use fusiform_store::{FactKey, NewEra};
+
+    let (store, _dir) = provider_label_fixture();
+    let model = "derived";
+    let eras: Vec<_> = [
+        ("existence", json!("present")),
+        ("model.type", json!("decision")),
+        (
+            "wire.shape",
+            json!({"value":"interactions", "from":"model"}),
+        ),
+    ]
+    .into_iter()
+    .map(|(key, value)| NewEra {
+        source: SourceId::ModelsDev,
+        provider_id: "fixture-label".into(),
+        model_id: model.into(),
+        fact_key: FactKey::from_stored(key.into()),
+        value_json: value.to_string(),
+        boundary_at: Timestamp(BOOT),
+        boundary_kind: BoundaryKind::Asserted,
+        observation_id: None,
+    })
+    .collect();
+    store.append_eras(&eras).unwrap();
+    let args = |mut request: Value| {
+        request["provider_id"] = json!("fixture-label");
+        request["model_id"] = json!(model);
+        serde_json::to_vec(&request).unwrap()
+    };
+    let read = serve_catalog_get(&store, &args(json!({"at_ms":BOOT}))).unwrap();
+    for (key, value) in [
+        ("model.kind", "decision"),
+        ("wire.family", "google.interactions"),
+    ] {
+        assert_eq!(read.models["fixture-label/derived"][key], value);
+        let exact = serve_history(&store, &args(json!({"fact_key":key, "served":true}))).unwrap();
+        let exact = exact.served.unwrap();
+        let prefix =
+            serve_history(&store, &args(json!({"fact_prefix":key, "served":true}))).unwrap();
+        assert_eq!(prefix.served_by_key.unwrap()[key], exact);
+        let last = exact.last().unwrap();
+        assert_eq!(last.value, Some(json!(value)));
+        assert_eq!(last.source, Some(HistorySource::Upstream), "{key}");
+    }
+}
+
+#[test]
 fn served_history_excludes_judgments_but_dated_get_replays_them() {
     use fusiform_core::{BoundaryKind, Timestamp};
     use fusiform_store::{FactKey, NewEra};
