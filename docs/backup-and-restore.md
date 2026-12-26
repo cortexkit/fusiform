@@ -102,7 +102,7 @@ behaves differently:
 | `observation` rows | release observations applied after the backup are missing | applying the missing signed releases writes `changed` observation rows for those with upstream changes, stamped with each release's `upstream_observed_at_ms`. Local head checks never wrote `observation` rows |
 | `plan_price_era` rows | revert | as the missing signed releases apply, replay writes their plan-price changes into `plan_price_era`. Never re-applied from a curated file at start |
 | `curated_model_era` rows | revert | as the missing signed releases apply, replay writes their curated-model claims and tombstones into `curated_model_era` at each release's publication time. Never re-applied from a curated file at start |
-| `catalog_version` | the stored counter rewinds | immediately at start, before tool calls are served: start advances it to `max(now_ms, current + 1)`, so it still moves forward (`store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`) |
+| `catalog_version` | the stored counter rewinds | immediately at start, before tool calls are served: start advances it to `max(now_ms, current + 1)`, so it still moves forward unless the clock was set back too, see below (`store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`) |
 | writer fence epoch | rewinds | the next fenced write claims a new epoch (`store_durability::a_restore_rewinds_the_fence_and_the_catalog_version_recovers`) |
 | `etag` on `observation` rows | an older validator where imported rows carry one | never sent: the module does not poll models.dev and its signed-store checks do not use stored `observation` ETags |
 | health signals | process counters and failure streaks reset; catalog cursors and ages are read from the restored store | cursors, model counts, observation and write ages and skip reports are adopted from the restored store at start and after applying a new release; failure counts and the last failure's age count this process only, and `last_failure_class` stays `null` for signed-store poll errors |
@@ -119,7 +119,11 @@ A consumer can tell a restored store from a historical read: after a restore,
 [`wire-contract.md`](wire-contract.md) §3.
 
 Backup coverage is not what keeps the catalog version monotonic; the
-derivation from the wall clock is (see [`data-model.md`](data-model.md) §4).
+derivation from the wall clock is (see [`data-model.md`](data-model.md) §4). The
+version can only fall when a restore and a clock set back come together: the
+restored copy no longer has the newest version, and the clock reads earlier than
+it. Consumers then ignore new versions until one exceeds the highest they have
+seen.
 
 ## 4. After an unclean stop
 

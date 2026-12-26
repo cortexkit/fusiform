@@ -265,12 +265,13 @@ when schema v8 first moved grades into the store do not advance it. The version
 row's `observation_id` is null for all of these except legacy poll-ingest
 writes.
 Because the next value
-is at least the wall clock, restoring an older copy of the database cannot make
+is at least the wall clock, restoring an older copy of the database does not make
 the version go backwards (`history::a_restore_cannot_rewind_the_catalog_version`,
 `store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`),
 and a clock that steps backwards still yields a larger value
-(`history::the_catalog_version_survives_a_backwards_clock`). A failed poll does
-not advance it (`tick::a_failure_does_not_advance_the_version`).
+(`history::the_catalog_version_survives_a_backwards_clock`). It can only fall
+when a restore and a clock set back come together. A failed poll does not advance
+it (`tick::a_failure_does_not_advance_the_version`).
 
 The version answers "has anything changed since I last looked". It does not
 identify a snapshot; see [`wire-contract.md`](wire-contract.md) §3.

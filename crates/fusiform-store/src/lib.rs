@@ -1583,12 +1583,18 @@ impl CatalogStore {
     ///
     /// - **`now_ms`** survives a restore. A whole-db capture restores this
     ///   counter along with everything else, so a counter derived only from its
-    ///   own previous value rewinds to whatever the backup held. Wall-clock time
-    ///   does not rewind, so the first version issued after a restore already
+    ///   own previous value rewinds to whatever the backup held. The clock is not
+    ///   in the backup, so the first version issued after a restore already
     ///   exceeds every version issued before it.
     /// - **`current + 1`** survives the clock. An NTP correction can move the
     ///   system clock backwards, and a version derived only from the clock would
     ///   then repeat or regress.
+    ///
+    /// Each term covers one of the two events, so the version can fall only when
+    /// they come together: a restore of a copy from before the newest version,
+    /// and a clock that then reads earlier than that version. Consumers then
+    /// refuse new versions until one exceeds the old maximum. That is accepted: a
+    /// second counter outside the database would guard only against this pair.
     ///
     /// Why this matters more than it looks: a rewound version is silent at the
     /// producer and total at the consumer. Fusiform keeps issuing versions that
