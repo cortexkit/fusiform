@@ -121,10 +121,10 @@ pub enum CorrectionRefusal {
     /// change event with a refusal to answer — strictly worse, since the value
     /// was serving correctly and afterwards nothing would.
     ///
-    /// Detected by comparing what was in force entering the window against
-    /// what is in force now. Equal means the correction has no repaired value
-    /// to sit behind, and the operator is describing a boundary defect that
-    /// this mechanism does not repair.
+    /// Detected by comparing every value recorded in the window, and the one in
+    /// force when it starts, against what is in force now. All equal means the
+    /// correction has no repaired value to sit behind, and the operator is
+    /// describing a boundary defect that this mechanism does not repair.
     ValueUnchangedAcrossWindow {
         fact_key: FactKey,
         value_json: String,
@@ -169,7 +169,7 @@ impl std::fmt::Display for CorrectionRefusal {
                 value_json,
             } => write!(
                 f,
-                "{} served {value_json} entering that window and serves the same \
+                "{} held only {value_json} in that window and serves the same \
                  now, so a correction would withhold a value that is right. If \
                  the defect is a boundary that should not exist, this command \
                  cannot repair it: the value stands and the finding records the \
@@ -318,11 +318,14 @@ pub fn plan_correction(
             });
             continue;
         }
-        if let Some(entering) = entering {
-            if crate::ingest::states_the_same_upstream_claim(
+        let entering_differs = entering.is_some_and(|entering| {
+            !crate::ingest::states_the_same_upstream_claim(
                 &entering.value_json,
                 &current.value_json,
-            ) && !window_contains_different_claim(
+            )
+        });
+        if !entering_differs
+            && !window_contains_different_claim(
                 store,
                 source,
                 provider_id,
@@ -331,13 +334,13 @@ pub fn plan_correction(
                 affected_from,
                 affected_until,
                 &current.value_json,
-            )? {
-                refusals.push(CorrectionRefusal::ValueUnchangedAcrossWindow {
-                    fact_key: fact_key.clone(),
-                    value_json: current.value_json.clone(),
-                });
-                continue;
-            }
+            )?
+        {
+            refusals.push(CorrectionRefusal::ValueUnchangedAcrossWindow {
+                fact_key: fact_key.clone(),
+                value_json: current.value_json.clone(),
+            });
+            continue;
         }
 
         // An identical correction already recorded.

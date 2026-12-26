@@ -312,7 +312,10 @@ The rules:
    contains the value currently in force
    (`correct::a_window_containing_the_current_value_is_refused`), a value that
    did not change across the window
-   (`correct::a_correction_with_nothing_to_repair_is_refused`), an identical
+   (`correct::a_correction_with_nothing_to_repair_is_refused`), also when the
+   window starts before the first record
+   (`correct::a_window_starting_before_the_first_era_must_reach_a_different_value`),
+   an identical
    correction recorded twice
    (`correct::an_identical_correction_is_refused_the_second_time`), and a store
    that changed between planning and applying
