@@ -1,13 +1,10 @@
 //! Served history resolves dated reads rather than duplicating their precedence.
 
 use super::*;
+use fusiform_curate::is_judgment_key;
 use fusiform_protocol::{
     HistoryOverride, HistoryRefusalReason, HistorySegment, HistorySource, HistoryState,
 };
-
-fn is_judgment_key(key: &str) -> bool {
-    key.starts_with("quality.") || key.starts_with("workload.")
-}
 
 pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse, RouteError> {
     let request: HistoryRequest = serde_json::from_slice(body)

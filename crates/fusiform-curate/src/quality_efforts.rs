@@ -28,6 +28,12 @@ pub struct RecordedWorkloadEffort {
     pub recorded_at_ms: i64,
 }
 
+/// Whether the fact is a judgment. Judgments have their own drafts, history and
+/// local overrides, so no other source may state one.
+pub fn is_judgment_key(key: &str) -> bool {
+    key.starts_with("quality.") || key.starts_with("workload.")
+}
+
 pub fn is_effort_fact(key: &str) -> bool {
     key == GRADED_EFFORT
         || key.starts_with(ELO_EFFORT)

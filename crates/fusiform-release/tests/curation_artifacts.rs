@@ -459,6 +459,23 @@ fn a_new_announced_model_cannot_carry_an_address() {
 }
 
 #[test]
+fn a_new_curated_row_cannot_state_a_judgment() {
+    let judgments: Vec<_> = fusiform_protocol::SERVED_FACTS
+        .iter()
+        .map(|fact| fact.key)
+        .filter(|key| key.starts_with("quality.") || key.starts_with("workload."))
+        .collect();
+    assert!(judgments.contains(&"quality.decommissioned"));
+    assert!(judgments.contains(&"workload.code.effort_minimum"));
+    for key in judgments {
+        check_refused_only_when_new(
+            &curated_model(json!({key: true})),
+            &format!("curated p/m: {key} is a judgment"),
+        );
+    }
+}
+
+#[test]
 fn received_judgments_keep_known_siblings_and_skip_unreadable_values() {
     let first: Release = serde_json::from_slice(include_bytes!(
         "../fixtures/release-format-v1/chain/release-1.json"

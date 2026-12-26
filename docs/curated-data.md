@@ -493,6 +493,10 @@ Load rules:
 
 - a fact key outside `SERVED_FACTS` is rejected
   (`curated_models.rs`: `planted_unknown_fact_is_rejected`);
+- a new document can't state a judgment, that is a `quality.*` or `workload.*`
+  fact. Those have their own drafts (§11), and `quality.restore` couldn't take
+  back a mark that a curated row states. A signed document with one stays
+  readable (`a_new_curated_row_cannot_state_a_judgment`);
 - only a row whose `auth_methods` is exactly `["apikey"]` may carry `rate.*`
   facts, because a row a subscription login can read must not claim an API
   list price (`planted_subscription_price_is_rejected`);

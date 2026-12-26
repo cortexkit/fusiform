@@ -152,7 +152,11 @@ pub fn authoring_rejects(rows: &CuratedModels) -> Vec<String> {
     let mut rejects = Vec::new();
     for ((provider, model), row) in rows {
         for key in row.facts.keys() {
-            if key.starts_with("wire.") && is_announced(&row.facts) {
+            if crate::is_judgment_key(key) {
+                rejects.push(format!(
+                    "curated {provider}/{model}: {key} is a judgment, which has its own drafts; a restoration couldn't undo it here"
+                ));
+            } else if key.starts_with("wire.") && is_announced(&row.facts) {
                 rejects.push(format!(
                     "curated {provider}/{model}: an announced model has no API yet, so it must not carry {key}"
                 ));
