@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use fusiform_release::{decode_curation, validate_published_plan_membership, CurationSet, State};
+use fusiform_release::{decode_curation, CurationSet, State};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -34,7 +34,9 @@ struct Documents {
 impl StorePoller {
     /// Read the signed head, anchored at its latest snapshot, without a local
     /// database. This is for authoring with pinned keys. It neither knows the keys
-    /// of a signed key list nor the gaps that one permits.
+    /// of a signed key list nor the gaps that one permits. A signed plan may name a
+    /// model that is gone since: only the check of a draft judges such names, so that a
+    /// draft can repair them.
     pub async fn read_verified_head(&self) -> Result<VerifiedStoreHead, String> {
         if self.fleet.is_some() {
             return Err("the signed head can be read for authoring only with pinned keys".into());
@@ -76,7 +78,6 @@ impl StorePoller {
             if first.envelope != current.envelope {
                 return Err("release 1 does not reproduce the snapshot envelope".into());
             }
-            validate_published_plan_membership(&curation.vendor_facts, &first.upstream)?;
             current = first;
         }
 
@@ -101,12 +102,7 @@ impl StorePoller {
             }
             current.advance(&release, &self.keys, &self.rules)?;
             if let Some(raw) = &release.change.curation_set {
-                let next = authoring_curation(raw)?;
-                if next.vendor_facts.get("plan-prices") != curation.vendor_facts.get("plan-prices")
-                {
-                    validate_published_plan_membership(&next.vendor_facts, &current.upstream)?;
-                }
-                curation = next;
+                curation = authoring_curation(raw)?;
                 let raw: ReleaseDocuments = step(&path, serde_json::from_slice(&bytes))?;
                 documents = raw.change.curation_set.vendor_facts;
             }

@@ -27,27 +27,6 @@ pub fn validate_draft(
     validate_vendor_documents(documents, Some(upstream), false, Some(changed))
 }
 
-/// Check the model references of a plan-prices document that can be published
-/// already. Its plans keep naming a model that is put on hold later, and one
-/// release can bring both changes.
-pub fn validate_published_plan_membership(
-    documents: &Documents,
-    upstream: &Upstream,
-) -> Result<(), String> {
-    let held = documents
-        .get("curated-models")
-        .map(curated)
-        .transpose()?
-        .unwrap_or_default()
-        .held;
-    validate_plan_model_membership(documents, |provider, model| {
-        upstream
-            .get(provider)
-            .is_some_and(|row| row.models.contains_key(model))
-            || held.contains_key(&(provider.to_owned(), model.to_owned()))
-    })
-}
-
 /// Check model references when a plan-prices document is first applied. An
 /// upstream-only change need not revalidate model references of an older era.
 /// A curated model on hold doesn't count: when a computer applies a new plan
