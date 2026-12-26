@@ -346,11 +346,18 @@ pub fn is_missing_rate(value: &serde_json::Value) -> bool {
 
 pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     let dimension = key.strip_prefix("rate.")?;
-    // No mode key names a cache lifetime. A consumer that prices usage can
-    // refuse a rate key it doesn't know, so none is invented here; the twin's
-    // own row still carries its price for each lifetime.
-    if crate::is_mode_rate(key) || key.contains(".ttl.") {
+    if crate::is_mode_rate(key) {
         return None;
+    }
+    // The twin's lifetime price stays exact; only insert the level selector.
+    if let Some((base, ttl)) = dimension.split_once(".ttl.") {
+        let family = if base == "cache_write" {
+            "rate.cache_write.mode.<level>.ttl.<lifetime>"
+        } else {
+            "rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>"
+        };
+        let key = format!("rate.{base}.mode.{mode}.ttl.{ttl}");
+        return fusiform_protocol::served_fact_key_matches(family, &key).then_some(key);
     }
     // The protocol names a context tier before the level.
     let mut end = dimension.find('.').unwrap_or(dimension.len());
@@ -501,7 +508,15 @@ mod tests {
             ),
             ("rate.input_audio.per_second", None),
             ("rate.input.per_character", None),
-            ("rate.cache_write.ttl.1h", None),
+            (
+                "rate.cache_write.ttl.1h",
+                Some("rate.cache_write.mode.fast.ttl.1h"),
+            ),
+            (
+                "rate.cache_write.above_context.200000.ttl.1h",
+                Some("rate.cache_write.above_context.200000.mode.fast.ttl.1h"),
+            ),
+            ("rate.input.ttl.1h", None),
             ("rate.input.mode.fast", None),
         ] {
             assert_eq!(mode_rate_key(key, "fast").as_deref(), moved, "{key}");

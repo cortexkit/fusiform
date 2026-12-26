@@ -174,6 +174,9 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
         if key == crate::speed_twins::VARIANT_OF {
             return Some(format!("{key} is derived from the Fireworks rule"));
         }
+        if key.starts_with("rate.cache_write.") && key.contains(".ttl.") {
+            return Some(format!("{key} is derived from the cache-lifetime rule"));
+        }
         if key.starts_with("rate.") && row.auth_methods != ["apikey"] {
             return Some(format!(
                 "a row admitting a subscription login must not carry a list price: {key}"

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::normalize::{normalize_models_dev, NormalizedCatalog};
 use fusiform_core::{BoundaryKind, ObservationOutcome, SourceId, Timestamp};
-use fusiform_module::route::serve_catalog_get;
+use fusiform_module::route::{serve_catalog_get, serve_history};
 use fusiform_store::ingest::plan_ingest;
 use fusiform_store::{CatalogStore, NewObservation};
 use serde_json::{json, value::to_raw_value, value::RawValue, Value};
@@ -245,6 +245,112 @@ fn exact_cache_lifetime_prices_and_context_tiers() {
 }
 
 #[test]
+fn openai_service_level_cache_lifetime_prices_match_the_published_tables() {
+    let (store, _dir) = store(None);
+    let response = get(&store, json!({"provider_id":"openai"}));
+    // https://developers.openai.com/api/docs/pricing.md (read 2026-12-26):
+    // "Fast pricing data", "Ultrafast pricing data", and "Flex". The write
+    // columns are 30m and 12h at short context, then 30m and 12h at long context.
+    let published = [
+        ("gpt-6.3-astra", "fast", [20.0, 40.0, 40.0, 80.0]),
+        ("gpt-6.2-sol", "fast", [5.0, 10.0, 10.0, 20.0]),
+        ("gpt-6.1-terra", "fast", [2.50, 5.0, 5.0, 10.0]),
+        ("gpt-6-luna", "fast", [0.25, 0.50, 0.50, 1.0]),
+        ("gpt-6.2-astra", "fast", [20.0, 40.0, 40.0, 80.0]),
+        ("gpt-6-astra", "fast", [25.0, 50.0, 50.0, 100.0]),
+        ("gpt-6.1-sol", "fast", [5.0, 10.0, 10.0, 20.0]),
+        ("gpt-6-sol", "fast", [5.0, 10.0, 10.0, 20.0]),
+        ("gpt-5.6-sol", "fast", [12.50, 25.0, 25.0, 50.0]),
+        ("gpt-5.6-terra", "fast", [5.0, 10.0, 10.0, 20.0]),
+        ("gpt-5.6-luna", "fast", [0.50, 1.0, 1.0, 2.0]),
+        ("gpt-6.2-astra", "ultrafast", [30.0, 60.0, 60.0, 120.0]),
+        ("gpt-6.2-sol", "ultrafast", [7.50, 15.0, 15.0, 30.0]),
+        ("gpt-6-astra", "ultrafast", [75.0, 150.0, 150.0, 300.0]),
+        ("gpt-6.1-sol", "ultrafast", [15.0, 30.0, 30.0, 60.0]),
+        ("gpt-6-astra", "flex", [6.25, 12.50, 12.50, 25.0]),
+        ("gpt-6.1-sol", "flex", [1.25, 2.50, 2.50, 5.0]),
+        ("gpt-6.1-terra", "flex", [0.625, 1.25, 1.25, 2.50]),
+        ("gpt-6-luna", "flex", [0.0625, 0.125, 0.125, 0.25]),
+        ("gpt-6-sol", "flex", [1.25, 2.50, 2.50, 5.0]),
+        ("gpt-5.6-sol", "flex", [3.125, 6.25, 6.25, 12.50]),
+        ("gpt-5.6-terra", "flex", [1.25, 2.50, 2.50, 5.0]),
+        ("gpt-5.6-luna", "flex", [0.125, 0.25, 0.25, 0.50]),
+    ];
+    // The tables list only gpt-5.6-sol. The embedded catalog prices gpt-5.6
+    // Fast at Sol's rates but has no declared Flex mode on gpt-5.6.
+    let seed_only = [("gpt-5.6", "fast", [12.50, 25.0, 25.0, 50.0])];
+    for (model, level, amounts) in published.into_iter().chain(seed_only) {
+        let facts = &response["models"][format!("openai/{model}")];
+        for ((band, ttl), amount) in [
+            ("", "30m"),
+            ("", "12h"),
+            (".above_context.272000", "30m"),
+            (".above_context.272000", "12h"),
+        ]
+        .into_iter()
+        .zip(amounts)
+        {
+            let key = format!("rate.cache_write{band}.mode.{level}.ttl.{ttl}");
+            assert!(facts.get(&key).is_some(), "{model}: missing {key}");
+            price(facts, &key, (amount * 1_000_000_000.0) as i64);
+        }
+    }
+    let derived = response["models"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|facts| facts.as_object().unwrap().keys())
+        .filter(|key| key.contains(".mode.") && key.contains(".ttl."))
+        .count();
+    assert_eq!(derived, 4 * (published.len() + seed_only.len()));
+    let gpt_5_6 = response["models"]["openai/gpt-5.6"].as_object().unwrap();
+    assert!(!gpt_5_6.keys().any(|key| key.contains(".mode.flex.ttl.")));
+}
+
+#[test]
+fn fable_fast_cache_lifetime_prices_start_with_the_lifetime_rule() {
+    let (store, _dir) = store(None);
+    let identity = "anthropic/claude-fable-5-2";
+    // https://platform.claude.com/docs/en/about-claude/pricing#fast-mode-pricing
+    // (read 2026-12-26): Fable Fast input is $16 per million tokens, with
+    // "Prompt caching multipliers ... apply on top of fast mode prices."
+    for (ttl, units) in [("5m", 20_000_000_000), ("1h", 32_000_000_000)] {
+        let key = format!("rate.cache_write.mode.fast.ttl.{ttl}");
+        for at in [None, Some(FABLE_FIRST_SERVED - 1), Some(FABLE_FIRST_SERVED)] {
+            let mut args = json!({"provider_id":"anthropic","model_id":"claude-fable-5-2"});
+            if let Some(at) = at {
+                args["at_ms"] = json!(at);
+            }
+            let response = get(&store, args);
+            let facts = &response["models"][identity];
+            if at == Some(FABLE_FIRST_SERVED - 1) {
+                assert!(facts.get(&key).is_none());
+            } else {
+                price(facts, &key, units);
+            }
+        }
+        let history = serve_history(
+            &store,
+            &serde_json::to_vec(
+                &json!({"provider_id":"anthropic", "model_id":"claude-fable-5-2",
+                "fact_key":key, "served":true}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let segments = history.served.unwrap();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].state, fusiform_protocol::HistoryState::Absent);
+        assert_eq!(segments[1].from_ms, FABLE_FIRST_SERVED);
+        assert_eq!(
+            segments[1].source,
+            Some(fusiform_protocol::HistorySource::CacheLifetime)
+        );
+        assert_eq!(segments[1].value.as_ref().unwrap()["units"], units);
+    }
+}
+
+#[test]
 fn cache_lifetime_guard_withholds_all_prices_but_keeps_lifetimes() {
     let (store, _dir) = store(Some(("openai", "gpt-6.1-sol")));
     let response = get(
@@ -254,6 +360,10 @@ fn cache_lifetime_guard_withholds_all_prices_but_keeps_lifetimes() {
     let facts = &response["models"]["openai/gpt-6.1-sol"];
     assert_eq!(facts["capability.cache_lifetimes"], json!(["30m", "12h"]));
     assert_eq!(facts["rate.cache_write"]["units"], 99_000_000_000_i64);
+    assert_eq!(
+        facts["rate.cache_write.mode.fast"]["units"],
+        198_000_000_000_i64
+    );
     assert!(
         !facts
             .as_object()
@@ -280,6 +390,8 @@ fn cache_lifetimes_before_first_serving_are_absent_and_filters_retain_price_inpu
         "capability.cache_lifetimes",
         "rate.cache_write.ttl.12h",
         "rate.cache_write.above_context.272000.ttl.12h",
+        "rate.cache_write.mode.fast.ttl.12h",
+        "rate.cache_write.above_context.272000.mode.ultrafast.ttl.12h",
     ] {
         for named in [false, true] {
             let mut args = json!({"provider_id":"openai", "fact_prefixes":[prefix]});
@@ -595,6 +707,8 @@ fn dated_cache_lifetimes_cover_bulk_named_and_filtered_reads() {
             "capability.cache_lifetimes",
             "rate.cache_write.ttl.12h",
             "rate.cache_write.above_context.272000.ttl.12h",
+            "rate.cache_write.mode.fast.ttl.12h",
+            "rate.cache_write.above_context.272000.mode.ultrafast.ttl.12h",
         ] {
             let mut args =
                 json!({"provider_id":"openai", "at_ms":DATED_READ, "fact_prefixes":[prefix]});
@@ -617,8 +731,8 @@ fn cache_lifetime_billing_planes_strip_chatgpt_and_carry_oauth_and_apikey() {
     let (store, _dir) = store(None);
     for (provider, model, auth, ttl) in [
         ("openai", "gpt-6.1-sol", "apikey", "12h"),
-        ("anthropic", "claude-opus-5-5", "apikey", "1h"),
-        ("anthropic", "claude-opus-5-5", "oauth", "1h"),
+        ("anthropic", "claude-fable-5-2", "apikey", "1h"),
+        ("anthropic", "claude-fable-5-2", "oauth", "1h"),
     ] {
         let response = get(
             &store,
@@ -629,6 +743,7 @@ fn cache_lifetime_billing_planes_strip_chatgpt_and_carry_oauth_and_apikey() {
         assert_eq!(rate["state"], "priced", "{response}");
         assert!(facts.get("capability.cache_lifetimes").is_some());
         if auth == "oauth" {
+            assert!(facts.get("rate.cache_write.mode.fast.ttl.1h").is_none());
             assert_eq!(response["plane"]["kind"], "quota_proxy");
             assert_eq!(rate["inherited_from"]["basis"], "quota_proxy");
             assert_eq!(
@@ -637,6 +752,10 @@ fn cache_lifetime_billing_planes_strip_chatgpt_and_carry_oauth_and_apikey() {
             );
         } else {
             assert!(rate.get("inherited_from").is_none());
+            assert_eq!(
+                facts[format!("rate.cache_write.mode.fast.ttl.{ttl}")]["state"],
+                "priced"
+            );
         }
     }
     let response = get(
@@ -667,6 +786,18 @@ fn moonshot_serves_both_write_prices_on_its_rows_and_through_the_kimi_plan() {
         ("kimi-code-plan-global", "k3.1-pro"),
         ("kimi-code-plan-global", "k3.1-pro-highspeed"),
     ]);
+    store
+        .record_observation(&NewObservation {
+            source: SourceId::ModelsDev,
+            observed_at: Timestamp(1000),
+            outcome: ObservationOutcome::Seeded,
+            normalized_hash: None,
+            raw_hash: None,
+            etag: None,
+            duration_ms: None,
+            detail: None,
+        })
+        .unwrap();
     let own = get(&store, json!({"provider_id":"moonshotai"}));
     let plan = get(
         &store,
@@ -719,12 +850,8 @@ fn moonshot_serves_both_write_prices_on_its_rows_and_through_the_kimi_plan() {
     let k2 = own["models"]["moonshotai/kimi-k2.7-code"]
         .as_object()
         .unwrap();
-    // A twin's lifetime prices stay on its own row: no key combines a mode and
-    // a lifetime.
-    for facts in [&own, &plan]
-        .iter()
-        .flat_map(|response| response["models"].as_object().unwrap().values())
-    {
+    // The quota proxy does not sell an API service level on the base row.
+    for facts in plan["models"].as_object().unwrap().values() {
         assert!(!facts
             .as_object()
             .unwrap()
@@ -734,6 +861,50 @@ fn moonshot_serves_both_write_prices_on_its_rows_and_through_the_kimi_plan() {
     assert!(!k2
         .keys()
         .any(|key| key.contains(".ttl.") || key == "capability.cache_lifetimes"));
+
+    let base = "kimi-k3.1-pro";
+    let twin = "kimi-k3.1-pro-highspeed";
+    for (ttl, units) in [("5m", 4_000_000_000_i64), ("1h", 8_000_000_000)] {
+        let level_key = format!("rate.cache_write.mode.fast.ttl.{ttl}");
+        let twin_key = format!("rate.cache_write.ttl.{ttl}");
+        let base_facts = &own["models"][format!("moonshotai/{base}")];
+        let twin_facts = &own["models"][format!("moonshotai/{twin}")];
+        assert_eq!(base_facts[&level_key], twin_facts[&twin_key]);
+        price(base_facts, &level_key, units);
+        for at in [None, Some(MOONSHOT_START - 1), Some(MOONSHOT_START)] {
+            let read = |model: &str, key: &str| {
+                let mut args = json!({"provider_id":"moonshotai", "model_id":model,
+                    "fact_prefixes":[key]});
+                if let Some(at) = at {
+                    args["at_ms"] = json!(at);
+                }
+                get(&store, args)["models"][format!("moonshotai/{model}")][key].clone()
+            };
+            let level_price = read(base, &level_key);
+            assert_eq!(level_price, read(twin, &twin_key), "{at:?} {ttl}");
+            if at == Some(MOONSHOT_START - 1) {
+                assert!(level_price.is_null());
+            } else {
+                assert_eq!(level_price["units"], units);
+            }
+        }
+        let history = serve_history(
+            &store,
+            &serde_json::to_vec(&json!({"provider_id":"moonshotai", "model_id":base,
+                "fact_key":level_key, "served":true}))
+            .unwrap(),
+        )
+        .unwrap();
+        let segments = history.served.unwrap();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].state, fusiform_protocol::HistoryState::Absent);
+        assert_eq!(segments[1].from_ms, MOONSHOT_START);
+        assert_eq!(
+            segments[1].source,
+            Some(fusiform_protocol::HistorySource::SpeedTwin)
+        );
+        assert_eq!(segments[1].value.as_ref().unwrap(), &twin_facts[&twin_key]);
+    }
 
     for (at, present) in [(MOONSHOT_START - 1, false), (MOONSHOT_START, true)] {
         let dated = get(

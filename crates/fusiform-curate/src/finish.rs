@@ -318,10 +318,18 @@ pub fn apply_speed_twin(
     let Some(facts) = response.models.get_mut(base) else {
         return;
     };
+    let keeps_lifetime_prices = cache_lifetimes::has_standard_write_prices(facts)
+        && response
+            .plane
+            .as_ref()
+            .is_none_or(|plane| plane.kind != PlaneKind::QuotaProxy.as_str());
     for (key, value) in card {
         // The base reasoning addition already follows the selected output
         // mode. Only a distinct price or plane rule needs a reasoning mode key.
         if reasoning_was_added && key == "rate.reasoning" {
+            continue;
+        }
+        if key.contains(".ttl.") && !keeps_lifetime_prices {
             continue;
         }
         if let Some(key) = crate::speed_twins::mode_rate_key(&key, &row.mode) {

@@ -159,13 +159,42 @@ fn multiplied(input: i64, multiplier: &Multiplier) -> Option<i64> {
     i64::try_from(product / divisor).ok()
 }
 
-fn input_suffix(key: &str) -> Option<&str> {
-    let suffix = key.strip_prefix("rate.input")?;
-    (suffix.is_empty()
+fn is_context_band(suffix: &str) -> bool {
+    suffix.is_empty()
         || suffix
             .strip_prefix(".above_context.")
-            .is_some_and(|n| n.parse::<u64>().is_ok()))
-    .then_some(suffix)
+            .is_some_and(|n| n.parse::<u64>().is_ok())
+}
+
+fn write_amounts<'a>(
+    rule: &'a Rule,
+    facts: &'a BTreeMap<String, Value>,
+    suffix: &str,
+) -> Option<(i64, &'a Value)> {
+    let input = nano_amount(facts.get(&format!("rate.input{suffix}"))?)?;
+    let write = facts.get(&format!("rate.cache_write{suffix}"))?;
+    let shortest = &rule.multipliers[&rule.lifetimes[0]];
+    (multiplied(input, shortest)? == nano_amount(write)?).then_some((input, write))
+}
+
+fn lifetime_price(write: &Value, amount: i64) -> Value {
+    let mut value = write.clone();
+    value["units"] = amount.into();
+    value["exponent"] = 9.into();
+    value
+}
+
+fn mode_suffix(key: &str) -> Option<&str> {
+    let suffix = key.strip_prefix("rate.cache_write")?;
+    let (band, mode) = suffix.split_once(".mode.")?;
+    (is_context_band(band) && fusiform_protocol::ServiceTier::from_name(mode).is_some())
+        .then_some(suffix)
+}
+
+pub fn has_standard_write_prices(facts: &BTreeMap<String, Value>) -> bool {
+    facts
+        .keys()
+        .any(|key| key.starts_with("rate.cache_write.ttl."))
 }
 
 /// The write prices per lifetime that another provider's plan borrows together
@@ -186,9 +215,8 @@ pub fn derived_write_prices(
     rates.into_iter().collect()
 }
 
-/// Return whether the row's cache-write prices disagree with the price
-/// implied by the shortest TTL.
-/// Lifetimes survive a mismatch, but no derived price from that row does.
+/// Return whether the row fails the standard price guard. Lifetimes survive
+/// that failure, but no derived price from that row does.
 pub fn apply(
     rules: &Rules,
     provider: &str,
@@ -205,40 +233,53 @@ pub fn apply(
     if rule.multipliers.is_empty() {
         return false;
     }
-    let shortest = &rule.multipliers[&rule.lifetimes[0]];
     let mut suffixes: BTreeSet<String> = facts
         .keys()
-        .filter_map(|key| input_suffix(key).map(str::to_string))
+        .filter_map(|key| {
+            key.strip_prefix("rate.input")
+                .filter(|suffix| is_context_band(suffix))
+        })
+        .map(str::to_owned)
         .collect();
     suffixes.insert(String::new());
     for key in facts.keys() {
         if let Some(suffix) = key.strip_prefix("rate.cache_write") {
-            if suffix
-                .strip_prefix(".above_context.")
-                .is_some_and(|n| n.parse::<u64>().is_ok())
-            {
+            if is_context_band(suffix) {
                 suffixes.insert(suffix.to_string());
             }
         }
     }
     let mut derived = Vec::new();
     for suffix in suffixes {
-        let input = facts
-            .get(&format!("rate.input{suffix}"))
-            .and_then(nano_amount);
-        let write = facts.get(&format!("rate.cache_write{suffix}"));
-        let expected = input.and_then(|amount| multiplied(amount, shortest));
-        if expected.is_none() || expected != write.and_then(nano_amount) {
+        let Some((input, write)) = write_amounts(rule, facts, &suffix) else {
             return true;
-        }
+        };
         for ttl in &rule.lifetimes {
-            let Some(amount) = multiplied(input.unwrap(), &rule.multipliers[ttl]) else {
+            let Some(amount) = multiplied(input, &rule.multipliers[ttl]) else {
                 return true;
             };
-            let mut value = write.unwrap().clone();
-            value["units"] = amount.into();
-            value["exponent"] = 9.into();
-            derived.push((format!("rate.cache_write{suffix}.ttl.{ttl}"), value));
+            derived.push((
+                format!("rate.cache_write{suffix}.ttl.{ttl}"),
+                lifetime_price(write, amount),
+            ));
+        }
+    }
+    // A mode is priced from its own input and default write, never from the
+    // standard card or another context band.
+    for suffix in facts.keys().filter_map(|key| mode_suffix(key)) {
+        let Some((input, write)) = write_amounts(rule, facts, suffix) else {
+            continue;
+        };
+        if input == 0 {
+            continue;
+        }
+        for ttl in &rule.lifetimes {
+            if let Some(amount) = multiplied(input, &rule.multipliers[ttl]) {
+                derived.push((
+                    format!("rate.cache_write{suffix}.ttl.{ttl}"),
+                    lifetime_price(write, amount),
+                ));
+            }
         }
     }
     facts.extend(derived);
@@ -325,5 +366,43 @@ mod tests {
         unlisted.remove("capability.cache_lifetimes");
         assert!(!apply(&rules, "gateway", "gpt-6.1-sol", &mut unlisted));
         assert!(!unlisted.contains_key("capability.cache_lifetimes"));
+    }
+
+    #[test]
+    fn mode_lifetime_prices_need_a_matching_own_rate_in_the_same_band() {
+        let (rules, _) = load_reporting_rejects(include_str!(
+            "../../fusiform-module/data/cache-lifetimes.json"
+        ));
+        let priced = |units: i64| json!({"state":"priced", "units":units, "exponent":9});
+        for input in [
+            priced(0),
+            priced(5),
+            priced(1_600),
+            json!({"state":"priced", "units":800, "exponent":9, "inherited_from":{}}),
+            json!({"state":"billed_as", "key":"rate.input"}),
+            json!({"state":"stated_zero"}),
+        ] {
+            let mut facts = BTreeMap::from([
+                ("rate.input".into(), priced(400)),
+                ("rate.cache_write".into(), priced(500)),
+                ("rate.input.mode.fast".into(), priced(800)),
+                ("rate.cache_write.mode.fast".into(), priced(1_000)),
+                (
+                    "rate.input.above_context.272000.mode.fast".into(),
+                    input.clone(),
+                ),
+                (
+                    "rate.cache_write.above_context.272000.mode.fast".into(),
+                    priced(1_000),
+                ),
+            ]);
+            assert!(!apply(&rules, "openai", "gpt-6.1-sol", &mut facts));
+            assert_eq!(facts["rate.cache_write.mode.fast.ttl.12h"], priced(2_000));
+            assert_eq!(facts["rate.cache_write.ttl.12h"], priced(1_000));
+            for ttl in ["30m", "12h"] {
+                let key = format!("rate.cache_write.above_context.272000.mode.fast.ttl.{ttl}");
+                assert!(!facts.contains_key(&key), "{input}: {key}");
+            }
+        }
     }
 }

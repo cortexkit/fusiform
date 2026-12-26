@@ -7,13 +7,41 @@ use fusiform_store::serve::{HistoryRow, ModelFacts, UncertainFact, WithheldFact}
 
 use crate::speed_twins::{self, FireworksRule, SpeedTwins, FIREWORKS_PROVIDER};
 
+type LifetimeHistory = Vec<(i64, crate::cache_lifetimes::Rules)>;
+
+fn load_lifetimes(
+    store: &CatalogStore,
+    provider: &str,
+    model: &str,
+) -> Result<LifetimeHistory, RouteError> {
+    store
+        .model_cache_lifetime_eras(provider, model)
+        .map_err(|error| store_error(&error))?
+        .into_iter()
+        .map(|era| {
+            Ok((
+                era.boundary_at_ms,
+                crate::cache_lifetimes::from_eras([era]).map_err(|error| store_error(&error))?,
+            ))
+        })
+        .collect()
+}
+
+fn lifetimes_at(
+    history: &[(i64, crate::cache_lifetimes::Rules)],
+    at: Timestamp,
+) -> Option<&crate::cache_lifetimes::Rules> {
+    let index = history.partition_point(|(boundary, _)| *boundary <= at.0);
+    index.checked_sub(1).map(|i| &history[i].1)
+}
+
 pub(super) struct DatedModel {
     pub(super) begins: Option<Timestamp>,
     pub(super) version: i64,
     facts: BTreeMap<FactKey, FactHistory>,
     pub(super) curated: Vec<fusiform_store::CuratedModelEra>,
     overrides: BTreeMap<(String, String), Vec<fusiform_store::FactOverrideEra>>,
-    lifetimes: Vec<(i64, crate::cache_lifetimes::Rules)>,
+    lifetimes: LifetimeHistory,
     pub(super) speed_twins: DatedSpeedTwins,
     /// Every price-window definition of this row's provider, whatever its
     /// start or model scope: a later definition that leaves this model out
@@ -49,17 +77,7 @@ impl DatedModel {
                 .or_default()
                 .push(era);
         }
-        let lifetimes = store
-            .model_cache_lifetime_eras(provider, model)
-            .map_err(|e| store_error(&e))?
-            .into_iter()
-            .map(|era| {
-                Ok((
-                    era.boundary_at_ms,
-                    crate::cache_lifetimes::from_eras([era]).map_err(|e| store_error(&e))?,
-                ))
-            })
-            .collect::<Result<_, RouteError>>()?;
+        let lifetimes = load_lifetimes(store, provider, model)?;
         let current_twins = crate::curation::PublishedCuration::current_speed_twins(store)
             .map_err(RouteError::unavailable)?;
         let mut speed_twins = DatedSpeedTwins::load(store, source, &current_twins, |row| {
@@ -114,10 +132,7 @@ impl DatedModel {
     }
 
     pub(super) fn lifetimes_at(&self, at: Timestamp) -> Option<&crate::cache_lifetimes::Rules> {
-        let index = self
-            .lifetimes
-            .partition_point(|(boundary, _)| *boundary <= at.0);
-        index.checked_sub(1).map(|i| &self.lifetimes[i].1)
+        lifetimes_at(&self.lifetimes, at)
     }
 
     pub(super) fn read_model(
@@ -209,6 +224,7 @@ struct DatedSpeedTwin {
     mode: String,
     existence: FactHistory,
     rates: BTreeMap<String, FactHistory>,
+    lifetimes: LifetimeHistory,
     fireworks: Option<(ServiceTier, FactHistory)>,
     /// The base's own prices for this level. Empty on a Fireworks pair, whose
     /// guard already holds them.
@@ -328,6 +344,7 @@ impl DatedSpeedTwins {
             boundaries.extend(base.rules.iter().map(|(at, _)| *at));
         }
         for twin in &self.twins {
+            boundaries.extend(twin.lifetimes.iter().map(|(at, _)| *at));
             for history in std::iter::once(&twin.existence)
                 .chain(twin.rates.values())
                 .chain(twin.fireworks.as_ref().map(|(_, canonical)| canonical))
@@ -343,11 +360,14 @@ impl DatedSpeedTwins {
                 && twin
                     .eligible_at(at, self.fireworks.as_ref())
                     .unwrap_or(false)
-                && twin
-                    .rates
-                    .get(key)
-                    .and_then(|rate| dated_rate(rate, at))
-                    .is_some()
+                && if key.contains(".ttl.") {
+                    twin.lifetime_rates(at).any(|(derived, _)| derived == key)
+                } else {
+                    twin.rates
+                        .get(key)
+                        .and_then(|rate| dated_rate(rate, at))
+                        .is_some()
+                }
         })
     }
 
@@ -364,17 +384,23 @@ impl DatedSpeedTwins {
                     continue;
                 }
             }
-            for (key, rate) in &twin.rates {
+            let rates = twin
+                .rates
+                .iter()
+                .filter_map(|(key, rate)| Some((key.clone(), dated_rate(rate, at)?)));
+            let lifetimes = curate::cache_lifetimes::has_standard_write_prices(facts)
+                .then(|| twin.lifetime_rates(at))
+                .into_iter()
+                .flatten();
+            for (key, value) in rates.chain(lifetimes) {
                 if response
                     .withheld
                     .iter()
-                    .any(|w| w.model == twin.base && w.fact_key == *key)
+                    .any(|w| w.model == twin.base && w.fact_key == key)
                 {
                     continue;
                 }
-                if let Some(value) = dated_rate(rate, at) {
-                    facts.insert(key.clone(), value);
-                }
+                facts.insert(key, value);
             }
         }
     }
@@ -415,10 +441,43 @@ impl DatedSpeedTwin {
             mode: mode.into(),
             existence: FactHistory::new(existence),
             rates,
+            lifetimes: load_lifetimes(store, provider, twin)?,
             fireworks,
             native: Vec::new(),
             base_existence: None,
         }))
+    }
+
+    fn lifetime_rates(
+        &self,
+        at: Timestamp,
+    ) -> impl Iterator<Item = (String, serde_json::Value)> + '_ {
+        lifetimes_at(&self.lifetimes, at)
+            .filter(|rules| !rules.is_empty())
+            .into_iter()
+            .flat_map(move |rules| {
+                let (provider, _) = self.base.split_once('/').expect("a twin has a provider");
+                let mode_suffix = format!(".mode.{}", self.mode);
+                // Replay the twin's own standard prices, including unpriced
+                // entries that cause the lifetime rule's guard to fail.
+                let mut card = self
+                    .rates
+                    .iter()
+                    .filter_map(|(key, history)| {
+                        let key = key.strip_suffix(&mode_suffix)?;
+                        let mut value = fact_for_the_wire(history.readable_at(at)?);
+                        name_the_provenance_of_a_pre_0_11_row(&mut value);
+                        Some((key.to_owned(), value))
+                    })
+                    .collect();
+                curate::cache_lifetimes::apply(rules, provider, &self.twin, &mut card);
+                card.into_iter().filter_map(|(key, value)| {
+                    if !key.contains(".ttl.") {
+                        return None;
+                    }
+                    speed_twins::mode_rate_key(&key, &self.mode).map(|key| (key, value))
+                })
+            })
     }
 
     fn eligible_at(

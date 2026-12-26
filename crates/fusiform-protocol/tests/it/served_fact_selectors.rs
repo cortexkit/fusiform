@@ -1,5 +1,42 @@
 use fusiform_protocol::{served_fact_key_matches, FactClass, SERVED_FACTS};
 
+#[test]
+fn cache_write_level_and_lifetime_selectors_are_checked_in_order() {
+    let short = "rate.cache_write.mode.<level>.ttl.<lifetime>";
+    let long = "rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>";
+    for (family, key) in [
+        (short, "rate.cache_write.mode.fast.ttl.1h"),
+        (
+            long,
+            "rate.cache_write.above_context.272000.mode.ultrafast.ttl.12h",
+        ),
+    ] {
+        assert!(SERVED_FACTS
+            .iter()
+            .any(|fact| fact.key == family && fact.class == FactClass::Money));
+        assert!(served_fact_key_matches(family, key), "{key}");
+        assert!(
+            !served_fact_key_matches(if family == short { long } else { short }, key),
+            "{key}"
+        );
+    }
+    for key in [
+        short,
+        long,
+        "rate.input.mode.fast.ttl.1h",
+        "rate.cache_write.mode.unsupported.ttl.1h",
+        "rate.cache_write.mode.fast.ttl.in_memory",
+        "rate.cache_write.mode.fast.ttl.1h.extra",
+        "rate.cache_write.ttl.1h.mode.fast",
+        "rate.cache_write.above_context.0272000.mode.fast.ttl.12h",
+        "rate.cache_write.above_context.0.mode.fast.ttl.12h",
+        "rate.cache_write.mode.fast.above_context.272000.ttl.12h",
+    ] {
+        assert!(!served_fact_key_matches(short, key), "{key}");
+        assert!(!served_fact_key_matches(long, key), "{key}");
+    }
+}
+
 const FAMILY: &str = "limit.image_long_edge_px.above_images.<n>";
 
 #[test]

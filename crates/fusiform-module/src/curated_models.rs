@@ -503,6 +503,26 @@ mod tests {
     }
 
     #[test]
+    fn a_curated_row_cannot_set_a_level_and_lifetime_price() {
+        for key in [
+            "rate.cache_write.mode.<level>.ttl.<lifetime>",
+            "rate.cache_write.mode.fast.ttl.1h",
+            "rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>",
+            "rate.cache_write.above_context.272000.mode.fast.ttl.12h",
+        ] {
+            let doc = planted_in("openai", "gpt-transcribe", |row| {
+                row["facts"][key] = serde_json::json!({"state":"stated_zero"});
+            });
+            let reject = single_reject(&doc, "openai", "gpt-transcribe");
+            assert!(reject.contains(key), "{reject}");
+            assert!(
+                reject.contains("is derived from the cache-lifetime rule"),
+                "{reject}"
+            );
+        }
+    }
+
+    #[test]
     fn curated_media_rate_requires_an_explicitly_admitted_selector() {
         const MODEL: &str = "blackforestlabs/flux-3/text-to-image";
         for key in [

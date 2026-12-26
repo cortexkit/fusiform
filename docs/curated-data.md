@@ -52,14 +52,22 @@ retention-only OpenAI rows have no multipliers. At read time the table adds
 `capability.cache_lifetimes` and `rate.cache_write[.above_context.<tokens>].ttl.<lifetime>`.
 No TTL prices are served for a row unless its base and every context tier's own
 published short write price exactly equals input times the shortest multiplier.
-The lifetime list remains available when that guard fails. The prices retain
+The lifetime list remains available when that guard fails. When the row prices
+a service level itself, the rule also adds
+`rate.cache_write[.above_context.<tokens>].mode.<level>.ttl.<lifetime>` if the
+level and context band's own published short write price matches its own input
+price times the shortest multiplier. Borrowed, zero and `billed_as` rates do
+not establish a price. If a level is served by a separately named faster model,
+that model supplies its own lifetime prices instead. The prices retain
 the row's own write-rate provenance and never change stored facts or plain rates.
 API-key planes carry these prices; Anthropic OAuth marks them as quota weights.
 In curation's `finish::apply_billing_plane`, OpenAI ChatGPT strips TTL selectors
 and the lifetime list before its cache-write-as-input rule. Quota-proxy planes
 also omit API service-mode rates rather than imply those modes are available on
 the subscription. Historical reads apply the stored rule in force at
-their instant to the upstream prices in force at that same instant. Rules are
+their instant to the upstream prices in force at that same instant, including
+for service-level lifetime prices. This can price calls from before the
+version that added the combined keys. Rules are
 dated from first serving, not source review: 2026-11-07T22:15:13Z for the initial
 models and 2026-11-10T20:15:26Z for Claude Fable 5.2. A rule may instead name
 an `effective_at_ms`, a date on which the vendor's documents show both prices in

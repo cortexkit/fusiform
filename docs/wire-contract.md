@@ -556,6 +556,9 @@ Rate keys can carry selectors whose values come from the upstream:
   Without a stated price, an absent band or mode rate has no combined key.
   Neither the base mode rate nor the band rate changes.
   Added in `fusiform-protocol` 0.103.0.
+- **Cache lifetime in a mode**: `rate.cache_write.mode.<level>.ttl.<lifetime>`
+  or `rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>` applies
+  only when the level, lifetime and any context band match. See §4.3.
 
 Standard has no mode suffix. The service level names and meanings are fixed,
 not decided per model. The level `spot` was added in `fusiform-protocol` 0.108.0.
@@ -697,8 +700,14 @@ A rate is a JSON object tagged by `state` (`RateValue` in
   Neither engine accepts every billing-band label as a literal request value.
 - A cache-write price per cache lifetime is served as
   `rate.cache_write.ttl.<lifetime>`, and on a context tier as
-  `rate.cache_write.above_context.<tokens>.ttl.<lifetime>`. These are token
-  rates (per million tokens) on the rows that list
+  `rate.cache_write.above_context.<tokens>.ttl.<lifetime>`. For a named service
+  level, the lifetime still comes last: `rate.cache_write.mode.<level>.ttl.<lifetime>`
+  or `rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>`.
+  The rule multiplies the model's own input price for the same level and
+  context band. The published write price must match the default lifetime
+  exactly, and the result must be a whole number of price units. When a
+  separately named model serves a level, it supplies the same lifetime prices
+  as on its own row. These are token rates (per million tokens) on rows that list
   `capability.cache_lifetimes`. Dated reads apply the stored rule in force at
   `at_ms` to that instant's upstream prices. Rules begin when fusiform first
   served them: 2026-11-07T22:15:13Z for every model listed in
@@ -706,12 +715,16 @@ A rate is a JSON object tagged by `state` (`RateValue` in
   2026-11-10T20:15:26Z for Claude Fable 5.2, and 2026-12-22T00:00:00Z for
   Moonshot's models. A Kimi plan row borrows the prices without listing
   `capability.cache_lifetimes`. Earlier dated reads carry
-  neither lifetimes nor TTL prices. Each lifetime the model
-  offers has its own key, its default included, so a write measured at a
-  lifetime prices only at that key. Plain `rate.cache_write` keeps its meaning,
+  neither lifetimes nor TTL prices. Service-level lifetime prices also appear
+  in served history from the start of the applicable lifetime rule. Calls
+  made before protocol 0.114.0 can now get a price they previously lacked. Each
+  lifetime the model offers has its own key, its default included, so a write
+  measured at a level and lifetime prices only at that exact key.
+  Plain `rate.cache_write` keeps its meaning,
   the vendor's default lifetime. They are absent on the `(openai, chatgpt)`
   billing plane, the ChatGPT subscription login, which takes no cache
-  lifetime ([`billing-planes.md`](billing-planes.md)).
+  lifetime ([`billing-planes.md`](billing-planes.md)). Quota-proxy planes
+  omit the service-level lifetime keys along with the other API mode rates.
 - A price inside a provider's named time window (weekday peak hours) is
   served as `rate.<role>.window.<name>` beside each priced token rate of a
   row the window covers, for `input`, `output`, `cache_read`, `cache_write`

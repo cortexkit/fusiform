@@ -1731,8 +1731,8 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                rule in force. Consumers choose a \
                lifetime and encode the request themselves. TTL write rates use \
                rate.cache_write.ttl.<lifetime>, or \
-               rate.cache_write.above_context.<tokens>.ttl.<lifetime>; these \
-               selectors refine rate.cache_write like context tiers and modes. \
+               rate.cache_write.above_context.<tokens>.ttl.<lifetime>, with \
+               .mode.<level> before .ttl for a named service level. \
                A price is absent when the published short write rate does not \
                exactly match the curated multiplier. Never fall back to the \
                plain short-lifetime rate for a measured longer write.",
@@ -1998,6 +1998,16 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         key: "rate.cache_write",
         class: FactClass::Money,
         note: "per million cache-write tokens",
+    },
+    ServedFact {
+        key: "rate.cache_write.mode.<level>.ttl.<lifetime>",
+        class: FactClass::Money,
+        note: "per million cache-write tokens at the named service level and lifetime; the level's own short write must match the rule, or a separate model serving the level supplies its own lifetime price.",
+    },
+    ServedFact {
+        key: "rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>",
+        class: FactClass::Money,
+        note: "per million cache-write tokens strictly above n context tokens at the named service level and lifetime; uses that band's price at the same level.",
     },
     ServedFact {
         key: "rate.<role>.above_context.<n>.mode.<value>",
@@ -2314,6 +2324,28 @@ pub fn served_fact_key_matches(registered: &str, key: &str) -> bool {
 
     if registered == "rate.<role>.window.<name>" {
         time_window_key(key).is_some()
+    } else if matches!(
+        registered,
+        "rate.cache_write.mode.<level>.ttl.<lifetime>"
+            | "rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>"
+    ) {
+        key.strip_prefix("rate.cache_write")
+            .and_then(|selectors| selectors.split_once(".mode."))
+            .is_some_and(|(band, level_and_ttl)| {
+                let band_matches = if registered.contains(".above_context.") {
+                    band.strip_prefix(".above_context.")
+                        .is_some_and(positive_decimal)
+                } else {
+                    band.is_empty()
+                };
+                band_matches
+                    && level_and_ttl
+                        .split_once(".ttl.")
+                        .is_some_and(|(level, ttl)| {
+                            ServiceTier::from_name(level).is_some()
+                                && matches!(ttl, "5m" | "1h" | "30m" | "12h")
+                        })
+            })
     } else if registered == "rate.<role>.above_context.<n>.mode.<value>" {
         key.split_once(".above_context.")
             .is_some_and(|(base, rest)| {

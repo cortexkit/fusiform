@@ -227,12 +227,22 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
     // exempting curated facts from the vocabulary check.
     for case in super::golden_payload::render_cache_lifetimes().values() {
         for facts in case["response"]["models"].as_object().unwrap().values() {
-            for key in facts
-                .as_object()
-                .unwrap()
-                .keys()
-                .filter(|key| CACHE_ONLY.contains(&key.as_str()) || key.contains(".ttl."))
+            for key in
+                facts.as_object().unwrap().keys().filter(|key| {
+                    key.as_str() == "capability.cache_lifetimes" || key.contains(".ttl.")
+                })
             {
+                if key.contains(".mode.") {
+                    assert!(
+                        CACHE_ONLY.iter().any(|family| {
+                            tabled.contains(family)
+                                && fusiform_protocol::served_fact_key_matches(family, key)
+                        }),
+                        "untabled mode and lifetime fact: {key}"
+                    );
+                    curated.push(key.clone());
+                    continue;
+                }
                 if let Some((base, ttl)) = key.split_once(".ttl.") {
                     assert!(
                         ["5m", "1h", "30m", "12h"].contains(&ttl),
@@ -821,9 +831,12 @@ const LINEAGE_ONLY: &[&str] = &["model.lineage"];
 /// Request protocols are verified on current reads, never stored as upstream claims.
 const WIRE_ONLY: &[&str] = &["wire.family"];
 
-/// Cache lifetimes are curated for first-party OpenAI/Anthropic reads;
-/// normalization must not turn upstream claims into this curated fact.
-const CACHE_ONLY: &[&str] = &["capability.cache_lifetimes"];
+/// Cache lifetimes and their derived prices come from curated rules, not normalization.
+const CACHE_ONLY: &[&str] = &[
+    "capability.cache_lifetimes",
+    "rate.cache_write.mode.<level>.ttl.<lifetime>",
+    "rate.cache_write.above_context.<n>.mode.<level>.ttl.<lifetime>",
+];
 
 /// Audio-token conversions come from provider documentation at read time;
 /// the normalizer must not infer them from models.dev's catalog.
@@ -980,11 +993,19 @@ fn planted_unproduced_or_inferred_curated_only_fact_is_reported() {
         1,
         "audio-token conversions must be served from curation, never normalization"
     );
-    assert!(unproduced_tabled_facts(&[], &strings(CACHE_ONLY), CACHE_ONLY).is_empty());
-    assert_eq!(unproduced_tabled_facts(&[], &[], CACHE_ONLY).len(), 1);
+    let cache_examples = strings(&[
+        "capability.cache_lifetimes",
+        "rate.cache_write.mode.fast.ttl.1h",
+        "rate.cache_write.above_context.272000.mode.fast.ttl.12h",
+    ]);
+    assert!(unproduced_tabled_facts(&[], &cache_examples, CACHE_ONLY).is_empty());
     assert_eq!(
-        unproduced_tabled_facts(&strings(CACHE_ONLY), &strings(CACHE_ONLY), CACHE_ONLY).len(),
-        1,
+        unproduced_tabled_facts(&[], &[], CACHE_ONLY).len(),
+        CACHE_ONLY.len()
+    );
+    assert_eq!(
+        unproduced_tabled_facts(&cache_examples, &cache_examples, CACHE_ONLY).len(),
+        CACHE_ONLY.len(),
         "cache lifetimes must be served from curation, never normalization"
     );
     // Control: an upstream fact from the normalizer and the curated-only fact

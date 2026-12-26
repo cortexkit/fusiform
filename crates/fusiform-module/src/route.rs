@@ -780,9 +780,8 @@ fn status_snapshot(
         // that fusiform cannot serve `rate.cache_read`, which is false.
         served_facts: fusiform_protocol::SERVED_FACTS
             .iter()
-            // Context thresholds come from the upstream. Consumers find tiered
-            // rates, including tiers within modes, under the listed base keys.
-            .filter(|f| !f.key.contains(".above_context."))
+            // Consumers find context and mode selectors under the listed base keys.
+            .filter(|f| !f.key.contains(".above_context.") && !f.key.contains(".mode."))
             .map(|f| f.key.to_string())
             .collect(),
         model_count: summary.model_count,
