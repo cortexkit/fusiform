@@ -31,15 +31,35 @@ if (process.argv[2] === 'prepare') {
       maxBuffer: 32 * 1024 * 1024,
     });
     assert.equal(prepare.status, 0, prepare.error?.message ?? prepare.stderr.toString());
-    for (const { models: rows } of Object.values(models)) {
-      for (const [id, model] of Object.entries(rows)) rows[`${id}~copy-1`] = model;
+    const expectedClones = new Map();
+    for (const [provider, { models: rows }] of Object.entries(models)) {
+      const clones = new Map();
+      expectedClones.set(provider, clones);
+      for (const [id, model] of Object.entries(rows)) {
+        const clone = `${id}~copy-1`;
+        rows[clone] = model;
+        clones.set(clone, false);
+      }
     }
     const [summary, index] = publish_step(bytes(models), prepare.stdout, evidence, observedAt);
     const decoded = JSON.parse(Buffer.from(summary));
     assert.ok(index instanceof Uint8Array, JSON.stringify(decoded.refusal));
     assert.equal(decoded.model_count, 2 * seedMeta.model_count);
-    assert.equal(decoded.ops.length, 249_587);
-    assert.equal(decoded.next_date_boundary_ms, 1_796_083_200_000);
+    // The catalog can change between seed refreshes; this poll only adds rows.
+    for (const { op, provider, model, fact, value } of decoded.ops) {
+      const clones = expectedClones.get(provider);
+      assert.equal(op, 'set');
+      assert.ok(clones?.has(model), `unexpected change to ${provider}/${model}`);
+      if (fact === 'existence') {
+        assert.equal(value, 'present');
+        clones.set(model, true);
+      }
+    }
+    for (const [provider, clones] of expectedClones) {
+      for (const [model, added] of clones) {
+        assert.ok(added, `missing existence set for ${provider}/${model}`);
+      }
+    }
     t.diagnostic(`growth poll: ${memory.buffer.byteLength} bytes (${(memory.buffer.byteLength / 1024 ** 2).toFixed(2)} MiB), ${decoded.ops.length} ops`);
     // This threshold detects a regression toward the 316 MB full-tree encoder;
     // it does not claim the poll fits within a Worker's memory budget.

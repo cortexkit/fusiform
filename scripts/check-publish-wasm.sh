@@ -7,4 +7,5 @@ cd "$(dirname "$0")/.."
 bash scripts/build-publish-wasm.sh
 bash crates/fusiform-publish-wasm/tests/build-tools.sh
 node --test crates/fusiform-publish-wasm/tests/node.mjs
+node --test crates/fusiform-publish-wasm/tests/memory.mjs
 (cd dist/publish-wasm && sha256sum -c SHA256SUMS)
