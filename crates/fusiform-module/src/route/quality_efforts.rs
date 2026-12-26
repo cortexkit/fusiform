@@ -131,6 +131,7 @@ pub(super) fn grade(
         new: grade_wire(row, "user"),
         affected_count: affected.len(),
         affected_ids: affected.into_iter().take(10).collect(),
+        catalog_withheld: false,
     })
 }
 
@@ -265,5 +266,6 @@ pub(super) fn workload(
         new: workload_wire(row),
         affected_count: affected.len(),
         affected_ids: affected.into_iter().take(10).collect(),
+        catalog_withheld: false,
     })
 }

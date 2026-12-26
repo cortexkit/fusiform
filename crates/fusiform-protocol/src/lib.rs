@@ -2701,6 +2701,11 @@ pub struct QualityWriteResponse {
     pub affected_count: usize,
     /// At most ten reached served row ids, in lexical order.
     pub affected_ids: Vec<String>,
+    /// The write is saved, but the catalog was closed before this reply was sent. Every
+    /// other field that comes from the catalog is empty then and proves nothing:
+    /// `current`, `affected_count` and `affected_ids`. Don't repeat the write.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2769,6 +2774,10 @@ pub struct WorkloadEffortWriteResponse {
     pub new: WorkloadEffortWire,
     pub affected_count: usize,
     pub affected_ids: Vec<String>,
+    /// The write is saved, but the catalog can't be read any more. See
+    /// [`QualityWriteResponse::catalog_withheld`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 /// Decommission or restore a served key. Both tools preview by default.
@@ -2808,6 +2817,11 @@ pub struct QualityMarkWriteResponse {
     pub affected_count: usize,
     /// At most ten reached served row ids, in lexical order.
     pub affected_ids: Vec<String>,
+    /// The write is saved, but the catalog can't be read any more. See
+    /// [`QualityWriteResponse::catalog_withheld`]. `new.decommissioned` proves nothing
+    /// either if the write withdrew a mark: it is false then, whatever is published.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3393,6 +3407,10 @@ pub struct CorrectResponse {
     pub affected_from_ms: i64,
     pub affected_until_ms: i64,
     pub reason: String,
+    /// The correction is saved, but the catalog can't be read any more, so `facts` is
+    /// empty and proves nothing. See [`QualityWriteResponse::catalog_withheld`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 /// One fact a correction marked, or would mark.

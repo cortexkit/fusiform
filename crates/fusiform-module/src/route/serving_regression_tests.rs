@@ -4,12 +4,12 @@ thread_local! {
     pub(super) static AFTER_UPSTREAM_READ: std::cell::Cell<Option<fn(&CatalogStore)>> = const { std::cell::Cell::new(None) };
 }
 
-type StatusHook = Box<dyn FnOnce(&CatalogStore) + Send>;
+type StoreHook = Box<dyn FnOnce(&CatalogStore) + Send>;
 
 /// Runs once, right after the counts of a status reply were read. Status is served
 /// on the blocking pool, where a hook of the test's own thread would not run, so
 /// this one names the store it is for.
-static AFTER_STATUS_COUNTS: Mutex<Option<(u64, StatusHook)>> = Mutex::new(None);
+static AFTER_STATUS_COUNTS: Mutex<Option<(u64, StoreHook)>> = Mutex::new(None);
 
 pub(super) fn after_status_counts(store: &CatalogStore) {
     let hook = AFTER_STATUS_COUNTS
@@ -19,6 +19,161 @@ pub(super) fn after_status_counts(store: &CatalogStore) {
     if let Some((_, write)) = hook {
         write(store);
     }
+}
+
+/// Runs once, after a tool call was answered and before its reply goes out.
+static AFTER_ANSWER: Mutex<Option<(u64, StoreHook)>> = Mutex::new(None);
+
+pub(crate) fn after_answer(store: &CatalogStore) {
+    let hook = AFTER_ANSWER
+        .lock()
+        .unwrap()
+        .take_if(|(instance, _)| *instance == store.instance_id());
+    if let Some((_, close)) = hook {
+        close(store);
+    }
+}
+
+#[tokio::test]
+async fn a_saved_write_says_so_when_the_catalog_closes_before_the_reply() {
+    use fusiform_store::{ReleaseArrival, StoreRelease};
+    use std::sync::Arc;
+    use subc_client_rs::HandlerOutcome;
+
+    let dir = crate::test_tempdir();
+    let store = CatalogStore::open_for_store(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: dir.path().join("writes.db").to_str().unwrap().into(),
+        },
+    })
+    .unwrap();
+    let base = [
+        (
+            "observation",
+            json!({"id":1, "source":"models.dev", "observed_at_ms":1000, "outcome":"seeded"}),
+        ),
+        (
+            "era",
+            json!({"id":1, "source":"models.dev", "provider_id":"p", "model_id":"m",
+                "fact_key":"existence", "value_json":"\"present\"", "boundary_at_ms":1000,
+                "boundary_kind":"seed"}),
+        ),
+        (
+            "model_mark_era",
+            json!({"id":1, "model":"p/m", "decommissioned":true, "marked_by":"operator",
+                "reason":"published", "recorded_at_ms":1000}),
+        ),
+    ];
+    let base = base
+        .map(|(table, row)| (table.to_owned(), vec![row.as_object().unwrap().clone()]))
+        .into();
+    store
+        .apply_store_releases(
+            Some(&base),
+            &[ReleaseArrival {
+                published_at_ms: 1000,
+                release: StoreRelease {
+                    release: 1,
+                    state_hash: "a".repeat(64),
+                    curation_hash: "b".repeat(64),
+                    applied_at_ms: 2000,
+                },
+                rows: Default::default(),
+                upstream: None,
+            }],
+        )
+        .unwrap();
+    let signals = Arc::new(crate::signals::Signals::for_store(
+        "https://example.test/".into(),
+    ));
+    signals.record_store_applied_release(1);
+    signals
+        .catalog_trust
+        .start(dir.path().join("catalog-trust.json"), None, &store, 2000)
+        .unwrap();
+    let store = Arc::new(store);
+    let call = |tool: &str, arguments: serde_json::Value| {
+        let closing = signals.clone();
+        *AFTER_ANSWER.lock().unwrap() = Some((
+            store.instance_id(),
+            Box::new(move |_| closing.set_catalog_read_refusal(Some("closed".into()))),
+        ));
+        let body = json!({"name":tool, "arguments":arguments}).to_string();
+        let (store, signals) = (store.clone(), signals.clone());
+        async move {
+            let outcome = crate::serve_request(store, signals.clone(), body.into()).await;
+            assert!(signals.catalog_read_refusal().is_some(), "it never closed");
+            signals.set_catalog_read_refusal(None);
+            match outcome {
+                HandlerOutcome::Response(bytes) => {
+                    Ok(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap())
+                }
+                HandlerOutcome::Error { code, message } => Err((code, message)),
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+
+    for (withdraw, decommissioned) in [(false, true), (true, false)] {
+        let arguments =
+            json!({"model":"p/m", "reason":"mine", "withdraw":withdraw, "dry_run":false});
+        let mut saved = call("quality.decommission", arguments).await.unwrap();
+        assert!(saved["new"]["recorded_at_ms"].take().is_i64());
+        assert_eq!(
+            saved,
+            json!({"dry_run":false, "model":"p/m", "current":null,
+                "new":{"model":"p/m", "decommissioned":decommissioned, "marked_by":"user",
+                    "reason":"mine", "recorded_at_ms":null},
+                "affected_count":0, "affected_ids":[], "catalog_withheld":true}),
+            "neither the published mark nor what it reaches"
+        );
+    }
+    let written = rusqlite::Connection::open(store.path()).unwrap().query_row(
+        "SELECT COUNT(*) FROM override_mark_era",
+        [],
+        |row| row.get::<_, i64>(0),
+    );
+    assert_eq!(written.unwrap(), 2);
+    let mark = json!({"observation_id":1, "reason":"mine", "dry_run":false});
+    let mark = call("catalog.mark_artifact", mark).await.unwrap();
+    assert_eq!(mark["committed"], true);
+
+    let closed: Result<serde_json::Value, (String, String)> =
+        Err(("unavailable".into(), "closed".into()));
+    for (tool, arguments) in [
+        (
+            "quality.decommission",
+            json!({"model":"p/m", "reason":"mine"}),
+        ),
+        (
+            "catalog.mark_artifact",
+            json!({"observation_id":1, "reason":"mine"}),
+        ),
+        ("catalog.get", json!({"provider_id":"p", "model_id":"m"})),
+        ("quality.marks", json!({})),
+    ] {
+        assert_eq!(call(tool, arguments).await, closed, "{tool}");
+    }
+
+    let corrected = ToolResponse::Correct(CorrectResponse {
+        written: true,
+        facts: vec![CorrectedFact {
+            fact_key: "limit.context".into(),
+            value: json!(1),
+            current_since_ms: 1000,
+        }],
+        affected_from_ms: 1,
+        affected_until_ms: 2,
+        reason: "mine".into(),
+        catalog_withheld: false,
+    });
+    let Some(ToolResponse::Correct(saved)) = without_catalog(b"", &corrected) else {
+        panic!("a saved correction");
+    };
+    assert!(saved.written && saved.facts.is_empty() && saved.catalog_withheld);
 }
 
 #[tokio::test]

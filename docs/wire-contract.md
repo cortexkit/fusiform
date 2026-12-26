@@ -1828,6 +1828,21 @@ Request: `observation_id`, `reason` (non-blank), optional `dry_run`.
 
 The storage rules are in [`data-model.md`](data-model.md) §6.
 
+### 8.3 A saved write whose reply may not show the catalog
+
+Reads can close after a write was saved and before its reply goes out, for example
+because a newer key list withdrew the catalog. The write is then not `unavailable`, which
+would invite its caller to repeat it. The reply says as usual that the write is saved
+(`dry_run: false`, or `written: true` from `catalog.correct`) and adds
+`catalog_withheld: true`, which is left out otherwise. Every other field that comes from
+the catalog is empty then and proves nothing: `current` is null, `affected_count` is 0,
+`affected_ids` and `facts` are empty, and `new.decommissioned` is false after a mark was
+withdrawn. This holds for `catalog.correct`, `quality.grade`, `quality.withdraw`,
+`quality.workload`, `quality.decommission` and `quality.restore`. The replies of the
+artifact tools describe one poll and stay as they are. Previews and reads still answer
+`unavailable`
+(`serving_regression_tests::a_saved_write_says_so_when_the_catalog_closes_before_the_reply`).
+
 ## 9. `plan.prices`
 
 Curated subscription list prices, served as a tool and, for phones, as a

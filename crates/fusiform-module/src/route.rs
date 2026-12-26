@@ -40,7 +40,7 @@ mod publisher_tests;
 #[cfg(test)]
 mod release_import_tests;
 #[cfg(test)]
-mod serving_regression_tests;
+pub(crate) mod serving_regression_tests;
 
 mod dated_model;
 mod history;
@@ -170,6 +170,63 @@ pub(crate) fn is_catalog_data_call(body: &[u8]) -> bool {
                     | TOOL_QUALITY_MARKS
             )
         })
+}
+
+/// What the reply to a saved write still says when the catalog may not be read any
+/// more. `None` for a read, and for a write that saved nothing.
+pub(crate) fn without_catalog(body: &[u8], response: &ToolResponse) -> Option<ToolResponse> {
+    let is_saved = match response {
+        ToolResponse::Correct(reply) => reply.written,
+        ToolResponse::QualityWrite(reply) => !reply.dry_run,
+        ToolResponse::WorkloadEffortWrite(reply) => !reply.dry_run,
+        ToolResponse::QualityMarkWrite(reply) => !reply.dry_run,
+        ToolResponse::MarkArtifact(reply) => reply.committed,
+        ToolResponse::RetractArtifact(reply) => reply.committed,
+        _ => false,
+    };
+    if !is_saved {
+        return None;
+    }
+    let mut saved = response.clone();
+    match &mut saved {
+        ToolResponse::Correct(reply) => {
+            reply.facts.clear();
+            reply.catalog_withheld = true;
+        }
+        ToolResponse::QualityWrite(reply) => {
+            reply.current = None;
+            reply.affected_count = 0;
+            reply.affected_ids.clear();
+            reply.catalog_withheld = true;
+        }
+        ToolResponse::WorkloadEffortWrite(reply) => {
+            reply.current = None;
+            reply.affected_count = 0;
+            reply.affected_ids.clear();
+            reply.catalog_withheld = true;
+        }
+        ToolResponse::QualityMarkWrite(reply) => {
+            reply.current = None;
+            reply.affected_count = 0;
+            reply.affected_ids.clear();
+            reply.catalog_withheld = true;
+            // After a withdrawal this is the published mark.
+            let call = serde_json::from_slice::<ToolCall>(body);
+            if call.is_ok_and(|call| call.arguments["withdraw"] == true) {
+                reply.new.decommissioned = false;
+            }
+        }
+        // Marks on a poll describe that poll and say nothing about the catalog.
+        _ => {}
+    }
+    Some(saved)
+}
+
+/// The same for the served-payload fixture, which holds every field of a reply.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn without_catalog_for_tests(body: &[u8], response: &ToolResponse) -> Option<ToolResponse> {
+    without_catalog(body, response)
 }
 
 /// Whether the tool envelope selects the read allowed on a flow-scoped route.
@@ -889,6 +946,7 @@ pub fn serve_correct(store: &CatalogStore, body: &[u8]) -> Result<CorrectRespons
         affected_from_ms: plan.affected_from.0,
         affected_until_ms: plan.affected_until.0,
         reason: plan.reason,
+        catalog_withheld: false,
     })
 }
 

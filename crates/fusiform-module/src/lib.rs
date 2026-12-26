@@ -145,6 +145,12 @@ pub async fn serve_request(
             return refusal;
         }
         let response = route::serve_tool_call_from(&store, &body, signals.store_url());
+        #[cfg(test)]
+        route::serving_regression_tests::after_answer(&store);
+        let saved = response
+            .as_ref()
+            .ok()
+            .and_then(|response| route::without_catalog(&body, response));
         let response = response.map(|mut response| {
             if let fusiform_protocol::ToolResponse::Status(status) = &mut response {
                 // Only what this process knows. What the store holds came with the counts.
@@ -167,8 +173,12 @@ pub async fn serve_request(
             response
         });
         let outcome = response_outcome(response);
-        // The catalog may have been withdrawn or blocked while this was read.
-        refusal(&signals, signals.catalog_trust.snapshot().as_ref()).unwrap_or(outcome)
+        // The catalog may have been withdrawn or blocked while this was read. A saved
+        // write still has to say that it is saved, or its caller would repeat it.
+        match refusal(&signals, signals.catalog_trust.snapshot().as_ref()) {
+            None => outcome,
+            Some(refusal) => saved.map_or(refusal, |saved| response_outcome(Ok(saved))),
+        }
     };
     run_request_work(scope, label, work).await
 }

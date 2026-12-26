@@ -2488,6 +2488,12 @@ fn print_correction(out: &mut impl io::Write, response: &serde_json::Value) -> i
         .cloned()
         .unwrap_or_default();
 
+    if response["catalog_withheld"] == true {
+        return writeln!(
+            out,
+            "recorded the correction. {CATALOG_WITHHELD}, so its facts aren't shown."
+        );
+    }
     if written {
         writeln!(
             out,
@@ -2555,8 +2561,14 @@ fn print_correction(out: &mut impl io::Write, response: &serde_json::Value) -> i
     Ok(())
 }
 
+/// A saved write whose reply may not show the catalog any more.
+const CATALOG_WITHHELD: &str = "The catalog can't be read right now";
+
 fn render_grades(response: &serde_json::Value) -> String {
     let mut out = String::new();
+    if response["catalog_withheld"] == true {
+        return format!("Committed. {CATALOG_WITHHELD}, so what it reaches isn't shown.\n");
+    }
     if let Some(dry_run) = response.get("dry_run").and_then(serde_json::Value::as_bool) {
         out.push_str(if dry_run {
             "Preview (nothing written)\n"
@@ -4665,6 +4677,25 @@ mod tests {
         poll["observation_id"] = 37.into();
         status["recent_polls"] = serde_json::json!([poll]);
         assert!(!render(&status).contains(reason));
+    }
+
+    #[test]
+    fn a_saved_write_without_catalog_data_claims_nothing_about_the_catalog() {
+        let mark = render_grades(&serde_json::json!({
+            "dry_run":false, "model":"p/m", "current":null, "affected_count":0,
+            "new":{"model":"p/m", "decommissioned":false}, "affected_ids":[],
+            "catalog_withheld":true,
+        }));
+        assert!(mark.starts_with("Committed. "), "{mark}");
+        let mut correction = Vec::new();
+        let reply = serde_json::json!({"written":true, "facts":[], "catalog_withheld":true});
+        print_correction(&mut correction, &reply).unwrap();
+        let correction = String::from_utf8(correction).unwrap();
+        assert!(correction.starts_with("recorded the correction. "));
+        for text in [mark, correction] {
+            assert!(text.contains(CATALOG_WITHHELD), "{text}");
+            assert!(!text.contains('0') && !text.contains("false"), "{text}");
+        }
     }
 
     #[test]
