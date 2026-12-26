@@ -204,7 +204,8 @@ values (for example a serialization change) rather than the upstream changing
 its data. The mark stops `last_changed_at_ms` in `catalog.history` from
 reporting that poll as a change. It changes no stored value.
 
-1. Find the observation id with `ck models status --polls N --json`.
+1. Find the observation id with `ck models status --polls N --json`. While a new
+   computer loads its price history, there are no ids: the history brings others.
 2. Preview:
 
    ```sh

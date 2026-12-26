@@ -1398,8 +1398,11 @@ in lexical order). Mark records contain `model`, `decommissioned` (boolean),
 remain in the append-only history.
 
 `quality.marks {model?: key}` is Pure. Without a key, `{marks: [...]}` lists
-current decommissioned keys ordered by key. With a key it returns full history,
-newest first, including restorations; no history refuses `no_coverage`.
+current decommissioned keys ordered by key. With a key it returns that key's
+decommissions and restorations, published and local, newest first; no history refuses
+`no_coverage`. It leaves out withdrawals of a local mark (`withdraw: true`), because a
+withdrawal is neither of the two. So the newest row can be a local restoration while
+the published mark is in force again; the list without a key shows what is.
 `quality.grades` remains unchanged.
 
 CLI equivalents are `ck models decommission <model> --reason TEXT [--commit]`,
@@ -1537,7 +1540,8 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 `Model Catalog is still loading its price history; try again shortly`: any call with
 `at_ms`, `catalog.history`, `quality.grades` and `quality.marks` with a `model`, every
 write including its preview, and a `catalog.get` that names a model or provider the
-current catalog doesn't have. Other current replies are complete, with these
+current catalog doesn't have. `recent_polls` has no `observation_id`, because the
+history brings other ids. Other current replies are complete, with these
 differences: `include_retired` shows no withdrawn models; a withdrawn rate is left out
 instead of `unpriced`, and any other withdrawn fact instead of `null`; `plan.prices` leaves out withdrawn plans; aliases and inherited
 rates are left out; and the `recorded_at_ms` and `reason` of grades and marks are the
@@ -1557,8 +1561,9 @@ names the data source, not how it was delivered. `store.release` is the latest
 applied release number, or null before the first verified release. Its
 `state_hash`, `curation_hash` and `applied_at_ms` are present once a release has
 been applied. `applied_at_ms` is this consumer's application time in Unix
-milliseconds; the release's publication time is not stored and is not
-reported. `last_error`, when present, is the same store poll error text health
+milliseconds. It stays when the same release is installed again; another version
+under the same number gets its own. The release's publication time is not stored and
+is not reported. `last_error`, when present, is the same store poll error text health
 reports. A successful store poll clears it. Health also reports
 `store_applied_release`, null until the release is known and
 restored from the local store on startup.
@@ -1578,8 +1583,8 @@ report. The `curation_skipped_count` health metric is the same count reported by
 `catalog.status`, or zero when there is no skip report.
 
 Each entry in `recent_polls` carries `observed_at_ms`, `outcome`, and when set
-`failure_class`, `detail`, `duration_ms`, and `changes` (`eras`,
-`models_arrived`, `models_withdrawn`, `facts_changed`). `not_modified` and
+`observation_id` (the one that the artifact tools take), `failure_class`, `detail`,
+`duration_ms`, and `changes` (`eras`, `models_arrived`, `models_withdrawn`, `facts_changed`). `not_modified` and
 `failed` rows, with failure classes `network`, `http_status`, `parse`,
 `implausible` and `transient`, come from observations imported with the signed
 history base. Release-derived rows have `outcome` `changed` and no failure
@@ -1768,7 +1773,7 @@ See [catalog trust samples](../test-vectors/catalog-trust-v1/README.md).
 
 ## 8. Writes
 
-Three tools write. All three preview by default: `dry_run` defaults to `true`,
+Every tool that writes previews by default, the `quality.*` ones (§5.10) included: `dry_run` defaults to `true`,
 so an omitted flag cannot write (`deps::an_omitted_dry_run_previews_rather_than_writes`).
 
 ### 8.1 `catalog.correct`
@@ -1826,6 +1831,21 @@ Request: `observation_id`, `reason` (non-blank), optional `dry_run`.
   (`route::marking_an_unknown_observation_is_not_a_bad_request`).
 
 The storage rules are in [`data-model.md`](data-model.md) §6.
+
+### 8.3 A saved write whose reply may not show the catalog
+
+Reads can close after a write was saved and before its reply goes out, for example
+because a newer key list withdrew the catalog. The write is then not `unavailable`, which
+would invite its caller to repeat it. The reply says as usual that the write is saved
+(`dry_run: false`, or `written: true` from `catalog.correct`) and adds
+`catalog_withheld: true`, which is left out otherwise. Every other field that comes from
+the catalog is empty then and proves nothing: `current` is null, `affected_count` is 0,
+`affected_ids` and `facts` are empty, and `new.decommissioned` is false after a mark was
+withdrawn. This holds for `catalog.correct`, `quality.grade`, `quality.withdraw`,
+`quality.workload`, `quality.decommission` and `quality.restore`. The replies of the
+artifact tools describe one poll and stay as they are. Previews and reads still answer
+`unavailable`
+(`serving_regression_tests::a_saved_write_says_so_when_the_catalog_closes_before_the_reply`).
 
 ## 9. `plan.prices`
 

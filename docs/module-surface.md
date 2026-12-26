@@ -36,7 +36,7 @@ Tools, as served: `catalog.get`, `catalog.history`, `catalog.status`,
 | `quality.grades` | pure | current grades optionally filtered by prefix, or one key's full history newest first, with its effort-specific grades and workload settings |
 | `quality.decommission` | mutating | preview or commit an operator routing veto |
 | `quality.restore` | mutating | preview or commit removal of a routing veto, retaining history |
-| `quality.marks` | pure | current decommissioned keys, or one key's mark history newest first |
+| `quality.marks` | pure | current decommissioned keys, or one key's mark history newest first, without withdrawals of local marks |
 | `quality.workload` | mutating | preview or commit a workload's default and optional minimum effort, exclude the model from the workload, or withdraw the judgment |
 
 ### Catalog source and local judgments

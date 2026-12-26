@@ -3,6 +3,7 @@
 
 use super::{
     super::super::state::{ReaderRules, Verified},
+    super::first_start::release_with,
     *,
 };
 
@@ -146,6 +147,67 @@ async fn fleet_two_versions_keep_the_applied_one_if_the_history_approves_it() {
     assert_eq!(module.public(), trust);
     assert!(module.events().is_empty());
     assert!(module.fault().is_none());
+}
+
+/// Both versions have the same number and the same times.
+#[tokio::test]
+async fn fleet_two_versions_share_no_mark_time_or_count() {
+    let mut fixture = Fixture::new(KID, KID);
+    let before = fixture.snapshot.clone();
+    let applied = version(&before, "Applied", KID);
+    let mut snapshot = before;
+    snapshot.envelope.published_at_ms += 2 * 86_400_000;
+    snapshot.envelope.upstream_observed_at_ms += 2 * 86_400_000;
+    let release = release_with(&mut snapshot, &signer(KID), |upstream| {
+        let zeta = upstream.get_mut("zeta").unwrap();
+        let mini = zeta.models["mini"].clone();
+        zeta.models.insert("other".into(), mini);
+    });
+    snapshot.signatures = release.signatures.clone();
+    let other = Version {
+        release,
+        snapshot,
+        signer: KID,
+    };
+    let time = |version: &Version| version.release.envelope.upstream_observed_at_ms;
+    assert_eq!(time(&applied), time(&other));
+    applied.publish(&mut fixture);
+    let mut module = Module::new(fixture).await;
+    other.publish(&mut module.fixture);
+    assert!(!module.tick().await);
+    assert_waiting(&module, CONFLICT).await;
+
+    let path = module.store.path().to_owned();
+    let models = |module: &Module| {
+        let health = crate::health::report(&module.signals, crate::route::now_ms());
+        health.metrics.unwrap()["model_count"].as_u64().unwrap()
+    };
+    let count = models(&module);
+    module::execute(&path, "UPDATE store_release SET applied_at_ms = release");
+    for (reason, sql) in [
+        ("applied", "SELECT MAX(id) FROM observation"),
+        ("both", "SELECT MIN(id) FROM observation"),
+    ] {
+        let observation = module::number(&path, sql);
+        let now = fusiform_core::Timestamp(crate::route::now_ms());
+        let marked = module
+            .store
+            .mark_observation_artifact(observation, reason, now);
+        marked.unwrap();
+    }
+
+    other.attest(&mut module.fixture);
+    module.fixture.head(3, KID);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    let number = |sql: &str| module::number(&path, sql);
+    let applied_at = "SELECT applied_at_ms FROM store_release WHERE release = ";
+    assert_eq!(number(&format!("{applied_at} 2")), 2);
+    assert!(number(&format!("{applied_at} 3")) > 3);
+    assert_eq!(models(&module), count + 1);
+    let marks = "SELECT COUNT(*) FROM observation_artifact_event WHERE reason = ";
+    assert_eq!(number(&format!("{marks} 'both'")), 1);
+    assert_eq!(number(&format!("{marks} 'applied'")), 0);
 }
 
 /// The store moved on to releases that build on the other version.

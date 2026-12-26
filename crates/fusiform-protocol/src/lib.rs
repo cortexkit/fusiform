@@ -2703,6 +2703,11 @@ pub struct QualityWriteResponse {
     pub affected_count: usize,
     /// At most ten reached served row ids, in lexical order.
     pub affected_ids: Vec<String>,
+    /// The write is saved, but the catalog was closed before this reply was sent. Every
+    /// other field that comes from the catalog is empty then and proves nothing:
+    /// `current`, `affected_count` and `affected_ids`. Don't repeat the write.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2771,6 +2776,10 @@ pub struct WorkloadEffortWriteResponse {
     pub new: WorkloadEffortWire,
     pub affected_count: usize,
     pub affected_ids: Vec<String>,
+    /// The write is saved, but the catalog can't be read any more. See
+    /// [`QualityWriteResponse::catalog_withheld`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 /// Decommission or restore a served key. Both tools preview by default.
@@ -2810,6 +2819,11 @@ pub struct QualityMarkWriteResponse {
     pub affected_count: usize,
     /// At most ten reached served row ids, in lexical order.
     pub affected_ids: Vec<String>,
+    /// The write is saved, but the catalog can't be read any more. See
+    /// [`QualityWriteResponse::catalog_withheld`]. `new.decommissioned` proves nothing
+    /// either if the write withdrew a mark: it is false then, whatever is published.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2817,7 +2831,8 @@ pub struct QualityMarksResponse {
     /// Trust period of this read; absent only on older producers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_id: Option<String>,
-    /// Current decommissioned keys, or one key's history newest first.
+    /// Current decommissioned keys, or one key's decommissions and restorations newest
+    /// first. The withdrawal of a local mark is neither, so the history leaves it out.
     pub marks: Vec<ModelMarkWire>,
 }
 
@@ -3014,7 +3029,9 @@ pub struct StatusRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusPoll {
     /// This store's ID for the poll, the `--observation` value that
-    /// `catalog.mark_artifact` and `catalog.retract_artifact` take.
+    /// `catalog.mark_artifact` and `catalog.retract_artifact` take. Absent while
+    /// [`StatusResponse::history_loading`] is set, because the history then brings
+    /// other IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation_id: Option<i64>,
     pub observed_at_ms: i64,
@@ -3392,6 +3409,10 @@ pub struct CorrectResponse {
     pub affected_from_ms: i64,
     pub affected_until_ms: i64,
     pub reason: String,
+    /// The correction is saved, but the catalog can't be read any more, so `facts` is
+    /// empty and proves nothing. See [`QualityWriteResponse::catalog_withheld`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalog_withheld: bool,
 }
 
 /// One fact a correction marked, or would mark.

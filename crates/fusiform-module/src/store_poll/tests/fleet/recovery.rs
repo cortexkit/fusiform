@@ -139,7 +139,7 @@ impl Computer {
         let installed = self.poller.install(&self.store, &old, "", &progress);
         let installed = installed.await;
         assert_eq!(installed.unwrap(), number);
-        adopt_release(&self.store, &self.signals, number).await;
+        adopt_release(&self.store, &self.signals, number, false).await;
         self.replies.lock().unwrap().insert("/v1/head".into(), head);
     }
 

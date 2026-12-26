@@ -1345,6 +1345,7 @@ impl StorePoller {
             Ok::<_, String>(committed)
         });
         let committed = committed.await?;
+        self.replaced = true;
         let written = committed.result.as_ref().ok();
         self.committed(store, committed.record, written).await;
         let (_, replaced) = committed.result.map_err(Failure::Store)?;

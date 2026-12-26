@@ -2382,6 +2382,17 @@ fn render_quality_tools_uncached() -> serde_json::Map<String, serde_json::Value>
         "quality.grades — effort and workload history".into(),
         json!({"request":request,"response":response}),
     );
+    let request = json!({"name":"quality.decommission","arguments":{
+        "model":"synthetic/unmarked","reason":"routing veto","dry_run":false}});
+    let body = serde_json::to_vec(&request).unwrap();
+    let saved = serve_tool_call(&store, &body).unwrap();
+    let saved = fusiform_module::route::without_catalog_for_tests(&body, &saved).unwrap();
+    let mut response = serde_json::to_value(saved).unwrap();
+    response["new"]["recorded_at_ms"] = json!(NOW_PLACEHOLDER);
+    cases.insert(
+        "quality.decommission — catalog closed after the write".into(),
+        json!({"request":request,"response":response}),
+    );
     cases
 }
 

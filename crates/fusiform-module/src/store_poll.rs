@@ -398,6 +398,9 @@ pub struct StorePoller {
     last_skips: Option<CurationSkippedWire>,
     worker: ApplyWorker,
     machine: Machine,
+    /// The whole catalog was installed again, perhaps under the same release number,
+    /// and the rest of the module doesn't know yet.
+    replaced: bool,
 }
 
 fn step<T, E: std::fmt::Display>(name: &str, value: Result<T, E>) -> Result<T, String> {
@@ -431,10 +434,17 @@ fn verify_attestation(
     Ok(kid.clone())
 }
 
-/// Tell the rest of the module which release the store holds now.
-async fn adopt_release(store: &Arc<CatalogStore>, signals: &Arc<Signals>, release: u64) {
+/// Tell the rest of the module which release the store holds now. `replaced` says that
+/// another catalog can have come under the same number.
+async fn adopt_release(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    release: u64,
+    replaced: bool,
+) {
     // The history of the same release is new content too.
-    if signals.store_applied_release() == Some(release) && !signals.history_is_loading() {
+    let is_known = signals.store_applied_release() == Some(release);
+    if is_known && !replaced && !signals.history_is_loading() {
         return;
     }
     signals.record_store_applied_release(release);
@@ -520,6 +530,7 @@ impl StorePoller {
             last_skips: None,
             worker: ApplyWorker::default(),
             machine: Machine::default(),
+            replaced: false,
         })
     }
 
@@ -1300,7 +1311,8 @@ impl StorePoller {
         let done = match result {
             Ok(release) => {
                 signals.set_curation_skipped(self.last_skips.clone());
-                adopt_release(store, signals, release).await;
+                let replaced = std::mem::take(&mut self.replaced);
+                adopt_release(store, signals, release, replaced).await;
                 signals.store_head_checked(crate::route::now_ms());
                 signals.store_poll_result(None);
                 true

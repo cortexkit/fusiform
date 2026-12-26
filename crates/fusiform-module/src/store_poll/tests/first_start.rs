@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use fusiform_release::{upstream_state_hash, Change, ChangeOp, Upstream};
+use fusiform_store::{ReplaceOptions, ReplaceStep, SignedRows};
 use subc_client_rs::HandlerOutcome;
 use subc_protocol::session::HealthStatus;
 
@@ -15,7 +16,7 @@ use crate::{
 const TRUST: &str = "catalog-trust.json";
 
 /// A release that brings what `edit` changes in the published state.
-fn release_with(
+pub(super) fn release_with(
     snapshot: &mut Snapshot,
     key: &SigningKey,
     edit: impl FnOnce(&mut Upstream),
@@ -436,6 +437,11 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     let before = computer.status().await;
     assert_eq!(before["history_loading"], true);
     assert_eq!(before["store"]["release"], 5);
+    let polls = |status: &Value| status["recent_polls"].as_array().unwrap().clone();
+    assert!(!polls(&before).is_empty());
+    for poll in polls(&before) {
+        assert!(poll.get("observation_id").is_none(), "{poll}");
+    }
     assert!(before.get("history_begins_at_ms").is_none());
     assert_eq!(before["trust"]["state"], "verified");
     let (status, detail) = computer.health();
@@ -460,6 +466,9 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     assert!(computer.complete());
     let after = computer.status().await;
     assert!(after.get("history_loading").is_none());
+    for poll in polls(&after) {
+        assert!(poll["observation_id"].is_i64(), "{poll}");
+    }
     assert_eq!(after["history_begins_at_ms"], 1795046399998_i64);
     assert_eq!(after["trust"], before["trust"], "no new trust period");
     let now = computer.versions();
@@ -543,6 +552,64 @@ async fn first_start_pages_show_a_provider_that_only_the_history_has() {
     assert!(computer.history().await);
     let after = computer.call("catalog.get", pages).await.unwrap();
     assert_eq!(after["models"]["zone/old"]["existence"], "absent");
+}
+
+/// Readers see the new content before the replacement returns.
+#[tokio::test]
+async fn first_start_pages_are_whole_as_soon_as_the_history_can_be_seen() {
+    let mut published = Published::new();
+    published.day(|upstream| {
+        let mut late = upstream["zeta"].clone();
+        for model in ["a", "b"] {
+            late.models
+                .insert(model.into(), late.models["mini"].clone());
+        }
+        upstream.insert("late".into(), late);
+    });
+    let walk = |store: &CatalogStore| {
+        let mut arguments = json!({"paged":true,"include_retired":true});
+        let mut pages = Vec::new();
+        loop {
+            let body = json!({"name":"catalog.get","arguments":arguments}).to_string();
+            let page = crate::route::serve_tool_call(store, body.as_bytes()).unwrap();
+            let mut page = serde_json::to_value(page).unwrap();
+            page["resolved_at_ms"].take();
+            let token = page.as_object_mut().unwrap().remove("next_page_token");
+            pages.push(page);
+            match token {
+                Some(token) => arguments["page_token"] = token,
+                None => return pages,
+            }
+        }
+    };
+    let mut computer = Computer::start(&published, super::folder());
+    assert!(computer.current().await);
+    assert!(walk(&computer.store)[0]["models"].get("zone/old").is_none());
+
+    // Nobody has read any pages of this second store yet.
+    let whole = published.plain().await;
+    let pages = std::cell::RefCell::new(None);
+    let options = ReplaceOptions {
+        keep_old: false,
+        free_space: None,
+        progress: &|step| {
+            if step == ReplaceStep::Swapped {
+                *pages.borrow_mut() = Some((walk(&computer.store), walk(&whole.store)));
+            }
+        },
+    };
+    let base = SignedRows {
+        era: i64::MAX,
+        observation: i64::MAX,
+        observation_artifact_event: i64::MAX,
+    };
+    computer
+        .store
+        .replace_with(&whole.store, base, &options, &mut |_| Ok(()))
+        .unwrap();
+    let (warm, cold) = pages.into_inner().unwrap();
+    assert_eq!(cold[0]["models"]["zone/old"]["existence"], "absent");
+    assert_eq!(warm, cold);
 }
 
 #[tokio::test]

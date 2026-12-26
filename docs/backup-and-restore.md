@@ -254,9 +254,11 @@ What is served early ends in two ways:
   catalog is installed anew.
 - Rows made on this computer are carried over: operator grades and marks,
   corrections, artifact marks and failed polls. A correction that does not repeat
-  the value in force is dropped, and health says so. If a damaged table cannot be read,
-  health names the rows that were lost. Any other error while these rows are read ends
-  the installation, and the old database stays in use until the next try.
+  the value in force is dropped, and so is an artifact mark on a poll that the new
+  catalog doesn't have, such as the poll of a refuted version; health says so. If a
+  damaged table cannot be read, health names the rows that were lost. Any other error
+  while these rows are read ends the installation, and the old database stays in use
+  until the next try.
 - Rows that somebody changed stay beside the store as `store.before-rebuild.db`, one
   file at most. It is skipped when the disk has no room for it. It is for diagnosis
   only and can be deleted. If the new database lacks a row made on this computer, the old

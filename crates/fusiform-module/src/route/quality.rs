@@ -204,6 +204,7 @@ pub(super) fn mark(
         new,
         affected_count: affected.len(),
         affected_ids: affected.into_iter().take(10).collect(),
+        catalog_withheld: false,
     })
 }
 
@@ -550,5 +551,6 @@ fn write(
         new,
         affected_count: affected.len(),
         affected_ids: affected.into_iter().take(10).collect(),
+        catalog_withheld: false,
     })
 }
