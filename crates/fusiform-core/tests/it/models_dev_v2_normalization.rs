@@ -661,6 +661,67 @@ fn v2_declared_multiplier_mode_keeps_v1_base_scaling_without_tier_keys() {
 }
 
 #[test]
+fn v2_declared_mode_applies_each_multiplier_to_its_own_roles_in_any_order() {
+    let input_rule =
+        json!({"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": {"input": 2}}});
+    let output_rule = json!({"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": {"output": 3}}});
+    for rules in [[&input_rule, &output_rule], [&output_rule, &input_rule]] {
+        let mut input = document();
+        let row = model(&mut input);
+        row["experimental"]["modes"]["fast"] = json!({"service_tier": "priority"});
+        row["cost"]["text"]["input"] = json!({"price": 1, "overrides": [
+            {"when": {"context": {"gt": 32}}, "price": 5}
+        ]});
+        row["cost"]["multipliers"] = json!(rules);
+        let outcome = normalize(&input);
+        assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+        assert!(outcome.catalog.models().next().unwrap().refused.is_empty());
+        assert_unaffected(&facts(&outcome));
+        let mut modes = token_rates(&outcome);
+        modes.retain(|key, _| key.contains(".mode."));
+        assert_eq!(
+            modes,
+            rates([
+                ("rate.input.mode.fast", 2_000_000_000),
+                ("rate.output.mode.fast", 375_000_000),
+                ("rate.input.above_context.32.mode.fast", 10_000_000_000),
+                ("rate.output.above_context.32.mode.fast", 375_000_000),
+            ])
+        );
+    }
+}
+
+#[test]
+fn v2_two_multipliers_for_one_role_refuse_the_mode_in_any_order() {
+    let rule = |factor: Value| json!({"when": {"service_tier": {"equals": "priority"}}, "factor": {"text": factor}});
+    for (modes, name) in [
+        (json!({"fast": {"service_tier": "priority"}}), "fast"),
+        (json!({}), "priority"),
+    ] {
+        // The factors of the last pair agree, but nothing says whether to
+        // apply them once or twice.
+        for factors in [
+            [json!(2), json!({"output": 3})],
+            [json!({"output": 3}), json!(2)],
+            [json!(2), json!(2)],
+        ] {
+            let mut input = document();
+            let row = model(&mut input);
+            row["experimental"]["modes"] = modes.clone();
+            row["cost"]["multipliers"] = json!(factors.map(rule));
+            let outcome = normalize(&input);
+            assert_mode_refused(
+                &outcome,
+                name,
+                &format!("conflicting multipliers for text.output.price in mode {name}"),
+            );
+            assert_eq!(outcome.catalog.models().next().unwrap().refused.len(), 1);
+            assert_unaffected(&facts(&outcome));
+        }
+    }
+}
+
+#[test]
 fn v2_empty_multiplier_factor_refuses_its_mode() {
     let mut input = document();
     model(&mut input)["cost"]["multipliers"] = json!([

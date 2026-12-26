@@ -455,7 +455,7 @@ pub enum RateCondition {
     },
     /// Applies in the named mode and strictly above this prompt size. The price
     /// is the upstream's own where it states one, otherwise the band price
-    /// times the mode's multipliers.
+    /// times the mode's multiplier for that rate.
     ModeAboveContext {
         tokens: u64,
         name: String,
