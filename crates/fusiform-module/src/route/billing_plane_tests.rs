@@ -4,24 +4,9 @@
 //! own without adding models to the golden store, whose counts other tests pin.
 
 use super::*;
-use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::BoundaryKind;
 use fusiform_store::NewEra;
 use serde_json::{json, Value};
-
-fn store() -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = super::open_with_curation(&StorageDescriptor {
-        module_id: "fusiform".into(),
-        storage_namespace: "default".into(),
-        isolation: Isolation::Module,
-        backend: StorageBackend::Sqlite {
-            path: dir.path().join("store.db").to_string_lossy().to_string(),
-        },
-    })
-    .unwrap();
-    (store, dir)
-}
 
 fn seed(store: &CatalogStore, provider: &str, model: &str, extra: Vec<(&str, Value)>) {
     let mut facts = BTreeMap::from([
@@ -94,7 +79,7 @@ fn auth_method_accepts_exactly_the_five_pinned_strings() {
         billing_planes::AUTH_METHODS,
         &["apikey", "chatgpt", "oauth", "antigravity", "gateway"]
     );
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "openai", "test-model", card());
     for method in ["apikey", "chatgpt", "oauth", "antigravity", "gateway"] {
         let result = get(&store, request("openai", None, method, None));
@@ -112,7 +97,7 @@ fn auth_method_accepts_exactly_the_five_pinned_strings() {
 
 #[test]
 fn auth_method_requires_a_provider() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for model in [None, Some("test-model")] {
         let mut args = json!({"auth_method":"chatgpt"});
         if let Some(model) = model {
@@ -126,7 +111,7 @@ fn auth_method_requires_a_provider() {
 
 #[test]
 fn plane_views_refuse_every_point_in_time_read() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "openai", "test-model", card());
     for model in [None, Some("test-model")] {
         for method in ["chatgpt", "apikey"] {
@@ -146,7 +131,7 @@ fn plane_views_refuse_every_point_in_time_read() {
 
 #[test]
 fn undeclared_subscription_planes_never_fall_back_to_api_rows() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for provider in ["openai", "google"] {
         seed(&store, provider, "test-model", card());
     }
@@ -165,7 +150,7 @@ fn undeclared_subscription_planes_never_fall_back_to_api_rows() {
 
 #[test]
 fn an_undeclared_api_plane_serves_the_unmodified_published_card_without_provenance() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "openai", "test-model", card());
     for model in [None, Some("test-model")] {
         let response = get(&store, request("openai", model, "apikey", None)).unwrap();
@@ -183,7 +168,7 @@ fn an_undeclared_api_plane_serves_the_unmodified_published_card_without_provenan
 
 #[test]
 fn quota_proxies_mark_each_unmarked_rate_with_its_real_family() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for (provider, method) in [("openai", "chatgpt"), ("anthropic", "oauth")] {
         let mut rates = card();
         rates.push(("rate.cached_input_audio", priced(400_000_000)));
@@ -224,7 +209,7 @@ fn quota_proxies_mark_each_unmarked_rate_with_its_real_family() {
 
 #[test]
 fn quota_proxies_drop_all_mode_rates() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "anthropic", "test-model", card());
     for model in [None, Some("test-model")] {
         let response = get(&store, request("anthropic", model, "oauth", None)).unwrap();
@@ -249,7 +234,7 @@ fn quota_proxies_drop_all_mode_rates() {
 
 #[test]
 fn kimi_k31_pro_quota_proxy_borrows_the_api_reasoning_rule() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "moonshotai",
@@ -290,7 +275,7 @@ fn kimi_k31_pro_quota_proxy_borrows_the_api_reasoning_rule() {
 
 #[test]
 fn kimi_plan_borrows_only_exact_canonical_api_cards_without_changing_storage() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let provider = "kimi-code-plan-global";
     let api_card: Vec<_> = card()
         .into_iter()
@@ -422,7 +407,7 @@ fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
     let mut held = crate::curated_models::document_with_retired_test_models();
     let _rows = crate::curated_models::plant(&held.to_string());
     let plan_store = || {
-        let (store, dir) = store();
+        let (store, dir) = temp_store_with_curation();
         seed(
             &store,
             "kimi-code-plan-global",
@@ -505,7 +490,7 @@ fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
 
 #[test]
 fn kimi_highspeed_quota_proxy_uses_its_own_api_card() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for (id, input, output) in [("kimi-k3.1-pro", 2, 10), ("kimi-k3.1-pro-highspeed", 4, 20)] {
         seed(
             &store,
@@ -581,7 +566,7 @@ fn seed_speed_twins(store: &CatalogStore) {
 
 #[test]
 fn speed_twin_does_not_duplicate_the_reasoning_addition_under_fast() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let provider = "moonshotai";
     let model = "kimi-k3.1-pro";
     seed(&store, provider, model, vec![("rate.output", priced(300))]);
@@ -608,7 +593,7 @@ fn speed_twin_does_not_duplicate_the_reasoning_addition_under_fast() {
 
 #[test]
 fn speed_twins_plain_named_bulk_and_paged_reads_agree() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed_speed_twins(&store);
     let whole = get(&store, json!({})).unwrap();
     let paged = get(&store, json!({"paged":true})).unwrap();
@@ -660,7 +645,7 @@ fn speed_twins_plain_named_bulk_and_paged_reads_agree() {
 
 #[test]
 fn speed_twins_plane_rates_preserve_origins_and_filter_last() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed_speed_twins(&store);
     let provider = "kimi-code-plan-global";
     let bulk = get(&store, request(provider, None, "apikey", None)).unwrap();
@@ -712,7 +697,7 @@ fn speed_twins_plane_rates_preserve_origins_and_filter_last() {
 
 #[test]
 fn speed_twins_preserve_plain_inherited_rates_and_stored_history() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed_speed_twins(&store);
     let mut value = priced(123);
     value["inherited_from"] =
@@ -759,7 +744,7 @@ fn speed_twins_preserve_plain_inherited_rates_and_stored_history() {
 #[test]
 fn speed_twins_dated_api_rates_follow_twin_eras() {
     const LAUNCH: i64 = 1_792_782_357_000; // 2026-10-23 19:05:57 UTC
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let provider = "moonshotai";
     let base = "kimi-k3.1-pro";
     let twin = "kimi-k3.1-pro-highspeed";
@@ -874,7 +859,7 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
 
 #[test]
 fn speed_twins_do_not_advertise_an_absent_twin() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "kimi-code-plan-global",
@@ -894,7 +879,7 @@ fn speed_twins_do_not_advertise_an_absent_twin() {
 
 #[test]
 fn kimi_quota_proxy_drops_borrowed_mode_rates() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "moonshotai", "kimi-k3", card());
     seed(
         &store,
@@ -941,7 +926,7 @@ fn kimi_quota_proxy_drops_borrowed_mode_rates() {
 /// the control that still borrows.
 #[test]
 fn an_own_provider_price_source_marks_its_own_rates_and_borrows_nothing() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let provider = "opencode-go";
     let mut extra = card();
     extra.push(("model.canonical_id", json!("zai/test-model")));
@@ -1027,7 +1012,7 @@ fn an_own_provider_price_source_marks_its_own_rates_and_borrows_nothing() {
 }
 
 fn assert_canonical_borrow_uses_the_required_empty_family_sentinel() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for id in ["absent-family", "null-family"] {
         let mut facts = vec![
             ("existence", json!("present")),
@@ -1091,7 +1076,7 @@ fn assert_canonical_borrow_uses_the_required_empty_family_sentinel() {
 
 #[test]
 fn reasoning_addition_keeps_open_weight_price_inheritance() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "zai",
@@ -1126,7 +1111,7 @@ fn reasoning_addition_keeps_open_weight_price_inheritance() {
 
 #[test]
 fn quota_proxies_preserve_the_first_hop_of_inherited_rates() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "zai",
@@ -1175,7 +1160,7 @@ fn quota_proxies_preserve_the_first_hop_of_inherited_rates() {
 
 #[test]
 fn quota_rules_replace_published_prices_and_narrow_disclosures_last() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "openai", "test-model", card());
     for model in [None, Some("test-model")] {
         for prefix in [
@@ -1233,7 +1218,7 @@ fn quota_rules_replace_published_prices_and_narrow_disclosures_last() {
 
 #[test]
 fn missing_billed_as_targets_are_disclosed_as_not_established() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "openai",
@@ -1265,7 +1250,7 @@ fn missing_billed_as_targets_are_disclosed_as_not_established() {
 
 #[test]
 fn upstream_rules_never_overwrite_a_published_key_but_fill_each_missing_tier() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for provider in ["xai", "deepseek"] {
         let published = [
             priced(500),
@@ -1345,7 +1330,7 @@ fn upstream_rules_never_overwrite_a_published_key_but_fill_each_missing_tier() {
 
 #[test]
 fn named_and_bulk_alias_plane_reads_keep_the_family_and_filter_last() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     // Google has no declared Antigravity billing plane in production. Plant a
     // plane to exercise the alias on an allowed login without asserting billing.
     billing_planes::record_test_antigravity(&store);
@@ -1386,7 +1371,7 @@ fn named_and_bulk_alias_plane_reads_keep_the_family_and_filter_last() {
 
 #[test]
 fn plane_views_preserve_non_rate_facts() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "anthropic",
@@ -1421,7 +1406,7 @@ fn a_read_without_auth_method_keeps_the_pre_plane_wire_bytes() {
         .unwrap()
         .retain(|row| row["provider_id"] != "openai");
     let _curated = crate::curated_models::plant(&curated.to_string());
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(
         &store,
         "openai",
@@ -1477,7 +1462,7 @@ fn a_read_without_auth_method_keeps_the_pre_plane_wire_bytes() {
 
 #[test]
 fn plane_views_never_change_stored_rows_or_catalog_version() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     seed(&store, "openai", "test-model", card());
     let stored_before = store
         .read_model(SourceId::ModelsDev, "openai", "test-model", None)

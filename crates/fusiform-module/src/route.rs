@@ -3460,6 +3460,23 @@ fn open_with_curation(
 }
 
 #[cfg(test)]
+fn temp_store_with_curation() -> (CatalogStore, tempfile::TempDir) {
+    use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_with_curation(&StorageDescriptor {
+        module_id: "fusiform".into(),
+        storage_namespace: "default".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: dir.path().join("store.db").to_string_lossy().into(),
+        },
+    })
+    .unwrap();
+    (store, dir)
+}
+
+#[cfg(test)]
 mod alias_tests;
 
 #[cfg(test)]
