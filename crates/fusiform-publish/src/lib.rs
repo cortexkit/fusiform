@@ -10,7 +10,10 @@ mod snapshot_reader;
 
 use std::fmt;
 
-use fusiform_core::normalize::{NormalizedModel, v2::Finding};
+use fusiform_core::normalize::{
+    NormalizedModel,
+    v2::{Finding, FindingKey},
+};
 use fusiform_core::shrink_guard::implausible_shrink;
 use fusiform_core::upstream_facts::{Existence, FactConflict, FactKey, ModelFacts, facts_of};
 use fusiform_core::{ChargeUnitEvidence, NormalizeV2Outcome, Timestamp, normalize_models_dev_with};
@@ -169,20 +172,29 @@ fn parse_catalog(
     evidence: &ChargeUnitEvidence,
     upstream_observed_at_ms: i64,
 ) -> Result<NormalizeV2Outcome, PublishRefusal> {
-    let outcome =
+    let mut outcome =
         normalize_models_dev_with(models_dev, evidence, Timestamp(upstream_observed_at_ms))
             .map_err(|err| PublishRefusal::Parse(err.to_string()))?;
+    let findings = &mut outcome.findings;
+    outcome.catalog.providers.retain(|provider| {
+        // Replies name a model `provider/model`, and only the model may hold a
+        // slash. Otherwise two models could share a name and one would vanish.
+        // Leave out that one provider, so that it holds back nobody else's prices.
+        let is_accepted = !provider.provider_id.contains('/');
+        if !is_accepted {
+            findings.push(Finding {
+                key: FindingKey::RefusedProvider {
+                    provider_id: provider.provider_id.clone(),
+                },
+                occurrences: 1,
+                first_model_id: None,
+            });
+        }
+        is_accepted
+    });
     for provider in &outcome.catalog.providers {
         if provider.provider_id.is_empty() {
             return Err(PublishRefusal::Parse("empty provider id".into()));
-        }
-        // Replies name a model `provider/model`, and only the model may hold a
-        // slash. Otherwise two models could share a name and one would vanish.
-        if provider.provider_id.contains('/') {
-            return Err(PublishRefusal::Parse(format!(
-                "provider id {:?} contains a slash",
-                provider.provider_id
-            )));
         }
         if provider
             .models

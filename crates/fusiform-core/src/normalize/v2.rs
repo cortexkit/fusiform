@@ -32,6 +32,7 @@ pub enum FindingKey {
     UnattributableChargeUnit { role: String },
     RefusedPrice { role: String, detail: String },
     RefusedModelMember { path: String },
+    RefusedProvider { provider_id: String },
 }
 
 impl FindingKey {
@@ -45,6 +46,7 @@ impl FindingKey {
             Self::UnattributableChargeUnit { .. } => "unattributable_charge_unit",
             Self::RefusedPrice { .. } => "refused_price",
             Self::RefusedModelMember { .. } => "refused_model_member",
+            Self::RefusedProvider { .. } => "refused_provider",
         }
     }
 
@@ -61,7 +63,8 @@ pub struct Finding {
     pub key: FindingKey,
     pub occurrences: usize,
     /// The first affected model id in document order. A provider with no
-    /// models can still have an unknown provider key.
+    /// models can still have an unknown provider key, and a refused provider
+    /// names none.
     pub first_model_id: Option<String>,
 }
 

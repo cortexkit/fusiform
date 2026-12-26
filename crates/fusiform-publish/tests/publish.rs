@@ -115,20 +115,35 @@ fn refuses_empty_upstream_ids() {
 }
 
 #[test]
-fn refuses_a_slash_in_a_provider_id_but_not_in_a_model_id() {
-    let previous = empty_snapshot_index();
-    let evidence = ChargeUnitEvidence::default();
-    let publish = |provider: &str, model: &str| {
-        let row = json!({"type":"chat", "capabilities":{}, "api":{}});
-        let input = json!({provider: {"models": {model: row}}}).to_string();
-        publish_step(input.as_bytes(), &previous, &evidence, 0)
-    };
+fn a_provider_id_with_a_slash_is_left_out_and_named_but_not_a_model_id() {
+    let row = json!({"type":"chat", "capabilities":{}, "api":{}});
     // Both would be served as p/a/b.
-    assert_eq!(publish("p", "a/b").unwrap().model_count, 1);
-    assert!(matches!(
-        publish("p/a", "b"),
-        Err(PublishRefusal::Parse(reason)) if reason.contains(r#"provider id "p/a" contains a slash"#)
-    ));
+    let input = json!({"p": {"models": {"a/b": row}}, "p/a": {"models": {"b": row}}});
+    let step = publish_step(
+        input.to_string().as_bytes(),
+        &empty_snapshot_index(),
+        &ChargeUnitEvidence::default(),
+        0,
+    )
+    .unwrap();
+    assert_eq!(step.model_count, 1);
+    assert!(!step.ops.is_empty());
+    for op in &step.ops {
+        assert!(
+            matches!(op, ChangeOp::Set { provider, model, .. } if provider == "p" && model == "a/b"),
+            "{op:?}"
+        );
+    }
+    let refused: Vec<_> = step
+        .findings
+        .iter()
+        .filter(|finding| finding.key.kind() == "refused_provider")
+        .map(|finding| serde_json::to_value(&finding.key).unwrap())
+        .collect();
+    assert_eq!(
+        refused,
+        [json!({"kind":"refused_provider", "provider_id":"p/a"})]
+    );
 }
 
 #[test]

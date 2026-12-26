@@ -194,7 +194,8 @@ fact key to value. The identity is the pair, because one model id appears under
 many providers (`crates/fusiform-core/src/lib.rs`:
 `model_identity_is_the_pair_not_the_id`).
 The first slash of a key ends the provider id, and a model id can hold more of
-them. The publisher and the curation tools refuse a new provider id with a slash.
+them. The publisher leaves out a provider whose id has a slash and names it in its
+summary, and the curation tools refuse such an id in a new document.
 
 ### 4.1 The served fact keys
 

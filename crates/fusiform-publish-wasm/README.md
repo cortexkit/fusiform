@@ -46,7 +46,9 @@ The publish summary is canonical JSON. Success has `ops`, `base_upstream_hash`,
 `upstream_hash`, `model_count`, `conflicts`, `findings`, `held_fact_count` and
 `next_date_boundary_ms`.
 
-An unreadable claim is reported in `findings` and is not a withdrawal.
+An unreadable claim is reported in `findings` and is not a withdrawal. A provider whose
+id has a slash is left out, because replies name a model `provider/model`. It is reported
+there as `{"kind": "refused_provider", "provider_id": …}`, and everything else is published.
 `held_fact_count` counts facts whose new upstream value could not be read
 (for example a malformed number or an unsupported price condition): the
 previous fact hash is kept in the index, and no op is emitted for it.
