@@ -16,8 +16,8 @@ For example, `ck models get --model openai/gpt-6.2-sol --json` reads one model a
 
 A fresh install needs to download and verify its first catalog. Until then,
 usually for less than ten seconds, catalog reads and writes return `unavailable`;
-`ck models status` and `ck health` show that no release is applied. The current
-models and prices are served first. The price history follows a minute or more
+`ck models status` shows that no release is applied, and `ck health` says that the
+first catalog is loading. The current models and prices are served first. The price history follows a minute or more
 later, and dated reads, histories and writes return `unavailable` until it is
 there. Once a release is installed, the module can serve it offline.
 

@@ -233,11 +233,18 @@ consumer that compiles it in sees its own build, not fusiform's.
 
 The health report is computed from in-memory signals only: no lock, no disk.
 
+`status` is for programs. `summary` is one or two plain sentences for a person: what the
+state means and what to do. It is what `ck health` and the desktop app show. `detail` is
+for engineers; `ck health fusiform --verbose` shows it. Each report that isn't `ok` has a
+summary, and so has a clock that is behind. If several things are wrong, the summary is
+about the one to act on first, and the detail names them all (`health.rs`:
+`each_reason_tells_a_person_what_to_do`).
+
 | Status | When |
 | --- | --- |
 | `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`). The detail names the reason, and says so if the module is trying again (§3) |
 | `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
-| `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`) |
+| `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`). The time counts from now if health wasn't asked for 2 minutes or the clock jumped, because the loop sleeps together with the computer (`health.rs`: `a_computer_that_slept_does_not_make_the_loop_look_stuck`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
 | `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
 | `ok` | a recently verified head with no sustained fetch, storage or bus problem. While the history of a new computer is loading, the detail says so, and a release verified in the last 4 minutes counts like a head (`health.rs`: `a_history_that_takes_longer_than_a_head_stays_fresh_is_ok`) |

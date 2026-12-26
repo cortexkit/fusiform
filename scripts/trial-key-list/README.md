@@ -44,10 +44,10 @@ set, use `$XDG_DATA_HOME/cortexkit` instead of `~/.local/share/cortexkit` everyw
 
    ```sh
    ck module start fusiform
-   ck health fusiform
+   ck health fusiform --verbose
    ```
 
-   The health text and the log (`ck module logs fusiform`) say `this is a trial build`.
+   The health detail and the log (`ck module logs fusiform`) say `this is a trial build`.
 
 The models are there after about a minute, because the trial program doesn't trust a model
 list that the ordinary program stored before. It loads everything again, about 15 MB. A

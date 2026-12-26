@@ -27,6 +27,8 @@ use fusiform_core::FailureClass;
 use fusiform_store::CatalogStore;
 use tokio::time::Instant;
 
+use crate::store_poll::PollFailure;
+
 /// No known failure class.
 const CLASS_NONE: u64 = 0;
 
@@ -167,6 +169,13 @@ pub struct Signals {
     /// Whether the store has been opened. Read as a dispatch-capability signal:
     /// a module that never opened its store cannot answer a read.
     store_open: AtomicU64,
+    /// Zero, or what [`Signals::store_start_failed`] said last.
+    store_start: AtomicU64,
+    /// When health was last asked, by the wall clock and by [`Signals::process_elapsed_ns`].
+    health_asked_ms: AtomicI64,
+    health_asked_ns: AtomicU64,
+    /// The poll loop's silence counts from here at the earliest, in unix ms.
+    silence_from_ms: AtomicI64,
     /// Set when a startup adoption read FAILED, as distinct from finding
     /// nothing.
     ///
@@ -213,6 +222,16 @@ const NEVER: i64 = i64::MIN;
 // No outage to count while the publisher is connected or hasn't started yet.
 const BUS_NOT_DOWN: u64 = u64::MAX;
 
+const START_RETRIED: u64 = 1;
+const START_GIVEN_UP: u64 = 2;
+
+/// The daemon asks for health twice a minute. A longer pause means that the computer
+/// slept, or that nobody watched.
+const HEALTH_PAUSE_MS: i64 = 2 * 60_000;
+/// By how much the wall clock can differ from the monotonic one between two questions
+/// before that counts as sleep or as a clock that was set.
+const CLOCK_JUMP_MS: i64 = 60_000;
+
 impl Default for Signals {
     fn default() -> Self {
         Self::new()
@@ -222,6 +241,7 @@ impl Default for Signals {
 #[derive(Debug)]
 struct StorePollFailure {
     error: std::sync::Arc<String>,
+    kind: PollFailure,
     streak: u64,
     trust_blocked: bool,
 }
@@ -257,6 +277,10 @@ impl Signals {
             models_priced: AtomicI64::new(UNKNOWN_COUNT),
             counting: Mutex::new(()),
             store_open: AtomicU64::new(0),
+            store_start: AtomicU64::new(0),
+            health_asked_ms: AtomicI64::new(NEVER),
+            health_asked_ns: AtomicU64::new(0),
+            silence_from_ms: AtomicI64::new(NEVER),
             adoption_failed: AtomicU64::new(0),
             catalog_write_failed: AtomicU64::new(0),
             store_quick_check: arc_swap::ArcSwapOption::empty(),
@@ -315,6 +339,25 @@ impl Signals {
         self.set_store_poll_failure(error, streak, trust_blocked);
     }
 
+    /// The store or its poller did not start. `tries_again` says whether the module
+    /// goes on trying by itself.
+    pub fn store_start_failed(&self, tries_again: bool) {
+        let state = if tries_again {
+            START_RETRIED
+        } else {
+            START_GIVEN_UP
+        };
+        self.store_start.store(state, Ordering::Relaxed);
+    }
+
+    pub(crate) fn store_start_is_retried(&self) -> bool {
+        self.store_start.load(Ordering::Relaxed) == START_RETRIED
+    }
+
+    pub(crate) fn store_start_was_given_up(&self) -> bool {
+        self.store_start.load(Ordering::Relaxed) == START_GIVEN_UP
+    }
+
     pub fn store_startup_status(&self, detail: String) {
         self.set_store_poll_failure(Some(detail), 0, false);
     }
@@ -322,6 +365,7 @@ impl Signals {
     fn set_store_poll_failure(&self, error: Option<String>, streak: u64, trust_blocked: bool) {
         self.store_poll_failure.store(error.map(|error| {
             std::sync::Arc::new(StorePollFailure {
+                kind: PollFailure::of(&error, trust_blocked),
                 error: std::sync::Arc::new(error),
                 streak,
                 trust_blocked,
@@ -373,6 +417,11 @@ impl Signals {
             .load()
             .as_ref()
             .map(|f| (f.error.clone(), f.trust_blocked))
+    }
+
+    /// What the text of [`Self::store_poll_error`] is about.
+    pub(crate) fn store_poll_failure_kind(&self) -> Option<PollFailure> {
+        self.store_poll_failure.load().as_ref().map(|f| f.kind)
     }
 
     pub(crate) fn store_poll_failures(&self) -> u64 {
@@ -834,6 +883,40 @@ impl Signals {
             self.attempts.load(Ordering::Relaxed),
             self.polls_recorded.load(Ordering::Relaxed),
         )
+    }
+
+    /// Health is asked now. The loop stood still together with a sleeping computer, and
+    /// times from before the clock was set say nothing, so its silence then counts from
+    /// now. On most systems the monotonic clock stops during sleep, on Windows it
+    /// doesn't, so a long pause between two questions counts too.
+    pub(crate) fn health_asked(&self, now_ms: i64, now: Instant) {
+        let now_ns = self.process_elapsed_ns(now);
+        let before_ms = self.health_asked_ms.swap(now_ms, Ordering::Relaxed);
+        let before_ns = self.health_asked_ns.swap(now_ns, Ordering::Relaxed);
+        let monotonic = (now_ns.saturating_sub(before_ns) / 1_000_000) as i64;
+        let jump = now_ms.saturating_sub(before_ms).saturating_sub(monotonic);
+        if before_ms == NEVER
+            || monotonic > HEALTH_PAUSE_MS
+            || jump.saturating_abs() > CLOCK_JUMP_MS
+        {
+            self.silence_from_ms.store(now_ms, Ordering::Relaxed);
+        }
+    }
+
+    /// How long the loop was silent while somebody watched, if its last sign of life
+    /// is `age` old by the wall clock.
+    pub(crate) fn watched_silence_ms(&self, age: i64, now_ms: i64) -> i64 {
+        let from = self.silence_from_ms.load(Ordering::Relaxed);
+        if from == NEVER {
+            return age;
+        }
+        let watched = now_ms.saturating_sub(from);
+        // The clock was set back, so the last sign of life seems to lie ahead.
+        if age < -CLOCK_JUMP_MS {
+            watched
+        } else {
+            age.min(watched)
+        }
     }
 
     /// How long since the loop last attempted a poll. `None` if it never has.

@@ -175,7 +175,7 @@ fn store_missing(findings: &mut Vec<Finding>) {
 fn store_in_use(findings: &mut Vec<Finding>) {
     findings.push(finding(
         "store.in_use", Severity::Info,
-        "Model Catalog's store is in use, so this check skipped it. Run `ck health fusiform` for its live state.",
+        "Model Catalog's store is in use, so this check skipped it. Run `ck health fusiform` to see how it is doing, with `--verbose` for the technical reason.",
         vec![],
     ));
 }

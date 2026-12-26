@@ -1121,3 +1121,125 @@ fn a_snapshot_arrives_the_same_whether_whole_or_by_provider() {
     assert_eq!(parts.prior_at, whole.prior_at);
     assert_eq!(parts.models, whole.models);
 }
+
+#[tokio::test]
+async fn first_start_says_where_the_reason_is_after_some_failures() {
+    let published = Published::new();
+    let head = published.take("/v1/head");
+    let mut computer = Computer::start(&published, super::folder());
+    let get = json!({});
+    for _ in 0..3 {
+        assert!(!computer.history().await);
+        assert_eq!(
+            computer.call("catalog.get", get.clone()).await,
+            unavailable("Model Catalog is downloading its first catalog; try again shortly")
+        );
+    }
+    assert!(!computer.history().await);
+    assert_eq!(
+        computer.call("catalog.get", get.clone()).await,
+        unavailable(
+            "Model Catalog can't download its first catalog. Run `ck models status` to see why."
+        )
+    );
+    let error = computer.status().await["store"]["last_error"].clone();
+    assert!(error.as_str().unwrap().contains("404"), "{error}");
+    let untrusted = "The certificate of a.b isn't trusted by this computer. v1/head: failed";
+    computer.signals.store_poll_result(Some(untrusted.into()));
+    assert_eq!(
+        computer.call("catalog.get", get.clone()).await,
+        unavailable(
+            "Model Catalog can't download its first catalog. If this network has a sign-in page, \
+             open it in your browser first. Run `ck models status` to see why."
+        )
+    );
+
+    // The current catalog arrives, and then its history doesn't.
+    published.put("/v1/head", head);
+    assert!(computer.current().await, "{:?}", computer.error());
+    let first = published.take("/v1/releases/1");
+    computer.signals.store_poll_result(None);
+    let history = json!({"provider_id":"zeta","model_id":"mini","fact_prefix":"model."});
+    for failures in 1..=5 {
+        assert!(!computer.history().await);
+        let reply = computer.call("catalog.history", history.clone()).await;
+        let expected = if failures < 4 {
+            "Model Catalog is still loading its price history; try again shortly"
+        } else {
+            "Model Catalog can't load its price history. Run `ck models status` to see why."
+        };
+        assert_eq!(reply, unavailable(expected), "{failures}");
+        assert_eq!(computer.name().await, "Mini 5");
+    }
+    published.put("/v1/releases/1", first);
+    assert!(computer.history().await);
+    let reply = computer.call("catalog.history", history).await;
+    assert!(reply.is_ok(), "{reply:?}");
+}
+
+#[tokio::test]
+async fn the_log_names_an_outage_once_and_its_end() {
+    use cortexkit_doctor::{EvidenceKind, Manifest};
+    use tracing_subscriber::layer::SubscriberExt;
+
+    let logs = tempfile::tempdir().unwrap();
+    let (layer, handle) = crate::logging::layer_in(logs.path().join("logs")).unwrap();
+    let subscriber = tracing_subscriber::Registry::default().with(layer);
+    // As long as there is only one, a line that another test reaches first without a
+    // subscriber is switched off for this one too.
+    let _second = tracing::Dispatch::new(tracing_subscriber::Registry::default());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let lines = || -> Vec<String> {
+        let raw = std::fs::read_to_string(handle.path()).unwrap_or_default();
+        raw.lines()
+            .map(|line| cortexkit_log::parse_line(line).unwrap().body.to_owned())
+            .filter(|line| !line.starts_with("no current catalog"))
+            .collect()
+    };
+
+    let published = Published::new();
+    let mut computer = Computer::start(&published, super::folder());
+    let head = published.take("/v1/head");
+    for _ in 0..3 {
+        assert!(!computer.current().await);
+        assert!(!computer.history().await);
+    }
+    assert_eq!(lines().len(), 1, "{:?}", lines());
+    // A page of the network instead of the file, and the first failure once more.
+    published.put("/v1/head", b"<html>".to_vec());
+    assert!(!computer.history().await);
+    assert!(!computer.history().await);
+    published.take("/v1/head");
+    assert!(!computer.history().await);
+    published.put("/v1/head", head);
+    assert!(computer.history().await);
+    assert!(computer.history().await);
+
+    let lines = lines();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let begins = "checks of the model store fail kind=http_status error=";
+    assert!(lines[0].starts_with(begins), "{lines:?}");
+    assert!(lines[0].contains("404"), "{lines:?}");
+    let changes = "checks of the model store fail kind=unreadable error=";
+    assert!(lines[1].starts_with(changes), "{lines:?}");
+    assert_eq!(lines[2], "checks of the model store work again count=6");
+    let raw = std::fs::read_to_string(handle.path()).unwrap();
+    assert_eq!(raw.matches("no current catalog").count(), 1, "{raw}");
+
+    // The text of the error stays on this computer.
+    let manifest = Manifest::decode(include_bytes!("../../../doctor-manifest.json")).unwrap();
+    for (text, field, kind) in [
+        ("checks of the model store fail", "kind", EvidenceKind::Code),
+        (
+            "checks of the model store work again",
+            "count",
+            EvidenceKind::Count,
+        ),
+    ] {
+        let mut templates = manifest.templates().iter();
+        let template = templates.find(|template| template.text() == text).unwrap();
+        let fields = template.fields().iter();
+        let fields: Vec<_> = fields.map(|field| (field.name(), field.kind())).collect();
+        assert_eq!(fields, [(field, kind)]);
+    }
+}

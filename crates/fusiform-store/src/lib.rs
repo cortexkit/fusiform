@@ -166,16 +166,29 @@ impl CatalogError {
     /// Whether a write failed for want of disk space. SQLite's own errors and those
     /// from beside the database arrive only as text.
     pub fn is_disk_full(&self) -> bool {
-        let text = self.to_string();
-        let texts = [
-            "database or disk is full",
-            "No space left on device",
-            "not enough space on the disk",
-        ];
         let io = matches!(self, Self::Store(error) if matches!(&**error,
             StoreError::Io(error) if error.kind() == std::io::ErrorKind::StorageFull));
-        io || matches!(self, Self::NoSpace { .. }) || texts.iter().any(|full| text.contains(full))
+        io || matches!(self, Self::NoSpace { .. }) || names_full_disk(&self.to_string())
     }
+}
+
+/// Whether the text of an error says that there is no room on the disk. This crate's
+/// own refusals to begin without enough room count too.
+pub fn names_full_disk(text: &str) -> bool {
+    [
+        // SQLite.
+        "database or disk is full",
+        // Linux and macOS.
+        "No space left on device",
+        "quota exceeded",
+        // Windows, which translates its texts.
+        "not enough space on the disk",
+        "(os error 112)",
+        "bytes of free disk space",
+        "not enough free disk space",
+    ]
+    .iter()
+    .any(|full| text.contains(full))
 }
 
 /// Whether the reason why the store did not open can pass by itself: a full disk, or
@@ -185,19 +198,9 @@ impl CatalogError {
 /// `reason` is the text of the error, because SQLite's own errors and those from
 /// beside the database arrive only as text.
 pub fn open_failure_can_pass(descriptor: &StorageDescriptor, reason: &str) -> bool {
-    const PASSING: [&str; 7] = [
-        // SQLite.
-        "database or disk is full",
-        "disk I/O error",
-        // Linux and macOS.
-        "No space left on device",
-        "quota exceeded",
-        "Input/output error",
-        // A full disk and a device error on Windows, which translates its texts.
-        "(os error 112)",
-        "(os error 1117)",
-    ];
-    if PASSING.iter().any(|text| reason.contains(text)) {
+    // A device error, from SQLite, from Linux and macOS, and from Windows.
+    const PASSING: [&str; 3] = ["disk I/O error", "Input/output error", "(os error 1117)"];
+    if names_full_disk(reason) || PASSING.iter().any(|text| reason.contains(text)) {
         return true;
     }
     // SQLite says the same of a database that it may not open and of a log file beside

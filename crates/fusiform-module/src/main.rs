@@ -397,7 +397,7 @@ impl ModuleHandler for Fusiform {
 
     async fn health(&self) -> HealthReport {
         // Health stays independent of store I/O, including while startup runs.
-        let report = health::report(&self.signals, now_ms());
+        let report = health::asked(&self.signals, now_ms());
         #[cfg(feature = "trial-key-list")]
         let report = {
             let notice = fusiform_module::trial::NOTICE;
@@ -478,6 +478,7 @@ impl StoreStartup {
             // running but useless, and that is exactly what the health status
             // is for.
             tracing::error!("HELLO_ACK carried no storage descriptor; no history can be kept");
+            self.signals.store_start_failed(false);
             return;
         };
 
@@ -486,6 +487,7 @@ impl StoreStartup {
                 Ok(d) => d,
                 Err(e) => {
                     tracing::error!(error = %e, "storage descriptor did not deserialize");
+                    self.signals.store_start_failed(false);
                     return;
                 }
             };
@@ -508,6 +510,7 @@ impl StoreStartup {
                 Err(error) => {
                     let reason = format!("store startup did not complete: {error}");
                     signals.store_startup_status(reason);
+                    signals.store_start_failed(false);
                     return;
                 }
             };
@@ -521,9 +524,11 @@ impl StoreStartup {
             }
             if !fusiform_store::open_failure_can_pass(&inputs.0, &reason) {
                 signals.store_startup_status(reason);
+                signals.store_start_failed(false);
                 return;
             }
             signals.store_startup_status(format!("{reason}; {STORE_RETRY_DETAIL}"));
+            signals.store_start_failed(true);
             failed = Some(reason);
             tokio::time::sleep(pause).await;
             pause = (pause * 2).min(STORE_RETRY_LONGEST);
@@ -722,7 +727,10 @@ impl StoreStartup {
                     }
                 }));
             }
-            Err(error) => self.signals.store_startup_status(error),
+            Err(error) => {
+                self.signals.store_startup_status(error);
+                self.signals.store_start_failed(false);
+            }
         }
     }
 }
@@ -822,6 +830,55 @@ mod store_boot_tests {
         assert!(report.detail.unwrap().contains("store_release"));
     }
 
+    #[tokio::test]
+    async fn health_counts_silence_only_while_it_is_asked() {
+        let source = Source::new("https://example.test/".into(), Vec::new());
+        let module = Fusiform::new(source, Instant::now());
+        module.signals.store_opened();
+        module.signals.attempted(now_ms() - 10 * 60 * 60_000);
+        let report = module.health().await;
+        assert_eq!(report.status, HealthStatus::Degraded);
+        let detail = report.detail.unwrap();
+        assert_eq!(detail, "waiting for verified store head");
+    }
+
+    #[tokio::test]
+    async fn a_store_that_stays_closed_says_what_a_person_can_do() {
+        for (broken, says) in [
+            ("newer", "run `ck upgrade`"),
+            ("damaged", "move its store.db files to another folder"),
+            ("folder", "open and change its files"),
+            ("none", "run `ck module restart fusiform`"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("store.db");
+            let mut ack = hello_ack(store_descriptor(dir.path()));
+            match broken {
+                "newer" => {
+                    drop(CatalogStore::open_for_store(&store_descriptor(dir.path())).unwrap());
+                    let conn = rusqlite::Connection::open(&path).unwrap();
+                    let insert = "INSERT INTO cortexkit_schema_version VALUES (?1, 2147483647, 0)";
+                    conn.execute(insert, [fusiform_store::schema::NAMESPACE])
+                        .unwrap();
+                }
+                "damaged" => std::fs::write(&path, [7; 8192]).unwrap(),
+                "folder" => std::fs::create_dir(&path).unwrap(),
+                _ => ack.storage = None,
+            }
+            let source = Source::new("http://127.0.0.1:1/".into(), Source::default().keys);
+            let module = Fusiform::new(source, Instant::now());
+            module.boot_after_hello(&ack).unwrap().await.unwrap();
+            let report = module.health().await;
+            assert_eq!(report.status, HealthStatus::Failing, "{broken}");
+            let summary = report.summary.unwrap();
+            assert!(
+                summary.contains(says),
+                "{broken}: {summary} {:?}",
+                report.detail
+            );
+        }
+    }
+
     /// A folder with the name of SQLite's log file stands for a full disk: the file
     /// can't be created, and the reason passes.
     #[tokio::test(start_paused = true)]
@@ -849,6 +906,8 @@ mod store_boot_tests {
             let detail = report.detail.unwrap();
             assert!(detail.contains("unable to open database file"), "{detail}");
             assert!(detail.contains(STORE_RETRY_DETAIL), "{detail}");
+            let summary = report.summary.unwrap();
+            assert!(summary.contains("keeps trying by itself"), "{summary}");
             let read = module.handle_tool(Vec::new()).await;
             assert!(matches!(&read, HandlerOutcome::Error { code, .. } if code == "unavailable"));
             assert!(module.boot_after_hello(&ack).is_none());

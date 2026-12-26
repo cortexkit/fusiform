@@ -141,6 +141,11 @@ impl TrustManager {
         self.unknown.load_full().or_else(|| self.error.load_full())
     }
 
+    /// Why the trust files could not be read or written.
+    pub(crate) fn file_error(&self) -> Option<Arc<String>> {
+        self.error.load_full()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Option<Active>> {
         self.active.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -691,6 +696,13 @@ impl TrustManager {
             status.proof_pending = proof_pending;
             Ok(())
         })
+    }
+
+    /// The catalog is withdrawn, without any file that says so.
+    #[cfg(test)]
+    pub(crate) fn withdrawn_for_tests(&self) {
+        let status = next_status(Withdrawn, 1, 1, "a test").unwrap();
+        self.current.store(Some(Arc::new(status)));
     }
 
     /// From now on, writing the trust file at `path` fails.

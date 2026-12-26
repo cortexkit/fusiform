@@ -89,8 +89,29 @@ where
 pub(crate) const FIRST_CATALOG_PENDING: &str =
     "Model Catalog is downloading its first catalog; try again shortly";
 
-fn first_catalog_pending() -> HandlerOutcome {
-    catalog_unavailable(FIRST_CATALOG_PENDING)
+fn first_catalog_pending(signals: &signals::Signals) -> HandlerOutcome {
+    catalog_unavailable(
+        lasting_failure(signals, "download its first catalog")
+            .unwrap_or(FIRST_CATALOG_PENDING.into()),
+    )
+}
+
+/// After some failed tries in a row, "try again shortly" is no longer true. The
+/// sentence then says where the reason stands. Before that, `None`.
+fn lasting_failure(signals: &signals::Signals, what: &str) -> Option<String> {
+    use store_poll::PollFailure;
+    if signals.store_poll_failures() < health::FAILURE_STREAK_DEGRADED {
+        return None;
+    }
+    let sign_in = match signals.store_poll_failure_kind() {
+        Some(PollFailure::Certificate) => {
+            "If this network has a sign-in page, open it in your browser first. "
+        }
+        _ => "",
+    };
+    Some(format!(
+        "Model Catalog can't {what}. {sign_in}Run `ck models status` to see why."
+    ))
 }
 
 fn catalog_unavailable(message: impl Into<String>) -> HandlerOutcome {
@@ -131,7 +152,7 @@ pub async fn serve_request(
         // Neither an empty catalog nor an unsigned catalog is safe to cache.
         (signals.store_applied_release().is_none()
             || trust.is_some_and(|s| s.trust.state == CatalogTrustState::FirstReleasePending))
-        .then(first_catalog_pending)
+        .then(|| first_catalog_pending(signals))
     };
     if let Some(refusal) = refusal(&signals, signals.catalog_trust.snapshot().as_ref()) {
         return refusal;
@@ -144,7 +165,16 @@ pub async fn serve_request(
         if let Some(refusal) = refusal(&signals, trust.as_ref()) {
             return refusal;
         }
-        let response = route::serve_tool_call_from(&store, &body, signals.store_url());
+        let response = route::serve_tool_call_from(&store, &body, signals.store_url()).map_err(
+            |mut refusal| {
+                if refusal.message == route::HISTORY_LOADING {
+                    if let Some(lasting) = lasting_failure(&signals, "load its price history") {
+                        refusal.message = lasting;
+                    }
+                }
+                refusal
+            },
+        );
         #[cfg(test)]
         route::serving_regression_tests::after_answer(&store);
         let saved = response
