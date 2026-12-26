@@ -445,6 +445,15 @@ struct StoreStartup {
     vault: Option<Arc<dyn fusiform_module::store_poll::VaultRoute>>,
 }
 
+/// A store that is open and at its version for this start.
+struct OpenedStore {
+    store: Arc<CatalogStore>,
+    poller: Result<StorePoller, String>,
+    /// No release was applied yet.
+    bootstrap: bool,
+    startup_at: i64,
+}
+
 impl StoreStartup {
     async fn run(self, descriptor_json: Option<serde_json::Value>, source: Source) {
         let Some(descriptor_json) = descriptor_json else {
@@ -456,8 +465,6 @@ impl StoreStartup {
             return;
         };
 
-        let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
-
         let descriptor: cortexkit_store_types::StorageDescriptor =
             match serde_json::from_value(descriptor_json) {
                 Ok(d) => d,
@@ -467,25 +474,53 @@ impl StoreStartup {
                 }
             };
 
+        // Opening can archive or migrate a database and waits for the disk. The
+        // runtime answers binds and health meanwhile.
+        let uses_key_list = source.uses_key_list();
+        let signals = Arc::clone(&self.signals);
+        let opened = tokio::task::spawn_blocking(move || {
+            let opened = self.open(&descriptor, source);
+            (self, opened)
+        });
+        let (startup, opened) = match opened.await {
+            Ok(done) => done,
+            Err(error) => {
+                signals.store_startup_status(format!("store startup did not complete: {error}"));
+                return;
+            }
+        };
+        // A failure is already in the signals.
+        if let Some(opened) = opened {
+            startup.serve(opened, uses_key_list).await;
+        }
+    }
+
+    /// The steps before anything can read the store, in their order.
+    fn open(
+        &self,
+        descriptor: &cortexkit_store_types::StorageDescriptor,
+        source: Source,
+    ) -> Option<OpenedStore> {
+        let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
         let at_ms = now_ms();
         #[cfg(test)]
         let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
-        let archive = match fusiform_store::move_aside_legacy_store(&descriptor, at_ms) {
+        let archive = match fusiform_store::move_aside_legacy_store(descriptor, at_ms) {
             Ok(archive) => archive,
             Err(error) => {
                 tracing::error!(error = %error, "could not prepare store for startup");
                 let reason = format!("could not prepare store for startup: {error}");
                 self.signals.store_startup_status(reason);
-                return;
+                return None;
             }
         };
-        let store = match CatalogStore::open_for_store(&descriptor) {
+        let store = match CatalogStore::open_for_store(descriptor) {
             Ok(store) => Arc::new(store),
             Err(e) => {
                 tracing::error!(error = %e, "store did not open");
                 self.signals
                     .store_startup_status(format!("store did not open: {e}"));
-                return;
+                return None;
             }
         };
 
@@ -501,14 +536,13 @@ impl StoreStartup {
         // module: a backup gap is not a reason to stop answering reads.
         enrollment::write_beside_store(store.path(), &self.signals);
 
-        let uses_key_list = source.uses_key_list();
         let mut poller = source.into_poller();
         if let Ok(poller) = &mut poller {
             #[cfg(not(test))]
             poller.use_vault(Arc::new(DaemonVault::default()));
             #[cfg(test)]
-            if let Some(vault) = self.vault {
-                poller.use_vault(vault);
+            if let Some(vault) = &self.vault {
+                poller.use_vault(Arc::clone(vault));
             }
             if let Some(route) = key_lists {
                 poller.use_daemon_lists(route);
@@ -525,7 +559,7 @@ impl StoreStartup {
             Ok(None) => true,
             Err(error) => {
                 self.signals.store_startup_status(error.to_string());
-                return;
+                return None;
             }
         };
         let archived_version = archive
@@ -546,13 +580,31 @@ impl StoreStartup {
                 tracing::error!(archive = %name, error = %error, "could not complete archive");
                 let reason = format!("could not complete archive {name}: {error}");
                 self.signals.store_startup_status(reason);
-                return;
+                return None;
             }
             tracing::warn!(name = %name, "moved the old models.dev database; starting with a fresh store");
             self.signals.record_legacy_store_moved_to(name);
         } else {
             advance_versions_at_start(&store, startup_at);
         }
+        Some(OpenedStore {
+            store,
+            poller,
+            bootstrap,
+            startup_at,
+        })
+    }
+
+    async fn serve(
+        self,
+        OpenedStore {
+            store,
+            poller,
+            bootstrap,
+            startup_at,
+        }: OpenedStore,
+        uses_key_list: bool,
+    ) {
         #[cfg(not(test))]
         let trust_file = catalog_trust::installed_path();
         #[cfg(test)]
@@ -714,6 +766,46 @@ mod store_boot_tests {
         let report = fusiform_module::health::report(&module.signals, now_ms());
         assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
         assert!(report.detail.unwrap().contains("store_release"));
+    }
+
+    static HELD_OPEN: Mutex<Option<std::sync::mpsc::Receiver<()>>> = Mutex::new(None);
+    static OPEN_TIMED_OUT: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    #[tokio::test]
+    async fn opening_a_slow_store_does_not_block_the_runtime() {
+        use std::sync::{atomic::Ordering, mpsc};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut module = Fusiform::new(
+            Source::new("http://127.0.0.1:1/".into(), Source::default().keys),
+            Instant::now(),
+        );
+        let (release, held) = mpsc::channel();
+        *HELD_OPEN.lock().unwrap() = Some(held);
+        // Give up after a while, so that a blocked runtime fails this test instead
+        // of stopping it for good.
+        module.after_store_open = Some(|_| {
+            let held = HELD_OPEN.lock().unwrap().take().unwrap();
+            let waited = held.recv_timeout(std::time::Duration::from_secs(5));
+            OPEN_TIMED_OUT.store(
+                waited == Err(mpsc::RecvTimeoutError::Timeout),
+                Ordering::Relaxed,
+            );
+        });
+        let startup = module
+            .boot_after_hello(&hello_ack(store_descriptor(dir.path())))
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        module.health().await;
+        assert!(!startup.is_finished());
+        drop(release);
+        startup.await.unwrap();
+        assert!(
+            !OPEN_TIMED_OUT.load(Ordering::Relaxed),
+            "a timer of the runtime waited for the store"
+        );
+        assert!(module.store.lock().unwrap().is_some());
     }
 
     const ARCHIVE: &str = "store.models-dev-20231114T221320Z.db";
