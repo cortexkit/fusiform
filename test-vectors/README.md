@@ -14,3 +14,6 @@ show `limit.document_bytes_per_request`, pinned by tag for readers of that fact.
 
 [`plan-prices-trust-v1/`](plan-prices-trust-v1/) holds `plan.prices` replies
 before, during and after a withdrawal of the catalog.
+
+[`credit-billing-v1/`](credit-billing-v1/) shows how to price calls paid for
+with bought credit or extra usage, using `credit_billing` and catalog list prices.

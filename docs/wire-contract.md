@@ -2034,6 +2034,42 @@ snapshot's date, and a provider whose only plans were withdrawn can have an entr
 Both correct themselves when the history arrives, and `rates_version` rises. A release
 that changes a price or a model's presence raises `rates_version` as well.
 
+**Bought credit or extra usage.** Starting with `fusiform-protocol` 0.114,
+`plan.prices` can carry `credit_billing`, sorted by `(provider_id, auth_method,
+established_at_ms)`. The array is omitted when empty, including for stores
+without the signed document. A request's `provider_id` filters plan prices,
+not this array; the existing provider refusals are unchanged.
+
+Unlike `charge_basis`, every reply, including a dated reply, carries the whole
+published timeline. Future starts are included, and `until_ms`, when present,
+is the next start for the same pair, exclusive. Publishing a change raises
+`catalog.status.rates_version`; a scheduled start does not. A reader that
+reuses the reply until that version changes must already have the future
+entries. Select the entry in force when the call was made, not when the reply
+was fetched. No matching entry means unpriced, never free or at the list price
+by default.
+
+An entry carries `provider_id`, `auth_method`, `basis`, `established_at_ms`,
+optional `until_ms` and `review_by_ms`, and `source: {ref, quote, note?}`. The
+known basis `list_price` means the model's ordinary `rate.*` values in force
+at the call instant, from `catalog.get` without `auth_method`. It can have
+these optional rules:
+
+| Member | Meaning |
+| --- | --- |
+| `billed_as` | Map of ordinary `rate.<class>` keys to replacements, before context or mode selection. A replaced cache write ignores its lifetime. |
+| `above_context` | `base` uses the ordinary rate instead of long-prompt surcharges. Absent uses the context bands from the list price. |
+| `unstated` | Rules the vendor didn't state. `above_context` means an amount that relies on the long-prompt rule is an estimate. |
+
+After any replacement, select the context band, append `.mode.<level>` for a
+nonstandard speed, then append `.ttl.<lifetime>` to a cache write that wasn't
+replaced. Time windows still apply. If the matching price is missing, the call
+is unpriced; don't fall back to a different speed or cache lifetime. Unknown
+`basis` or `above_context` words make an entry unknown. An unknown `unstated`
+word makes the amount an estimate. None of these rules says whether a call
+actually consumed credit or what the account paid for that credit. See the
+[worked examples](../test-vectors/credit-billing-v1/README.md).
+
 Starting with `fusiform-protocol` 0.102, `plan_charge_basis` carries the same
 timeline for exact `(provider_id, tier)` keys, sorted by
 `(provider_id, tier, established_at_ms)`. Entries have the same fields as the
