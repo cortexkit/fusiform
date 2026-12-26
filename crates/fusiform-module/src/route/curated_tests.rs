@@ -1,25 +1,10 @@
 use super::*;
-use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::BoundaryKind;
 use fusiform_store::NewEra;
 use serde_json::{json, Value};
 
 const ID: &str = "meta/muse-wonder-full-1.0";
 const MODEL: &str = "muse-wonder-full-1.0";
-
-fn store() -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = super::open_with_curation(&StorageDescriptor {
-        module_id: "fusiform".into(),
-        storage_namespace: "default".into(),
-        isolation: Isolation::Module,
-        backend: StorageBackend::Sqlite {
-            path: dir.path().join("store.db").to_string_lossy().into(),
-        },
-    })
-    .unwrap();
-    (store, dir)
-}
 
 fn era(model: &str, key: &str, value: Value) -> NewEra {
     NewEra {
@@ -40,7 +25,7 @@ fn get(store: &CatalogStore, args: Value) -> CatalogGetResponse {
 
 #[test]
 fn a_free_search_row_serves_its_zero_with_the_quantity_it_covers() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for args in [
         json!({"provider_id": "searxng", "model_id": "search"}),
         json!({"provider_id": "searxng", "model_id": "search", "auth_method": "apikey"}),
@@ -57,7 +42,7 @@ fn a_free_search_row_serves_its_zero_with_the_quantity_it_covers() {
 
 #[test]
 fn search_rows_serve_sourced_request_rates_on_named_provider_and_whole_reads() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let whole = get(&store, json!({}));
     for (provider, model, name, amount) in [
         ("exa", "search", "Exa Search", Some((7, 0))),
@@ -137,7 +122,7 @@ fn search_rows_serve_sourced_request_rates_on_named_provider_and_whole_reads() {
 
 #[test]
 fn plain_and_oauth_reads_serve_published_curated_facts() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for args in [
         json!({}),
         json!({"provider_id":"meta"}),
@@ -165,7 +150,7 @@ fn plain_and_oauth_reads_serve_published_curated_facts() {
 
 #[test]
 fn unlisted_login_method_never_serves_a_curated_row() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     store
         .append_eras(&[era("ordinary", "existence", json!("present"))])
         .unwrap();
@@ -187,7 +172,7 @@ fn unlisted_login_method_never_serves_a_curated_row() {
 
 #[test]
 fn a_present_upstream_row_supersedes_curated_facts_and_a_withdrawn_one_gives_way() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for state in ["present", "absent"] {
         let mut existence = era(MODEL, "existence", json!(state));
         existence.boundary_at = Timestamp(if state == "present" { 1000 } else { 2000 });
@@ -220,7 +205,7 @@ fn a_present_upstream_row_supersedes_curated_facts_and_a_withdrawn_one_gives_way
 
 #[test]
 fn every_served_curated_row_discloses_its_allowlist_and_source() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for args in [
         json!({}),
         json!({"provider_id":"meta", "model_id":MODEL}),
@@ -257,7 +242,7 @@ fn every_served_curated_row_discloses_its_allowlist_and_source() {
 
 #[test]
 fn curated_rows_respect_fact_and_provider_filters() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     store
         .append_eras(&[era("ordinary", "existence", json!("present"))])
         .unwrap();
@@ -293,7 +278,7 @@ fn curated_rows_respect_fact_and_provider_filters() {
 /// history recorded, no curated row is served at any instant.
 #[test]
 fn point_in_time_reads_serve_no_unrecorded_curated_row() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     store
         .append_eras(&[era("ordinary", "existence", json!("present"))])
         .unwrap();
@@ -315,7 +300,7 @@ fn point_in_time_reads_serve_no_unrecorded_curated_row() {
 
 #[test]
 fn curated_history_names_the_source_without_storing_eras_or_changing_status() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let before = serve_status(&store, b"{}").unwrap();
     let version = store.catalog_version().unwrap();
     let _ = get(&store, json!({"provider_id":"meta", "auth_method":"oauth"}));

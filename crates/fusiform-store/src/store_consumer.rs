@@ -591,14 +591,6 @@ impl CatalogStore {
         self.raw_conn(cursor)
     }
 
-    pub fn store_releases(&self) -> Result<Vec<StoreRelease>, CatalogError> {
-        self.raw_conn(|conn| {
-            let mut rows = conn.prepare("SELECT release, state_hash, curation_hash, applied_at_ms FROM store_release ORDER BY release")?;
-            let releases = rows.query_map([], release_row)?;
-            releases.collect()
-        })
-    }
-
     /// Whether the history is there from its beginning, which is release 1. A new
     /// computer first gets the newest snapshot and what follows it, so its store
     /// starts at a later release until the history replaces that content. A store

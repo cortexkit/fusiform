@@ -18,10 +18,6 @@ fn every_seed_key_is_read_or_declared_unread() {
     );
 }
 
-fn saved_catalog(version: &str) -> Vec<u8> {
-    saved_gzip(&format!("api-{version}-20261125.json.gz"))
-}
-
 fn saved_gzip(file: &str) -> Vec<u8> {
     let path = format!(
         "{}/tests/data/models-dev-v2/{file}",
@@ -51,13 +47,23 @@ fn v2_unaccounted(outcome: &fusiform_core::NormalizeV2Outcome) -> Vec<&str> {
 }
 
 #[test]
+fn the_v2_normalizer_refuses_a_v1_model() {
+    let v1 = br#"{"p":{"id":"p","models":{"m":{"id":"m","name":"Old","type":"chat","cost":{"input":1},"modalities":{"input":["text"],"output":["text"]}}}}}"#;
+    assert!(matches!(
+        fusiform_core::normalize_models_dev_v2_with(v1, &fusiform_core::ChargeUnitEvidence::none()),
+        Err(fusiform_core::normalize::NormalizeError::DocumentParse { diagnostic })
+            if diagnostic.contains("model p/m: missing v2 member \"capabilities\"")
+    ));
+}
+
+#[test]
 fn every_saved_v2_key_is_read_or_declared_and_v2_only_facts_are_admitted() {
     use fusiform_core::normalize::is_servable_mode_name;
     use fusiform_core::upstream_facts::{facts_of, rate_key};
     use fusiform_core::{normalize_models_dev_v2_with, ChargeUnitEvidence};
     use fusiform_protocol::{served_fact_key_matches, SERVED_FACTS};
 
-    let saved = saved_catalog("v2");
+    let saved = saved_gzip("api-v2-20261125.json.gz");
     let outcome = normalize_models_dev_v2_with(&saved, &ChargeUnitEvidence::none()).unwrap();
     let violations = v2_unaccounted(&outcome);
     assert!(
@@ -66,8 +72,6 @@ fn every_saved_v2_key_is_read_or_declared_and_v2_only_facts_are_admitted() {
     );
     assert_eq!(outcome.catalog.model_count(), 10_913);
 
-    let old_bytes = saved_catalog("v1");
-    assert!(normalize_models_dev_v2_with(&old_bytes, &ChargeUnitEvidence::none()).is_err());
     let old: Value = serde_json::from_slice(&saved_gzip("v1-fixture.json.gz")).unwrap();
     let mut v2_only = 0;
     let mut unit_examples = BTreeSet::new();

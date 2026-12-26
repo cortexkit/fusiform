@@ -1007,13 +1007,14 @@ version = "0.1.0"
 dependencies = [
  "cortexkit-windows-program-info",
  "fusiform-core",
- "fusiform-module",
  "fusiform-protocol",
  "fusiform-store",
  "fusiform-testkit",
+ "serde",
  "serde_json",
  "subc-client-rs",
  "subc-protocol",
+ "subc-transport",
  "tempfile",
  "tokio",
 ]
@@ -1023,7 +1024,6 @@ name = "fusiform-core"
 version = "0.1.0"
 dependencies = [
  "fusiform-protocol",
- "fusiform-testkit",
  "serde",
  "serde_json",
  "time",

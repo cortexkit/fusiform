@@ -6,26 +6,11 @@
 //! shipped.
 
 use super::*;
-use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::BoundaryKind;
 use fusiform_store::NewEra;
 
 const ALIAS: &str = "google/antigravity-gemini-4-carbon";
 const TARGET: &str = "google/gemini-4-carbon";
-
-fn store() -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = super::open_with_curation(&StorageDescriptor {
-        module_id: "fusiform".to_string(),
-        storage_namespace: "default".to_string(),
-        isolation: Isolation::Module,
-        backend: StorageBackend::Sqlite {
-            path: dir.path().join("store.db").to_string_lossy().to_string(),
-        },
-    })
-    .unwrap();
-    (store, dir)
-}
 
 fn era_at(model: &str, key: &str, value: &str, at: i64) -> NewEra {
     NewEra {
@@ -77,7 +62,7 @@ fn named(prefixes: &str) -> String {
 
 #[test]
 fn hydrogen_antigravity_alias_serves_its_route_and_borrowed_facts() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-hydrogen", 300_000_000);
     store
         .append_eras(&[
@@ -135,7 +120,7 @@ fn hydrogen_antigravity_alias_serves_its_route_and_borrowed_facts() {
 
 #[test]
 fn hydrogen_antigravity_upstream_row_wins_over_alias() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-hydrogen", 300_000_000);
     seed_model(&store, "antigravity-gemini-4-hydrogen", 7);
     let got = get(
@@ -151,7 +136,7 @@ fn hydrogen_antigravity_upstream_row_wins_over_alias() {
 
 #[test]
 fn a_named_alias_read_serves_the_target_under_the_alias_key() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
 
     let got = get(&store, &named("")).expect("an alias id must be served");
@@ -214,7 +199,7 @@ fn a_named_alias_read_serves_the_target_under_the_alias_key() {
 
 #[test]
 fn an_alias_without_a_sourced_name_never_inherits_the_target_name() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
     store
         .append_eras(&[era_at(
@@ -257,7 +242,7 @@ const RETIRED: &str = "google/antigravity-gemini-3.7-flash";
 /// deleting the row instead stalled that consumer on a stale catalog.
 #[test]
 fn a_retired_alias_is_reported_absent_not_dropped() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 1);
 
     for args in [
@@ -302,7 +287,7 @@ fn a_retired_alias_is_reported_absent_not_dropped() {
 /// A real upstream row for a retired alias id wins over the retirement.
 #[test]
 fn a_real_row_wins_over_a_retired_alias() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 1);
     seed_model(&store, "antigravity-gemini-3.7-flash", 1);
     let bulk = get(&store, r#"{"provider_id":"google","include_retired":true}"#).unwrap();
@@ -311,7 +296,7 @@ fn a_real_row_wins_over_a_retired_alias() {
 
 #[test]
 fn wire_facts_are_not_projected_onto_an_alias() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
     for key in ["wire.npm", "wire.api", "wire.shape"] {
         store
@@ -343,7 +328,7 @@ fn wire_facts_are_not_projected_onto_an_alias() {
 
 #[test]
 fn structured_output_is_not_projected_onto_an_alias() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
     store
         .append_eras(&[era_at(
@@ -375,7 +360,7 @@ fn structured_output_is_not_projected_onto_an_alias() {
 
 #[test]
 fn model_type_is_projected_onto_an_alias_verbatim() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
     store
         .append_eras(&[era_at(
@@ -393,7 +378,7 @@ fn model_type_is_projected_onto_an_alias_verbatim() {
 
 #[test]
 fn a_real_row_for_the_alias_id_wins() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
     seed_model(&store, "antigravity-gemini-4-carbon", 7);
 
@@ -418,7 +403,7 @@ fn a_real_row_for_the_alias_id_wins() {
 
 #[test]
 fn an_absent_target_serves_nothing_and_names_it() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     // The provider exists, so this cannot pass by refusing the provider.
     seed_model(&store, "gemini-3.7-flash", 1);
 
@@ -433,7 +418,7 @@ fn an_absent_target_serves_nothing_and_names_it() {
 
 #[test]
 fn a_retired_target_serves_nothing() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 1);
     seed_model(&store, "gemini-3.7-flash", 1);
     store
@@ -452,7 +437,7 @@ fn a_retired_target_serves_nothing() {
 fn a_point_in_time_read_never_aliases() {
     // The bundled alias is recognized starting on its establishment date, even if the target was available earlier.
     const ESTABLISHED_AT_MS: i64 = 1_794_355_200_000;
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 1);
 
     let err = get(&store, &named(&format!(r#","at_ms":{ESTABLISHED_AT_MS}"#)))
@@ -489,7 +474,7 @@ fn a_point_in_time_read_never_aliases() {
 
 #[test]
 fn a_bulk_read_includes_the_alias() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
 
     for args in [r#"{}"#, r#"{"provider_id":"google"}"#] {
@@ -574,7 +559,7 @@ fn a_provider_read_serves_a_provider_that_has_only_aliases() {
 
 #[test]
 fn a_rate_filter_still_gets_rates_through_the_alias() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
 
     let got = get(&store, &named(r#","fact_prefixes":["rate."]"#)).unwrap();
@@ -603,7 +588,7 @@ fn a_rate_filter_still_gets_rates_through_the_alias() {
 
 #[test]
 fn history_of_an_alias_names_the_target() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 1);
 
     for fact in ["rate.input", "limit.context"] {

@@ -33,7 +33,7 @@ the async runtime before each request and checks it again on new connections.
 | `fusiform-store` | the SQLite store: schema and migrations, release replay, point-in-time reads, corrections, artifact marks, plan-price history, quality judgments. |
 | `fusiform-protocol` | the wire types consumers compile against. Depends on `serde` and `serde_json` only. Published to crates.io. |
 | `fusiform-module` | the `ck-fusiform` binary: registration with the CortexKit daemon, signed-store polling and verification, tool routing, and health. |
-| `fusiform-cli` | the `ck-models` binary, run as `ck models <verb>`: an operator client that calls the module's tools. |
+| `fusiform-cli` | the `ck-models` binary, run as `ck models <verb>`: an operator client that uses the protocol's route and tool names without pulling the daemon or store crates into its production build. |
 | `fusiform-testkit` | test helpers; never linked into a binary. |
 
 The files in `crates/fusiform-module/data/` are the source of the curated facts,

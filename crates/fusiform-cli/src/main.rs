@@ -49,9 +49,10 @@ use std::{
     time::Duration,
 };
 
+mod catalog_json;
 mod catalog_render;
 
-use fusiform_store::prefix;
+use fusiform_core::upstream_facts::prefix;
 use std::fmt::Write as _;
 use subc_client_rs::consumer::{CallOptions, ConsumerOptions, SubcConsumer};
 use subc_protocol::{BindIdentity, RouteTarget};
@@ -734,10 +735,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             if let Some(n) = args.polls {
                 a.insert("polls".into(), serde_json::json!(n));
             }
-            Ok((
-                fusiform_module::route::TOOL_STATUS,
-                serde_json::Value::Object(a),
-            ))
+            Ok((fusiform_protocol::TOOL_STATUS, serde_json::Value::Object(a)))
         }
         Verb::Get => {
             let mut a = serde_json::Map::new();
@@ -761,10 +759,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             if args.include_retired {
                 a.insert("include_retired".into(), serde_json::json!(true));
             }
-            Ok((
-                fusiform_module::route::TOOL_GET,
-                serde_json::Value::Object(a),
-            ))
+            Ok((fusiform_protocol::TOOL_GET, serde_json::Value::Object(a)))
         }
         Verb::History => {
             let provider = args.provider.as_ref().ok_or(MODEL_FORMS)?;
@@ -782,7 +777,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
             if args.served {
                 body["served"] = true.into();
             }
-            Ok((fusiform_module::route::TOOL_HISTORY, body))
+            Ok((fusiform_protocol::TOOL_HISTORY, body))
         }
         Verb::Correct => {
             let provider = args.provider.as_ref().ok_or(MODEL_FORMS)?;
@@ -807,7 +802,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .collect::<Result<_, _>>()?;
 
             Ok((
-                fusiform_module::route::TOOL_CORRECT,
+                fusiform_protocol::TOOL_CORRECT,
                 serde_json::json!({
                     "provider_id": provider,
                     "model_id": model,
@@ -831,7 +826,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 body.insert("at_ms".into(), serde_json::json!(at));
             }
             Ok((
-                fusiform_module::route::TOOL_PLAN_PRICES,
+                fusiform_protocol::TOOL_PLAN_PRICES,
                 serde_json::Value::Object(body),
             ))
         }
@@ -844,7 +839,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .as_ref()
                 .ok_or("mark-artifact needs --reason naming the evidence record")?;
             Ok((
-                fusiform_module::route::TOOL_MARK_ARTIFACT,
+                fusiform_protocol::TOOL_MARK_ARTIFACT,
                 serde_json::json!({
                     "observation_id": observation,
                     "reason": reason,
@@ -863,7 +858,7 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
                 .as_ref()
                 .ok_or("retract-artifact needs --reason: withdrawing a mark changes what every consumer of last_changed_at reads")?;
             Ok((
-                fusiform_module::route::TOOL_RETRACT_ARTIFACT,
+                fusiform_protocol::TOOL_RETRACT_ARTIFACT,
                 serde_json::json!({
                     "observation_id": observation,
                     "reason": reason,
@@ -875,15 +870,23 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
 }
 
 async fn run(args: Args, tool: &str, arguments: serde_json::Value) -> Result<(), String> {
+    let consumer = connect(args.connection_file.as_deref()).await?;
     let response = if args.verb == Verb::Get && args.provider.is_none() {
-        read_catalog_pages(arguments, |arguments| {
-            call(args.connection_file.as_deref(), tool, arguments)
-        })
-        .await?
+        let merged =
+            read_catalog_pages(arguments, |arguments| call(&consumer, tool, arguments)).await;
+        consumer.close().await;
+        let merged = merged?;
+        if args.json {
+            return stdout(|out| catalog_json::write(out, &merged));
+        }
+        serde_json::to_value(merged).map_err(|e| e.to_string())?
     } else {
-        call(args.connection_file.as_deref(), tool, arguments)
+        let raw = call(&consumer, tool, arguments)
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        consumer.close().await;
+        serde_json::from_slice(&raw)
+            .map_err(|e| format!("{tool} returned a body that did not parse: {e}"))?
     };
 
     stdout(|out| write_reply(out, &args, &response))
@@ -954,10 +957,10 @@ fn classify_call_error(tool: &str, error: subc_client_rs::CallError) -> CallFail
 async fn read_catalog_pages<F, Fut>(
     first_request: serde_json::Value,
     mut fetch: F,
-) -> Result<serde_json::Value, String>
+) -> Result<fusiform_protocol::CatalogGetResponse, String>
 where
     F: FnMut(serde_json::Value) -> Fut,
-    Fut: std::future::Future<Output = Result<serde_json::Value, CallFailure>>,
+    Fut: std::future::Future<Output = Result<Vec<u8>, CallFailure>>,
 {
     let mut restarts = 0;
     'restart: loop {
@@ -976,8 +979,17 @@ where
                 }
                 Err(error) => return Err(error.to_string()),
             };
-            let mut page: fusiform_protocol::CatalogGetResponse =
-                serde_json::from_value(raw).map_err(|e| format!("invalid catalog page: {e}"))?;
+            let mut page: fusiform_protocol::CatalogGetResponse = serde_json::from_slice(&raw)
+                .map_err(|e| {
+                    if e.is_data() {
+                        format!("invalid catalog page: {e}")
+                    } else {
+                        format!(
+                            "{} returned a body that did not parse: {e}",
+                            fusiform_protocol::TOOL_GET
+                        )
+                    }
+                })?;
             if merged.as_ref().is_some_and(|old| {
                 old.catalog_version != page.catalog_version || old.trust_id != page.trust_id
             }) {
@@ -1064,7 +1076,7 @@ where
             }
             match next {
                 Some(token) => request["page_token"] = token.into(),
-                None => return serde_json::to_value(merged.unwrap()).map_err(|e| e.to_string()),
+                None => return Ok(merged.unwrap()),
             }
         }
     }
@@ -1090,13 +1102,7 @@ where
 /// empty-is-unset filter are the two properties this file used to state
 /// separately, and a second statement of a rule is a thing that can drift from
 /// it.
-///
-/// Open a route to fusiform, make one call, and close.
-async fn call(
-    override_path: Option<&Path>,
-    tool: &str,
-    arguments: serde_json::Value,
-) -> Result<serde_json::Value, CallFailure> {
+async fn connect(override_path: Option<&Path>) -> Result<SubcConsumer, String> {
     // The ladder is the transport crate's, not a copy of it.
     //
     // Four rungs lived here, dated against `ck`'s own reader because a copy
@@ -1113,30 +1119,27 @@ async fn call(
     );
 
     let mut tried: Vec<String> = Vec::new();
-    let mut consumer = None;
     for path in &candidates {
         match SubcConsumer::connect(path, ConsumerOptions::default()).await {
-            Ok(c) => {
-                consumer = Some(c);
-                break;
-            }
+            Ok(consumer) => return Ok(consumer),
             Err(e) => tried.push(format!("  {}: {e}", path.display())),
         }
     }
 
-    let Some(consumer) = consumer else {
-        // Every rung, named. The previous message reported ONE path as though
-        // it were THE path, which sent a reader toward "the daemon is down"
-        // when the daemon was healthy and the file was two rungs up the ladder.
-        return Err(format!(
-            "could not reach subc. Tried {} path(s):\n{}\n\
-             If the daemon is running, name its connection file with --subc.",
-            candidates.len(),
-            tried.join("\n")
-        )
-        .into());
-    };
+    // Name every candidate, not just the first file on the ladder.
+    Err(format!(
+        "could not reach subc. Tried {} path(s):\n{}\n\
+         If the daemon is running, name its connection file with --subc.",
+        candidates.len(),
+        tried.join("\n")
+    ))
+}
 
+async fn call(
+    consumer: &SubcConsumer,
+    tool: &str,
+    arguments: serde_json::Value,
+) -> Result<Vec<u8>, CallFailure> {
     // Through the owner's constructor: `BindIdentity` became non-exhaustive in
     // subc-protocol 0.18, so a struct literal here would break on every field
     // the owner adds — and, worse, a field added with a plausible default would
@@ -1159,22 +1162,17 @@ async fn call(
         ..CallOptions::default()
     };
 
-    let raw = consumer
+    consumer
         .call(
             RouteTarget::ToolProvider {
-                module_id: fusiform_module::MODULE_ID.to_string(),
+                module_id: fusiform_protocol::MODULE_ID.to_string(),
             },
             identity,
             body,
             opts,
         )
         .await
-        .map_err(|e| classify_call_error(tool, e))?;
-
-    consumer.close().await;
-
-    serde_json::from_slice(&raw)
-        .map_err(|e| CallFailure::Other(format!("{tool} returned a body that did not parse: {e}")))
+        .map_err(|e| classify_call_error(tool, e))
 }
 
 fn print_status(out: &mut impl io::Write, response: &serde_json::Value) -> io::Result<()> {
@@ -3803,14 +3801,6 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_includes_the_original_milliseconds() {
-        assert_eq!(
-            format_instant(1_784_494_281_391),
-            "2026-07-19 20:51:21Z [1784494281391 ms]"
-        );
-    }
-
-    #[test]
     fn status_poll_identifies_the_observation_and_exact_instant() {
         let row =
             serde_json::json!({"observation_id":37, "observed_at_ms":1299, "outcome":"changed"});
@@ -4098,14 +4088,14 @@ mod tests {
         let caps = body(&["get", "--capabilities"]);
         assert_eq!(
             rates["fact_prefixes"],
-            serde_json::json!([fusiform_store::prefix::RATE]),
+            serde_json::json!([fusiform_core::upstream_facts::prefix::RATE]),
             "--rates must send the rate prefix"
         );
         assert_eq!(
             caps["fact_prefixes"],
             serde_json::json!([
-                fusiform_store::prefix::CAPABILITY,
-                fusiform_store::prefix::LIMIT
+                fusiform_core::upstream_facts::prefix::CAPABILITY,
+                fusiform_core::upstream_facts::prefix::LIMIT
             ]),
             "--capabilities must send both the capability and limit planes: \
              a limit is a capacity claim and an operator asking about \
@@ -4258,7 +4248,7 @@ mod tests {
                 .collect();
             let args = parse_args(full).expect("these arguments must parse");
             let (tool, payload) = request_for(&args).expect("this request must build");
-            assert_eq!(tool, fusiform_module::route::TOOL_PLAN_PRICES);
+            assert_eq!(tool, fusiform_protocol::TOOL_PLAN_PRICES);
             payload
         };
 
@@ -5303,6 +5293,19 @@ mod paging_tests {
     use serde_json::{json, Value};
     use std::collections::VecDeque;
 
+    async fn read_pages<F, Fut>(arguments: Value, mut fetch: F) -> Result<Value, String>
+    where
+        F: FnMut(Value) -> Fut,
+        Fut: std::future::Future<Output = Result<Value, CallFailure>>,
+    {
+        let merged = read_catalog_pages(arguments, |arguments| {
+            let reply = fetch(arguments);
+            async move { reply.await.map(|page| serde_json::to_vec(&page).unwrap()) }
+        })
+        .await?;
+        Ok(serde_json::to_value(merged).unwrap())
+    }
+
     #[tokio::test]
     async fn paging_loop_deduplicates_overrides_in_first_seen_order() {
         let first = json!({"key":"p/m","fact":"limit.context","published":1,"local":2,"set_at_ms":1000,"reason":"first"});
@@ -5311,7 +5314,7 @@ mod paging_tests {
         let mut pages = VecDeque::from([page(3, "p", Some("next")), page(3, "q", None)]);
         pages[0]["overrides"] = json!([first, first]);
         pages[1]["overrides"] = json!([first, distinct, distinct]);
-        let merged = read_catalog_pages(json!({"paged":true}), |_| {
+        let merged = read_pages(json!({"paged":true}), |_| {
             std::future::ready(Ok(pages.pop_front().unwrap()))
         })
         .await
@@ -5361,7 +5364,7 @@ mod paging_tests {
             Ok(page(2, "b", None)),
         ]);
         let mut requests = Vec::new();
-        let result = read_catalog_pages(json!({"paged":true,"fact_prefixes":["limit."]}), |args| {
+        let result = read_pages(json!({"paged":true,"fact_prefixes":["limit."]}), |args| {
             requests.push(args);
             std::future::ready(pages.pop_front().expect("unexpected extra request"))
         })
@@ -5395,7 +5398,7 @@ mod paging_tests {
         let mut restarted = page(2, "fresh", None);
         restarted["trust_id"] = new_id.clone().into();
         let mut pages = VecDeque::from([Ok(first), Ok(second), Ok(restarted)]);
-        let result = read_catalog_pages(json!({"paged": true}), |_| {
+        let result = read_pages(json!({"paged": true}), |_| {
             std::future::ready(pages.pop_front().expect("unexpected extra request"))
         })
         .await
@@ -5411,7 +5414,7 @@ mod paging_tests {
         let mut second = page(2, "b", None);
         second["quality_scores"] = json!({"graded_by":"old","graded_at_ms":1000});
         let mut pages = VecDeque::from([Ok(first), Ok(second)]);
-        let result = read_catalog_pages(json!({"paged":true}), |_| {
+        let result = read_pages(json!({"paged":true}), |_| {
             std::future::ready(pages.pop_front().unwrap())
         })
         .await
@@ -5453,7 +5456,7 @@ mod paging_tests {
             "established_by":"e", "established_at_ms":1000, "review_by_ms":2000
         }]);
         let mut pages = VecDeque::from([Ok(page(2, "a", Some("next"))), Ok(second)]);
-        let result = read_catalog_pages(json!({"paged":true}), |_| {
+        let result = read_pages(json!({"paged":true}), |_| {
             std::future::ready(pages.pop_front().unwrap())
         })
         .await
@@ -5482,14 +5485,14 @@ mod paging_tests {
             Err(CallFailure::SnapshotChanged),
             Ok(page(2, "a", None)),
         ]);
-        let result = read_catalog_pages(json!({"paged":true}), |_| {
+        let result = read_pages(json!({"paged":true}), |_| {
             std::future::ready(pages.pop_front().unwrap())
         })
         .await
         .unwrap();
         assert_eq!(result["models"], json!({"a/m":{"limit.context":100}}));
         let mut calls = 0;
-        let error = read_catalog_pages(json!({"paged":true}), |_| {
+        let error = read_pages(json!({"paged":true}), |_| {
             calls += 1;
             std::future::ready(Err(CallFailure::SnapshotChanged))
         })
@@ -5498,7 +5501,7 @@ mod paging_tests {
         assert_eq!(calls, 4);
         assert!(error.contains("after 3 restarts"));
         let mut calls = 0;
-        let error = read_catalog_pages(json!({"paged":true}), |_| {
+        let error = read_pages(json!({"paged":true}), |_| {
             calls += 1;
             std::future::ready(Ok(page(calls, "a", Some("next"))))
         })

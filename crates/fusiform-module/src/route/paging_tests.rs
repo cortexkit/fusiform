@@ -845,30 +845,6 @@ fn embedded_seed_paging_measurement_and_unpaged_compatibility() {
     );
 }
 
-#[test]
-#[ignore = "prints page timings only; embedded_seed_paging_measurement_and_unpaged_compatibility already asserts the same seed pages"]
-fn embedded_seed_page_wall_times() {
-    let (store, _dir) = empty_store();
-    crate::seed::seed_if_empty(&store).unwrap();
-    let mut args = json!({"paged":true});
-    let mut page_number = 0;
-    loop {
-        let started = std::time::Instant::now();
-        let page = get(&store, args.clone(), CATALOG_PAGE_BYTES);
-        let elapsed = started.elapsed();
-        page_number += 1;
-        println!(
-            "embedded seed page {page_number}: {:.3} ms",
-            elapsed.as_secs_f64() * 1000.0
-        );
-        match page.next_page_token {
-            Some(token) => args["page_token"] = token.into(),
-            None => break,
-        }
-    }
-    assert!(page_number >= 2);
-}
-
 // Retained only as an independent compatibility oracle: this is the previous
 // candidate-by-candidate algorithm, not the production size-accounting path.
 fn candidate_reference_page(

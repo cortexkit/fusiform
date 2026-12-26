@@ -288,8 +288,7 @@ where
     })
 }
 
-/// The module id fusiform registers under.
-pub const MODULE_ID: &str = "fusiform";
+pub use fusiform_protocol::MODULE_ID;
 
 /// The manifest as `ck-fusiform --manifest` prints it: the same value the
 /// module registers with, plus the empty top-level `runtime_computed` array the

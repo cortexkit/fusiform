@@ -247,32 +247,51 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unexpected ZIP member THIRD-PARTY-NOTICES.md", result.stderr)
 
-    def test_a_tag_takes_the_packages_of_exactly_one_tested_run(self):
+    def tested_run(self, *pages):
         self.put(self.tools / "gh", '''#!/bin/sh
 case "$2" in
-  *artifacts*) printf '%s' "$ARTIFACTS" ;;
+  *artifacts*)
+    if [ "$3" = --paginate ] && [ "$4" = --slurp ]; then
+      printf '%s' "$ARTIFACT_PAGES"
+    else
+      printf '%s' "$FIRST_ARTIFACT_PAGE"
+    fi ;;
   *) id=${2##*/}; printf '{"event": "%s", "conclusion": "success", "path": ".github/workflows/release.yml@refs/heads/master"}' \
        "$([ "$id" = 3 ] && echo push || echo workflow_dispatch)" ;;
 esac
 ''')
 
-        def tested_run(*runs):
-            artifacts = [
+        artifact_pages = [
+            {"artifacts": [
                 {"expired": expired, "workflow_run": {"id": run, "head_sha": revision}}
                 for run, revision, expired in runs
-            ]
-            return self.shell(
-                f'python3 -B "{ASSETS}" tested-run {self.rev}',
-                GITHUB_REPOSITORY="cortexkit/fusiform",
-                ARTIFACTS=json.dumps({"artifacts": artifacts}),
-            )
+            ]}
+            for runs in pages
+        ]
+        return self.shell(
+            f'python3 -B "{ASSETS}" tested-run {self.rev}',
+            GITHUB_REPOSITORY="cortexkit/fusiform",
+            ARTIFACT_PAGES=json.dumps(artifact_pages),
+            FIRST_ARTIFACT_PAGE=json.dumps(artifact_pages[0]),
+        )
 
+    def test_a_tag_takes_the_packages_of_exactly_one_tested_run(self):
         one = (1, self.rev, False)
         others = [(3, self.rev, False), (4, "0" * 40, False), (5, self.rev, True)]
-        result = tested_run(one, *others)
+        result = self.tested_run([one, *others], [one])
         self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
-        self.assertIn("no finished run", tested_run(*others).stderr)
-        self.assertIn("runs [1, 2] all made packages", tested_run(one, (2, self.rev, False)).stderr)
+        self.assertIn("no finished run", self.tested_run(others).stderr)
+
+    def test_a_tag_finds_a_tested_run_on_the_next_artifact_page(self):
+        result = self.tested_run([(3, self.rev, False)] * 100, [(1, self.rev, False)])
+        self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
+
+    def test_a_tag_refuses_matching_runs_split_across_artifact_pages(self):
+        mixed = [(1, self.rev, False)] + [(3, self.rev, False)] * 99
+        result = self.tested_run(mixed, [(2, self.rev, False)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("runs [1, 2] all made packages", result.stderr)
 
     def test_stage_refuses_and_cleans_failed_signing_or_probe(self):
         self.put(self.repo / "scripts/release-build.sh", "#!/bin/sh\nexit 0\n")

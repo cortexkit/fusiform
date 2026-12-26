@@ -17,6 +17,3 @@ serde = { workspace = true }
 # through binary floating point before fusiform ever saw it.
 serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 time = { version = "0.3", default-features = false }
-
-[dev-dependencies]
-fusiform-testkit = { workspace = true }

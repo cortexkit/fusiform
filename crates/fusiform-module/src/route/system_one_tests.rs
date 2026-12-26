@@ -3,7 +3,6 @@
 //! is in models.dev, and one is under a provider models.dev does not list.
 
 use super::*;
-use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_protocol::money::UnitProvenance;
 use fusiform_protocol::RateValue;
 use serde_json::{json, Value};
@@ -38,20 +37,6 @@ const ROWS: &[(&str, &str, &str, i64, Option<i64>)] = &[
 /// whatever the shipped file holds; `curated_held_tests` covers holding.
 fn served() -> crate::curated_models::Planted {
     crate::curated_models::plant(&crate::curated_models::document_without_held())
-}
-
-fn store() -> (CatalogStore, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = super::open_with_curation(&StorageDescriptor {
-        module_id: "fusiform".into(),
-        storage_namespace: "default".into(),
-        isolation: Isolation::Module,
-        backend: StorageBackend::Sqlite {
-            path: dir.path().join("store.db").to_string_lossy().into(),
-        },
-    })
-    .unwrap();
-    (store, dir)
 }
 
 fn try_get(store: &CatalogStore, args: Value) -> Result<CatalogGetResponse, RouteError> {
@@ -130,7 +115,7 @@ fn assert_served(response: &Served, read: &str) {
 #[test]
 fn system_one_rows_are_served_on_bulk_named_provider_and_paged_reads() {
     let _planted = served();
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let mut bulk = Served::default();
     bulk.add(get(&store, json!({})));
     assert_served(&bulk, "bulk");
@@ -164,7 +149,7 @@ fn system_one_rows_are_served_on_bulk_named_provider_and_paged_reads() {
 #[test]
 fn fact_prefixes_select_the_kind_and_the_rates_separately() {
     let _planted = served();
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for (provider, model, kind, ..) in ROWS {
         let id = format!("{provider}/{model}");
         for args in [
@@ -196,7 +181,7 @@ fn fact_prefixes_select_the_kind_and_the_rates_separately() {
 #[test]
 fn a_stated_zero_output_rate_decodes_as_stated_zero() {
     let _planted = served();
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let response = get(&store, json!({}));
     for (provider, model, _, units, _) in ROWS {
         let facts = &response.models[&format!("{provider}/{model}")];
@@ -230,7 +215,7 @@ fn a_stated_zero_output_rate_decodes_as_stated_zero() {
 #[test]
 fn point_in_time_reads_serve_no_unrecorded_system_one_row() {
     let _planted = served();
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     // A point-in-time read needs a record to read against.
     store
         .append_eras(&[fusiform_store::NewEra {
@@ -268,7 +253,7 @@ fn point_in_time_reads_serve_no_unrecorded_system_one_row() {
 #[test]
 fn an_unknown_typesafe_model_is_refused_as_an_unknown_model() {
     let _planted = served();
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let response = get(
         &store,
         json!({"provider_id":"typesafe", "model_id":"jev-1.13.0"}),
@@ -335,7 +320,7 @@ fn an_unknown_typesafe_model_is_refused_as_an_unknown_model() {
 #[test]
 fn a_curated_history_read_names_the_source_for_a_system_one_row() {
     let _planted = served();
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     for (provider, model, ..) in ROWS {
         let response = serve_history(
             &store,
