@@ -627,7 +627,8 @@ fn check_lone_model(store: &CatalogStore, held: bool) {
         json!({"paged":true}),
     ] {
         arguments["include_retired"] = json!(true);
-        let facts = &read(arguments).models["lone/m"];
+        let response = read(arguments);
+        let facts = &response.models["lone/m"];
         assert_eq!(
             facts.get("existence"),
             held.then(|| json!("absent")).as_ref()
