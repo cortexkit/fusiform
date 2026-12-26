@@ -2658,12 +2658,16 @@ fn render_grades(response: &serde_json::Value) -> String {
                     },
                     |grade| format!("kind={} grade={grade}", row["kind"].as_str().unwrap_or("?")),
                 );
+            let measured_at = row["graded_effort"]
+                .as_str()
+                .map(|effort| format!(" graded_effort={effort}"))
+                .unwrap_or_default();
             let effort = row["effort_grade"]
                 .as_str()
                 .map(|effort| format!("effort={effort} "))
                 .unwrap_or_default();
             out.push_str(&format!(
-                "{}  {effort}{}{}  {}  {}: {}\n",
+                "{}  {effort}{}{measured_at}{}  {}  {}: {}\n",
                 row["model"].as_str().unwrap_or("?"),
                 dimensions,
                 if row["withdrawn"] == true {
@@ -3136,7 +3140,10 @@ mod tests {
             row
         };
         let rendered = super::render_grades(&serde_json::json!({
-            "grades": [],
+            "grades": [
+                row(serde_json::json!({"graded_effort":"low", "elo":1300, "eq":1100,
+                    "graded_by":"operator"})),
+            ],
             "effort_grades": [
                 row(serde_json::json!({"effort_grade":"high", "elo":null, "eq":null,
                     "withdrawn":true, "graded_by":"user"})),
@@ -3151,13 +3158,14 @@ mod tests {
             ],
         }));
         let lines: Vec<_> = rendered.lines().collect();
-        assert_eq!(lines.len(), 5, "{rendered}");
+        assert_eq!(lines.len(), 6, "{rendered}");
         for (line, expected, by) in [
-            (0, "effort=high elo=null eq=null (withdrawn)", "user"),
-            (1, "effort=high elo=1200 eq=1000", "operator"),
-            (2, "workload=code (withdrawn)", "user"),
-            (3, "workload=code excluded", "user"),
-            (4, "workload=code default=high minimum=low", "operator"),
+            (0, "elo=1300 eq=1100 graded_effort=low", "operator"),
+            (1, "effort=high elo=null eq=null (withdrawn)", "user"),
+            (2, "effort=high elo=1200 eq=1000", "operator"),
+            (3, "workload=code (withdrawn)", "user"),
+            (4, "workload=code excluded", "user"),
+            (5, "workload=code default=high minimum=low", "operator"),
         ] {
             assert!(
                 lines[line].contains(&format!("lab/model  {expected}  "))

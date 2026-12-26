@@ -23,11 +23,15 @@ pub(super) fn judgment_targets(store: &CatalogStore) -> Result<CatalogGetRespons
     )
 }
 
-pub(super) fn require_chat(
+/// Keep the rows that show ELO and EQ. Another seller can offer the same model as a
+/// decision or speech model, and that must not stop a grade for the chat rows.
+pub(super) fn keep_chat(
     models: &BTreeMap<String, curate::Facts>,
-    ids: &[String],
+    ids: &mut Vec<String>,
 ) -> Result<(), RouteError> {
-    if ids.iter().any(|id| !curate::takes_chat_scores(&models[id])) {
+    let reached = !ids.is_empty();
+    ids.retain(|id| curate::takes_chat_scores(&models[id]));
+    if reached && ids.is_empty() {
         return Err(RouteError::bad_request(
             "ELO/EQ requires chat rows; media grades require kind and grade",
         ));
@@ -150,7 +154,8 @@ pub(super) fn mark(
             (canonical.unwrap_or(id) == request.model).then(|| id.clone())
         })
         .collect();
-    if affected.is_empty() {
+    // The person's own mark can outlive the last row it reached.
+    if !request.withdraw && affected.is_empty() {
         return Err(RouteError::bad_request(format!("unknown model mark key {:?}; use a canonical model id carried by a current served row, or the provider/model row id when it has no canonical id", request.model)));
     }
     let published = || {
@@ -514,10 +519,10 @@ fn write(
         }
     } else if !withdraw && !local {
         let catalog = catalog.as_ref().expect("catalog keys resolve current rows");
+        keep_chat(&catalog.models, &mut affected)?;
         if let Some(effort) = &graded_effort {
             super::quality_efforts::require_effort(&catalog.models, &affected, effort)?;
         }
-        require_chat(&catalog.models, &affected)?;
     }
     let new = QualityGradeWire {
         model: model.clone(),

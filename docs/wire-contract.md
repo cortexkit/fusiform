@@ -1328,7 +1328,10 @@ cached catalog page plans notice live grade changes.
 
 `model` names a canonical id carried by a current served row, or the row's own
 `provider/model` id when it has no canonical id. An unknown catalog grade key
-refuses `bad_request`. ELO/EQ, with or without `effort_grade`, requires chat rows. Task grades require a
+refuses `bad_request`. ELO/EQ, with or without `effort_grade`, requires at least one reached chat row;
+an effort named with it must be offered by one of these. An `effort_grade` for the
+`graded_effort` of the ELO/EQ in force refuses `bad_request`: that effort's score is `quality.elo`
+itself, so send `graded_effort` to replace it. Withdrawing such a grade stays possible. Task grades require a
 `kind` from `transcription`, `speech`, `image`, `video`, `search`, or `decision`, and at least one reached
 row that meets that kind's rule. For media, `capability.input_modalities` contains
 `audio` for transcription; `capability.output_modalities` contains `audio`
@@ -1352,7 +1355,7 @@ Both write responses have `dry_run`, `model`, `current` (the current grade, or
 null), `new` (the proposed or committed record), `affected_count`, and
 `affected_ids` (up to ten served row ids in lexical order). For task grade
 writes and withdrawals, the count and ids include only reached rows that
-currently meet the kind's rule.
+currently meet the kind's rule. For ELO/EQ writes they include only chat rows.
 A grade record has
 `model`, `elo`, `eq`, `withdrawn`, `graded_by`, `reason`, and `recorded_at_ms`.
 Chat records carry numeric `elo` and `eq` and omit `grade`, retaining their
@@ -1401,7 +1404,9 @@ paging omit the disclosure when no quality facts survive.
 
 `quality.decommission {model, reason, dry_run?: true}` and
 `quality.restore {model, reason, dry_run?: true}` are Mutating, preview-by-default
-tools. Unknown served keys and empty reasons refuse `bad_request`.
+tools. Unknown served keys and empty reasons refuse `bad_request`. With
+`withdraw: true`, either tool takes back this computer's own mark, also after its
+last served row disappears; without such a mark it refuses `no_coverage`.
 Only `dry_run: false` appends an era and advances `catalog_version` atomically;
 previews write nothing. Both responses have `dry_run`, `model`, `current` (last
 mark or null), `new`, `affected_count`, and `affected_ids` (at most ten row ids

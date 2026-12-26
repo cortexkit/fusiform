@@ -412,6 +412,144 @@ fn effort_scores_need_a_chat_row_like_ordinary_grades() {
 }
 
 #[test]
+fn chat_scores_reach_the_chat_rows_of_a_key_with_other_rows() {
+    let (store, _dir) = fixture_in_mode(true, true);
+    let efforts = |effort: &str| json!([{"type":"effort","values":[effort]}]);
+    for (provider, model, key, value) in [
+        (
+            "reseller",
+            "shared",
+            "capability.reasoning_options",
+            efforts("high"),
+        ),
+        (
+            "google",
+            "gemini-4-carbon",
+            "capability.reasoning_options",
+            efforts("low"),
+        ),
+        ("google", "gemini-4-carbon", "model.type", json!("decision")),
+        ("reseller", "own", "model.type", json!("decision")),
+    ] {
+        store
+            .append_eras(&[NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: provider.into(),
+                model_id: model.into(),
+                fact_key: FactKey::from_stored(key.into()),
+                value_json: value.to_string(),
+                boundary_at: Timestamp(1000),
+                boundary_kind: BoundaryKind::Seed,
+                observation_id: None,
+            }])
+            .unwrap();
+    }
+    let grade = |model: &str, mut arguments: Value| {
+        arguments["model"] = json!(model);
+        arguments["reason"] = json!("my own test");
+        arguments["dry_run"] = json!(false);
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":"quality.grade","arguments":arguments})).unwrap(),
+        )
+        .map(|response| serde_json::to_value(response).unwrap())
+    };
+    for scores in [
+        json!({"elo":1200,"eq":900}),
+        json!({"elo":1300,"eq":1000,"effort_grade":"high"}),
+    ] {
+        let saved = grade("lab/shared", scores.clone()).unwrap();
+        assert_eq!(saved["affected_count"], 1, "{saved}");
+        assert_eq!(saved["affected_ids"], json!(["reseller/shared"]));
+        // A key without any chat row still can't have these scores.
+        let error = grade("reseller/own", scores).unwrap_err();
+        assert_eq!(error.code, "bad_request");
+        assert!(error.message.contains("requires chat rows"), "{error:?}");
+    }
+    let models = get(&store, json!({})).models;
+    assert_eq!(models["reseller/shared"]["quality.elo"], 1200);
+    assert_eq!(models["reseller/shared"]["quality.elo.effort.high"], 1300);
+    assert!(!models["google/gemini-4-carbon"]
+        .keys()
+        .any(|key| key.starts_with("quality.")));
+
+    // Only the decision row offers this effort, so no row would show the score.
+    for field in ["graded_effort", "effort_grade"] {
+        let error = grade("lab/shared", json!({"elo":1,"eq":1,field:"low"})).unwrap_err();
+        assert_eq!(error.code, "bad_request");
+        assert!(error.message.contains("is not listed"), "{error:?}");
+    }
+}
+
+#[test]
+fn an_effort_grade_for_the_measured_effort_is_refused_with_the_way_that_works() {
+    let (store, dir) = fixture_in_mode(true, true);
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: "reseller".into(),
+            model_id: "shared".into(),
+            fact_key: FactKey::from_stored("capability.reasoning_options".into()),
+            value_json: json!([{"type":"effort","values":["low","high"]}]).to_string(),
+            boundary_at: Timestamp(1000),
+            boundary_kind: BoundaryKind::Seed,
+            observation_id: None,
+        }])
+        .unwrap();
+    rusqlite::Connection::open(dir.path().join("quality.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO quality_grade_era (model,elo,eq,withdrawn,graded_by,reason,recorded_at_ms,graded_effort) \
+             VALUES ('lab/shared','1200','900',0,'operator','published',1000,'high')",
+            [],
+        )
+        .unwrap();
+    let call = |name: &str, mut arguments: Value| {
+        arguments["model"] = json!("lab/shared");
+        arguments["reason"] = json!("my own test");
+        arguments["dry_run"] = json!(false);
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":name,"arguments":arguments})).unwrap(),
+        )
+    };
+    let grade_at = |effort: &str| {
+        call(
+            "quality.grade",
+            json!({"elo":1600,"eq":1500,"effort_grade":effort}),
+        )
+    };
+    let assert_refused = |effort: &str| {
+        let error = grade_at(effort).unwrap_err();
+        assert_eq!(error.code, "bad_request");
+        let command = format!("ck models grade lab/shared --effort {effort} --elo N --eq N");
+        assert!(error.message.contains(&command), "{error:?}");
+    };
+    let served = |fact: &str| {
+        get(&store, json!({})).models["reseller/shared"]
+            .get(fact)
+            .cloned()
+    };
+
+    assert_refused("high");
+    grade_at("low").unwrap();
+    assert_eq!(served("quality.elo.effort.low"), Some(json!(1600)));
+
+    // The person's own grade stands in for the published one, with its effort.
+    call(
+        "quality.grade",
+        json!({"elo":1400,"eq":1300,"graded_effort":"low"}),
+    )
+    .unwrap();
+    assert_refused("low");
+    grade_at("high").unwrap();
+    assert_eq!(served("quality.elo.effort.high"), Some(json!(1600)));
+
+    // The grade that is out of sight now can still be taken back.
+    call("quality.withdraw", json!({"effort_grade":"low"})).unwrap();
+}
+
+#[test]
 fn workload_minimum_is_served_without_an_offered_effort() {
     let (store, _dir) = fixture_in_mode(true, true);
     store
@@ -1110,6 +1248,43 @@ fn store_mode_marks_list_and_history_follow_local_decommission() {
         assert_eq!(history[0].marked_by, "user");
         assert!(history[1].decommissioned);
     }
+}
+
+#[test]
+fn a_local_mark_can_be_withdrawn_after_its_last_row_is_gone() {
+    let (store, _dir) = fixture_in_mode(false, true);
+    let model = "reseller/own";
+    let call = |withdraw: bool| {
+        let arguments =
+            json!({"model":model,"reason":"fixture","withdraw":withdraw,"dry_run":false});
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":"quality.decommission","arguments":arguments}))
+                .unwrap(),
+        )
+        .map(|response| serde_json::to_value(response).unwrap())
+    };
+    call(false).unwrap();
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: "reseller".into(),
+            model_id: "own".into(),
+            fact_key: FactKey::existence(),
+            value_json: json!("absent").to_string(),
+            boundary_at: Timestamp(2000),
+            boundary_kind: BoundaryKind::Observed,
+            observation_id: None,
+        }])
+        .unwrap();
+    assert!(!get(&store, json!({})).models.contains_key(model));
+    assert_eq!(call(false).unwrap_err().code, "bad_request");
+
+    let withdrawn = call(true).unwrap();
+    assert_eq!(withdrawn["affected_count"], 0);
+    assert_eq!(withdrawn["new"]["decommissioned"], false);
+    assert!(store.local_overrides_at(None).unwrap().marks.is_empty());
+    assert_eq!(call(true).unwrap_err().code, "no_coverage");
 }
 
 #[test]
