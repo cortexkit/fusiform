@@ -55,9 +55,10 @@ published short write price exactly equals input times the shortest multiplier.
 The lifetime list remains available when that guard fails. The prices retain
 the row's own write-rate provenance and never change stored facts or plain rates.
 API-key planes carry these prices; Anthropic OAuth marks them as quota weights.
-In `route::apply_billing_plane`, OpenAI ChatGPT strips TTL selectors and the
-lifetime list before its cache-write-as-input rule, alongside the existing
-quota-plane mode stripping. Historical reads apply the stored rule in force at
+In curation's `finish::apply_billing_plane`, OpenAI ChatGPT strips TTL selectors
+and the lifetime list before its cache-write-as-input rule. Quota-proxy planes
+also omit API service-mode rates rather than imply those modes are available on
+the subscription. Historical reads apply the stored rule in force at
 their instant to the upstream prices in force at that same instant. Rules are
 dated from first serving, not source review: 2026-11-07T22:15:13Z for the initial
 models and 2026-11-10T20:15:26Z for Claude Fable 5.2. A rule may instead name

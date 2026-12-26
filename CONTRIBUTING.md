@@ -20,8 +20,9 @@ cargo test --locked -p fusiform-protocol --no-default-features
 ```
 
 CI also builds and tests the publisher's WebAssembly package with
-`scripts/check-publish-wasm.sh`. It needs Node.js, a pinned Rust toolchain and
-the tools that `scripts/install-publish-wasm-tools.sh` installs.
+`scripts/check-publish-wasm.sh`, including a linear-memory check for a growth
+poll. It needs Node.js, a pinned Rust toolchain and the tools that
+`scripts/install-publish-wasm-tools.sh` installs.
 
 `scripts/gate.sh` runs these checks and prints `GATE_OK <rev>` or names each
 failed step. The checks that compile nothing take seconds, and

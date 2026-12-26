@@ -12,24 +12,9 @@
 //! Fleet convention, from CKCRED via SUBC: name, version and build rev before
 //! any config gate.
 
-use std::io::Read;
 use std::process::{Command, Output, Stdio};
-use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-fn read_pipe(pipe: impl Read + Send + 'static) -> Receiver<std::io::Result<Vec<u8>>> {
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let result = {
-            let mut pipe = pipe;
-            pipe.read_to_end(&mut bytes).map(|_| bytes)
-        };
-        let _ = send.send(result);
-    });
-    receive
-}
 
 /// Held while a test copies an executable and while any test here spawns a
 /// process. On Linux a fork inherits every open descriptor until the child
@@ -61,40 +46,8 @@ fn bounded_output(command: &mut Command, budget: Duration, label: &str) -> Outpu
             .stderr(Stdio::piped())
             .spawn()
     };
-    let mut child = spawned.unwrap_or_else(|error| panic!("{label} must run: {error}"));
-    // Drain both pipes concurrently so a full stderr cannot block stdout (or
-    // vice versa). Receiving the captured bytes has the same overall deadline.
-    let stdout = read_pipe(child.stdout.take().unwrap());
-    let stderr = read_pipe(child.stderr.take().unwrap());
-    let status = loop {
-        if let Some(status) = child
-            .try_wait()
-            .unwrap_or_else(|error| panic!("{label}: {error}"))
-        {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            child
-                .kill()
-                .unwrap_or_else(|error| panic!("{label}: kill after deadline: {error}"));
-            child
-                .wait()
-                .unwrap_or_else(|error| panic!("{label}: reap after kill: {error}"));
-            panic!("{label} exceeded its subprocess deadline");
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let capture = |receiver: Receiver<std::io::Result<Vec<u8>>>| {
-        receiver
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .unwrap_or_else(|error| panic!("{label}: output deadline: {error}"))
-            .unwrap_or_else(|error| panic!("{label}: capture output: {error}"))
-    };
-    Output {
-        status,
-        stdout: capture(stdout),
-        stderr: capture(stderr),
-    }
+    let child = spawned.unwrap_or_else(|error| panic!("{label} must run: {error}"));
+    fusiform_testkit::collect_probe_output(child, deadline, label)
 }
 
 /// A link to `built` named `ckdev-<suffix>`, in a scratch directory this test owns.

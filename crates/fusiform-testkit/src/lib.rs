@@ -3,11 +3,62 @@
 //! Test helpers shared across fusiform's crates.
 //!
 //! Dev-only. Nothing here ships in a binary; every dependent lists it under
-//! `[dev-dependencies]`, and `no_production_crate_depends_on_the_testkit`
-//! in the workspace tests enforces that.
+//! `[dev-dependencies]`.
 
 use std::ffi::OsStr;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::process::{Child, Output};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+/// Collect an already spawned probe with piped stdout and stderr. The deadline
+/// covers both child exit and output capture, and a timed-out child is reaped.
+pub fn collect_probe_output(mut child: Child, deadline: Instant, label: &str) -> Output {
+    // Drain both pipes concurrently so a full pipe cannot keep the child from
+    // exiting. The receive also needs a deadline if another process holds a pipe.
+    let stdout = read_pipe(child.stdout.take().expect("pipe probe stdout"));
+    let stderr = read_pipe(child.stderr.take().expect("pipe probe stderr"));
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .unwrap_or_else(|error| panic!("{label}: {error}"))
+        {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            child
+                .kill()
+                .unwrap_or_else(|error| panic!("{label}: kill after deadline: {error}"));
+            child
+                .wait()
+                .unwrap_or_else(|error| panic!("{label}: reap after kill: {error}"));
+            panic!("{label} exceeded its subprocess deadline");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let capture = |receiver: Receiver<io::Result<Vec<u8>>>| {
+        receiver
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_else(|error| panic!("{label}: output deadline: {error}"))
+            .unwrap_or_else(|error| panic!("{label}: capture output: {error}"))
+    };
+    Output {
+        status,
+        stdout: capture(stdout),
+        stderr: capture(stderr),
+    }
+}
+
+fn read_pipe(mut pipe: impl Read + Send + 'static) -> Receiver<io::Result<Vec<u8>>> {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
+        let _ = send.send(result);
+    });
+    receive
+}
 
 #[cfg(windows)]
 pub mod windows_acl {

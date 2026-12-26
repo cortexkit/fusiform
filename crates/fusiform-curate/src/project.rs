@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    aliases::Alias, curated_models::CuratedModel, login_methods::Rows, narrow_to_requested, Facts,
-    ServedState, RATE,
+    aliases::Alias, curated_models::CuratedModel, login_methods::Rows, narrow_to_requested,
+    stamp_rate_provenance, Facts, ServedState, RATE,
 };
 use fusiform_protocol::CatalogGetResponse;
 
@@ -204,33 +204,12 @@ pub(crate) fn mark_rates_borrowed_through_alias(
     facts: &mut BTreeMap<String, serde_json::Value>,
     alias: &crate::aliases::Alias,
 ) {
-    let family = facts
-        .get("model.family")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let marker = serde_json::to_value(fusiform_protocol::money::InheritedFrom {
-        provider_id: alias.target_provider_id.clone(),
-        family,
-        basis: "alias".to_string(),
-        model_id: Some(alias.target_model_id.clone()),
-        mapping: None,
-    })
-    .expect("a struct of strings serialises");
-    for (key, value) in facts.iter_mut() {
-        // A billing rule points to a rate on this row. Only that rate, not
-        // the rule that points to it, borrows an amount from the alias target.
-        if !key.starts_with(RATE) || value["state"] == "billed_as" {
-            continue;
-        }
-        let Some(obj) = value.as_object_mut() else {
-            continue;
-        };
-        if obj.contains_key("inherited_from") {
-            continue;
-        }
-        obj.insert("inherited_from".to_string(), marker.clone());
-    }
+    stamp_rate_provenance(
+        facts,
+        &alias.target_provider_id,
+        "alias",
+        Some(&alias.target_model_id),
+    );
 }
 
 /// Merge a projected alias, sharing target disclosures already in the response.

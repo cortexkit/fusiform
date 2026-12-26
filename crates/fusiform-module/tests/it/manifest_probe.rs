@@ -11,6 +11,7 @@
 //! (`CARGO_BIN_EXE_ck-fusiform`), through a `ckdev-` link: on this machine a
 //! `ck-` process name means a placed production binary.
 
+use std::io::{self, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -36,7 +37,9 @@ fn ckdev_link(scratch: &std::path::Path) -> std::path::PathBuf {
 /// Runs `link` with `args`, as deployment tooling would on a bare binary,
 /// and returns its output.
 fn probe(link: &std::path::Path, args: &[&str]) -> std::process::Output {
-    let mut child = Command::new(link)
+    let label = format!("{} {args:?}", link.display());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let child = Command::new(link)
         .args(args)
         // The bare-binary case: no connection argument and no supervisor
         // environment, which is how the gate runs it.
@@ -48,27 +51,8 @@ fn probe(link: &std::path::Path, args: &[&str]) -> std::process::Output {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap_or_else(|e| panic!("ckdev-fusiform {args:?} must start: {e}"));
-    // A deadline so a probe that waits for a daemon fails here by name rather
-    // than hanging the suite. The manifest is a few kilobytes, far below a pipe
-    // buffer, so the child never blocks on output while this loop polls.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("poll the probe") {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            child.kill().expect("kill the probe after its deadline");
-            child.wait().expect("reap the probe after kill");
-            panic!("ckdev-fusiform {args:?} exceeded its 10 s deadline");
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let output = child
-        .wait_with_output()
-        .expect("collect the probe's output");
-    assert_eq!(output.status, status, "the reaped status is the one polled");
-    output
+        .unwrap_or_else(|error| panic!("{label} must start: {error}"));
+    fusiform_testkit::collect_probe_output(child, deadline, &label)
 }
 
 #[test]
@@ -83,6 +67,41 @@ fn the_daemon_binary_answers_manifest_and_version_with_no_daemon() {
     manifest_is_printed(&link);
     version_is_answered(&link);
     help_and_unknown_option_are_answered(&link);
+    probe_drains_large_output_from_both_pipes();
+}
+
+const LARGE_OUTPUT: usize = 2 * 1024 * 1024;
+
+fn probe_drains_large_output_from_both_pipes() {
+    let child = std::env::current_exe().expect("path to the test binary");
+    let output = probe(
+        &child,
+        &[
+            "--ignored",
+            "--exact",
+            "manifest_probe::large_output_probe_child",
+            "--nocapture",
+        ],
+    );
+    assert!(output.status.success());
+    assert!(output
+        .stdout
+        .split(|&byte| byte == b'\n')
+        .any(|line| { line.len() == LARGE_OUTPUT && line.iter().all(|&byte| byte == b'o') }));
+    assert_eq!(output.stderr.len(), LARGE_OUTPUT);
+    assert!(output.stderr.iter().all(|&byte| byte == b'e'));
+}
+
+#[test]
+#[ignore = "subprocess fixture for the manifest probe"]
+fn large_output_probe_child() {
+    // Both streams exceed a pipe buffer; waiting for exit before reading would
+    // leave the child unable to finish writing.
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(b"\n").unwrap();
+    stdout.write_all(&vec![b'o'; LARGE_OUTPUT]).unwrap();
+    stdout.write_all(b"\n").unwrap();
+    io::stderr().write_all(&vec![b'e'; LARGE_OUTPUT]).unwrap();
 }
 
 fn manifest_is_printed(link: &std::path::Path) {
