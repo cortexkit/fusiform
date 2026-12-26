@@ -467,7 +467,7 @@ fn upstream_history(
                 ..HistoryResponse::default()
             });
         }
-        if !provider_is_served(store, source, &request.provider_id)? {
+        if !provider_is_known(store, source, &tables, &request.provider_id, None)? {
             return Err(RouteError::no_coverage(format!(
                 "unknown provider {:?}: fusiform has never recorded a model \
                  under that id",
@@ -1607,6 +1607,7 @@ fn serve_catalog_get_snapshot(
             when,
             &request,
             prepared,
+            tables,
         )?
     } else {
         let query = CatalogQuery {
@@ -1647,8 +1648,7 @@ fn serve_catalog_get_snapshot(
             // path pays no query.
             if snapshot.models.is_empty()
                 && curated.is_empty()
-                && !provider_is_served(store, source, provider)?
-                && !(at.is_none() && provider_is_aliased(store, tables, provider)?)
+                && !provider_is_known(store, source, tables, provider, at)?
             {
                 // The hint names the VOCABULARY rather than a casing rule.
                 //
@@ -2833,6 +2833,7 @@ fn read_speed_twin_cards(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn single_model_snapshot(
     store: &CatalogStore,
     source: SourceId,
@@ -2841,6 +2842,7 @@ fn single_model_snapshot(
     when: ReadTime,
     request: &CatalogGetRequest,
     prepared: Option<&dated_model::DatedModel>,
+    tables: &curate::CurationSet<'_>,
 ) -> Result<(CatalogSnapshot, Vec<fusiform_protocol::RetiredModelWire>), RouteError> {
     // Must agree with the bulk path's resolution, and the reason is a consumer
     // dependency rather than tidiness.
@@ -2887,7 +2889,7 @@ fn single_model_snapshot(
     if found.is_none() {
         if !match prepared {
             Some(prepared) => prepared.provider_known(),
-            None => provider_is_served(store, source, provider_id)?,
+            None => provider_is_known(store, source, tables, provider_id, at)?,
         } {
             return Err(unknown_id(
                 store,
@@ -3189,8 +3191,8 @@ fn read_provider_name(
 /// list it at all, has no era, so asking the store alone would refuse it as
 /// unknown. That would refuse a point-in-time or filtered read of a provider
 /// whose current rows are served, and would report a mistyped model id under
-/// it as a wrong provider. Every route that asks "is this provider known"
-/// asks here instead.
+/// it as a wrong provider. A dated read asks here; a current one asks
+/// `provider_is_known`, which counts aliases too.
 ///
 /// A held row counts: its id is still reported (as retired when the store has
 /// no row for it), so its provider stays known. A provider whose only rows are held answers a plain read with
@@ -3217,15 +3219,24 @@ fn provider_is_served(
     crate::curation::holds_provider(store, provider_id).map_err(RouteError::unavailable)
 }
 
-/// Whether a current read can answer for this provider from aliases alone. A
-/// live alias or a retired one is the provider's row even when neither upstream
-/// nor a curated model names the provider. Before the history arrives nobody
-/// can tell whether an alias applies, so it doesn't count yet.
-fn provider_is_aliased(
+/// Whether a read at `at`, or a current one without it, can answer for this
+/// provider. On a current read, a live alias or a retired one is the provider's
+/// row even when neither upstream nor a curated model names the provider. An
+/// alias has no past, so it doesn't count on a dated read. Before the history
+/// arrives nobody can tell whether an alias applies, so it doesn't count yet.
+fn provider_is_known(
     store: &CatalogStore,
+    source: SourceId,
     tables: &curate::CurationSet<'_>,
     provider_id: &str,
+    at: Option<Timestamp>,
 ) -> Result<bool, RouteError> {
+    if provider_is_served(store, source, provider_id)? {
+        return Ok(true);
+    }
+    if at.is_some() {
+        return Ok(false);
+    }
     let named = tables
         .aliases
         .keys()
@@ -4001,6 +4012,7 @@ fn aliased_response(
         when,
         &target_request,
         None,
+        tables,
     )?;
     if !retired.is_empty() {
         return Ok(None);

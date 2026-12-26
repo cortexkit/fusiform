@@ -1020,7 +1020,8 @@ also omitted because an alias reaches a different backend. Rules, tested in
    (`alias_tests::a_retired_target_serves_nothing`,
    `alias_tests::an_absent_target_serves_nothing_and_names_it`).
 6. A provider with only aliases, live or retired, is known on current reads: a
-   read of that provider answers with them
+   read of that provider answers with them, and a wrong model id under it is
+   refused as an unknown model
    (`alias_tests::a_provider_read_serves_a_provider_that_has_only_aliases`).
 
 ### 5.6 Curated rows

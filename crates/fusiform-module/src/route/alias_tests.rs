@@ -550,6 +550,26 @@ fn a_provider_read_serves_a_provider_that_has_only_aliases() {
     .unwrap();
     assert_eq!(retired.models["route-gone/carbon"]["existence"], "absent");
 
+    // The provider is right, so a wrong model under it is what the refusal names.
+    let read = get(
+        &store,
+        r#"{"provider_id":"route-only","model_id":"carbonn"}"#,
+    )
+    .unwrap_err();
+    let history = serve_history(
+        &store,
+        br#"{"provider_id":"route-only","model_id":"carbonn","fact_key":"rate.input"}"#,
+    )
+    .unwrap_err();
+    for refusal in [read, history] {
+        assert_eq!(refusal.code, fusiform_protocol::CODE_NO_COVERAGE);
+        assert!(
+            refusal.message.starts_with("unknown model"),
+            "{}",
+            refusal.message
+        );
+    }
+
     let unknown = get(&store, r#"{"provider_id":"route-typo"}"#).unwrap_err();
     assert_eq!(unknown.code, fusiform_protocol::CODE_NO_COVERAGE);
     // An alias has no past, so nothing answers for its provider then.
