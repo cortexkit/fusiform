@@ -125,6 +125,7 @@ fn operator_preview_keeps_key_resolution_without_loading_judgments() {
         let local = arguments["model"].as_str().unwrap().starts_with("local:");
         let body = serde_json::to_vec(&json!({"name":name,"arguments":arguments})).unwrap();
         paging_tests::PUBLISHED_QUALITY_READS.with(|count| count.set(0));
+        SIZE_COUNT.with(|count| count.set(0));
         let preview = serde_json::to_value(serve_tool_call(&store, &body).unwrap()).unwrap();
         assert_eq!(preview["dry_run"], true);
         assert_eq!(preview["affected_ids"], affected, "{name} {arguments}");
@@ -135,12 +136,14 @@ fn operator_preview_keeps_key_resolution_without_loading_judgments() {
         actual.push((
             (classify_request(&body).0 != CatalogWork::OffReader) != local,
             paging_tests::PUBLISHED_QUALITY_READS.with(std::cell::Cell::get),
+            SIZE_COUNT.with(std::cell::Cell::get),
         ));
     }
     assert_eq!(
         actual,
-        [(true, 0); 4],
-        "previews rendered unrelated judgments or took the catalog permit for a local key"
+        [(true, 0, 0); 4],
+        "previews rendered unrelated judgments, took the catalog permit for a local key, or \
+         measured a catalog that is never sent"
     );
 }
 

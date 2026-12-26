@@ -922,6 +922,9 @@ const TRUST_ID_BYTES: usize = b",\"trust_id\":\"0123456789abcdef0123456789abcdef
 // compact page leaves headroom for the reply's envelope and framing.
 const CATALOG_PAGE_BYTES: usize = 3 * 1024 * 1024 - TRUST_ID_BYTES;
 const REPLY_FRAME_LIMIT_BYTES: usize = 4 * 1024 * 1024 - TRUST_ID_BYTES;
+/// The frame limit of a read that is evaluated here and never sent, so that
+/// nothing measures its size.
+const NOT_SENT: usize = usize::MAX;
 
 // Only refusals are remembered, never served responses. Curation comes from
 // signed releases applied to the store, which advance `catalog_version` in
@@ -935,6 +938,7 @@ static OVERSIZED_CATALOG: Mutex<Option<OversizedCatalog>> = Mutex::new(None);
 #[cfg(test)]
 thread_local! {
     static CATALOG_RENDER_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SIZE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -1183,7 +1187,11 @@ fn serve_catalog_get_snapshot(
     let range = page.map(|page| page.range);
     let plane = select_billing_plane(&request, tables.billing_planes)?;
     // Refusal size describes the served projection, not the support facts fetched below.
-    let whole_key = WholeCatalogKey::new(store, &request, source, frame_limit)?;
+    let whole_key = if frame_limit == NOT_SENT {
+        None
+    } else {
+        WholeCatalogKey::new(store, &request, source, frame_limit)?
+    };
     let requested_prefixes = request.fact_prefixes.clone();
     request.fact_prefixes = request.fact_prefixes.as_ref().map(|prefixes| {
         let mut wide = prefixes.clone();
@@ -1741,7 +1749,7 @@ fn serve_catalog_get_snapshot(
             requested_prefixes.as_ref(),
         );
     }
-    if !request.paged && request.provider_id.is_none() {
+    if !request.paged && request.provider_id.is_none() && frame_limit != NOT_SENT {
         // A whole-catalog reply too large for one frame is refused here, naming
         // the paged form, rather than left for the supervisor to replace with a
         // bare `frame_too_large` that does not say how to read the catalog.
@@ -2171,6 +2179,8 @@ fn compact_size<T: serde::Serialize>(value: &T) -> Result<usize, RouteError> {
             Ok(())
         }
     }
+    #[cfg(test)]
+    SIZE_COUNT.with(|count| count.set(count.get() + 1));
     // Size checks use the identical serializer without allocating reply buffers
     // that would be discarded immediately.
     let mut count = CountBytes(0);
