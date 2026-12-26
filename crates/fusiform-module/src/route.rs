@@ -2642,7 +2642,13 @@ fn finish_plane_view(
                     .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
         });
         let mut pairs = tables.speed_twins.clone();
-        if wants_twins {
+        // A quota proxy serves no API mode price, so the base's own price for a
+        // level can't take the place of the twin that the plan sells.
+        let serves_native_levels = response
+            .plane
+            .as_ref()
+            .is_none_or(|plane| plane.kind != PlaneKind::QuotaProxy.as_str());
+        if wants_twins && serves_native_levels {
             crate::speed_twins::drop_native_levels(
                 store,
                 source,

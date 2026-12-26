@@ -1008,6 +1008,55 @@ fn an_upstream_level_wins_over_a_signed_twin_while_it_is_published() {
 }
 
 #[test]
+fn an_upstream_level_that_a_plan_drops_leaves_the_twin_in_place() {
+    let (store, _dir) = temp_store_with_curation();
+    seed_speed_twins(&store);
+    let provider = "kimi-code-plan-global";
+    let (base, twin) = ("k3.1-pro", "k3.1-pro-highspeed");
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: provider.into(),
+            model_id: base.into(),
+            fact_key: FactKey::from_stored("rate.input.mode.fast".into()),
+            value_json: json!({"state":"stated_zero"}).to_string(),
+            boundary_at: Timestamp(2_000),
+            boundary_kind: BoundaryKind::Seed,
+            observation_id: None,
+        }])
+        .unwrap();
+    let base_row = format!("{provider}/{base}");
+    for model in [None, Some(base), Some(twin)] {
+        let read = get(&store, request(provider, model, "apikey", None)).unwrap();
+        assert_eq!(read.speed_twins.len(), 1, "{model:?}");
+        if model != Some(twin) {
+            let facts = &read.models[&base_row];
+            assert_eq!(facts["rate.input.mode.fast"]["units"], 200);
+            assert_eq!(
+                facts["rate.input.mode.fast"]["inherited_from"]["model_id"],
+                "kimi-k3.1-pro-highspeed"
+            );
+            assert_eq!(facts["route.mode_wire_ids"], json!({"fast":twin}));
+        }
+        if model != Some(base) {
+            assert_eq!(
+                read.models[&format!("{provider}/{twin}")]["model.mode_of"],
+                json!({"model_id":base,"mode":"fast"})
+            );
+        }
+    }
+    // Without the plan the upstream price is served, so it wins.
+    let plain = get(&store, json!({"provider_id":provider})).unwrap();
+    let facts = &plain.models[&base_row];
+    assert_eq!(
+        facts["rate.input.mode.fast"],
+        json!({"state":"stated_zero"})
+    );
+    assert!(!facts.contains_key("route.mode_wire_ids"));
+    assert!(plain.speed_twins.is_empty());
+}
+
+#[test]
 fn speed_twins_do_not_advertise_an_absent_twin() {
     let (store, _dir) = temp_store_with_curation();
     seed(
