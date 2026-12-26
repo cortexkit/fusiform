@@ -59,6 +59,8 @@ On a `quota_proxy` plane:
     `billing_plane_tests::kimi_quota_proxy_drops_borrowed_mode_rates`).
    A sourced speed twin is the sole exception: its own separately priced card
    is joined afterward as the base row's speed mode, not retained from an API mode.
+   A price that upstream publishes for that level on the base row doesn't end the
+   pairing here, because this view doesn't serve it.
 
 A `quota_proxy` declaration on `apikey` without an explicit price provider is rejected when the file loads
 (`billing_planes.rs`: `a_quota_proxy_on_apikey_without_a_price_provider_is_rejected_with_position`).

@@ -136,7 +136,11 @@ fn speed_variants(
     let mut pairs = curation.speed_twins.clone();
     // Upstream can start to price a level after the pairing was signed. Its
     // price wins, and the twin is no longer the base's wire id for the level.
+    // A withdrawn row keeps its stored prices, but nobody serves them.
     pairs.retain(|_, pair| {
+        if !upstream.present(&pair.provider_id, &pair.base_model_id) {
+            return true;
+        }
         let base = format!("{}/{}", pair.provider_id, pair.base_model_id);
         !crate::speed_twins::publishes_mode(
             upstream

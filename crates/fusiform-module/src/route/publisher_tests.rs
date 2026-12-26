@@ -84,3 +84,31 @@ fn publisher_drops_a_pairing_whose_base_prices_the_level() {
         .iter()
         .all(|pair| pair.model != "moonshotai/kimi-k3.1-pro"));
 }
+
+#[test]
+fn publisher_keeps_a_pairing_whose_withdrawn_base_priced_the_level() {
+    let _curated = billing_plane_tests::curated_kimi_pro();
+    let mut upstream = crate::seed::upstream_state().unwrap();
+    let base = upstream
+        .models
+        .get_mut("moonshotai")
+        .unwrap()
+        .get_mut("kimi-k3.1-pro")
+        .unwrap();
+    base.insert("existence".into(), r#""absent""#.into());
+    base.insert(
+        "rate.input.mode.fast".into(),
+        r#"{"state":"priced","units":700,"exponent":9,"currency":"USD"}"#.into(),
+    );
+    let published = curate(
+        upstream,
+        &crate::curation::embedded(),
+        &fusiform_curate::Quality::default(),
+    );
+    let base = &published.models["moonshotai/kimi-k3.1-pro"];
+    let twin = &published.models["moonshotai/kimi-k3.1-pro-highspeed"];
+    assert_eq!(base["rate.input"]["units"], 300);
+    assert_eq!(base["rate.input.mode.fast"], twin["rate.input"]);
+    assert!(base.contains_key("route.mode_wire_ids"));
+    assert!(twin.contains_key("model.mode_of"));
+}

@@ -11,6 +11,16 @@ type Documents = BTreeMap<String, Value>;
 /// in login allowlists, quota pools and model speed tiers must be known.
 pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<(), String> {
     validate_vendor_documents(documents, Some(upstream), false)?;
+    validate_published_plan_membership(documents, upstream)
+}
+
+/// Check the model references of a plan-prices document that can be published
+/// already. Its plans keep naming a model that is put on hold later, and one
+/// release can bring both changes.
+pub fn validate_published_plan_membership(
+    documents: &Documents,
+    upstream: &Upstream,
+) -> Result<(), String> {
     let held = documents
         .get("curated-models")
         .map(curated)
@@ -18,8 +28,6 @@ pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<
         .unwrap_or_default()
         .held;
     validate_plan_model_membership(documents, |provider, model| {
-        // The plan document here can be an already published one. Its plans keep
-        // naming a model that is put on hold later.
         upstream
             .get(provider)
             .is_some_and(|row| row.models.contains_key(model))

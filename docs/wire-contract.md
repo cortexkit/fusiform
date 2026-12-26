@@ -1020,7 +1020,8 @@ also omitted because an alias reaches a different backend. Rules, tested in
    (`alias_tests::a_retired_target_serves_nothing`,
    `alias_tests::an_absent_target_serves_nothing_and_names_it`).
 6. A provider with only aliases, live or retired, is known on current reads: a
-   read of that provider answers with them
+   read of that provider answers with them, and a wrong model id under it is
+   refused as an unknown model
    (`alias_tests::a_provider_read_serves_a_provider_that_has_only_aliases`).
 
 ### 5.6 Curated rows
@@ -1098,7 +1099,10 @@ the base rate is never substituted. While the base's own upstream row prices
 the level, that price is served, the twin fills in no other dimension, and
 current reads advertise no pairing: no `route.mode_wire_ids`, `model.mode_of`
 or `speed_twins` entry for it. The pairing returns when upstream withdraws the
-price. Routing facts and `speed_twins` stay
+price, or the whole row and a curated one takes its place. A quota proxy serves
+no API mode price, so there the pairing stays even while the base's own row prices
+the level (`billing_plane_tests::an_upstream_level_that_a_plan_drops_leaves_the_twin_in_place`).
+Routing facts and `speed_twins` stay
 current-only. The projection creates no upstream eras on the base.
 
 `model.variant_of` (added in `fusiform-protocol` 0.109.0) marks Fireworks
@@ -1513,7 +1517,7 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | Field | Meaning |
 | --- | --- |
 | `store` | signed store delivery status; older producers may omit it |
-| `curation_skipped` | omitted when the applied curation has no skips; otherwise `count`, the `release` of the report, and up to ten `entries` with `document`, `entry` and `reason` |
+| `curation_skipped` | omitted when the applied curation has no skips or the stored report can't be read, which the log names; otherwise `count`, the `release` of the report, and up to ten `entries` with `document`, `entry` and `reason` |
 | `legacy_store_moved_to` | optional archive filename; present only in the process that moved aside a legacy database |
 | `catalog_version` | §3; a cursor to compare, not a snapshot identity |
 | `rates_version` | rate change cursor in milliseconds; compare with a previous reply, not a snapshot identity |

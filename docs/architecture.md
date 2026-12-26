@@ -173,8 +173,9 @@ value. Local judgments never leave the computer.
    ([`wire-contract.md`](wire-contract.md) §2).
 8. **The catalog version doesn't go backwards.** It is at least the wall clock, which
    covers a restore, and more than the stored version, which covers a clock that is
-   set back. It can only fall when both come together
-   ([`data-model.md`](data-model.md) §4).
+   set back. After a restore it can still fall in two cases: the clock was set back
+   too, or the write at start fails. Reads open even then, because a computer with a
+   full disk still needs its models ([`data-model.md`](data-model.md) §4).
 9. **Curated facts carry provenance and expire.** Claims about a vendor name
    their source, and most carry a review date; the test suite fails when a date
    passes ([`curated-data.md`](curated-data.md) §1 and §7).

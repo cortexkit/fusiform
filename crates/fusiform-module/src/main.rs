@@ -717,6 +717,9 @@ async fn check_store_after_start(
     signals.record_store_quick_check(result, checked_at_ms, duration_ms);
 }
 
+/// A failed write here doesn't stop the reads: a computer with a full disk still
+/// needs its models. After a restore the catalog version is then lower than the
+/// last one served, until a later write goes through.
 fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
     if let Err(e) = store.advance_catalog_version_at_start(fusiform_core::Timestamp(at_ms)) {
         tracing::warn!(
@@ -1394,11 +1397,11 @@ mod store_boot_tests {
         let report = module.health().await;
         assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
         let detail = report.detail.unwrap();
-        assert!(
-            detail.contains(&pending.display().to_string())
-                && detail.contains("Delete this file and start again"),
-            "{detail}"
-        );
+        assert!(detail.contains(&pending.display().to_string()), "{detail}");
+        // Someone who stops at the first step must not have deleted the file yet.
+        let rename = detail.find("first rename it back to store.db-wal");
+        let delete = detail.find("Then delete this file and start again");
+        assert!(rename.is_some() && rename < delete, "{detail}");
         assert_eq!(std::fs::read(&pending).unwrap(), b"{");
         assert!(moved.is_file());
         assert!(dir.path().join("store.db").is_file());

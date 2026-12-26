@@ -1,8 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use fusiform_release::{
-    decode_curation, validate_plan_model_membership, CurationSet, State, Upstream,
-};
+use fusiform_release::{decode_curation, validate_published_plan_membership, CurationSet, State};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -17,14 +15,6 @@ fn authoring_curation(raw: &serde_json::Value) -> Result<CurationSet, String> {
         decode_curation(&bytes),
     )
     .map(|(set, _)| set)
-}
-
-fn authoring_plan_membership(set: &CurationSet, upstream: &Upstream) -> Result<(), String> {
-    validate_plan_model_membership(&set.vendor_facts, |provider, model| {
-        upstream
-            .get(provider)
-            .is_some_and(|row| row.models.contains_key(model))
-    })
 }
 
 /// Verified upstream facts and curation at the signed head, without importing
@@ -86,7 +76,7 @@ impl StorePoller {
             if first.envelope != current.envelope {
                 return Err("release 1 does not reproduce the snapshot envelope".into());
             }
-            authoring_plan_membership(&curation, &first.upstream)?;
+            validate_published_plan_membership(&curation.vendor_facts, &first.upstream)?;
             current = first;
         }
 
@@ -114,7 +104,7 @@ impl StorePoller {
                 let next = authoring_curation(raw)?;
                 if next.vendor_facts.get("plan-prices") != curation.vendor_facts.get("plan-prices")
                 {
-                    authoring_plan_membership(&next, &current.upstream)?;
+                    validate_published_plan_membership(&next.vendor_facts, &current.upstream)?;
                 }
                 curation = next;
                 let raw: ReleaseDocuments = step(&path, serde_json::from_slice(&bytes))?;
