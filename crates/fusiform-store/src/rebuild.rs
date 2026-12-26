@@ -337,9 +337,9 @@ impl CatalogStore {
                 .map_err(invalid)?;
             confirm(&digest).map_err(invalid)?;
             (options.progress)(ReplaceStep::BeforeSwap);
-            // Rows can have changed without a higher id, as after a curation replay.
-            // A reader of the new content must find this already raised. If the copy
-            // fails, readers only measure their pages once more.
+            // The new content numbers its rows anew, so row ids can't tell a reader what
+            // is new in it. A reader of that content must find this already raised. If
+            // the copy fails, readers only measure their pages once more.
             self.curation_replay_version
                 .fetch_max(version, std::sync::atomic::Ordering::Release);
             rebuilt

@@ -586,7 +586,7 @@ async fn first_start_pages_are_whole_as_soon_as_the_history_can_be_seen() {
     assert!(computer.current().await);
     assert!(walk(&computer.store)[0]["models"].get("zone/old").is_none());
 
-    // Nobody has read the pages of this one yet.
+    // Nobody has read any pages of this second store yet.
     let whole = published.plain().await;
     let pages = std::cell::RefCell::new(None);
     let options = ReplaceOptions {
