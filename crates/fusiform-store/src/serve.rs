@@ -1236,7 +1236,8 @@ impl CatalogStore {
         Ok(rows)
     }
 
-    /// The current upstream provider label, read from one published model.
+    /// The upstream provider label as it stood at an instant, read from one
+    /// published model.
     ///
     /// Provider labels are repeated on model eras. Curated rows and aliases
     /// need their own provider's label without reading the entire catalog or
@@ -1244,17 +1245,6 @@ impl CatalogStore {
     /// same provider claim, so any published model can supply it. Reading through
     /// `value_at` keeps corrections and withdrawals authoritative; an unknown or
     /// corrected label is omitted rather than borrowed from another row.
-    pub fn provider_display_name(
-        &self,
-        source: SourceId,
-        provider_id: &str,
-    ) -> Result<Option<String>, CatalogError> {
-        self.provider_display_name_at(source, provider_id, Timestamp(now_ms()))
-    }
-
-    /// The upstream provider label as it stood at an instant, by the same rule
-    /// as [`Self::provider_display_name`]. A point-in-time read of a curated
-    /// row joins the label published then, not today's.
     pub fn provider_display_name_at(
         &self,
         source: SourceId,
