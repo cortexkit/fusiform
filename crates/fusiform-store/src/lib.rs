@@ -1187,28 +1187,6 @@ impl CatalogStore {
         Ok(self.readers.with_snapshot(read)?)
     }
 
-    /// The validator from the last committed full body, if it had one.
-    ///
-    /// Read from the store rather than held in memory, so it survives a
-    /// restart. The poll loop still sends no validator on a process's first
-    /// poll, until that process has read a full document, because a 304 means
-    /// the bytes are unchanged, not that the running binary has read them.
-    /// A 304 has no body to replace the validator; a newly committed body
-    /// without a validator clears it. Order by commit, not by the poll clock.
-    pub fn last_etag(&self, source: SourceId) -> Result<Option<String>, CatalogError> {
-        let etag = self.raw_conn(|conn| {
-            conn.query_row(
-                "SELECT etag FROM observation \
-                 WHERE source = ?1 AND outcome IN ('changed', 'unchanged') \
-                 ORDER BY id DESC LIMIT 1",
-                params![source.as_str()],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-        })?;
-        Ok(etag.flatten())
-    }
-
     /// The normalized digest from the most recent observation that computed one.
     ///
     /// Only observations that parsed a body carry a digest, so a 304 or a
@@ -1492,22 +1470,6 @@ impl CatalogStore {
             .optional()
         })?;
         Ok(at.map(Timestamp))
-    }
-
-    /// The raw-bytes hash recorded on one observation, if it has one.
-    ///
-    /// A parse failure records the hash of the exact document that failed so a
-    /// later fix can be checked against those bytes, not a new upstream body.
-    pub fn raw_hash_of_observation(&self, id: i64) -> Result<Option<String>, CatalogError> {
-        let hash = self.raw_conn(|conn| {
-            conn.query_row(
-                "SELECT raw_hash FROM observation WHERE id = ?1",
-                params![id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-        })?;
-        Ok(hash.flatten())
     }
 
     /// The failure class recorded on one observation, if it failed.
