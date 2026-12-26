@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 use std::sync::{atomic::AtomicUsize, atomic::Ordering, Mutex};
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
@@ -90,12 +91,85 @@ fn grade(store: &CatalogStore, at: i64) {
         .unwrap();
 }
 
+thread_local! {
+    static READING: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts the version reads that the publisher waits for, also when it is stopped
+/// meanwhile. The test runtimes run the publisher on the thread of the test.
+pub(super) struct Reading;
+
+impl Reading {
+    pub(super) fn begin() -> Self {
+        READING.set(READING.get() + 1);
+        Self
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READING.set(READING.get() - 1);
+    }
+}
+
 async fn settle() {
     // The fake never needs I/O. Yield without advancing paused time so tests
-    // distinguish an immediate notification from the minute-long backstop.
-    for _ in 0..4 {
+    // distinguish an immediate notification from the minute-long backstop. A
+    // version read runs on another thread, so yield until it is back.
+    let mut idle = 0;
+    while idle < 4 {
         tokio::task::yield_now().await;
+        idle = if READING.get() == 0 { idle + 1 } else { 0 };
     }
+}
+
+#[tokio::test]
+async fn a_version_read_that_waits_for_a_connection_does_not_block_the_runtime() {
+    use std::sync::mpsc;
+
+    let (store, _dir) = store();
+    grade(&store, 100);
+    // Take every read connection, as slow catalog reads do. Give up after a while,
+    // so that a blocked runtime fails this test instead of stopping it for good.
+    let (taken, all_taken) = mpsc::channel();
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let (store, taken) = (store.clone(), taken.clone());
+            let (release, released) = mpsc::channel::<()>();
+            let reader = std::thread::spawn(move || {
+                store
+                    .with_read_snapshot(|| {
+                        taken.send(()).unwrap();
+                        released.recv_timeout(Duration::from_secs(5))
+                    })
+                    .unwrap()
+            });
+            (reader, release)
+        })
+        .collect();
+    for _ in 0..4 {
+        all_taken.recv().unwrap();
+    }
+
+    let fake = Arc::new(Fake::default());
+    let task = tokio::spawn(run_publisher(
+        store.clone(),
+        Arc::new(Signals::new()),
+        fake.clone(),
+    ));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(fake.versions(), [0_i64; 0]);
+    for (reader, release) in readers {
+        drop(release);
+        assert_eq!(
+            reader.join().unwrap(),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "a timer of the runtime waited for the reader"
+        );
+    }
+    settle().await;
+    assert_eq!(fake.versions(), [100]);
+    task.abort();
 }
 
 #[tokio::test(start_paused = true)]

@@ -174,6 +174,161 @@ fn cold_and_warm_pages_only_load_selected_judgments_once() {
     assert_eq!(with_quality, [(1, 1); 3]);
 }
 
+/// Providers `a` and `c` with a price, and a price window of `c` that starts at 5000.
+/// With `creator_changes`, also `b`, which borrows its price from `zai`, and a change
+/// of that price at 5000.
+pub(super) fn store_with_a_change_at_5000(
+    creator_changes: bool,
+) -> (CatalogStore, tempfile::TempDir) {
+    let (store, dir) = empty_store_in_mode(true);
+    let price = |units: i64| {
+        json!({"state":"priced", "currency":"USD", "exponent":9, "units":units,
+            "unit_provenance":{"kind":"assumed_by_policy", "policy":"models-dev-usd-v1"}})
+    };
+    let era = |provider: &str, key: &str, value: Value, at: i64| NewEra {
+        source: SourceId::ModelsDev,
+        provider_id: provider.into(),
+        model_id: "m".into(),
+        fact_key: FactKey::from_stored(key.into()),
+        value_json: value.to_string(),
+        boundary_at: Timestamp(at),
+        boundary_kind: BoundaryKind::Asserted,
+        observation_id: None,
+    };
+    let mut eras = Vec::new();
+    for provider in ["a", "c"] {
+        eras.push(era(provider, "existence", json!("present"), 1000));
+        eras.push(era(provider, "rate.input", price(100_000_000), 1000));
+    }
+    if creator_changes {
+        eras.push(era("b", "existence", json!("present"), 1000));
+        eras.push(era("b", "model.family", json!("glm"), 1000));
+        eras.push(era("b", "model.open_weights", json!(true), 1000));
+        eras.push(era("zai", "existence", json!("present"), 1000));
+        eras.push(era("zai", "rate.input", price(300_000_000), 1000));
+        eras.push(era("zai", "rate.input", price(500_000_000), 5000));
+    }
+    store.append_eras(&eras).unwrap();
+    crate::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([
+            (
+                "model-creators".into(),
+                json!({"creators":[{"family":"glm", "creator_provider_id":"zai"}]}),
+            ),
+            (
+                "time-windows".into(),
+                json!({"schema":curate::time_windows::SCHEMA, "entries":[{
+                    "provider":"c", "window":"peak", "timezone":"UTC",
+                    "multiplier":{"numerator":2, "denominator":1},
+                    "spans":[{"weekdays":[1], "start_minute":60, "end_minute":240}],
+                    "established_at_ms":5000, "review_by_ms":9000,
+                    "source_ref":"https://example.test/pricing", "quote":"Peak hours."}]}),
+            ),
+        ]),
+        1000,
+    )
+    .unwrap();
+    let obs = observation(&store, 1000);
+    store.advance_catalog_version(obs, Timestamp(1000)).unwrap();
+    (store, dir)
+}
+
+#[test]
+fn every_page_of_a_current_read_describes_the_instant_of_page_one() {
+    let (store, _dir) = store_with_a_change_at_5000(true);
+    let read_at = |now, args| {
+        TEST_CLOCK.set(Some(Timestamp(now)));
+        let page = get(&store, args, 1);
+        TEST_CLOCK.set(None);
+        page
+    };
+    let before = read_at(4000, json!({}));
+    assert_eq!(before.models["b/m"]["rate.input"]["units"], 300_000_000);
+    assert!(!before.models["c/m"].contains_key("rate.input.window.peak"));
+    let after = read_at(6000, json!({}));
+    assert_eq!(after.models["b/m"]["rate.input"]["units"], 500_000_000);
+    assert!(after.models["c/m"].contains_key("rate.input.window.peak"));
+
+    let mut page = read_at(4000, json!({"paged":true}));
+    let mut models = BTreeMap::new();
+    let mut pages = 1;
+    loop {
+        assert_eq!(page.resolved_at_ms, 4000);
+        assert!(page.time_windows.is_empty());
+        models.append(&mut page.models);
+        let Some(token) = page.next_page_token else {
+            break;
+        };
+        // The clock moves on between the pages.
+        page = read_at(6000, json!({"paged":true, "page_token":token}));
+        pages += 1;
+    }
+    assert_eq!(pages, 4);
+    assert_eq!(models, before.models);
+}
+
+#[test]
+fn dated_pages_read_the_curation_once_for_any_number_of_providers() {
+    const AT: i64 = 1_795_000_000_000;
+    let reads = |providers: usize| {
+        let (store, _dir) = empty_store_in_mode(true);
+        let tables = crate::curation::embedded();
+        crate::curated_models::apply_to_store(&store, tables.curated_models, AT).unwrap();
+        crate::fact_overrides::apply_to_store(&store, tables.fact_overrides, AT).unwrap();
+        let rules = crate::cache_lifetimes::stored_rules(tables.cache_lifetimes);
+        store.append_cache_lifetimes(&rules, AT).unwrap();
+        let eras: Vec<_> = (0..providers)
+            .map(|i| NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: format!("synthetic-{i:02}"),
+                model_id: "m".into(),
+                fact_key: FactKey::existence(),
+                value_json: r#""present""#.into(),
+                boundary_at: Timestamp(AT),
+                boundary_kind: BoundaryKind::Seed,
+                observation_id: None,
+            })
+            .collect();
+        store.append_eras(&eras).unwrap();
+        observation(&store, AT);
+
+        let args = json!({"at_ms":AT + 1});
+        let whole = get(&store, args.clone(), usize::MAX);
+        assert!(!whole.curated.is_empty());
+        assert!(whole.models.len() > providers);
+        let mut paged = args;
+        paged["paged"] = true.into();
+        let (page, reads) =
+            fusiform_store::test_support::count_reads(|| get(&store, paged, usize::MAX));
+        assert_eq!(page.models, whole.models);
+        assert_eq!(page.curated, whole.curated);
+        assert_eq!(page.fact_overrides, whole.fact_overrides);
+        reads
+    };
+    let few = reads(2);
+    for table in [
+        "curated_model_era",
+        "fact_override_era",
+        "cache_lifetime_era",
+    ] {
+        assert_eq!(few[table], 1, "{table}");
+    }
+    let mut many = reads(40);
+    // Each provider's own upstream rows are searched for uncertain values.
+    let uncertain = "uncertainty";
+    assert!(many.remove(uncertain) > few.get(uncertain).copied());
+    let shared: BTreeMap<_, _> = few
+        .into_iter()
+        .filter(|(part, _)| *part != uncertain)
+        .collect();
+    assert!(
+        shared["model"] > 0,
+        "curated rows are checked against upstream"
+    );
+    assert_eq!(many, shared);
+}
+
 #[test]
 fn disjoint_fact_filters_omit_retired_only_rows_from_bulk_and_pages() {
     let (store, _dir) = fixture();

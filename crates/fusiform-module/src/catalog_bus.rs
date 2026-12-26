@@ -167,8 +167,17 @@ pub async fn run_publisher(
     }
 }
 
+/// Read the version on the blocking pool. While every read connection is in use, the
+/// store makes a reader wait, and that must not hold up the runtime.
+async fn read_version(store: &Arc<CatalogStore>) -> Result<i64, PublishError> {
+    #[cfg(test)]
+    let _reading = tests::Reading::begin();
+    let store = Arc::clone(store);
+    Ok(tokio::task::spawn_blocking(move || store.catalog_version()).await??)
+}
+
 async fn publish_updates(
-    store: &CatalogStore,
+    store: &Arc<CatalogStore>,
     signals: &Signals,
     publisher: &mut impl EventPublisher,
     reports_state: bool,
@@ -176,10 +185,10 @@ async fn publish_updates(
     backoff: &mut Backoff,
 ) -> PublishError {
     loop {
-        let version = match store.catalog_version() {
+        let version = match read_version(store).await {
             Ok(version) => version,
             Err(error) => {
-                backoff.wait(signals, Some(&error)).await;
+                backoff.wait(signals, Some(&*error)).await;
                 continue;
             }
         };

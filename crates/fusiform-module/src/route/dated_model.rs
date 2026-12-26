@@ -60,7 +60,9 @@ impl DatedModel {
                 ))
             })
             .collect::<Result<_, RouteError>>()?;
-        let mut speed_twins = DatedSpeedTwins::load(store, source, |row| {
+        let current_twins = crate::curation::PublishedCuration::current_speed_twins(store)
+            .map_err(RouteError::unavailable)?;
+        let mut speed_twins = DatedSpeedTwins::load(store, source, &current_twins, |row| {
             row.provider_id == provider && row.base_model_id == model
         })?;
         if provider == FIREWORKS_PROVIDER && FireworksRule::base_name(model).is_some() {
@@ -214,20 +216,19 @@ struct DatedSpeedTwin {
 }
 
 impl DatedSpeedTwins {
+    /// `current` holds today's pairs: a pair identifies the serving variant,
+    /// regardless of when the catalog first learned to describe it as a mode.
     pub(super) fn load(
         store: &CatalogStore,
         source: SourceId,
+        current: &SpeedTwins,
         matches_base: impl Fn(&curate::speed_twins::SpeedTwin) -> bool,
     ) -> Result<Self, RouteError> {
-        // The current pairing identifies the serving variant, regardless of
-        // when the catalog first learned to describe it as a mode.
-        let rows = crate::curation::PublishedCuration::current_speed_twins(store)
-            .map_err(RouteError::unavailable)?;
         let mut twins = Self {
             twins: Vec::new(),
             fireworks: None,
         };
-        twins.extend(store, source, &rows, matches_base)?;
+        twins.extend(store, source, current, matches_base)?;
         for twin in &mut twins.twins {
             let (provider, base) = twin
                 .base

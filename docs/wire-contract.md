@@ -123,12 +123,19 @@ different questions (`catalog.status` carries only the second).
 
 | Field | Answers | Use it for |
 | --- | --- | --- |
-| `resolved_at_ms` | which instant this response describes | replaying a read: send it back as `at_ms` |
+| `resolved_at_ms` | which instant this response describes | telling a past read from a current one, and repeating a dated read |
 | `catalog_version` | whether the store has changed since you last looked | a high-water mark that only moves forward |
 
-1. `resolved_at_ms` is always concrete. A read without `at_ms` records the
-   instant "now" resolved to, and sending that instant back as `at_ms` returns
-   the same values (`served_corrections::a_read_can_be_replayed_by_the_instant_it_resolved`).
+1. `resolved_at_ms` is always concrete. A read without `at_ms` takes "now" from
+   the clock once, and uses it for everything in the reply and for every page
+   (`paging_tests::every_page_of_a_current_read_describes_the_instant_of_page_one`).
+   Only a dated read can be repeated exactly: while the stored history is
+   unchanged, the same `at_ms` returns the same values
+   (`served_corrections::a_read_can_be_replayed_by_the_instant_it_resolved`).
+   Sending the instant of a current read back as `at_ms` asks for a dated read
+   instead. It serves the recorded facts and curation in force then, without
+   what only current reads have, such as aliases, inherited rates and billing
+   planes, and it can name `uncertain` values.
 2. `catalog_version` is `max(now_ms, previous + 1)` at each process start
    (`history::a_process_start_advances_the_catalog_version_without_a_poll`),
    each applied signed release (including one that changes only curation, and
@@ -888,7 +895,7 @@ one's exact `at_ms` for a dated read and leave it absent for a current read.
 Changing its presence or value is `bad_request`. Providers are ordered by ascending provider id (the model map
 is a `BTreeMap` keyed by `provider/model`); a provider is never split. Pages
 greedily include whole providers while the **actual compact serialized response**,
-including disclosures and the token, fits 3 MiB (3 × 1024 × 1024 bytes). This
+including disclosures, the token and `trust_id`, fits 3 MiB (3 × 1024 × 1024 bytes). This
 leaves envelope/framing headroom below the supervisor's 4 MiB per-module-reply
 frame limit. A single provider exceeding 3 MiB is returned alone, never dropped;
 a provider exceeding 4 MiB would require model-level paging.
@@ -912,8 +919,9 @@ If the store's current version differs from the token's, the continuation is
 refused with its own code, `catalog_changed`, so a reader can recognise it
 without matching message text. Retrying the same token cannot repair it.
 Discard partial pages and begin a new read from page one. An unchanged version means unchanged stored content,
-so subsequent pages truthfully report the first page's instant. Current reads
-remain current reads internally: converting them into `at_ms` reads would skip
+and every page is evaluated at the first page's instant, so a price window that
+starts between two pages changes neither. Current reads remain current reads
+internally: converting them into `at_ms` reads would skip
 serve-time inheritance and aliases, and use recorded eras for curated rows.
 Historical paging is supported by repeating the explicit `at_ms` on every page.
 
@@ -1532,6 +1540,12 @@ rates are left out; and the `recorded_at_ms` and `reason` of grades and marks ar
 snapshot's. When the history arrives, `catalog_version` and `rates_version` both rise,
 one `catalog_changed` event is sent, and the trust `id` stays.
 
+`store.release` with its hashes, `curation_skipped`, `catalog_version` and every
+count come from one read snapshot, so one reply describes one release
+(`serving_regression_tests::status_describes_one_release_when_the_next_commits_meanwhile`).
+`rates_version`, `store.last_error` and the bus fields are this process's own
+state and can be from a moment before or after it.
+
 `store.url` is the signed catalog store base URL (always
 `https://models.cortexkit.io/` in the daemon; a custom URL in tests). The
 `source` field still
@@ -1580,7 +1594,8 @@ billing rule). A signed release also advances it when it changes the published
 curation hash or replaces releases in an upgrade replay. A batch leaves it at the version of the last
 such release. It is kept in memory per store handle (not stored in a separate
 table), starts at zero on open until set at start or by a release, and never
-exceeds `catalog_version`.
+exceeds `catalog_version`. A status reply read while a release commits can still
+carry the value from before it; the next reply has the new one.
 Local writes of grades, effort grades, workload, decommission, overrides,
 corrections, and artifact marks or retractions do not advance it. Use
 `catalog_version` when an older producer does not report

@@ -10,7 +10,8 @@ use fusiform_protocol::{
 use fusiform_store::{QualityGrade, QualityGradeEra};
 
 /// Read all identities and only the facts used to resolve a judgment target.
-/// Only the affected IDs and count go on the wire, so this read has no size limit.
+/// Only the affected IDs and count go on the wire, so this read has no size limit
+/// and is not measured.
 pub(super) fn judgment_targets(store: &CatalogStore) -> Result<CatalogGetResponse, RouteError> {
     serve_catalog_get_with_limits(
         store,
@@ -18,7 +19,7 @@ pub(super) fn judgment_targets(store: &CatalogStore) -> Result<CatalogGetRespons
             "capability.input_modalities","capability.output_modalities",
             "capability.reasoning_options","existence"]}"#,
         usize::MAX,
-        usize::MAX,
+        NOT_SENT,
     )
 }
 

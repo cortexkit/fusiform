@@ -135,7 +135,7 @@ A stop makes such a build begin again, because only a complete installation is r
 
 ### 3.3 A read
 
-A read uses one consistent view of the database. It takes the upstream facts in
+A read uses one consistent view of the database and one instant. It takes the upstream facts in
 force, applies the curation from the applied releases, and then the local
 judgments, which win over the published ones. The reply names each replaced
 value. Local judgments never leave the computer.

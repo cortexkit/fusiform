@@ -1,5 +1,4 @@
 use std::{
-    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Cursor,
@@ -23,20 +22,12 @@ use fusiform_store::{
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
-use super::{serve_catalog_get_with_limits, CatalogStore, FactKey, SourceId, Timestamp};
+use super::{
+    serve_catalog_get_with_limits, CatalogStore, FactKey, SourceId, Timestamp, TEST_CLOCK,
+};
 
 #[path = "../../../fusiform-publish/examples/import_release/build.rs"]
 mod build;
-
-thread_local! {
-    // A current read still uses the current serving layers. Pin only the
-    // database read instant so both stores can serve precisely the same time.
-    static CURRENT_AT: Cell<Option<Timestamp>> = const { Cell::new(None) };
-}
-
-pub(super) fn current_at() -> Option<Timestamp> {
-    CURRENT_AT.get()
-}
 
 const KID: &str = "release-format-v1-test-key";
 const PUBLIC_KEY: &[u8] = br#"{"kid":"release-format-v1-test-key","public_key":"GX9rI-FshTLGq8g4-s1ep4m-DHaykgM0A5v6iz02jWE"}"#;
@@ -169,7 +160,8 @@ fn sign_snapshot(out: &Path, base: &[u8]) -> Snapshot {
 }
 
 fn assert_catalog_bytes(source: &CatalogStore, destination: &CatalogStore, at: [i64; 3], now: i64) {
-    CURRENT_AT.set(Some(Timestamp(now)));
+    // The clock makes the current reads of both stores serve the same instant.
+    TEST_CLOCK.set(Some(Timestamp(now)));
     for request in at
         .map(|t| wire(json!({"at_ms": t})))
         .into_iter()
@@ -200,7 +192,7 @@ fn assert_catalog_bytes(source: &CatalogStore, destination: &CatalogStore, at: [
             sha256(&a)
         );
     }
-    CURRENT_AT.set(None);
+    TEST_CLOCK.set(None);
 }
 
 fn load_and_compare(
@@ -635,9 +627,9 @@ fn release_import_preserves_catalog_get_bytes() {
     assert_eq!(counts.get("workload_effort_era"), Some(&5));
     let (rows, snapshot) =
         load_and_compare(&store, &out, &data, [seed, seed + 200, end], published_at);
-    CURRENT_AT.set(Some(Timestamp(published_at)));
+    TEST_CLOCK.set(Some(Timestamp(published_at)));
     let current = serve_catalog_get_with_limits(&store, b"{}", usize::MAX, usize::MAX).unwrap();
-    CURRENT_AT.set(None);
+    TEST_CLOCK.set(None);
     let facts = &current.models["fixture/first"];
     assert_eq!(facts["quality.graded_effort"], "high");
     assert_eq!(facts["quality.elo.effort.low"], 980);

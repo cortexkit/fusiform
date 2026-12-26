@@ -1267,7 +1267,10 @@ impl StorePoller {
         };
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.use_signals(&signals);
-        Scratch::remove_leftovers(store.path());
+        // A stopped installation can leave a whole database behind.
+        let leftovers = Arc::clone(&store);
+        let _ =
+            tokio::task::spawn_blocking(move || Scratch::remove_leftovers(leftovers.path())).await;
         loop {
             tokio::select! {
                 _ = ticks.tick() => (),

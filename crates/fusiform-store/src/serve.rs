@@ -165,6 +165,10 @@ pub struct CatalogQuery {
     pub at: Option<Timestamp>,
     pub presence: Presence,
     pub facts: FactFilter,
+    /// Whether to name the values that may have ended by `at`. A read of the
+    /// past does. A read of the current catalog at an instant that the caller
+    /// took from the clock does not, because nothing has followed its values.
+    pub uncertainty: bool,
 }
 
 impl CatalogQuery {
@@ -175,6 +179,7 @@ impl CatalogQuery {
             at: None,
             presence: Presence::PresentOnly,
             facts: FactFilter::All,
+            uncertainty: false,
         }
     }
 
@@ -185,6 +190,7 @@ impl CatalogQuery {
             at: Some(instant),
             presence: Presence::PresentOnly,
             facts: FactFilter::All,
+            uncertainty: true,
         }
     }
 
@@ -197,6 +203,16 @@ impl CatalogQuery {
         self.facts = FactFilter::Prefixes(prefixes.iter().map(|p| p.to_string()).collect());
         self
     }
+}
+
+/// The providers that a read covers.
+#[derive(Clone, Copy, Default)]
+struct ReadScope<'a> {
+    provider: Option<&'a str>,
+    after: Option<&'a str>,
+    through: Option<&'a str>,
+    /// Also name the withheld and uncertain facts of providers other than `provider`.
+    other_providers: bool,
 }
 
 /// A fact this read refused to answer, and why.
@@ -577,6 +593,8 @@ impl CatalogStore {
         sql: &str,
         args: &[&dyn rusqlite::ToSql],
     ) -> Result<UncertaintyByFact, CatalogError> {
+        #[cfg(feature = "test-support")]
+        crate::test_support::count_read("uncertainty");
         let rows = self.raw_conn(|conn| {
             let mut stmt = conn.prepare(sql)?;
             let mapped = stmt.query_map(args, |r| {
@@ -613,7 +631,35 @@ impl CatalogStore {
         query: &CatalogQuery,
         provider: Option<&str>,
     ) -> Result<CatalogSnapshot, CatalogError> {
-        self.read_catalog_scoped(query, provider, None, None)
+        self.read_catalog_scoped(
+            query,
+            ReadScope {
+                provider,
+                other_providers: true,
+                ..ReadScope::default()
+            },
+        )
+    }
+
+    /// One provider's rows at `at`, to derive facts from them. Not for a reply:
+    /// it doesn't look for uncertain values, which searches the whole history,
+    /// and says nothing about what other providers withhold.
+    pub fn read_provider_rows(
+        &self,
+        source: SourceId,
+        provider: &str,
+        at: Timestamp,
+        prefixes: &[&str],
+    ) -> Result<CatalogSnapshot, CatalogError> {
+        let mut query = CatalogQuery::at(source, at).with_prefixes(prefixes);
+        query.uncertainty = false;
+        self.read_catalog_scoped(
+            &query,
+            ReadScope {
+                provider: Some(provider),
+                ..ReadScope::default()
+            },
+        )
     }
 
     /// Read only a provider interval, including only its disclosures.
@@ -623,25 +669,33 @@ impl CatalogStore {
         after: Option<&str>,
         through: Option<&str>,
     ) -> Result<CatalogSnapshot, CatalogError> {
-        self.read_catalog_scoped(query, None, after, through)
+        self.read_catalog_scoped(
+            query,
+            ReadScope {
+                after,
+                through,
+                ..ReadScope::default()
+            },
+        )
     }
 
     fn read_catalog_scoped(
         &self,
         query: &CatalogQuery,
-        provider: Option<&str>,
-        after: Option<&str>,
-        through: Option<&str>,
+        scope: ReadScope<'_>,
     ) -> Result<CatalogSnapshot, CatalogError> {
-        self.with_read_snapshot(|| self.read_catalog_snapshot(query, provider, after, through))?
+        self.with_read_snapshot(|| self.read_catalog_snapshot(query, scope))?
     }
 
     fn read_catalog_snapshot(
         &self,
         query: &CatalogQuery,
-        provider: Option<&str>,
-        after: Option<&str>,
-        through: Option<&str>,
+        ReadScope {
+            provider,
+            after,
+            through,
+            other_providers,
+        }: ReadScope<'_>,
     ) -> Result<CatalogSnapshot, CatalogError> {
         // Resolve "now" to a concrete instant ONCE, before the read. Two rows
         // resolved against two different instants would be a snapshot that
@@ -668,10 +722,11 @@ impl CatalogStore {
         // Only a dated read can fall inside an uncertainty window (the gap
         // between the last poll that confirmed a value and the poll that saw
         // it change); a current read never does.
-        let uncertainty = if let Some(at) = query.at {
-            self.uncertain_facts_in_range(query.source, at, after, through)?
-        } else {
-            UncertaintyByFact::new()
+        let uncertainty = match query.at {
+            Some(at) if query.uncertainty => {
+                self.uncertain_facts_in_range(query.source, at, after, through)?
+            }
+            _ => UncertaintyByFact::new(),
         };
 
         let mut by_model: BTreeMap<(String, String), BTreeMap<FactKey, String>> = BTreeMap::new();
@@ -771,7 +826,7 @@ impl CatalogStore {
         // Provider reads have always disclosed corrections and uncertainty across
         // the catalog. Probe only exceptional keys outside the value scope so a
         // narrower value query does not silently narrow that envelope.
-        if let Some(provider) = provider {
+        if let Some(provider) = provider.filter(|_| other_providers) {
             self.raw_conn(|conn| {
                 let sql = format!("{POINT_IN_TIME_SQL} AND e.provider_id = ?3 AND e.model_id = ?4 AND e.fact_key = ?5");
                 let mut stmt = conn.prepare(&sql)?;
@@ -889,6 +944,8 @@ impl CatalogStore {
         model_id: &str,
         at: Option<Timestamp>,
     ) -> Result<(Option<ModelFacts>, Vec<WithheldFact>), CatalogError> {
+        #[cfg(feature = "test-support")]
+        crate::test_support::count_read("model");
         let resolved_at = at.unwrap_or_else(|| Timestamp(now_ms()));
         let rows = self.point_in_time_rows_for_model(source, provider_id, model_id, resolved_at)?;
         if rows.is_empty() {

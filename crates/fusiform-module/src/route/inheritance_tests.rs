@@ -158,6 +158,7 @@ fn an_unpriced_open_weight_row_inherits_and_says_whose_price_it_is() {
         &mut facts,
         "glm-x",
         false,
+        read_clock(),
     );
 
     let rate = facts.get("rate.input").expect("must inherit");
@@ -185,6 +186,7 @@ fn a_closed_weight_row_does_not_inherit() {
         &mut facts,
         "closed-y",
         false,
+        read_clock(),
     );
     assert!(
         !facts.contains_key("rate.input"),
@@ -218,6 +220,7 @@ fn inheritance_never_supplies_a_mode_rate() {
         &mut facts,
         "glm-m",
         false,
+        read_clock(),
     );
 
     // Control: inheritance did fire, so the absence below is the filter.
@@ -251,6 +254,7 @@ fn a_row_with_only_mode_rates_does_not_inherit() {
         &mut facts,
         "glm-n",
         false,
+        read_clock(),
     );
 
     assert!(
@@ -280,6 +284,7 @@ fn a_published_rate_is_left_exactly_as_published() {
         &mut facts,
         "glm-x",
         false,
+        read_clock(),
     );
     assert_eq!(
         facts["rate.input"]["units"], 9_000_000,
@@ -341,6 +346,7 @@ fn every_rate_dimension_the_creator_publishes_is_inherited() {
         &mut facts,
         "glm-x",
         false,
+        read_clock(),
     );
 
     for key in [
@@ -429,6 +435,7 @@ fn a_provider_that_published_any_rate_keeps_its_own_card() {
         &mut facts,
         "glm-x",
         false,
+        read_clock(),
     );
 
     assert_eq!(
@@ -471,6 +478,7 @@ fn a_partial_card_is_not_topped_up_from_the_creator() {
         &mut facts,
         "glm-x",
         false,
+        read_clock(),
     );
 
     assert_eq!(
@@ -507,6 +515,7 @@ fn history_names_where_an_inherited_rate_comes_from() {
         "ollama-cloud",
         "glm-x",
         &FactKey::from_stored("rate.input".to_string()),
+        read_clock(),
     )
     .expect("an inherited rate must name its origin");
     assert_eq!(origin.provider_id, "zai");
@@ -521,6 +530,7 @@ fn history_names_where_an_inherited_rate_comes_from() {
             "zai",
             "glm-x",
             &FactKey::from_stored("rate.input".to_string()),
+            read_clock(),
         )
         .is_none(),
         "a provider's own published rate must not report an origin"
@@ -537,6 +547,7 @@ fn history_names_where_an_inherited_rate_comes_from() {
             "ollama-cloud",
             "glm-x",
             &FactKey::from_stored("limit.context".to_string()),
+            read_clock(),
         )
         .is_none(),
         "only rates are inherited"
@@ -760,6 +771,7 @@ fn an_uncurated_family_inherits_nothing() {
         &mut facts,
         "glm-x",
         false,
+        read_clock(),
     );
     assert!(
         !facts.contains_key("rate.input"),

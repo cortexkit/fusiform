@@ -154,6 +154,7 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
             &OVERSIZED_CATALOG,
             None,
             Some(&prepared),
+            None,
         ) {
             Ok(read) => Some(read),
             Err(error) if error.code == fusiform_protocol::CODE_NO_COVERAGE => None,

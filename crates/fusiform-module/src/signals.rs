@@ -426,10 +426,6 @@ impl Signals {
         self.curation_replaying.load(Ordering::Relaxed)
     }
 
-    pub fn record_curation_skipped(&self, report: fusiform_protocol::CurationSkippedWire) {
-        self.set_curation_skipped(Some(report));
-    }
-
     pub(crate) fn set_curation_skipped(
         &self,
         report: Option<fusiform_protocol::CurationSkippedWire>,

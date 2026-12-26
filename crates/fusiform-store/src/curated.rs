@@ -314,6 +314,8 @@ impl CatalogStore {
         at_ms: i64,
         provider_id: Option<&str>,
     ) -> Result<Vec<CuratedModelEra>, CatalogError> {
+        #[cfg(feature = "test-support")]
+        crate::test_support::count_read("curated_model_era");
         let sql = format!(
             "SELECT {RAW_COLUMNS} FROM curated_model_era c \
              WHERE c.boundary_at_ms <= ?1 \
