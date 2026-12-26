@@ -468,6 +468,15 @@ impl TaskGradeRequirement {
     }
 }
 
+/// ELO and EQ, at the usual effort or another, describe chat work only. A row
+/// without a type label can still be a chat model.
+pub fn takes_chat_scores(facts: &Facts) -> bool {
+    facts
+        .get("model.type")
+        .and_then(serde_json::Value::as_str)
+        .is_none_or(|kind| kind == "chat")
+}
+
 fn apply_quality_scores(
     quality: &Quality,
     response: &mut CatalogGetResponse,
@@ -516,12 +525,8 @@ fn apply_quality_scores(
         };
         for row in rows {
             let grade = &row.grade;
-            let non_chat = facts
-                .get("model.type")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|kind| kind != "chat");
             let values = match grade {
-                Grade::Chat { elo, eq } if !non_chat => {
+                Grade::Chat { elo, eq } if takes_chat_scores(facts) => {
                     vec![
                         ("quality.elo".to_string(), elo),
                         ("quality.eq".to_string(), eq),

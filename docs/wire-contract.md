@@ -1218,7 +1218,8 @@ id, never through a target's provider/model key. Billing-plane reads keep the
 plain read's grades for the same row.
 
 Chat rows (absent `model.type` or `chat`) receive `quality.elo` (general quality)
-and `quality.eq` (writing and judgment). A task grade is served from the row's
+and `quality.eq` (writing and judgment). Their effort-specific forms and
+`quality.graded_effort` follow the same rule; workload facts do not. A task grade is served from the row's
 grade key only if the row meets the kind's rule at the read instant, even when
 other rows share the same key. Transcription requires audio input; speech,
 image, and video require the corresponding output modality (audio for speech).
@@ -1294,7 +1295,7 @@ cached catalog page plans notice live grade changes.
 
 `model` names a canonical id carried by a current served row, or the row's own
 `provider/model` id when it has no canonical id. An unknown catalog grade key
-refuses `bad_request`. ELO/EQ still requires chat rows. Task grades require a
+refuses `bad_request`. ELO/EQ, with or without `effort_grade`, requires chat rows. Task grades require a
 `kind` from `transcription`, `speech`, `image`, `video`, `search`, or `decision`, and at least one reached
 row that meets that kind's rule. For media, `capability.input_modalities` contains
 `audio` for transcription; `capability.output_modalities` contains `audio`

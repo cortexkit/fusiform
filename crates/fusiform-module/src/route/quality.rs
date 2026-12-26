@@ -22,6 +22,18 @@ pub(super) fn judgment_targets(store: &CatalogStore) -> Result<CatalogGetRespons
     )
 }
 
+pub(super) fn require_chat(
+    models: &BTreeMap<String, curate::Facts>,
+    ids: &[String],
+) -> Result<(), RouteError> {
+    if ids.iter().any(|id| !curate::takes_chat_scores(&models[id])) {
+        return Err(RouteError::bad_request(
+            "ELO/EQ requires chat rows; media grades require kind and grade",
+        ));
+    }
+    Ok(())
+}
+
 fn local_key(model: &str) -> Result<bool, RouteError> {
     let Some(key) = model.strip_prefix("local:") else {
         return Ok(false);
@@ -481,16 +493,7 @@ fn write(
         if let Some(effort) = &graded_effort {
             super::quality_efforts::require_effort(&catalog.models, &affected, effort)?;
         }
-        if affected.iter().any(|id| {
-            catalog.models[id]
-                .get("model.type")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|kind| kind != "chat")
-        }) {
-            return Err(RouteError::bad_request(
-                "ELO/EQ requires chat rows; media grades require kind and grade",
-            ));
-        }
+        require_chat(&catalog.models, &affected)?;
     }
     let new = QualityGradeWire {
         model: model.clone(),

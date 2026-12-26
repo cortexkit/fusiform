@@ -104,6 +104,7 @@ pub(super) fn grade(
     };
     if pair.is_some() {
         require_effort(&models, &affected, &effort)?;
+        super::quality::require_chat(&models, &affected)?;
     } else if current.is_none() {
         return Err(missing());
     }

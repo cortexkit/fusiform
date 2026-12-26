@@ -1140,7 +1140,8 @@ fn serve_catalog_get_snapshot(
         if selects_effort {
             wide.push("capability.reasoning_options".to_string());
         }
-        if selects_chat_score {
+        if selects_chat_score || selects_effort {
+            // Only chat rows take ELO and EQ, whatever the effort.
             wide.push("model.type".to_string());
         }
         // A grade-only projection still needs the row facts that make it eligible.

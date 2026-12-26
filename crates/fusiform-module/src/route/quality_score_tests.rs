@@ -226,6 +226,94 @@ fn effort_curation_is_row_gated_and_dated() {
 }
 
 #[test]
+fn effort_scores_need_a_chat_row_like_ordinary_grades() {
+    let (store, _dir) = fixture_in_mode(false, true);
+    let append = |at, facts: &[(&str, Value)]| {
+        let eras: Vec<_> = facts
+            .iter()
+            .map(|(key, value)| NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: "reseller".into(),
+                model_id: "judge".into(),
+                fact_key: FactKey::from_stored((*key).into()),
+                value_json: value.to_string(),
+                boundary_at: Timestamp(at),
+                boundary_kind: BoundaryKind::Seed,
+                observation_id: None,
+            })
+            .collect();
+        store.append_eras(&eras).unwrap();
+    };
+    append(
+        1000,
+        &[
+            ("existence", json!("present")),
+            (
+                "capability.reasoning_options",
+                json!([{"type":"effort","values":["low","high"]}]),
+            ),
+        ],
+    );
+    let call = |name: &str, mut arguments: Value| {
+        arguments["model"] = json!("reseller/judge");
+        arguments["reason"] = json!("measured");
+        arguments["dry_run"] = json!(false);
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":name,"arguments":arguments})).unwrap(),
+        )
+    };
+    let effort_grade = json!({"elo":1200,"eq":1000,"effort_grade":"high"});
+    call("quality.grade", effort_grade.clone()).unwrap();
+    call(
+        "quality.grade",
+        json!({"elo":1300,"eq":1100,"graded_effort":"low"}),
+    )
+    .unwrap();
+    call(
+        "quality.workload",
+        json!({"workload":"code","effort_default":"high"}),
+    )
+    .unwrap();
+    let scores = [
+        "quality.graded_effort",
+        "quality.elo.effort.high",
+        "quality.eq.effort.high",
+    ];
+    let served = |chat: bool| {
+        for prefixes in [
+            Value::Null,
+            json!(["quality.elo.effort.", "workload.code."]),
+            json!([
+                "quality.eq.effort.high",
+                "quality.graded_effort",
+                "workload."
+            ]),
+        ] {
+            let read = get(
+                &store,
+                json!({"provider_id":"reseller","fact_prefixes":prefixes}),
+            );
+            let facts = &read.models["reseller/judge"];
+            assert_eq!(facts["workload.code.effort_default"], "high", "{prefixes}");
+            assert_eq!(
+                scores.iter().any(|key| facts.contains_key(*key)),
+                chat,
+                "{prefixes}: {facts:?}"
+            );
+        }
+    };
+    served(true);
+    append(2000, &[("model.type", json!("decision"))]);
+    served(false);
+    let error = call("quality.grade", effort_grade).unwrap_err();
+    assert_eq!(error.code, "bad_request");
+    assert!(error.message.contains("requires chat rows"), "{error:?}");
+    // The judgment is still there to take back.
+    call("quality.withdraw", json!({"effort_grade":"high"})).unwrap();
+}
+
+#[test]
 fn workload_minimum_is_served_without_an_offered_effort() {
     let (store, _dir) = fixture_in_mode(true, true);
     store
