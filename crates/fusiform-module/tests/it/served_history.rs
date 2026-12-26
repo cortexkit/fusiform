@@ -1308,11 +1308,14 @@ fn served_history_parity_for_every_golden_store_model_and_rate_key() {
         assert_eq!(begins, 1_000);
         let conn = rusqlite::Connection::open(store.path()).unwrap();
         // An independent inventory prevents a missing prefix-list entry from
-        // silently reducing the parity test's model/key coverage.
+        // silently reducing the parity test's model/key coverage. A rule can name an id
+        // that no row has, such as `*` for a whole provider, and that has no history.
         let mut inventory: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
         let mut stmt = conn.prepare(
             "SELECT provider_id, model_id, fact_key FROM era WHERE fact_key LIKE 'rate.%'
              UNION SELECT provider_id, model_id, fact_key FROM fact_override_era WHERE fact_key LIKE 'rate.%'
+             AND (provider_id, model_id) IN (SELECT provider_id, model_id FROM era
+                 UNION SELECT provider_id, model_id FROM curated_model_era WHERE facts_json IS NOT NULL)
              UNION SELECT provider_id, model_id, facts.key FROM curated_model_era, json_each(facts_json) facts
              WHERE facts.key LIKE 'rate.%'",
         ).unwrap();

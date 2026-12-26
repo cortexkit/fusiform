@@ -1273,7 +1273,7 @@ fn a_local_mark_can_be_withdrawn_after_its_last_row_is_gone() {
             fact_key: FactKey::existence(),
             value_json: json!("absent").to_string(),
             boundary_at: Timestamp(2000),
-            boundary_kind: BoundaryKind::Observed,
+            boundary_kind: BoundaryKind::Seed,
             observation_id: None,
         }])
         .unwrap();
