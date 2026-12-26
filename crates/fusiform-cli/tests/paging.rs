@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fusiform_protocol::{
-    CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, MODULE_ID, TOOL_CORRECT, TOOL_GET,
+    CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, MODULE_ID, TOOL_CORRECT, TOOL_GET, TOOL_HISTORY,
 };
 use serde_json::{json, Value};
 use subc_protocol::{Flags, Frame, FrameType, Priority, PROTOCOL_VERSION};
@@ -207,6 +207,37 @@ async fn a_model_id_that_starts_with_its_providers_name_is_tried_as_given_first(
             expected,
             "{args:?}"
         );
+    }
+}
+
+/// A curated model that was removed has a history but no current card.
+#[tokio::test]
+async fn a_model_that_only_the_past_knows_is_found_with_its_provider_written_twice() {
+    let history = ["--fact", "rate.input", "--served"];
+    for (verb, extra, model, exists) in [
+        ("history", &history[..], "p/gone", true),
+        ("get", &["--at", "5"][..], "p/gone", true),
+        ("history", &history[..], "p/never", false),
+        // Without a date, a model that is gone stays unknown.
+        ("get", &[][..], "p/gone", false),
+    ] {
+        let reply = |request: Value| {
+            let arguments = &request["arguments"];
+            let id = arguments["model_id"].as_str().unwrap();
+            let is_dated = request["name"] == TOOL_HISTORY || arguments.get("at_ms").is_some();
+            if id == "gone" && is_dated {
+                return (FrameType::Response, page(1, "p/gone", json!({}), None));
+            }
+            let refusal = json!({"code":CODE_NO_COVERAGE, "message":format!("unknown <{id}>")});
+            (FrameType::Error, refusal)
+        };
+        let mut args = vec![verb, "--json", "--provider", "p", "--model", model];
+        args.extend(extra);
+        let (output, _) = run_cli(&args, Arc::new(reply)).await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), exists, "{args:?}: {stderr}");
+        let names_typed = stderr.contains(&format!("unknown <{model}>"));
+        assert_eq!(names_typed, !exists, "{args:?}: {stderr}");
     }
 }
 
