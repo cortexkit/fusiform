@@ -1397,11 +1397,11 @@ mod store_boot_tests {
         let report = module.health().await;
         assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
         let detail = report.detail.unwrap();
-        assert!(
-            detail.contains(&pending.display().to_string())
-                && detail.contains("Delete this file and start again"),
-            "{detail}"
-        );
+        assert!(detail.contains(&pending.display().to_string()), "{detail}");
+        // Someone who stops at the first step must not have deleted the file yet.
+        let rename = detail.find("first rename it back to store.db-wal");
+        let delete = detail.find("Then delete this file and start again");
+        assert!(rename.is_some() && rename < delete, "{detail}");
         assert_eq!(std::fs::read(&pending).unwrap(), b"{");
         assert!(moved.is_file());
         assert!(dir.path().join("store.db").is_file());

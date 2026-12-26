@@ -174,9 +174,10 @@ fn archive_begun(parent: &Path) -> io::Result<bool> {
 
 fn unreadable_intent(pending: &Path) -> ArchiveError {
     format!(
-        "{} is unreadable, and the old database may already have been renamed. Delete this \
-         file and start again. If a {ARCHIVE_PREFIX}*.db-wal or {ARCHIVE_PREFIX}*.db-shm file \
-         has no .db file of the same name, first rename it back to store.db-wal or store.db-shm",
+        "{} is unreadable, and the old database may already have been renamed. If a \
+         {ARCHIVE_PREFIX}*.db-wal or {ARCHIVE_PREFIX}*.db-shm file has no .db file of the same \
+         name, first rename it back to store.db-wal or store.db-shm. Then delete this file and \
+         start again",
         pending.display()
     )
     .into()
