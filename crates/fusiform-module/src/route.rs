@@ -469,7 +469,7 @@ fn upstream_history(
     // Reached only when the read found nothing, so the ordinary path pays no
     // extra query.
     let inherited_from = if rows.is_empty() {
-        let now = read_clock();
+        let now = read_now(store)?;
         let published = crate::curation::PublishedCuration::load(store, None)
             .map_err(RouteError::unavailable)?;
         let tables = published.tables();
@@ -903,7 +903,9 @@ pub fn serve_correct(store: &CatalogStore, body: &[u8]) -> Result<CorrectRespons
         ));
     }
 
-    let now = Timestamp(now_ms());
+    // The instant that reads are answered for. The clock alone can be before the value
+    // that this correction is about.
+    let now = read_now(store)?;
     let planned = plan_correction(
         store,
         source,
@@ -1091,22 +1093,25 @@ impl WholeCatalogKey {
 #[derive(Clone, Copy)]
 struct ReadTime {
     instant: Timestamp,
-    /// Whether the caller asked for this instant. Otherwise it came from the clock,
+    /// Whether the caller asked for this instant. Otherwise it is [`read_now`],
     /// and the read keeps what only a current read has: aliases, billing planes and
     /// inherited rates, and no uncertain values.
     dated: bool,
 }
 
 impl ReadTime {
-    fn of(request: &CatalogGetRequest, taken: Option<Timestamp>) -> Self {
-        Self {
-            instant: request
-                .at_ms
-                .map(Timestamp)
-                .or(taken)
-                .unwrap_or_else(read_clock),
+    fn of(
+        store: &CatalogStore,
+        request: &CatalogGetRequest,
+        taken: Option<Timestamp>,
+    ) -> Result<Self, RouteError> {
+        Ok(Self {
+            instant: match request.at_ms.map(Timestamp).or(taken) {
+                Some(instant) => instant,
+                None => read_now(store)?,
+            },
             dated: request.at_ms.is_some(),
-        }
+        })
     }
 
     fn at(self) -> Option<Timestamp> {
@@ -1125,6 +1130,14 @@ fn read_clock() -> Timestamp {
         return now;
     }
     Timestamp(now_ms())
+}
+
+/// Now, for a read without a date: the clock, or the newest signed change in the
+/// store if the clock is behind it. See [`CatalogStore::read_instant`].
+fn read_now(store: &CatalogStore) -> Result<Timestamp, RouteError> {
+    store
+        .read_instant(read_clock().0)
+        .map_err(|e| store_error(&e))
 }
 
 struct OversizedCatalog {
@@ -1312,7 +1325,7 @@ fn serve_catalog_get_snapshot(
         &owned_tables
     };
     // The reads above began the snapshot, so nothing in it was written after this.
-    let when = ReadTime::of(&request, taken);
+    let when = ReadTime::of(store, &request, taken)?;
     let range = page.map(|page| page.range);
     let plane = select_billing_plane(&request, tables.billing_planes)?;
     // Refusal size describes the served projection, not the support facts fetched below.
@@ -3461,7 +3474,10 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
             .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?
     };
 
-    let now = request.at_ms.unwrap_or_else(now_ms);
+    let now = match request.at_ms {
+        Some(at) => at,
+        None => read_now(store)?.0,
+    };
     let rows = store
         .plan_prices_with_metadata_at(now, request.provider_id.as_deref())
         .map_err(|e| store_error(&e))?;

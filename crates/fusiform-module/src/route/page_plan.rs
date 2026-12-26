@@ -241,7 +241,8 @@ pub(super) fn serve_planned_page(
         .map_err(RouteError::unavailable)?;
     let tables = published.tables();
     // Every page of one read describes page one's instant, which the token carries.
-    let when = ReadTime::of(&request, cursor.map(|c| Timestamp(c.resolved_at_ms)));
+    let taken = cursor.map(|c| Timestamp(c.resolved_at_ms));
+    let when = ReadTime::of(store, &request, taken)?;
     let key = WholeCatalogKey::new(store, &shape, source, frame_limit, when.instant)?
         .expect("paging validation excludes named and plane requests");
     let judgments = CatalogJudgments::load(store, request.at_ms, request.fact_prefixes.as_deref())?;
@@ -364,7 +365,9 @@ fn start_plan(
     };
     let stable_after = previous
         .and_then(|p| p.stable_after)
-        .max(changed.values().copied().max())
+        // A change counts from its own instant on, which is the read's own instant
+        // when the clock is behind. A correction covers its last instant.
+        .max(changed.values().copied().max().map(|at| at - 1))
         .max(
             store
                 .newest_correction_end(source)
