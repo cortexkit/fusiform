@@ -112,8 +112,10 @@ fn load(doc: &str, stored: bool) -> (Aliases, Vec<String>) {
     let mut rejects = Vec::new();
     for mut raw in doc.aliases {
         if let Some(row) = raw.as_object_mut().filter(|_| stored) {
-            // Older signed releases carry `limit_output`. Replay must accept
-            // it without overriding the target model's output limit.
+            // Older signed releases carry `limit_output`. The publisher must
+            // still accept one as the parent of its next release. A computer
+            // doesn't load aliases this way: it skips such a row as unreadable,
+            // and a later release brings the alias without the field.
             row.remove("limit_output");
         }
         let row: AliasRow = match serde_json::from_value(raw.clone()) {
