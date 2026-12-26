@@ -50,6 +50,12 @@ pub(super) fn render_catalog_models(
                     let _ = write!(out, "  {key}={}", render_fact_value(value));
                 }
             }
+            if facts["existence"] == "absent" {
+                out.push_str("  absent");
+            }
+            if facts["quality.decommissioned"] == true {
+                out.push_str("  out of routing");
+            }
             out.push('\n');
         }
     }
@@ -565,6 +571,21 @@ mod tests {
         ] {
             assert!(text.contains(part), "missing {part:?}: {text}");
         }
+    }
+
+    #[test]
+    fn a_list_marks_withdrawn_models_and_those_out_of_routing() {
+        let reply = json!({"models":{
+            "p/current":{"existence":"present", "quality.elo":1200, "quality.eq":1000},
+            "p/gone":{"existence":"absent"},
+            "p/vetoed":{"existence":"present", "quality.elo":1300, "quality.decommissioned":true},
+        }});
+        let text = render_catalog_models(&reply, reply["models"].as_object().unwrap());
+        assert_eq!(
+            text,
+            "\n  p/current  quality.elo=1200  quality.eq=1000\n  p/gone  absent\n  \
+             p/vetoed  quality.elo=1300  out of routing\n"
+        );
     }
 
     #[test]
