@@ -315,6 +315,61 @@ async fn refuses_a_plan_price_before_the_day_it_takes_effect() {
 }
 
 #[tokio::test]
+async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
+    let models = |held: bool| {
+        let mut doc = json!({"schema":"curated-models/v1", "models":[{
+            "provider_id":"google", "model_id":"curated", "auth_methods":["apikey"],
+            "facts":{"model.name":"Curated"}, "source_ref":"https://example.test/model",
+            "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]});
+        if held {
+            doc["held"] = json!([{"provider_id":"google", "model_id":"curated",
+                "held_since_ms":1, "reason":"held by a test"}]);
+        }
+        doc
+    };
+    let mut plan: serde_json::Value = serde_json::from_str(&plan_file(1000)).unwrap();
+    plan["cells"][0]["model_service_tiers"] = json!([{
+        "mode":"fast", "models":["google/curated"], "included_usage_rate":{"units":2,"exponent":0},
+        "source_ref":"https://example.test/prices", "quote":"Synthetic model rate",
+        "established_at_ms":1000, "review_by_ms":2000,
+    }]);
+    let signed = |held: bool, with_plan: bool| {
+        fake_store_with(false, |state| {
+            let documents = &mut state.curation_set.vendor_facts;
+            documents.insert("curated-models".into(), models(held));
+            if with_plan {
+                documents.insert("plan-prices".into(), plan.clone());
+            }
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = plan.to_string();
+    let error = vendor_document(&signed(true, false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap_err();
+    assert!(error.contains("google/curated"), "{error}");
+
+    for (index, (store, document, file)) in [
+        (signed(false, false), "plan-prices", file),
+        (
+            signed(false, true),
+            "curated-models",
+            models(true).to_string(),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = dir.path().join(index.to_string());
+        fs::create_dir(&out).unwrap();
+        vendor_document(&store, &out, document, &file)
+            .await
+            .unwrap_or_else(|error| panic!("{document}: {error}"));
+    }
+}
+
+#[tokio::test]
 async fn rejects_draft_effort_outside_verified_reasoning_options() {
     let dir = tempfile::tempdir().unwrap();
     let error = invoke(

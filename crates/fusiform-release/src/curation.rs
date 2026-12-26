@@ -11,15 +11,26 @@ type Documents = BTreeMap<String, Value>;
 /// in login allowlists, quota pools and model speed tiers must be known.
 pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<(), String> {
     validate_vendor_documents(documents, Some(upstream), false)?;
+    let held = documents
+        .get("curated-models")
+        .map(curated)
+        .transpose()?
+        .unwrap_or_default()
+        .held;
     validate_plan_model_membership(documents, |provider, model| {
+        // The plan document can be the signed one, and a plan keeps its members
+        // when one of them is put on hold later.
         upstream
             .get(provider)
             .is_some_and(|row| row.models.contains_key(model))
+            || held.contains_key(&(provider.to_owned(), model.to_owned()))
     })
 }
 
 /// Check model references when a plan-prices document is first applied. An
 /// upstream-only change need not revalidate model references of an older era.
+/// A curated model on hold doesn't count, because a replay drops it from a new
+/// plan document.
 pub fn validate_plan_model_membership(
     documents: &Documents,
     known_upstream: impl Fn(&str, &str) -> bool,
@@ -53,8 +64,7 @@ pub fn validate_plan_model_membership(
     curate::plan_prices::validate_model_service_tier_membership(&plans, |provider, model| {
         known_upstream(provider, model) || {
             let id = (provider.to_owned(), model.to_owned());
-            curated.models.contains_key(&id)
-                || (aliases.contains_key(&id) && !retired.contains_key(&id))
+            curated.is_active(&id) || (aliases.contains_key(&id) && !retired.contains_key(&id))
         }
     })
     .map_err(|err| format!("plan-prices: {err}"))

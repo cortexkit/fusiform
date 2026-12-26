@@ -5,7 +5,7 @@ use std::{
 
 use fusiform_curate::{aliases, plan_prices};
 use fusiform_module::{curation::validate_published, store_poll::VerifiedStoreHead};
-use fusiform_release::{Upstream, VendorDocument};
+use fusiform_release::{Upstream, VendorDocument, validate_plan_model_membership};
 use serde_json::{Value, value::RawValue};
 
 use super::{Request, Result, json, metadata, segment};
@@ -59,7 +59,9 @@ impl Input {
         validate_published(&documents, &state.upstream)?;
         match self.kind {
             VendorDocument::ModelAliases => check_alias_targets(&state.upstream, &self.file)?,
-            VendorDocument::PlanPrices => check_new_plan_prices(&self.file)?,
+            VendorDocument::PlanPrices => {
+                check_new_plan_prices(&self.file, &documents, &state.upstream)?;
+            }
             _ => {}
         }
         if head
@@ -134,7 +136,16 @@ fn check_alias_targets(upstream: &Upstream, file: &str) -> Result<()> {
 
 /// Only a new plan-prices document has to meet these rules. A signed one can
 /// break them and must not hold up a change to another document.
-fn check_new_plan_prices(file: &str) -> Result<()> {
+fn check_new_plan_prices(
+    file: &str,
+    documents: &BTreeMap<String, Value>,
+    upstream: &Upstream,
+) -> Result<()> {
+    validate_plan_model_membership(documents, |provider, model| {
+        upstream
+            .get(provider)
+            .is_some_and(|row| row.models.contains_key(model))
+    })?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the clock is after 1970")

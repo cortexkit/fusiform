@@ -104,7 +104,8 @@ a priced cell. Groups inherit `provider_id` and `tier` from that cell. Each has
 `mode`, a nonempty list of provider-qualified `models`, exact positive
 `included_usage_rate` and optional `credit_rate`, `source_ref`, a verbatim
 first-party `quote`, `established_at_ms` and `review_by_ms`. Model ids must be
-known to the plan provider's catalog, and a model may occur only once per mode
+known to the plan provider's catalog, where a curated row on hold (§4) doesn't
+count for a new plan document, and a model may occur only once per mode
 on the same plan era. An invalid group rejects the document, rather than
 silently falling back to the plan-wide rate. Older documents can omit the
 array. The groups share the plan era's private service-tier JSON and are

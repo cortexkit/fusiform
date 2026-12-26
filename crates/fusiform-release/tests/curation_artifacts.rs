@@ -530,6 +530,38 @@ fn plan_model_speed_tiers_reject_bad_entries_in_drafts_and_signed_curation() {
 }
 
 #[test]
+fn authoring_and_replay_agree_on_a_plan_member_that_is_on_hold() {
+    let first: Release = serde_json::from_slice(include_bytes!(
+        "../fixtures/release-format-v1/chain/release-1.json"
+    ))
+    .unwrap();
+    let mut set = serde_json::to_value(first.change.curation_set.unwrap()).unwrap();
+    set["vendor_facts"] = json!({
+        "plan-prices": plan_with_model_speed_tier(),
+        "curated-models": {"models":[{
+            "provider_id":"p", "model_id":"m", "auth_methods":["apikey"],
+            "facts":{"model.name":"M"}, "source_ref":"https://example.test/m",
+            "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]},
+    });
+    for held in [false, true] {
+        if held {
+            set["vendor_facts"]["curated-models"]["held"] = json!([{
+                "provider_id":"p", "model_id":"m", "held_since_ms":1, "reason":"held by a test",
+            }]);
+        }
+        let mut received = fusiform_release::project_received_curation(&set, |_| true).unwrap();
+        let docs = received.set.vendor_facts.clone();
+        let authored = fusiform_release::validate_plan_model_membership(&docs, |_, _| false);
+        received.resolve_plan_members(None, |_, _| false);
+        let kept = received.set.vendor_facts["plan-prices"]["cells"][0]
+            .get("model_service_tiers")
+            .is_some();
+        assert_eq!((authored.is_ok(), kept), (!held, !held));
+    }
+}
+
+#[test]
 fn received_plan_resolves_members_only_when_its_signed_document_changes() {
     let first: Release = serde_json::from_slice(include_bytes!(
         "../fixtures/release-format-v1/chain/release-1.json"
