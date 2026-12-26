@@ -1938,4 +1938,5 @@ use a plan name in place of its tier key.
    (`deps::every_response_type_round_trips`), and a response from before the
    billing-plane fields existed still decodes
    (`billing_planes::a_pre_plane_response_decodes_and_omits_the_new_fields_on_encode`).
-4. Fusiform emits no pushes. Every consumer pulls.
+4. Catalog facts are pulled; the catalog-change event in §7 only tells readers
+   to re-read.
