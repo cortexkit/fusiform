@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use fusiform_core::SourceId;
+use fusiform_core::{upstream_facts::is_sparse, SourceId};
 use fusiform_protocol::{UncertainFactWire, WithheldFactWire};
 
 use crate::{
@@ -141,18 +141,7 @@ pub fn render_row<'a>(
         let mut value = fact_for_the_wire(raw);
         // A withdrawal stays in history with a null value. For sparse facts,
         // the catalog expresses the missing claim by omitting the key.
-        if key.starts_with("wire.") && value.is_null() {
-            continue;
-        }
-        if matches!(
-            key,
-            "model.name"
-                | "provider.name"
-                | "model.type"
-                | "model.release_date"
-                | "capability.structured_output"
-        ) && value.is_null()
-        {
+        if value.is_null() && is_sparse(key) {
             continue;
         }
         name_the_provenance_of_a_pre_0_11_row(&mut value);

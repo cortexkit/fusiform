@@ -582,9 +582,12 @@ These are different states and fusiform never converts one into another.
    the read's filters excluded it, or the fact was withheld (§5.3). For a rate
    it is a statement about publication, never about price: an absent rate
    does not mean free (`served_corrections::an_ordinary_read_preserves_unsourced_rate_absence`).
-2. **`null`** means unknown. Some fact keys are sparse instead (for example,
-   `capability.structured_output` is omitted when the upstream did not state
-   it). Consumers must not coerce either form to `false` or a number.
+2. **`null`** means unknown. Some upstream facts are sparse instead: `model.name`,
+   `provider.name`, `model.type`, `model.release_date`, `capability.structured_output`,
+   `capability.temperature` and `wire.*` are omitted while the upstream does not state
+   them, also if it did before
+   (`temperature::facts_that_upstream_withdrew_are_served_like_those_it_never_stated`).
+   Consumers must not coerce either form to `false` or a number.
 3. **Limits**: an upstream limit of `0` is served as `null`, the same as an
    absent limit, because no model accepts zero tokens
    (`served_vocabulary::every_limit_field_reaches_a_fact`).
