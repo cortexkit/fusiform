@@ -1330,14 +1330,14 @@ impl StorePoller {
         }
         if let Some(fault) = fault {
             notes.push(format!("{fault}; the catalog was installed again at {now}"));
-            if !replaced.dropped.is_empty() {
-                notes.push(format!("local rows dropped: {}", replaced.dropped.len()));
-            }
             if let Some(error) = &replaced.copy_error {
                 notes.push(format!("the old database was not kept: {error}"));
             }
         }
-        // Losing a person's own grades is worth a report without a fault too.
+        // Losing a person's own rows is worth a report without a fault too.
+        if !replaced.dropped.is_empty() {
+            notes.push(format!("local rows dropped: {}", replaced.dropped.len()));
+        }
         if !replaced.lost.is_empty() {
             notes.push(format!(
                 "the installation lost rows made on this computer: {}",

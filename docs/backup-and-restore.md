@@ -254,11 +254,13 @@ What is served early ends in two ways:
   catalog is installed anew.
 - Rows made on this computer are carried over: operator grades and marks,
   corrections, artifact marks and failed polls. A correction that does not repeat
-  the value in force is dropped. If a damaged table cannot be read, health names
-  the rows that were lost.
+  the value in force is dropped, and health says so. If a damaged table cannot be read,
+  health names the rows that were lost. Any other error while these rows are read ends
+  the installation, and the old database stays in use until the next try.
 - Rows that somebody changed stay beside the store as `store.before-rebuild.db`, one
   file at most. It is skipped when the disk has no room for it. It is for diagnosis
-  only and can be deleted.
+  only and can be deleted. If the new database lacks a row made on this computer, the old
+  one is kept there in any case, and nothing is replaced while there is no room for it.
 - An installation that fails is tried again after 1, 2, 5, 10 and then every 30
   minutes, and at once when a newer release or key list appears or the store answers
   again. If the disk was full although the estimate said otherwise, the next try waits

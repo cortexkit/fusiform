@@ -45,7 +45,9 @@ pub enum ReplaceStep {
 }
 
 pub struct ReplaceOptions<'a> {
-    /// Keep the old database in [`REPLACED_STORE_FILE`] if that is possible.
+    /// Keep the old database in [`REPLACED_STORE_FILE`] if that is possible. If the
+    /// new one lacks a row made on this computer, the old one is always kept, and
+    /// nothing is replaced when it can't be.
     pub keep_old: bool,
     /// Free bytes on the store's disk, or `None` when that is unknown.
     pub free_space: Option<u64>,
@@ -93,11 +95,28 @@ fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
     names.collect()
 }
 
-/// Read as many rows as a damaged database still gives, and note any loss.
-fn read_rows(old: &Connection, what: &str, sql: &str, lost: &mut Vec<String>) -> Vec<Row> {
+/// Whether the content of the old database is at fault: SQLite found a damaged page,
+/// or a value can't be read as its type, which is an error without an SQLite code.
+/// Any other error can pass, and says nothing about the rows.
+fn is_damage(error: &rusqlite::Error) -> bool {
+    error
+        .sqlite_error_code()
+        .is_none_or(|code| matches!(code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
+}
+
+/// Read as many rows as a damaged database still gives, and note any loss. An error
+/// that can pass is returned, because the rows are still there.
+fn read_rows(
+    old: &Connection,
+    what: &str,
+    sql: &str,
+    lost: &mut Vec<String>,
+) -> rusqlite::Result<Vec<Row>> {
     let mut found = Vec::new();
+    let mut prepared = false;
     let result = (|| {
         let mut query = old.prepare(sql)?;
+        prepared = true;
         let width = query.column_count();
         let mut rows = query.query([])?;
         while let Some(row) = rows.next()? {
@@ -106,9 +125,15 @@ fn read_rows(old: &Connection, what: &str, sql: &str, lost: &mut Vec<String>) ->
         Ok::<_, rusqlite::Error>(())
     })();
     if let Err(error) = result {
+        // SQLite has only its general code for a table that is gone, and says so
+        // before it reads a row. The table doesn't come back by itself.
+        let is_gone = !prepared && error.sqlite_error_code() == Some(ErrorCode::Unknown);
+        if !is_gone && !is_damage(&error) {
+            return Err(error);
+        }
         lost.push(format!("{what} ({error}; {} rows kept)", found.len()));
     }
-    found
+    Ok(found)
 }
 
 impl LocalRows {
@@ -124,7 +149,7 @@ impl LocalRows {
         for &table in LOCAL_TABLES {
             let columns = columns(new, table)?;
             let sql = format!("SELECT {} FROM {table} ORDER BY id", columns.join(","));
-            let rows = read_rows(old, table, &sql, lost);
+            let rows = read_rows(old, table, &sql, lost)?;
             tables.push((table, columns, rows));
         }
         let corrections = read_rows(
@@ -136,7 +161,7 @@ impl LocalRows {
                 base.era
             ),
             lost,
-        );
+        )?;
         let observation_columns = columns(new, "observation")?;
         let observations = read_rows(
             old,
@@ -148,7 +173,7 @@ impl LocalRows {
                 base.observation
             ),
             lost,
-        );
+        )?;
         let artifact_events = read_rows(
             old,
             "observation_artifact_event",
@@ -160,19 +185,19 @@ impl LocalRows {
                 base.observation_artifact_event
             ),
             lost,
-        );
+        )?;
         let applied_at = read_rows(
             old,
             "store_release times",
             "SELECT applied_at_ms, release FROM store_release",
             lost,
-        );
+        )?;
         let version = read_rows(
             old,
             "catalog_version",
             "SELECT version FROM catalog_version WHERE id = 1",
             lost,
-        );
+        )?;
         let catalog_version = match version.first().and_then(|row| row.first()) {
             Some(Value::Integer(version)) => Some(*version),
             _ => None,
@@ -320,8 +345,14 @@ impl CatalogStore {
                 short = Some((needed, free));
                 return Err(invalid("not enough free disk space"));
             }
-            if options.keep_old {
-                let kept = if free - needed < old_pages * old_page {
+            // Rows of a person that the new database lacks must stay somewhere.
+            let must_keep = !result.lost.is_empty() || !result.dropped.is_empty();
+            if options.keep_old || must_keep {
+                let copy = old_pages * old_page;
+                let kept = if free - needed < copy {
+                    if must_keep {
+                        short = Some((needed + copy, free));
+                    }
                     Err("not enough free disk space".into())
                 } else {
                     keep_old_database(live, &self.path, &|| {
@@ -329,6 +360,11 @@ impl CatalogStore {
                     })
                 };
                 result.copy_error = kept.err();
+                if let Some(error) = result.copy_error.as_ref().filter(|_| must_keep) {
+                    return Err(invalid(format!(
+                        "the new database lacks rows made on this computer, and the old one could not be kept: {error}"
+                    )));
+                }
             }
             let digest = rebuilt
                 .raw_conn(|new| checked_fingerprint(new, base))
@@ -442,16 +478,25 @@ impl CatalogStore {
                 };
                 // A build that stores releases differently may write the same value
                 // in another form. The old rows show that the correction was honest.
-                let now = in_force(tx)?.filter(|now| {
-                    *now == row[5] || in_force(old).is_ok_and(|then| then.as_ref() == Some(&row[5]))
-                });
-                let Some(now) = now else {
-                    refused.push(format!(
-                        "era: the correction of {:?} at {:?} does not repeat the value in force",
-                        &row[..4],
-                        row[4]
-                    ));
-                    continue;
+                let is_honest = |now: &Value| {
+                    if *now == row[5] {
+                        return Ok(true);
+                    }
+                    match in_force(old) {
+                        Err(error) if is_damage(&error) => Ok(false),
+                        then => then.map(|then| then.as_ref() == Some(&row[5])),
+                    }
+                };
+                let now = match in_force(tx)? {
+                    Some(now) if is_honest(&now)? => now,
+                    _ => {
+                        refused.push(format!(
+                            "era: the correction of {:?} at {:?} does not repeat the value in force",
+                            &row[..4],
+                            row[4]
+                        ));
+                        continue;
+                    }
                 };
                 let mut values: Vec<_> = row.iter().collect();
                 values[5] = &now;
