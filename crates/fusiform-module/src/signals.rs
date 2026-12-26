@@ -20,7 +20,7 @@
 //!   outage or pages someone for a stale catalog.
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use fusiform_core::FailureClass;
@@ -158,6 +158,9 @@ pub struct Signals {
     /// These stay in atomics so a health request never waits for the store.
     model_count: AtomicI64,
     models_priced: AtomicI64,
+    /// Held while the counts are read from the store and published here, so that the
+    /// ones read last are also the ones published last. Health never takes it.
+    counting: Mutex<()>,
     /// Whether the store has been opened. Read as a dispatch-capability signal:
     /// a module that never opened its store cannot answer a read.
     store_open: AtomicU64,
@@ -247,6 +250,7 @@ impl Signals {
             last_write_ms: AtomicI64::new(NEVER),
             model_count: AtomicI64::new(UNKNOWN_COUNT),
             models_priced: AtomicI64::new(UNKNOWN_COUNT),
+            counting: Mutex::new(()),
             store_open: AtomicU64::new(0),
             adoption_failed: AtomicU64::new(0),
             catalog_write_failed: AtomicU64::new(0),
@@ -553,8 +557,9 @@ impl Signals {
 
     /// Adopt everything the store knows that a restart would otherwise erase.
     ///
-    /// Called when the store opens, and after applying a new signed store head. It lives
-    /// here rather than in `main` so a test can drive the real startup path:
+    /// Called after applying a new signed store head. A start runs the two parts by
+    /// themselves. This lives here rather than in `main` so a test can drive the real
+    /// startup path:
     /// when this logic sat in the binary, a test could only reproduce it, and a
     /// mutation deleting the call from `main` reddened nothing. A signal whose
     /// only writer is unreachable from the test suite can be silently removed —
@@ -564,6 +569,13 @@ impl Signals {
     /// here is not fatal because the loop will write its own values shortly, but
     /// it must not silently pass as a fresh install.
     pub fn adopt_from_store(&self, store: &CatalogStore, source: fusiform_core::SourceId) {
+        self.adopt_records(store, source);
+        self.adopt_counts(store, source);
+    }
+
+    /// The part of [`Signals::adopt_from_store`] that reads single rows. Polls write
+    /// the same signals, so this must be over before one begins.
+    pub fn adopt_records(&self, store: &CatalogStore, source: fusiform_core::SourceId) {
         if self.store_url().is_some() {
             let report = store
                 .curation_skip_state()
@@ -590,24 +602,6 @@ impl Signals {
                 tracing::warn!(error = %error, "could not read whether the history is complete");
             }
         }
-        // A failed summary read must not stop adoption of the metrics that can
-        // still be read independently.
-        let summary = store.catalog_aggregates(source).ok();
-        match summary.map_or_else(
-            || store.catalog_counts(source, None),
-            |s| Ok((s.model_count, s.models_priced)),
-        ) {
-            Ok((models, priced)) => {
-                self.set_model_counts(models, priced);
-            }
-            Err(e) => {
-                self.adoption_failed();
-                tracing::warn!(
-                    error = %e,
-                    "could not count catalog models at startup, so health will report model_count and models_priced as null until a later catalog count succeeds"
-                );
-            }
-        }
 
         // The catalog's real age. Without it the staleness clock restarts with
         // the process, and a module whose upstream has been unreachable for
@@ -631,6 +625,31 @@ impl Signals {
                 tracing::warn!(
                     error = %e,
                     "could not read the last observation at startup, so health will report observation_age_ms as null and look like a fresh install until the next poll"
+                );
+            }
+        }
+    }
+
+    /// The part of [`Signals::adopt_from_store`] that can read the whole history. It
+    /// may run beside the polls. Until it ends, health reports what it reads as
+    /// unknown.
+    pub fn adopt_counts(&self, store: &CatalogStore, source: fusiform_core::SourceId) {
+        let _counting = self.counting.lock().unwrap_or_else(PoisonError::into_inner);
+        // A failed summary read must not stop adoption of the metrics that can
+        // still be read independently.
+        let summary = store.catalog_aggregates(source).ok();
+        match summary.map_or_else(
+            || store.catalog_counts(source, None),
+            |s| Ok((s.model_count, s.models_priced)),
+        ) {
+            Ok((models, priced)) => {
+                self.set_model_counts(models, priced);
+            }
+            Err(e) => {
+                self.adoption_failed();
+                tracing::warn!(
+                    error = %e,
+                    "could not count catalog models at startup, so health will report model_count and models_priced as null until a later catalog count succeeds"
                 );
             }
         }
@@ -937,6 +956,43 @@ mod tests {
         // the distinction that keeps a failing fetcher from looking healthy.
         assert_eq!(s.observation_age_ms(5_000), Some(4_000));
         assert_eq!(s.consecutive_failures(), 2);
+    }
+
+    #[test]
+    fn counts_are_published_in_the_order_they_were_read() {
+        use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: path.to_string_lossy().into_owned(),
+            },
+        })
+        .unwrap();
+        let signals = Signals::new();
+        std::thread::scope(|threads| {
+            let other = signals.counting.lock().unwrap();
+            let count =
+                threads.spawn(|| signals.adopt_counts(&store, fusiform_core::SourceId::ModelsDev));
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(signals.model_counts(), (None, None));
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute(
+                    "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, \
+                     boundary_at_ms, boundary_kind) \
+                     VALUES ('models.dev', 'zeta', 'mini', 'existence', '\"present\"', 5, 'asserted')",
+                    [],
+                )
+                .unwrap();
+            drop(other);
+            count.join().unwrap();
+        });
+        assert_eq!(signals.model_counts(), (Some(1), Some(0)));
     }
 
     #[test]
