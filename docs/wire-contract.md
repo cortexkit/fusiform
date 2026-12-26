@@ -385,7 +385,7 @@ protocol and the SDK package doesn't show that the route is one:
 
 A package or a billing plane names the protocol of its chat models. The same package also
 sends embedding, speech and transcription requests, which are other protocols. So without
-a `wire.shape` the fact is absent for `model.type` `embedding`, `rerank`, `transcription`,
+a `wire.shape` the fact is absent for `model.type` `embedding`, `reranking`, `transcription`,
 `speech`, `video`, `audio` and `realtime`. The one exception is `google.generate_content`,
 which Gemini also uses for sound, speech and transcription, but not for embeddings
 (`wire_families::a_package_names_no_protocol_for_a_model_that_takes_other_requests`).
@@ -1655,8 +1655,8 @@ catalog version, so duplicate retries collapse. The event contains no catalog
 facts: readers wake and re-read `catalog.status` or `catalog.get`.
 
 One task publishes after startup and after committed version advances listed in
-§3. After a restart with a signing-key list, it waits with the first event until the
-stored catalog is proven and reads open, so a woken reader is not refused. A
+§3. With a signing-key list, `catalog_changed` waits while reads are refused until the
+catalog is proven, so a woken reader is not refused. A
 withdrawal and `catalog_trust` events do not wait. Multiple advances awaiting publication coalesce into the newest version read
 from the store; the task never publishes an older or equal version after an
 acknowledged one. Publication is outside every write transaction and never

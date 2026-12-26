@@ -207,9 +207,9 @@ value. Local judgments never leave the computer.
 - Health is computed from in-memory signals with no I/O
   ([`module-surface.md`](module-surface.md) §6).
 - One best-effort task announces changes on the CortexKit message bus. It starts
-  with the module, or on an empty database once the first catalog is served. After a
-  restart with a signing-key list, the first `catalog_changed` waits until reads open,
-  unless the catalog is withdrawn. Store
+  with the module, or on an empty database once the first catalog is served. With a
+  signing-key list, `catalog_changed` waits while reads are refused until the catalog
+  is proven, unless the catalog is withdrawn. Store
   writes wake it only after their transaction commits, and never wait for the
   bus. It sends `catalog_changed` with the newest catalog version, so several
   quick changes can become one notice, and `catalog_trust` when the catalog's

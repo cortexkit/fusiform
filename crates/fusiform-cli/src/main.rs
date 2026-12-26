@@ -889,9 +889,9 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
 /// and knows the shorter. A read of its own asks that, because the command itself can
 /// be refused for other reasons, and a correction must not then land on another model.
 ///
-/// A model that is gone has no current card, so nothing is known about either ID then.
-/// For a read of the past, the shorter one is returned, to ask for if the module has
-/// nothing under the given one.
+/// A model that is gone has no current card, but it can have a past. So for a read of
+/// the past, the shorter one is only returned, to ask for if the module has nothing
+/// under the given one.
 async fn choose_model_id<'a>(
     consumer: &SubcConsumer,
     args: &'a Args,
@@ -909,11 +909,13 @@ async fn choose_model_id<'a>(
     if !matches!(card(given).await, Err(CallFailure::NoCoverage(_))) {
         return None;
     }
+    if args.verb == Verb::History || args.at_ms.is_some() {
+        return Some(short);
+    }
     if card(short).await.is_ok() {
         arguments["model_id"] = short.into();
-        return None;
     }
-    (args.verb == Verb::History || args.at_ms.is_some()).then_some(short)
+    None
 }
 
 async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result<(), String> {

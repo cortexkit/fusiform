@@ -370,9 +370,9 @@ impl StorePoller {
     /// Keep persisted rows behind the read gate until they are proven.
     pub fn block_unproven_start(&self, signals: &Signals, release: u64) {
         if self.fleet.is_some() {
-            signals.refuse_unproven_start(format!(
+            signals.set_catalog_read_refusal(Some(format!(
                 "applied release {release}: waiting for proof of the stored catalog"
-            ));
+            )));
         }
     }
 

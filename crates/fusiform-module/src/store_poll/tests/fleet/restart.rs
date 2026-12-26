@@ -172,6 +172,32 @@ async fn fleet_restart_announces_a_withdrawal_while_reads_wait() {
     assert_eq!(events, BTreeSet::from(both));
 }
 
+/// The catalog is trusted again a moment before its reads open.
+#[tokio::test]
+async fn fleet_recovery_wakes_readers_when_reads_open_again() {
+    let mut module = module().await;
+    let cutoff = module.fixture.next(NEW, Some("2026-11-21")).unwrap();
+    module.fixture.compromised_list(cutoff);
+    assert!(!module.tick().await);
+    module.assert(Withdrawn, true, Reads::Withdrawn).await;
+    let mut wakes = Wakes::of(&module);
+
+    module.fixture.head(3, NEW);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(3).await;
+    loop {
+        let (event, read) = wakes.next().await;
+        if event != "catalog_changed" {
+            continue;
+        }
+        match read {
+            HandlerOutcome::Response(_) => break,
+            HandlerOutcome::ErrorWithDetail { code, .. } if code == CODE_CATALOG_WITHDRAWN => {}
+            other => panic!("woken while reads wait: {other:?}"),
+        }
+    }
+}
+
 /// The vault is another program, which restarts now and then.
 #[tokio::test]
 async fn fleet_update_waits_for_the_vault_while_the_catalog_is_served() {

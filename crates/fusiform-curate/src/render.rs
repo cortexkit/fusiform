@@ -274,7 +274,7 @@ pub(crate) fn needs_its_own_protocol(facts: &Facts, family: &str) -> bool {
         return false;
     }
     match facts.get("model.type").and_then(|value| value.as_str()) {
-        Some("embedding" | "rerank") => true,
+        Some("embedding" | "reranking") => true,
         // Gemini takes sound, speech and transcription in generateContent.
         Some("transcription" | "speech" | "video" | "audio" | "realtime") => {
             family != "google.generate_content"

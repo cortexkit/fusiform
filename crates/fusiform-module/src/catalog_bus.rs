@@ -219,19 +219,20 @@ async fn publish_updates(
         *backoff = Backoff::INITIAL;
         tokio::select! {
             () = store.catalog_changed() => {},
-            () = signals.start_proven() => {},
+            () = signals.catalog_reads_opened() => {},
             () = signals.catalog_trust.changed() => {},
             () = tokio::time::sleep(RECHECK) => {},
         }
     }
 }
 
-/// Whether a start has yet to check its stored catalog. A reader woken before that is
-/// refused, and nothing wakes it again when reads open, because a proof alone changes
-/// no version. A withdrawal is news without a proof.
+/// Whether reads are refused until the catalog is proven. A reader woken now would be
+/// refused, and nothing would wake it again when reads open, because that changes no
+/// version. A withdrawal is news all the same.
 fn waits_for_reads(signals: &Signals) -> bool {
     let withdrawn = |status: CatalogTrustStatus| status.trust.state == CatalogTrustState::Withdrawn;
-    signals.start_is_unproven() && !signals.catalog_trust.snapshot().is_some_and(withdrawn)
+    signals.catalog_read_refusal().is_some()
+        && !signals.catalog_trust.snapshot().is_some_and(withdrawn)
 }
 
 struct Backoff {

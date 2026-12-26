@@ -260,6 +260,8 @@ async fn a_model_that_only_the_past_knows_is_found_with_its_provider_written_twi
     for (verb, extra, model, exists) in [
         ("history", &history[..], "p/gone", true),
         ("get", &["--at", "5"][..], "p/gone", true),
+        // The shorter id is another model, which is served today.
+        ("history", &history[..], "p/replaced", true),
         ("history", &history[..], "p/never", false),
         // Without a date, a model that is gone stays unknown.
         ("get", &[][..], "p/gone", false),
@@ -268,7 +270,14 @@ async fn a_model_that_only_the_past_knows_is_found_with_its_provider_written_twi
             let arguments = &request["arguments"];
             let id = arguments["model_id"].as_str().unwrap();
             let is_dated = request["name"] == TOOL_HISTORY || arguments.get("at_ms").is_some();
-            if id == "gone" && is_dated {
+            if id == "p/replaced" && is_dated {
+                return (FrameType::Response, page(1, "p/replaced", json!({}), None));
+            }
+            assert!(
+                id != "replaced" || !is_dated,
+                "another model than the typed one"
+            );
+            if id == "replaced" || id == "gone" && is_dated {
                 return (FrameType::Response, page(1, "p/gone", json!({}), None));
             }
             let refusal = json!({"code":CODE_NO_COVERAGE, "message":format!("unknown <{id}>")});
