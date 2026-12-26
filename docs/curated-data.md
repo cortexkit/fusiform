@@ -1444,7 +1444,7 @@ kind-scoped withdrawals are allowed; ELO/EQ and decommission marks are refused.
 Operator commands (preview by default; `--commit` appends one row):
 
 ```sh
-ck models grade <model> --elo N --eq N --reason TEXT [--commit]
+ck models grade <model> --elo N --eq N [--effort E | --effort-grade E] --reason TEXT [--commit]
 ck models grade <key> --kind K --grade N --reason TEXT [--commit]
 ck models withdraw-grade <key> [--kind K] --reason TEXT [--commit]
 ck models grades [--model <key> | --prefix <prefix>]
@@ -1452,7 +1452,9 @@ ck models grades [--model <key> | --prefix <prefix>]
 
 `quality.grade` validates that a catalog key reaches a current served row.
 ELO/EQ requires at least one reached chat row (absent `model.type` means chat)
-and is served and counted only there. A media kind
+and is served and counted only there. `--effort` names the effort that they were
+measured at, `--effort-grade` another one: a grade for the measured effort itself
+is refused, because its score is ELO/EQ. A media kind
 requires at least one reached row whose modality list contains audio input
 (transcription), audio output (speech), image output (image), or video output
 (video). The lists are `capability.input_modalities` and

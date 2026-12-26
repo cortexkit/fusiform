@@ -3,7 +3,7 @@ use fusiform_protocol::{
     QualityGradeWire, QualityWriteResponse, WorkloadEffortRequest, WorkloadEffortWire,
     WorkloadEffortWriteResponse, WORKLOADS,
 };
-use fusiform_store::{EffortGradeEra, WorkloadEffortEra};
+use fusiform_store::{EffortGradeEra, QualityGradeEra, WorkloadEffortEra};
 use serde_json::Number;
 
 type TargetModels = BTreeMap<String, curate::Facts>;
@@ -77,6 +77,30 @@ fn grade_wire(row: EffortGradeEra, graded_by: &str) -> QualityGradeWire {
     }
 }
 
+/// The score at the measured effort is `quality.elo` itself, so an effort grade for it
+/// would be saved and never served. A local grade stands in for the published one,
+/// even if it names no effort.
+fn refuse_measured_effort(
+    store: &CatalogStore,
+    local: Vec<QualityGradeEra>,
+    model: &str,
+    effort: &str,
+) -> Result<(), RouteError> {
+    let ordinary = |row: &QualityGradeEra| row.model == model && row.kind.is_none();
+    let in_force = match local.into_iter().find(ordinary) {
+        Some(row) => Some(row),
+        None => store
+            .quality_grade_history(model)
+            .map_err(|e| store_error(&e))?
+            .into_iter()
+            .rfind(ordinary),
+    };
+    if in_force.and_then(|row| row.graded_effort).as_deref() == Some(effort) {
+        return Err(RouteError::bad_request(format!("the ELO/EQ in force for {model:?} were measured at effort {effort:?}, so a separate grade for that effort would never be shown; replace them with: ck models grade {model} --effort {effort} --elo N --eq N --reason TEXT (graded_effort instead of effort_grade in a tool call)")));
+    }
+    Ok(())
+}
+
 pub(super) fn grade(
     store: &CatalogStore,
     model: String,
@@ -86,9 +110,10 @@ pub(super) fn grade(
     dry_run: bool,
 ) -> Result<QualityWriteResponse, RouteError> {
     let (models, mut affected) = target(store, &model, &reason)?;
-    let local = store
+    let overrides = store
         .local_overrides_at(None)
-        .map_err(|e| store_error(&e))?
+        .map_err(|e| store_error(&e))?;
+    let local = overrides
         .efforts
         .into_iter()
         .find(|row| row.model == model && row.effort == effort);
@@ -105,6 +130,7 @@ pub(super) fn grade(
     if pair.is_some() {
         super::quality::keep_chat(&models, &mut affected)?;
         require_effort(&models, &affected, &effort)?;
+        refuse_measured_effort(store, overrides.grades, &model, &effort)?;
     } else if current.is_none() {
         return Err(missing());
     }

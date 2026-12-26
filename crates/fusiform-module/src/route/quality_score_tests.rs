@@ -482,6 +482,74 @@ fn chat_scores_reach_the_chat_rows_of_a_key_with_other_rows() {
 }
 
 #[test]
+fn an_effort_grade_for_the_measured_effort_is_refused_with_the_way_that_works() {
+    let (store, dir) = fixture_in_mode(true, true);
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: "reseller".into(),
+            model_id: "shared".into(),
+            fact_key: FactKey::from_stored("capability.reasoning_options".into()),
+            value_json: json!([{"type":"effort","values":["low","high"]}]).to_string(),
+            boundary_at: Timestamp(1000),
+            boundary_kind: BoundaryKind::Seed,
+            observation_id: None,
+        }])
+        .unwrap();
+    rusqlite::Connection::open(dir.path().join("quality.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO quality_grade_era (model,elo,eq,withdrawn,graded_by,reason,recorded_at_ms,graded_effort) \
+             VALUES ('lab/shared','1200','900',0,'operator','published',1000,'high')",
+            [],
+        )
+        .unwrap();
+    let call = |name: &str, mut arguments: Value| {
+        arguments["model"] = json!("lab/shared");
+        arguments["reason"] = json!("my own test");
+        arguments["dry_run"] = json!(false);
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":name,"arguments":arguments})).unwrap(),
+        )
+    };
+    let grade_at = |effort: &str| {
+        call(
+            "quality.grade",
+            json!({"elo":1600,"eq":1500,"effort_grade":effort}),
+        )
+    };
+    let assert_refused = |effort: &str| {
+        let error = grade_at(effort).unwrap_err();
+        assert_eq!(error.code, "bad_request");
+        let command = format!("ck models grade lab/shared --effort {effort} --elo N --eq N");
+        assert!(error.message.contains(&command), "{error:?}");
+    };
+    let served = |fact: &str| {
+        get(&store, json!({})).models["reseller/shared"]
+            .get(fact)
+            .cloned()
+    };
+
+    assert_refused("high");
+    grade_at("low").unwrap();
+    assert_eq!(served("quality.elo.effort.low"), Some(json!(1600)));
+
+    // The person's own grade stands in for the published one, with its effort.
+    call(
+        "quality.grade",
+        json!({"elo":1400,"eq":1300,"graded_effort":"low"}),
+    )
+    .unwrap();
+    assert_refused("low");
+    grade_at("high").unwrap();
+    assert_eq!(served("quality.elo.effort.high"), Some(json!(1600)));
+
+    // The grade that is out of sight now can still be taken back.
+    call("quality.withdraw", json!({"effort_grade":"low"})).unwrap();
+}
+
+#[test]
 fn workload_minimum_is_served_without_an_offered_effort() {
     let (store, _dir) = fixture_in_mode(true, true);
     store

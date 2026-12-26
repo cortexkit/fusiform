@@ -1329,7 +1329,9 @@ cached catalog page plans notice live grade changes.
 `model` names a canonical id carried by a current served row, or the row's own
 `provider/model` id when it has no canonical id. An unknown catalog grade key
 refuses `bad_request`. ELO/EQ, with or without `effort_grade`, requires at least one reached chat row;
-an effort named with it must be offered by one of these. Task grades require a
+an effort named with it must be offered by one of these. An `effort_grade` for the
+`graded_effort` of the ELO/EQ in force refuses `bad_request`: that effort's score is `quality.elo`
+itself, so send `graded_effort` to replace it. Withdrawing such a grade stays possible. Task grades require a
 `kind` from `transcription`, `speech`, `image`, `video`, `search`, or `decision`, and at least one reached
 row that meets that kind's rule. For media, `capability.input_modalities` contains
 `audio` for transcription; `capability.output_modalities` contains `audio`
