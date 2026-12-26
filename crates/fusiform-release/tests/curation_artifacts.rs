@@ -476,6 +476,67 @@ fn a_new_curated_row_cannot_state_a_judgment() {
 }
 
 #[test]
+fn a_new_row_cannot_name_a_provider_with_a_slash() {
+    let renamed = |provider: &str, model: &str| {
+        let mut docs = curated_model(json!({"model.name":"M"}));
+        let row = &mut docs.get_mut("curated-models").unwrap()["models"][0];
+        row["provider_id"] = json!(provider);
+        row["model_id"] = json!(model);
+        docs
+    };
+    // Both would be served as p/a/b.
+    validate_published(&renamed("p", "a/b"), &Upstream::new()).unwrap();
+    check_refused_only_when_new(
+        &renamed("p/a", "b"),
+        r#"curated-models: provider_id "p/a" contains a slash"#,
+    );
+    let corrections = std::collections::BTreeMap::from([(
+        "wire-corrections".into(),
+        json!({"corrections":[{
+            "provider":"p/a", "model":"b", "field":"wire.api",
+            "value":"https://api.example.test/v1", "withheld":false,
+            "source_ref":{"repo":"R", "commit":"C", "file":"F"},
+            "established_by":"fusiform", "established_at_ms":1,
+            "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]}),
+    )]);
+    check_refused_only_when_new(
+        &corrections,
+        r#"wire-corrections: provider "p/a" contains a slash"#,
+    );
+}
+
+#[test]
+fn a_release_cannot_add_a_provider_with_a_slash_but_can_drop_one() {
+    let first: Release = serde_json::from_slice(include_bytes!(
+        "../fixtures/release-format-v1/chain/release-1.json"
+    ))
+    .unwrap();
+    let build = |op: Value| {
+        let mut curation = first.change.curation_set.clone().unwrap();
+        curation.version += 1;
+        build_release(
+            &canonical_json(&json!({
+                "base_upstream_hash": first.envelope.upstream_hash,
+                "upstream_hash": first.envelope.upstream_hash,
+                "ops": [op],
+            })),
+            &serde_json::to_vec(&curation).unwrap(),
+            &serde_json::to_vec(&first.envelope).unwrap(),
+            2,
+            first.envelope.published_at_ms + 1,
+            first.envelope.upstream_observed_at_ms + 1,
+        )
+    };
+    let set = |provider: &str, model: &str| json!({"op":"set", "provider":provider, "model":model, "fact":"model.name", "value":"M"});
+    build(set("p", "a/b")).unwrap();
+    let error = build(set("p/a", "b")).unwrap_err();
+    assert_eq!(error.class, "invalid_summary");
+    assert_eq!(error.detail, r#"provider id "p/a" contains a slash"#);
+    build(json!({"op":"remove", "provider":"p/a", "model":"b", "fact":"model.name"})).unwrap();
+}
+
+#[test]
 fn received_judgments_keep_known_siblings_and_skip_unreadable_values() {
     let first: Release = serde_json::from_slice(include_bytes!(
         "../fixtures/release-format-v1/chain/release-1.json"

@@ -193,6 +193,8 @@ different questions (`catalog.status` carries only the second).
 fact key to value. The identity is the pair, because one model id appears under
 many providers (`crates/fusiform-core/src/lib.rs`:
 `model_identity_is_the_pair_not_the_id`).
+The first slash of a key ends the provider id, and a model id can hold more of
+them. The publisher and the curation tools refuse a new provider id with a slash.
 
 ### 4.1 The served fact keys
 

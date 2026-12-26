@@ -227,7 +227,21 @@ fn validate_vendor_documents(
     }
     if !stored {
         for (name, raw) in documents {
-            document_rows(name, document_kind(name)?, raw)?;
+            let kind = document_kind(name)?;
+            for row in document_rows(name, kind, raw)? {
+                let field = match kind {
+                    CuratedProviders => "id",
+                    TimeWindows | WireCorrections => "provider",
+                    _ => "provider_id",
+                };
+                // Replies name a model `provider/model`, so a provider with a
+                // slash could take the name of another provider's model.
+                if let Some(provider) = row.value[field].as_str()
+                    && provider.contains('/')
+                {
+                    return Err(format!("{name}: {field} {provider:?} contains a slash"));
+                }
+            }
         }
         let rejects = curate::curated_models::authoring_rejects(&curated.models);
         accepted("curated-models", ((), rejects))?;

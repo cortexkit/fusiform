@@ -176,6 +176,14 @@ fn parse_catalog(
         if provider.provider_id.is_empty() {
             return Err(PublishRefusal::Parse("empty provider id".into()));
         }
+        // Replies name a model `provider/model`, and only the model may hold a
+        // slash. Otherwise two models could share a name and one would vanish.
+        if provider.provider_id.contains('/') {
+            return Err(PublishRefusal::Parse(format!(
+                "provider id {:?} contains a slash",
+                provider.provider_id
+            )));
+        }
         if provider
             .models
             .iter()
