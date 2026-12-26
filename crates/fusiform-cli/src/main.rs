@@ -332,7 +332,7 @@ static VERBS: &[VerbSpec] = &{
         VerbSpec::new(
             "restore",
             Verb::Restore,
-            "Remove a model's routing veto while retaining its history.",
+            "Use a model on this computer although the catalog took it out of routing. To undo your own decommission, use decommission --withdraw.",
             Model,
             &[MODEL, WITHDRAW, REASON, COMMIT, JSON],
         ),
