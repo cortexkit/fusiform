@@ -194,7 +194,8 @@ fact key to value. The identity is the pair, because one model id appears under
 many providers (`crates/fusiform-core/src/lib.rs`:
 `model_identity_is_the_pair_not_the_id`).
 The first slash of a key ends the provider id, and a model id can hold more of
-them. The publisher and the curation tools refuse a new provider id with a slash.
+them. The publisher leaves out a provider whose id has a slash and names it in its
+summary, and the curation tools refuse such an id in a new document.
 
 ### 4.1 The served fact keys
 
@@ -1854,8 +1855,8 @@ the catalog is empty then and proves nothing: `current` is null, `affected_count
 `affected_ids` and `facts` are empty, and `new.decommissioned` is false after a mark was
 withdrawn. This holds for `catalog.correct`, `quality.grade`, `quality.withdraw`,
 `quality.workload`, `quality.decommission` and `quality.restore`. The replies of the
-artifact tools describe one poll and stay as they are. Previews and reads still answer
-`unavailable`
+artifact tools describe one poll and stay as they are. Previews answer `unavailable`.
+Reads answer as they do otherwise: `catalog_withdrawn` after a withdrawal
 (`serving_regression_tests::a_saved_write_says_so_when_the_catalog_closes_before_the_reply`).
 
 ## 9. `plan.prices`

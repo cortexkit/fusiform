@@ -53,6 +53,15 @@ release. Before the first release has applied, catalog reads and writes return
 `unavailable`; use status or health to check progress. Store status names the
 latest error; a successful check clears it.
 
+With a signing-key list, the module replaces a damaged database by itself
+([`backup-and-restore.md`](backup-and-restore.md) §5). It can't do that if the disk
+has a block that stays unreadable, because SQLite reads an old page before it
+overwrites it. If `ck health` keeps saying `could not install the published catalog`
+with a disk error, stop Model Catalog, move `store.db` with its `-wal` and `-shm` files
+aside, and start it again. The new database has the whole catalog, but none of the
+grades, marks and corrections made on this computer. Keep the moved files, and
+`store.before-rebuild.db` if there is one, until you have entered those again.
+
 ### The first start
 
 A new computer serves the current models and prices after a few seconds. The price

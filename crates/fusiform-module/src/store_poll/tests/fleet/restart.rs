@@ -355,6 +355,35 @@ async fn fleet_installation_keeps_what_was_set_on_this_computer() {
     module.assert_served(4).await;
 }
 
+/// Rows that an installation could not carry over are only in the old database then, so
+/// both reports about them have to name that file.
+#[tokio::test]
+async fn fleet_installation_names_the_file_that_keeps_what_it_lost() {
+    let mut module = module().await.restart(|dir| {
+        change_price(dir);
+        // A correction that repeats a value that never held, and a tag that isn't text.
+        execute(
+            &dir.join(STORE),
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, \
+             correction_reason) VALUES ('models.dev','zeta','mini','model.name','\"Forged\"',\
+             1900000000000,'corrected','[]',1,2,'x'); \
+             INSERT INTO observation (source, observed_at_ms, outcome, etag) \
+             VALUES ('models.dev', 5, 'unchanged', CAST(X'FF' AS TEXT))",
+        );
+    });
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+    let fault = module.fault().expect("a report");
+    for part in [
+        format!("local rows dropped: 1 (still in {REPLACED_STORE_FILE})"),
+        format!("made on this computer, and {REPLACED_STORE_FILE} is the only copy: observation ("),
+    ] {
+        assert!(fault.contains(&part), "{fault}");
+    }
+    assert!(module.dir.path().join(REPLACED_STORE_FILE).exists());
+}
+
 #[tokio::test]
 async fn fleet_update_finds_a_row_added_while_the_module_ran() {
     let mut module = module().await;
@@ -474,7 +503,7 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
     let mut writes = Vec::new();
     for number in 0.. {
         let mut module = module().await.restart(change_price);
-        let free = 2_000_000_000;
+        let free = 1_200_000_000;
         module.machine.set_free(free);
         module.vault.watch(module.dir.path());
         let watch = Watch::new(module.dir.path(), Some((number, Fault::Full)));
@@ -492,7 +521,7 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
             assert!(!module.tick().await);
             assert_eq!(module.installations(), 1, "{write}");
             let fault = module.fault().unwrap();
-            assert!(fault.contains("it needs 2500000000 bytes"), "{fault}");
+            assert!(fault.contains("it needs 1500000000 bytes"), "{fault}");
         }
         // A store that answers again has not made the disk any emptier.
         let online = module.go_offline();
@@ -506,6 +535,34 @@ async fn fleet_installation_waits_for_more_room_than_was_not_enough() {
     }
     for expected in ["scratch store.db", "commit store.db"] {
         assert!(writes.iter().any(|write| write == expected), "{writes:?}");
+    }
+}
+
+/// Another program can fill a large disk for a moment. What was free before says nothing
+/// about the room that an installation needs then.
+#[tokio::test]
+async fn fleet_installation_is_tried_again_after_a_large_disk_was_full_for_a_moment() {
+    let mut commit = None;
+    for is_full in [false, true] {
+        let mut module = module().await.restart(change_price);
+        module.machine.set_free(40_000_000_000);
+        let plan = commit.filter(|_| is_full).map(|at| (at, Fault::Full));
+        let watch = Watch::new(module.dir.path(), plan);
+        let served = module.tick().await;
+        let seen = watch.seen();
+        drop(watch);
+        assert_eq!(served, !is_full, "{}", module.issue());
+        if !is_full {
+            // The run without a fault says which write is the one of the database.
+            commit = seen.iter().position(|write| write == "commit store.db");
+            assert!(commit.is_some(), "{seen:?}");
+            continue;
+        }
+        assert!(!module.tick().await, "the next try is not due yet");
+        assert_eq!(module.installations(), 1);
+        module.machine.pass(1);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(2).await;
     }
 }
 

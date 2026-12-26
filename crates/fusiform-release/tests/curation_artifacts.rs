@@ -425,15 +425,17 @@ fn curated_model(facts: Value) -> std::collections::BTreeMap<String, Value> {
     std::collections::BTreeMap::from([("curated-models".into(), doc)])
 }
 
-/// Neither the drafting tool nor the builder takes the document, but a signed
-/// one stays readable.
-fn check_refused_only_when_new(docs: &std::collections::BTreeMap<String, Value>, detail: &str) {
+/// The drafting tool refuses the document. A signed one stays readable, and
+/// doesn't stop a release that changes something else: the builder can't tell which
+/// document of a set is new.
+fn check_refused_only_in_a_draft(docs: &std::collections::BTreeMap<String, Value>, detail: &str) {
     let error = validate_published(docs, &Upstream::new()).unwrap_err();
     assert!(error.contains(detail), "{error}");
-    check_refusal(|set| set["vendor_facts"] = json!(docs), detail);
-    let (_, mut curation) = legacy_carbon_curation();
+    let (parent, mut curation) = legacy_carbon_curation();
     curation.vendor_facts = docs.clone();
     decode_curation(&serde_json::to_vec(&curation).unwrap()).unwrap();
+    curation.version += 1;
+    build_next_with_curation(&parent, &curation).unwrap();
     let received = validate_received(docs).unwrap();
     assert_eq!(&received.documents, docs);
     assert!(received.skips.report(1).is_none());
@@ -451,7 +453,7 @@ fn a_new_announced_model_cannot_carry_an_address() {
         let open = curated_model(json!({key: value}));
         validate_published(&open, &Upstream::new()).unwrap();
         let announced = curated_model(json!({"model.status":"announced", key: value}));
-        check_refused_only_when_new(
+        check_refused_only_in_a_draft(
             &announced,
             &format!("curated p/m: an announced model has no API yet, so it must not carry {key}"),
         );
@@ -468,7 +470,7 @@ fn a_new_curated_row_cannot_state_a_judgment() {
     assert!(judgments.contains(&"quality.decommissioned"));
     assert!(judgments.contains(&"workload.code.effort_minimum"));
     for key in judgments {
-        check_refused_only_when_new(
+        check_refused_only_in_a_draft(
             &curated_model(json!({key: true})),
             &format!("curated p/m: {key} is a judgment"),
         );
@@ -486,7 +488,7 @@ fn a_new_row_cannot_name_a_provider_with_a_slash() {
     };
     // Both would be served as p/a/b.
     validate_published(&renamed("p", "a/b"), &Upstream::new()).unwrap();
-    check_refused_only_when_new(
+    check_refused_only_in_a_draft(
         &renamed("p/a", "b"),
         r#"curated-models: provider_id "p/a" contains a slash"#,
     );
@@ -500,7 +502,7 @@ fn a_new_row_cannot_name_a_provider_with_a_slash() {
             "review_by_ms":1 + 60 * 86_400_000_i64,
         }]}),
     )]);
-    check_refused_only_when_new(
+    check_refused_only_in_a_draft(
         &corrections,
         r#"wire-corrections: provider "p/a" contains a slash"#,
     );

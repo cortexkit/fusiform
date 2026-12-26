@@ -15,7 +15,9 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use cortexkit_trust::{TrustRoot, VerifiedKeyList};
 use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures};
-use fusiform_store::{utc_minute, CatalogError, CatalogStore, SignedFingerprint, STORAGE_VERSION};
+use fusiform_store::{
+    utc_minute, CatalogError, CatalogStore, SignedFingerprint, REPLACED_STORE_FILE, STORAGE_VERSION,
+};
 use reqwest::Url;
 use tokio::{runtime::Handle, sync::Mutex};
 
@@ -1173,12 +1175,12 @@ impl StorePoller {
             Scratch::remove_leftovers(path);
             Ok::<_, String>(((machine.free_space)(path), needed_room(&measured)))
         });
-        let (free, needed) = room.await.map_err(PollError::Trust)?;
+        let (free, estimate) = room.await.map_err(PollError::Trust)?;
         let now = (self.machine.now)();
         let fleet = self.fleet();
         let keys = fleet.keys_in_force()?;
         let about = (*keys.list().document_digest(), head.release.get());
-        let needed = needed.max(fleet.schedule.room);
+        let needed = estimate.max(fleet.schedule.room);
         if let Some(free) = free.filter(|free| *free < needed) {
             let why = format!(
                 "could not install the published catalog: it needs {needed} bytes of free disk space, not {free}"
@@ -1228,8 +1230,10 @@ impl StorePoller {
             }
             Failure::Store(error) => {
                 if let Some(free) = free.filter(|_| error.is_disk_full()) {
-                    // So much was free, and it was not enough.
-                    self.fleet().schedule.room = free.saturating_add(free / 4);
+                    // So much was free, and it was not enough. If that is far more than
+                    // the estimate, another program filled the disk meanwhile.
+                    let more = free.saturating_add(free / 4);
+                    self.fleet().schedule.room = more.min(estimate.saturating_mul(2));
                 }
                 error.to_string()
             }
@@ -1368,11 +1372,14 @@ impl StorePoller {
         }
         // Losing a person's own rows is worth a report without a fault too.
         if !replaced.dropped.is_empty() {
-            notes.push(format!("local rows dropped: {}", replaced.dropped.len()));
+            notes.push(format!(
+                "local rows dropped: {} (still in {REPLACED_STORE_FILE})",
+                replaced.dropped.len()
+            ));
         }
         if !replaced.lost.is_empty() {
             notes.push(format!(
-                "the installation lost rows made on this computer: {}",
+                "the installation lost rows made on this computer, and {REPLACED_STORE_FILE} is the only copy: {}",
                 replaced.lost.join(", ")
             ));
         }

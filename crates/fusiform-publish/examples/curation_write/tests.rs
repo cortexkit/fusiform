@@ -346,6 +346,16 @@ async fn a_signed_refusal_with_a_limit_does_not_stop_other_drafts() {
         .unwrap();
 }
 
+fn plan_with_fast_tier(model: &str) -> serde_json::Value {
+    let mut plan: serde_json::Value = serde_json::from_str(&plan_file(1000)).unwrap();
+    plan["cells"][0]["model_service_tiers"] = json!([{
+        "mode":"fast", "models":[model], "included_usage_rate":{"units":2,"exponent":0},
+        "source_ref":"https://example.test/prices", "quote":"Synthetic model rate",
+        "established_at_ms":1000, "review_by_ms":2000,
+    }]);
+    plan
+}
+
 #[tokio::test]
 async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
     let models = |held: bool| {
@@ -360,12 +370,7 @@ async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
         }
         doc
     };
-    let mut plan: serde_json::Value = serde_json::from_str(&plan_file(1000)).unwrap();
-    plan["cells"][0]["model_service_tiers"] = json!([{
-        "mode":"fast", "models":["google/curated"], "included_usage_rate":{"units":2,"exponent":0},
-        "source_ref":"https://example.test/prices", "quote":"Synthetic model rate",
-        "established_at_ms":1000, "review_by_ms":2000,
-    }]);
+    let plan = plan_with_fast_tier("google/curated");
     let signed = |held: bool, with_plan: bool| {
         fake_store_with(false, |state| {
             let documents = &mut state.curation_set.vendor_facts;
@@ -401,6 +406,36 @@ async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
             .await
             .unwrap_or_else(|error| panic!("{document}: {error}"));
     }
+}
+
+/// One release can bring a plan and the end of a model that it names.
+#[tokio::test]
+async fn a_signed_plan_that_names_a_removed_model_stops_no_other_draft_and_can_be_repaired() {
+    let signed = || {
+        fake_store_with(false, |state| {
+            let documents = &mut state.curation_set.vendor_facts;
+            documents.insert("plan-prices".into(), plan_with_fast_tier("google/gone"));
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for (document, file) in [
+        ("model-aliases", alias_file("neon")),
+        ("plan-prices", plan_file(1000)),
+    ] {
+        let out = dir.path().join(document);
+        fs::create_dir(&out).unwrap();
+        vendor_document(&signed(), &out, document, &file)
+            .await
+            .unwrap_or_else(|error| panic!("{document}: {error}"));
+        assert!(out.join("request.json").exists());
+    }
+    let mut unrepaired = plan_with_fast_tier("google/gone");
+    unrepaired["cells"][0]["name"] = json!("Pro 2");
+    let file = unrepaired.to_string();
+    let error = vendor_document(&signed(), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap_err();
+    assert!(error.contains("google/gone"), "{error}");
 }
 
 #[tokio::test]

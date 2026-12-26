@@ -2,8 +2,10 @@
 //!
 //! A second database, rebuilt from the signed files, is copied over the open one
 //! in a single SQLite transaction. That replaces every page and definition, so
-//! added triggers and damaged pages go too. Open readers keep their snapshot
-//! until they finish, and a crash before the commit leaves the old content.
+//! added triggers and damaged pages go too. Only a page that the disk can't read
+//! stops it, because SQLite reads an old page before it overwrites it. Open
+//! readers keep their snapshot until they finish, and a crash before the commit
+//! leaves the old content.
 
 use std::{
     collections::BTreeMap,
@@ -26,8 +28,8 @@ use crate::{
     advance_catalog_version_in, CatalogError, CatalogStore, SignedFingerprint, SignedRows,
 };
 
-/// The replaced database, kept beside the store for diagnosis. There is never
-/// more than one.
+/// The replaced database, kept beside the store. There is never more than one. It can be
+/// the only place of rows made on this computer that the new database lacks.
 pub const REPLACED_STORE_FILE: &str = "store.before-rebuild.db";
 const REPLACED_STORE_TEMP: &str = "store.before-rebuild.tmp";
 /// Pages copied at a time, 4 MB with the usual page size.
@@ -45,9 +47,9 @@ pub enum ReplaceStep {
 }
 
 pub struct ReplaceOptions<'a> {
-    /// Keep the old database in [`REPLACED_STORE_FILE`] if that is possible. If the
-    /// new one lacks a row made on this computer, the old one is always kept, and
-    /// nothing is replaced when it can't be.
+    /// Keep the old database in [`REPLACED_STORE_FILE`] if that is possible and the file
+    /// doesn't exist yet. If the new one lacks a row made on this computer, the old one
+    /// is always kept, and nothing is replaced when it can't be.
     pub keep_old: bool,
     /// Free bytes on the store's disk, or `None` when that is unknown.
     pub free_space: Option<u64>,
@@ -104,6 +106,15 @@ fn is_damage(error: &rusqlite::Error) -> bool {
         .is_none_or(|code| matches!(code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
 }
 
+/// Read once more before believing in damage. SQLite also calls the database corrupt if
+/// the disk failed for a moment, and then the content is still there.
+fn twice<T>(mut read: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+    match read() {
+        Err(error) if is_damage(&error) => read(),
+        done => done,
+    }
+}
+
 /// Read as many rows as a damaged database still gives, and note any loss. An error
 /// that can pass is returned, because the rows are still there.
 fn read_rows(
@@ -114,16 +125,20 @@ fn read_rows(
 ) -> rusqlite::Result<Vec<Row>> {
     let mut found = Vec::new();
     let mut prepared = false;
-    let result = (|| {
+    let result = twice(|| {
+        found.clear();
+        prepared = false;
         let mut query = old.prepare(sql)?;
         prepared = true;
         let width = query.column_count();
         let mut rows = query.query([])?;
         while let Some(row) = rows.next()? {
             found.push((0..width).map(|i| row.get(i)).collect::<Result<Row, _>>()?);
+            #[cfg(feature = "test-support")]
+            crate::test_support::check_read(what)?;
         }
-        Ok::<_, rusqlite::Error>(())
-    })();
+        Ok(())
+    });
     if let Err(error) = result {
         // SQLite has only its general code for a table that is gone, and says so
         // before it reads a row. The table doesn't come back by itself.
@@ -350,7 +365,11 @@ impl CatalogStore {
             let must_keep = !result.lost.is_empty() || !result.dropped.is_empty();
             if options.keep_old || must_keep {
                 let copy = old_pages * old_page;
-                let kept = if free - needed < copy {
+                let earlier = self.path.with_file_name(REPLACED_STORE_FILE);
+                let kept = if !must_keep && earlier.exists() {
+                    // It may hold rows made on this computer that nothing else has.
+                    Err(format!("{REPLACED_STORE_FILE} is an earlier one"))
+                } else if free - needed < copy {
                     if must_keep {
                         short = Some((needed + copy, free));
                     }
@@ -496,7 +515,12 @@ impl CatalogStore {
                     if *now == row[5] {
                         return Ok(true);
                     }
-                    match in_force(old, &row[4]) {
+                    let then = twice(|| {
+                        #[cfg(feature = "test-support")]
+                        crate::test_support::check_read("value in force")?;
+                        in_force(old, &row[4])
+                    });
+                    match then {
                         Err(error) if is_damage(&error) => Ok(false),
                         then => then.map(|then| then.as_ref() == Some(&row[5])),
                     }

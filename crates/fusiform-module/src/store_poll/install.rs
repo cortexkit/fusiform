@@ -60,7 +60,9 @@ impl Default for Machine {
 pub(super) struct Schedule {
     failures: usize,
     due: Option<Instant>,
-    /// Free bytes to wait for, because a try with less ended with a full disk.
+    /// Free bytes to wait for, because a try with less ended with a full disk. At most
+    /// twice the estimate, so that a disk which another program filled for a moment
+    /// doesn't stop installations for good.
     pub(super) room: u64,
     /// What the last try was about: the key list and the head.
     tried: Option<([u8; 32], u64)>,

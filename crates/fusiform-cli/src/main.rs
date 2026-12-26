@@ -876,13 +876,17 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
 /// The shorter one is taken only if the module refuses the given one and knows the
 /// shorter. A read of its own asks that, because the command itself can be refused
 /// for other reasons, and a correction must not then land on another model.
-async fn choose_model_id(consumer: &SubcConsumer, args: &Args, arguments: &mut serde_json::Value) {
-    let (Some(provider), Some(given)) = (&args.provider, &args.model) else {
-        return;
-    };
-    let Some(short) = without_provider(given, provider).filter(|id| !id.is_empty()) else {
-        return;
-    };
+///
+/// A model that is gone has no current card, so nothing is known about either ID then.
+/// For a read of the past, the shorter one is returned, to ask for if the module has
+/// nothing under the given one.
+async fn choose_model_id<'a>(
+    consumer: &SubcConsumer,
+    args: &'a Args,
+    arguments: &mut serde_json::Value,
+) -> Option<&'a str> {
+    let (provider, given) = (args.provider.as_ref()?, args.model.as_ref()?);
+    let short = without_provider(given, provider).filter(|id| !id.is_empty())?;
     let is_known = |model: &str| {
         let read = serde_json::json!({
             "provider_id": provider, "model_id": model, "fact_prefixes": ["existence"],
@@ -893,14 +897,19 @@ async fn choose_model_id(consumer: &SubcConsumer, args: &Args, arguments: &mut s
                 .is_ok()
         }
     };
-    if !is_known(given).await && is_known(short).await {
-        arguments["model_id"] = short.into();
+    if is_known(given).await {
+        return None;
     }
+    if is_known(short).await {
+        arguments["model_id"] = short.into();
+        return None;
+    }
+    (args.verb == Verb::History || args.at_ms.is_some()).then_some(short)
 }
 
 async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result<(), String> {
     let consumer = connect(args.connection_file.as_deref()).await?;
-    choose_model_id(&consumer, &args, &mut arguments).await;
+    let short = choose_model_id(&consumer, &args, &mut arguments).await;
     let response = if args.verb == Verb::Get && args.provider.is_none() {
         let merged =
             read_catalog_pages(arguments, |arguments| call(&consumer, tool, arguments)).await;
@@ -911,9 +920,14 @@ async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result
         }
         serde_json::to_value(merged).map_err(|e| e.to_string())?
     } else {
-        let raw = call(&consumer, tool, arguments)
-            .await
-            .map_err(|e| e.to_string())?;
+        let mut raw = call(&consumer, tool, arguments.clone()).await;
+        let has_none = matches!(raw, Err(CallFailure::NoCoverage(_)));
+        if let Some(short) = short.filter(|_| has_none) {
+            arguments["model_id"] = short.into();
+            // If neither exists, the refusal names what was typed.
+            raw = call(&consumer, tool, arguments).await.or(raw);
+        }
+        let raw = raw.map_err(|e| e.to_string())?;
         consumer.close().await;
         serde_json::from_slice(&raw)
             .map_err(|e| format!("{tool} returned a body that did not parse: {e}"))?
@@ -954,6 +968,7 @@ fn write_reply(
 #[derive(Debug)]
 enum CallFailure {
     SnapshotChanged,
+    NoCoverage(String),
     Other(String),
 }
 
@@ -963,7 +978,7 @@ impl std::fmt::Display for CallFailure {
             Self::SnapshotChanged => {
                 f.write_str("catalog changed since the first page; restart from page one")
             }
-            Self::Other(message) => f.write_str(message),
+            Self::NoCoverage(message) | Self::Other(message) => f.write_str(message),
         }
     }
 }
@@ -979,6 +994,9 @@ fn classify_call_error(tool: &str, error: subc_client_rs::CallError) -> CallFail
         // Keyed on the code alone: message text is for people and may change.
         if body.code == fusiform_protocol::CODE_CATALOG_CHANGED {
             return CallFailure::SnapshotChanged;
+        }
+        if body.code == fusiform_protocol::CODE_NO_COVERAGE {
+            return CallFailure::NoCoverage(format!("{tool} failed: {error}"));
         }
     }
     CallFailure::Other(format!("{tool} failed: {error}"))
