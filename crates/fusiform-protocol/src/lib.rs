@@ -3012,7 +3012,9 @@ pub struct StatusRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusPoll {
     /// This store's ID for the poll, the `--observation` value that
-    /// `catalog.mark_artifact` and `catalog.retract_artifact` take.
+    /// `catalog.mark_artifact` and `catalog.retract_artifact` take. Absent while
+    /// [`StatusResponse::history_loading`] is set, because the history then brings
+    /// other IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation_id: Option<i64>,
     pub observed_at_ms: i64,

@@ -1243,6 +1243,14 @@ fn print_status(out: &mut impl io::Write, response: &serde_json::Value) -> io::R
     }
 
     writeln!(out, "\nrecent polls (newest first)")?;
+    if get("history_loading").and_then(|v| v.as_bool()) == Some(true)
+        && polls.iter().all(|poll| poll["observation_id"].is_null())
+    {
+        writeln!(
+            out,
+            "  no observation ids yet: they change when the price history is there"
+        )?;
+    }
     for poll in polls {
         writeln!(out, "{}", render_status_poll(poll))?;
     }
@@ -4648,6 +4656,15 @@ mod tests {
         assert!(!render(&status).contains("price history"));
         status["history_loading"] = true.into();
         assert!(render(&status).contains("price history    still loading"));
+
+        let reason = "no observation ids yet";
+        let mut poll = serde_json::json!({"observed_at_ms":1299, "outcome":"changed"});
+        status["recent_polls"] = serde_json::json!([poll]);
+        assert!(render(&status).contains(reason));
+        // An older module still sends them.
+        poll["observation_id"] = 37.into();
+        status["recent_polls"] = serde_json::json!([poll]);
+        assert!(!render(&status).contains(reason));
     }
 
     #[test]

@@ -1533,7 +1533,8 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 `Model Catalog is still loading its price history; try again shortly`: any call with
 `at_ms`, `catalog.history`, `quality.grades` and `quality.marks` with a `model`, every
 write including its preview, and a `catalog.get` that names a model or provider the
-current catalog doesn't have. Other current replies are complete, with these
+current catalog doesn't have. `recent_polls` has no `observation_id`, because the
+history brings other ids. Other current replies are complete, with these
 differences: `include_retired` shows no withdrawn models; a withdrawn rate is left out
 instead of `unpriced`, and any other withdrawn fact instead of `null`; `plan.prices` leaves out withdrawn plans; aliases and inherited
 rates are left out; and the `recorded_at_ms` and `reason` of grades and marks are the
@@ -1574,8 +1575,8 @@ report. The `curation_skipped_count` health metric is the same count reported by
 `catalog.status`, or zero when there is no skip report.
 
 Each entry in `recent_polls` carries `observed_at_ms`, `outcome`, and when set
-`failure_class`, `detail`, `duration_ms`, and `changes` (`eras`,
-`models_arrived`, `models_withdrawn`, `facts_changed`). `not_modified` and
+`observation_id` (the one that the artifact tools take), `failure_class`, `detail`,
+`duration_ms`, and `changes` (`eras`, `models_arrived`, `models_withdrawn`, `facts_changed`). `not_modified` and
 `failed` rows, with failure classes `network`, `http_status`, `parse`,
 `implausible` and `transient`, come from observations imported with the signed
 history base. Release-derived rows have `outcome` `changed` and no failure

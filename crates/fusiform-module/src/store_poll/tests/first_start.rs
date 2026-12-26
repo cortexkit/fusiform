@@ -436,6 +436,11 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     let before = computer.status().await;
     assert_eq!(before["history_loading"], true);
     assert_eq!(before["store"]["release"], 5);
+    let polls = |status: &Value| status["recent_polls"].as_array().unwrap().clone();
+    assert!(!polls(&before).is_empty());
+    for poll in polls(&before) {
+        assert!(poll.get("observation_id").is_none(), "{poll}");
+    }
     assert!(before.get("history_begins_at_ms").is_none());
     assert_eq!(before["trust"]["state"], "verified");
     let (status, detail) = computer.health();
@@ -460,6 +465,9 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     assert!(computer.complete());
     let after = computer.status().await;
     assert!(after.get("history_loading").is_none());
+    for poll in polls(&after) {
+        assert!(poll["observation_id"].is_i64(), "{poll}");
+    }
     assert_eq!(after["history_begins_at_ms"], 1795046399998_i64);
     assert_eq!(after["trust"], before["trust"], "no new trust period");
     let now = computer.versions();

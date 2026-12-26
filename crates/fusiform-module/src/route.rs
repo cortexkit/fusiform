@@ -734,7 +734,9 @@ fn status_snapshot(
         recent_polls: polls
             .into_iter()
             .map(|p| StatusPoll {
-                observation_id: Some(p.id),
+                // The history numbers its polls anew, so an id from before would
+                // name another poll afterwards.
+                observation_id: complete.then_some(p.id),
                 observed_at_ms: p.observed_at.0,
                 outcome: p.outcome,
                 failure_class: p.failure_class,
