@@ -869,8 +869,38 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
     }
 }
 
-async fn run(args: Args, tool: &str, arguments: serde_json::Value) -> Result<(), String> {
+/// Settle which model a `--model` that starts with its own provider's name means.
+///
+/// The prefix can be part of the ID (`openrouter/pareto-code` at `openrouter`) or
+/// only repeat the provider (`openai/gpt-5.5` at `openai`). The ID as given wins.
+/// The shorter one is taken only if the module refuses the given one and knows the
+/// shorter. A read of its own asks that, because the command itself can be refused
+/// for other reasons, and a correction must not then land on another model.
+async fn choose_model_id(consumer: &SubcConsumer, args: &Args, arguments: &mut serde_json::Value) {
+    let (Some(provider), Some(given)) = (&args.provider, &args.model) else {
+        return;
+    };
+    let Some(short) = without_provider(given, provider).filter(|id| !id.is_empty()) else {
+        return;
+    };
+    let is_known = |model: &str| {
+        let read = serde_json::json!({
+            "provider_id": provider, "model_id": model, "fact_prefixes": ["existence"],
+        });
+        async move {
+            call(consumer, fusiform_protocol::TOOL_GET, read)
+                .await
+                .is_ok()
+        }
+    };
+    if !is_known(given).await && is_known(short).await {
+        arguments["model_id"] = short.into();
+    }
+}
+
+async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result<(), String> {
     let consumer = connect(args.connection_file.as_deref()).await?;
+    choose_model_id(&consumer, &args, &mut arguments).await;
     let response = if args.verb == Verb::Get && args.provider.is_none() {
         let merged =
             read_catalog_pages(arguments, |arguments| call(&consumer, tool, arguments)).await;
@@ -1999,18 +2029,13 @@ fn split_model_key(args: &mut Args) -> Result<(), String> {
     };
     // With --provider named, --model is that provider's own model ID, which may
     // itself contain slashes (OpenRouter's `nvidia/...`, Cloudflare's `@cf/...`).
-    // A leading `<provider>/` is accepted and stripped; anything else is the ID.
+    // Only the catalog can tell whether a leading `<provider>/` belongs to that
+    // ID, so `choose_model_id` decides it once the module can be asked.
     if let Some(explicit) = args.provider.as_deref() {
-        if let Some(id) = model
-            .strip_prefix(explicit)
-            .and_then(|r| r.strip_prefix('/'))
-        {
-            if id.is_empty() {
-                return Err(format!(
-                    "--model {model:?} has an empty model ID; {MODEL_FORMS}"
-                ));
-            }
-            args.model = Some(id.to_owned());
+        if without_provider(&model, explicit) == Some("") {
+            return Err(format!(
+                "--model {model:?} has an empty model ID; {MODEL_FORMS}"
+            ));
         }
         return Ok(());
     }
@@ -2025,6 +2050,10 @@ fn split_model_key(args: &mut Args) -> Result<(), String> {
     args.provider = Some(provider.to_owned());
     args.model = Some(id.to_owned());
     Ok(())
+}
+
+fn without_provider<'a>(model: &'a str, provider: &str) -> Option<&'a str> {
+    model.strip_prefix(provider)?.strip_prefix('/')
 }
 
 fn add_fact_prefixes(
@@ -3684,28 +3713,25 @@ mod tests {
         ] {
             let (provider, id) = ("cloudflare-workers-ai", "@cf/cloudflare/clef");
             let key = format!("{provider}/{id}");
-            for flags in [
-                &["--model", key.as_str()][..],
-                &["--model", key.as_str(), "--provider", provider][..],
-            ] {
-                let args = parse_args(
-                    ["ck-models", verb]
-                        .into_iter()
-                        .chain(flags.iter().chain(extra).copied())
-                        .map(OsString::from),
-                )
-                .unwrap();
-                let (_, body) = request_for(&args).unwrap();
-                assert_eq!(body["provider_id"], provider);
-                assert_eq!(body["model_id"], id);
-                assert!(body.get("paged").is_none());
-            }
+            let args = parse_args(
+                ["ck-models", verb, "--model", key.as_str()]
+                    .into_iter()
+                    .chain(extra.iter().copied())
+                    .map(OsString::from),
+            )
+            .unwrap();
+            let (_, body) = request_for(&args).unwrap();
+            assert_eq!(body["provider_id"], provider);
+            assert_eq!(body["model_id"], id);
+            assert!(body.get("paged").is_none());
         }
         // With --provider named, a bare model ID that itself contains slashes
         // is sent verbatim instead of being split at its first slash.
         for (provider, id) in [
             ("openrouter", "nvidia/nemotron-3.5-embed-1b:free"),
             ("cloudflare-workers-ai", "@cf/cloudflare/clef"),
+            // An ID can start with its own provider's name.
+            ("openrouter", "openrouter/pareto-code"),
         ] {
             let args = parse_args(
                 ["ck-models", "get", "--provider", provider, "--model", id].map(OsString::from),

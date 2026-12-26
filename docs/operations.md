@@ -110,7 +110,11 @@ ck models get --provider openai --auth-method chatgpt
 
 - `--provider` takes a models.dev provider slug. An unknown slug is refused
   rather than answered with zero models.
-- `--model` requires `--provider`.
+- `--model` requires `--provider`, or names both as `<provider>/<model>`. With
+  `--provider`, it is that provider's own id, which can contain slashes and even
+  start with the provider's name (`--provider openrouter --model
+  openrouter/pareto-code`). If no such id exists, `ck models` tries it without
+  the leading `<provider>/`.
 - `--rates` keeps only `rate.*` facts; `--capabilities` keeps `capability.*`
   and `limit.*`.
 - `--at` takes epoch milliseconds and replays the catalog as it stood then.
