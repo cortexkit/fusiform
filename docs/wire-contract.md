@@ -1547,9 +1547,10 @@ from an older module's response still decode
 `rates_version` takes the newly issued `catalog_version` (`max(now_ms, current + 1)`)
 at each process start, so readers refetch rates after a restart, and when a
 signed release writes or withdraws an era for `rate.*`, `existence`,
-`model.canonical_id`, `model.family`, or `model.open_weights`. A signed release
-also advances it when it changes the published curation hash or replaces
-releases in an upgrade replay. A batch leaves it at the version of the last
+`model.canonical_id`, `model.family`, `model.open_weights`, or
+`capability.reasoning` (which decides whether `rate.reasoning` is served as a
+billing rule). A signed release also advances it when it changes the published
+curation hash or replaces releases in an upgrade replay. A batch leaves it at the version of the last
 such release. It is kept in memory per store handle (not stored in a separate
 table), starts at zero on open until set at start or by a release, and never
 exceeds `catalog_version`.

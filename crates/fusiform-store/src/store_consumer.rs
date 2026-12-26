@@ -1281,6 +1281,56 @@ mod tests {
         );
     }
 
+    /// The billing rule for reasoning tokens is served only while the model
+    /// reasons, so a change of that capability is a change of the served rates.
+    #[test]
+    fn a_change_of_the_reasoning_capability_moves_the_rates_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            CatalogStore::open_for_store(&descriptor(&dir.path().join("reasoning.db"))).unwrap();
+        let arrival = |release: u64, reasoning: bool, name: &str| {
+            let at = release as i64 * 1000;
+            let facts = [
+                ("capability.reasoning", json!(reasoning)),
+                ("model.name", json!(name)),
+            ]
+            .map(|(key, value)| (crate::FactKey::from_stored(key.into()), value.to_string()));
+            let observation = json!([{"id": release, "source": "models.dev", "outcome": "changed",
+                "observed_at_ms": at, "normalized_hash": "c"}]);
+            ReleaseArrival {
+                published_at_ms: at,
+                release: StoreRelease {
+                    release,
+                    state_hash: format!("{release:064}"),
+                    curation_hash: "a".repeat(64),
+                    applied_at_ms: at,
+                },
+                rows: serde_json::from_value(json!({ "observation": observation })).unwrap(),
+                upstream: Some(ReleaseObservation {
+                    id: release as i64,
+                    at: Timestamp(at),
+                    prior_at: Timestamp(at - 1),
+                    models: [(("p".to_owned(), "m".to_owned()), Some(facts.to_vec()))].into(),
+                }),
+            }
+        };
+        store
+            .apply_store_releases(Some(&ImportedTables::new()), &[arrival(1, true, "A")])
+            .unwrap();
+        for (release, reasoning, name, rates_version) in [
+            (2, false, "A", 2000),
+            // Only the name changes, which no rate depends on.
+            (3, false, "B", 2000),
+            (4, true, "B", 4000),
+        ] {
+            store
+                .apply_store_releases(None, &[arrival(release, reasoning, name)])
+                .unwrap();
+            assert_eq!(store.catalog_version().unwrap(), release as i64 * 1000);
+            assert_eq!(store.rates_version(), rates_version, "release {release}");
+        }
+    }
+
     #[test]
     fn streamed_history_checks_table_rows_and_rolls_back_the_whole_bootstrap() {
         let dir = tempfile::tempdir().unwrap();

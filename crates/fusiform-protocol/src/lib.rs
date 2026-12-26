@@ -3130,9 +3130,9 @@ pub struct StatusResponse {
     /// identity. It is derived, not stored separately: it takes the newly issued
     /// `catalog_version` (milliseconds) at each process start and on polls that
     /// write or withdraw a `rate.*`, `existence`, `model.canonical_id`,
-    /// `model.family`, or `model.open_weights` era. Applying a signed release
-    /// moves it when the release touches one of those facts or changes the
-    /// published curation hash.
+    /// `model.family`, `model.open_weights`, or `capability.reasoning` era.
+    /// Applying a signed release moves it when the release touches one of those
+    /// facts or changes the published curation hash.
     /// Grade, effort grade, workload, decommission, local overrides, corrections,
     /// and artifact marks or retractions do not move it when written locally.
     /// An older producer may omit this field, which decodes as zero; use

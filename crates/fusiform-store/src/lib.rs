@@ -294,7 +294,13 @@ fn is_rate_relevant_fact(key: &str) -> bool {
     key.starts_with(prefix::RATE)
         || matches!(
             key,
-            "existence" | "model.canonical_id" | "model.family" | "model.open_weights"
+            "existence"
+                | "model.canonical_id"
+                | "model.family"
+                | "model.open_weights"
+                // Decides whether the curated billing rule for reasoning tokens
+                // is served as `rate.reasoning`.
+                | "capability.reasoning"
         )
 }
 
