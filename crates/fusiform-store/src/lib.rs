@@ -1344,23 +1344,6 @@ impl CatalogStore {
         Ok(at.map(Timestamp))
     }
 
-    /// The failure class recorded on one observation, if it failed.
-    ///
-    /// Exists so a test can check that the class a caller was told matches the
-    /// class that was written down. Those are two different artifacts derived
-    /// from one intent, and nothing else compares them.
-    pub fn failure_class_of_observation(&self, id: i64) -> Result<Option<String>, CatalogError> {
-        let class = self.raw_conn(|conn| {
-            conn.query_row(
-                "SELECT failure_class FROM observation WHERE id = ?1",
-                params![id],
-                |r| r.get::<_, Option<String>>(0),
-            )
-            .optional()
-        })?;
-        Ok(class.flatten())
-    }
-
     /// The current catalog version.
     pub fn catalog_version(&self) -> Result<i64, CatalogError> {
         let v = self.raw_conn(|conn| {
