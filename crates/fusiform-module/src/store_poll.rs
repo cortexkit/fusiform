@@ -37,6 +37,7 @@ use fusiform_store::{
 };
 use reqwest::Url;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::{signals::Signals, source::ReleaseKeys};
 use apply_worker::ApplyWorker;
@@ -185,6 +186,8 @@ struct Replay {
     cache_from: Option<u64>,
     current: Current,
     last_observation: i64,
+    /// The curated rows on hold that the store has recorded. None if that is unknown.
+    holds: Option<Value>,
     arrivals: Packer,
     rules: ReaderRules,
     skip_warnings: Vec<(u64, usize)>,
@@ -204,7 +207,7 @@ impl Replay {
     fn new(
         cursor: Option<StoreRelease>,
         current: Current,
-        last_observation: i64,
+        recorded: Recorded,
         rules: ReaderRules,
         head_release: u64,
         rebuild_from: Option<u64>,
@@ -220,7 +223,8 @@ impl Replay {
             rebuild_from,
             cache_from,
             current,
-            last_observation,
+            last_observation: recorded.last_observation,
+            holds: recorded.holds,
             rules,
             skip_warnings: Vec::new(),
             last_skips: None,
@@ -329,11 +333,19 @@ impl Replay {
 
     fn spool(
         &mut self,
-        arrival: ReleaseArrival,
+        mut arrival: ReleaseArrival,
         replaces_curation: bool,
         before: Option<&fusiform_release::ReceivedCuration>,
     ) -> Result<(), ReplayError> {
         let current = self.current.arrival_state();
+        // Compared with the store, not with the release before: a build from before
+        // the list was recorded can have applied a hold that is still in force.
+        let holds = crate::curation::curated_holds(current.curation);
+        if self.holds.as_ref() != Some(&holds) {
+            let at = arrival.published_at_ms;
+            crate::curation::record_curated_holds(&mut arrival.rows, &holds, at);
+            self.holds = Some(holds);
+        }
         let release = current.envelope.release;
         // The replay has checked this gap against the key list.
         let parent_across_gap = current
@@ -441,11 +453,36 @@ async fn adopt_release(store: &Arc<CatalogStore>, signals: &Arc<Signals>, releas
     }
 }
 
-fn observation_watermark(store: &CatalogStore) -> Result<i64, String> {
-    step(
-        "read upstream observation watermark",
-        store.latest_observation_id(),
-    )
+/// What the store has already, as far as a replay on top of it must know.
+struct Recorded {
+    last_observation: i64,
+    holds: Option<Value>,
+}
+
+impl Recorded {
+    fn read(store: &CatalogStore, rebuilds: bool) -> Result<Self, String> {
+        let last_observation = step(
+            "read upstream observation watermark",
+            store.latest_observation_id(),
+        )?;
+        let read = "read the curated rows on hold";
+        let holds = step(read, crate::curation::recorded_curated_holds(store))?;
+        // A rebuild first deletes the later curation rows, and with them perhaps
+        // the newest list.
+        let deletes = rebuilds && step(read, crate::curation::has_curated_holds_history(store))?;
+        Ok(Self {
+            last_observation,
+            holds: (!deletes).then_some(holds),
+        })
+    }
+
+    /// For a store that takes these rows after its history base.
+    fn nothing(last_observation: i64) -> Self {
+        Self {
+            last_observation,
+            holds: Some(Value::Null),
+        }
+    }
 }
 
 /// TLS for catalog HTTP clients, shared by the reader and publisher tooling.
@@ -849,17 +886,17 @@ impl StorePoller {
             .worker
             .run("start signed history replay", move || {
                 let mut tables = tables;
-                let last_observation = match tables.as_mut() {
-                    Some(spool) => step(
+                let recorded = match tables.as_mut() {
+                    Some(spool) => Recorded::nothing(step(
                         HISTORY_BASE_PATH,
                         CatalogStore::history_observation_watermark(spool),
-                    )?,
-                    None => observation_watermark(&store)?,
+                    )?),
+                    None => Recorded::read(&store, rebuild_from.is_some())?,
                 };
                 let replay = Replay::new(
                     cursor,
                     first,
-                    last_observation,
+                    recorded,
                     rules,
                     head_release,
                     rebuild_from,
@@ -1001,12 +1038,12 @@ impl StorePoller {
             let replay = self
                 .worker
                 .run("start retained store replay", move || {
-                    let last_observation = observation_watermark(&store)?;
+                    let recorded = Recorded::read(&store, false)?;
                     let current = retained.start_replay().map_err(ReplayError::Verification)?;
                     Replay::new(
                         Some(cursor),
                         current,
-                        last_observation,
+                        recorded,
                         rules,
                         head_release,
                         None,
@@ -1049,11 +1086,11 @@ impl StorePoller {
                 let kid = &snapshot.signatures.kid;
                 let keys = policy.release(kid, snapshot.envelope.release)?.into_owned();
                 let current = Current::from_snapshot(snapshot, &keys, &rules)?;
-                let last_observation = observation_watermark(&store)?;
+                let recorded = Recorded::read(&store, false)?;
                 let replay = Replay::new(
                     Some(cursor),
                     current,
-                    last_observation,
+                    recorded,
                     rules,
                     head_release,
                     None,

@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 type Documents = BTreeMap<String, Value>;
 type RetiredAliases = BTreeMap<(String, String), curate::aliases::RetiredAlias>;
 const PLANE_FACT_OVERRIDES: &str = "plane-fact-overrides";
+/// The signed list of curated rows on hold, with its own dates. A hold ends a
+/// row's era like a deletion does, so the eras can't tell the two apart.
+const CURATED_HOLDS: &str = "curated-holds";
 
 #[cfg(test)]
 thread_local! {
@@ -158,6 +161,9 @@ impl PublishedCuration {
                 );
             }
         }
+        curated_models
+            .held
+            .extend(load(&docs, CURATED_HOLDS, load_holds)?);
         let wire_corrections = load(
             &docs,
             "wire-corrections",
@@ -396,6 +402,71 @@ pub(crate) fn received_document_rows(
     Ok(())
 }
 
+/// The entries that this curation holds, or null if there are none.
+pub(crate) fn curated_holds(curation: &ReceivedCuration) -> Value {
+    curation
+        .set
+        .vendor_facts
+        .get("curated-models")
+        .map(|doc| &doc["held"])
+        .filter(|held| held.as_array().is_some_and(|rows| !rows.is_empty()))
+        .cloned()
+        .unwrap_or_default()
+}
+
+pub(crate) fn record_curated_holds(out: &mut ImportedTables, holds: &Value, at: i64) {
+    let doc = (!holds.is_null()).then(|| holds.to_string());
+    let row = json!({"document":CURATED_HOLDS,"document_json":doc,"recorded_at_ms":at});
+    out.entry("store_document_era".into())
+        .or_default()
+        .push(row.as_object().unwrap().clone());
+}
+
+/// The recorded hold list, null if there is none. It can be missing although
+/// the store applied a hold, because builds before this list didn't record one.
+pub(crate) fn recorded_curated_holds(
+    store: &fusiform_store::CatalogStore,
+) -> Result<Value, String> {
+    store
+        .store_document_at(CURATED_HOLDS, i64::MAX)
+        .map_err(|error| error.to_string())?
+        .map_or(Ok(Value::Null), |doc| {
+            serde_json::from_str(&doc).map_err(|error| format!("{CURATED_HOLDS}: {error}"))
+        })
+}
+
+/// Whether a replay that deletes the later curation rows can also delete some
+/// of the recorded hold list.
+pub(crate) fn has_curated_holds_history(
+    store: &fusiform_store::CatalogStore,
+) -> Result<bool, String> {
+    store
+        .store_document_boundaries(CURATED_HOLDS)
+        .map(|dates| !dates.is_empty())
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn holds_provider(
+    store: &fusiform_store::CatalogStore,
+    provider: &str,
+) -> Result<bool, String> {
+    let holds = recorded_curated_holds(store)?;
+    let mut rows = holds.as_array().into_iter().flatten();
+    Ok(rows.any(|row| row["provider_id"] == provider))
+}
+
+fn load_holds(doc: &str) -> (curate::curated_models::HeldModels, Vec<String>) {
+    match serde_json::from_str::<Vec<curate::curated_models::HeldModel>>(doc) {
+        Ok(rows) => {
+            let rows = rows
+                .into_iter()
+                .map(|row| ((row.provider_id.clone(), row.model_id.clone()), row));
+            (rows.collect(), Vec::new())
+        }
+        Err(error) => (BTreeMap::new(), vec![error.to_string()]),
+    }
+}
+
 pub(crate) fn document_rows(
     out: &mut ImportedTables,
     old: Option<&Documents>,
@@ -511,7 +582,7 @@ fn changeable_claims(name: &str, doc: Option<&Value>) -> Result<Claims, String> 
     let rows = match name {
         "curated-models" => {
             let table = curated(doc)?;
-            table.models.iter().filter(|(key, _)| !table.held.contains_key(*key)).map(|((p, m), row)| {
+            table.models.iter().filter(|(key, _)| table.is_active(key)).map(|((p, m), row)| {
                 ((p.clone(), m.clone(), empty()), json!({"provider_id":p,"model_id":m,"facts_json":json!(row.facts).to_string(),
                     "auth_methods_json":json!(row.auth_methods).to_string(),"source_ref":row.source_ref,"established_by":row.established_by,
                     "established_at_ms":row.established_at_ms,"review_by_ms":row.review_by_ms}))

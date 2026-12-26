@@ -3030,9 +3030,14 @@ fn provider_is_served(
     {
         return Ok(true);
     }
-    store
+    if store
         .provider_is_known(source, provider_id)
-        .map_err(|e| store_error(&e))
+        .map_err(|e| store_error(&e))?
+    {
+        return Ok(true);
+    }
+    // A row that was on hold when it was first published has no era.
+    crate::curation::holds_provider(store, provider_id).map_err(RouteError::unavailable)
 }
 
 /// Whether models.dev publishes this model at an instant (`None` for now): the

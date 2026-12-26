@@ -499,6 +499,29 @@ async fn first_start_answers_current_reads_before_the_history_is_there() {
     assert_eq!(computer.release(), Some(6));
 }
 
+#[tokio::test]
+async fn first_start_reports_a_model_that_the_snapshot_holds() {
+    let mut published = Published::new();
+    let documents = &mut published.snapshot.state.curation_set.vendor_facts;
+    documents.insert("curated-models".into(), lone_model(true));
+    let release = {
+        let mut files = published.files.lock().unwrap();
+        add_curation_release(&mut files, &mut published.snapshot, &published.key);
+        serde_json::from_slice(&files["/v1/releases/6"]).unwrap()
+    };
+    published.today.push(release);
+    published.day(|upstream| {
+        upstream.remove("alpha");
+    });
+    let mut computer = Computer::start(&published, super::folder());
+    assert!(computer.current().await, "{:?}", computer.error());
+    assert_eq!((computer.release(), computer.complete()), (Some(7), false));
+    check_lone_model(&computer.store, true);
+    assert!(computer.history().await, "{:?}", computer.error());
+    assert!(computer.complete());
+    check_lone_model(&computer.store, true);
+}
+
 /// The current catalog and the history number their rows differently. What was
 /// measured for the pages of one must not decide what is new in the other.
 #[tokio::test]

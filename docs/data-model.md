@@ -531,7 +531,10 @@ observations and eras, local judgments, and earlier curation rows are untouched.
 
 `store_document_era` stores revisions of vendor documents without their own
 era table. The consumer writes plan prices, curated models, fact overrides
-and cache lifetimes into their dedicated era tables instead. Published plan
+and cache lifetimes into their dedicated era tables instead. Two parts of those
+documents that the tables can't express are kept here under their own names:
+`plane-fact-overrides` (§7c) and `curated-holds`, the list of curated rows on
+hold with its own dates. Published plan
 rows store quota value, service tiers and concurrency as nullable JSON; the
 Older databases may have nulls in these columns.
 

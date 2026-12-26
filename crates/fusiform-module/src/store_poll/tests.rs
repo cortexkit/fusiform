@@ -594,6 +594,103 @@ async fn store_poll_clears_replaced_curation_skips_across_restart_and_upgrade() 
     assert!(store.curation_skip_state().unwrap().is_none());
 }
 
+const HELD_SINCE: i64 = 1_700_000_000_000;
+
+/// A curated row that is the only one of its provider.
+fn lone_model(held: bool) -> Value {
+    let mut doc = json!({"schema":"curated-models/v1","models":[{
+        "provider_id":"lone","model_id":"m","auth_methods":["apikey"],
+        "facts":{"model.name":"Lone"},"source_ref":"https://example.test/lone",
+        "established_at_ms":1,"review_by_ms":1 + 60 * 86_400_000_i64}]});
+    if held {
+        doc["held"] = json!([{"provider_id":"lone","model_id":"m",
+            "held_since_ms":HELD_SINCE,"reason":"held by a test"}]);
+    }
+    doc
+}
+
+fn check_lone_model(store: &CatalogStore, held: bool) {
+    let read = |arguments: Value| {
+        crate::route::serve_catalog_get(store, &serde_json::to_vec(&arguments).unwrap())
+            .unwrap_or_else(|error| panic!("{arguments}: {error:?}"))
+    };
+    let named = read(json!({"provider_id":"lone","model_id":"m"}));
+    let retired: Vec<_> = named.retired.iter().map(|row| row.retired_at_ms).collect();
+    assert_eq!(retired, if held { vec![HELD_SINCE] } else { vec![] });
+    for arguments in [json!({}), json!({"provider_id":"lone"})] {
+        assert_eq!(read(arguments).models.contains_key("lone/m"), !held);
+    }
+    for mut arguments in [
+        json!({}),
+        json!({"provider_id":"lone"}),
+        json!({"provider_id":"lone","model_id":"m"}),
+        json!({"paged":true}),
+    ] {
+        arguments["include_retired"] = json!(true);
+        let facts = &read(arguments).models["lone/m"];
+        assert_eq!(
+            facts.get("existence"),
+            held.then(|| json!("absent")).as_ref()
+        );
+        assert_eq!(facts.contains_key("model.name"), !held);
+    }
+}
+
+#[tokio::test]
+async fn store_poll_reports_a_held_model_as_retired_until_the_hold_ends() {
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let mut snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let files = Arc::new(Mutex::new(archive_files(&snapshot, &key)));
+    let url = server(Arc::clone(&files));
+    let poller = || {
+        let keys = BTreeMap::from([(KID.into(), key.verifying_key())]);
+        StorePoller::new(url.clone(), keys).unwrap()
+    };
+    let mut publish = |held: Option<bool>| {
+        let mut files = files.lock().unwrap();
+        if let Some(held) = held {
+            let documents = &mut snapshot.state.curation_set.vendor_facts;
+            documents.insert("curated-models".into(), lone_model(held));
+            add_curation_release(&mut files, &mut snapshot, &key);
+        } else {
+            let release = next_named_release(&mut snapshot, &key);
+            files.insert(
+                format!("/v1/releases/{}", release.envelope.release),
+                serde_json::to_vec(&release).unwrap(),
+            );
+        }
+        files.insert("/v1/head".into(), signed_head(&snapshot, 2, &key));
+    };
+    let dir = folder();
+    let store = poll_store(&descriptor(&dir, "store.db"));
+    let mut following = poller();
+    for (release, held) in [(3, true), (4, false), (5, true)] {
+        publish(Some(held));
+        assert_eq!(following.poll(&store).await.unwrap(), release);
+        check_lone_model(&store, held);
+        // The provider is known, also while its only row was never served.
+        let request = br#"{"provider_id":"lone","model_id":"never"}"#;
+        let refusal = crate::route::serve_catalog_get(&store, request).unwrap_err();
+        assert!(refusal.message.contains("unknown model"), "{refusal:?}");
+    }
+
+    // Builds from before the list was recorded applied the hold without it. The
+    // next release of any kind brings it.
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    let forgotten = db.execute(
+        "DELETE FROM store_document_era WHERE document = 'curated-holds'",
+        [],
+    );
+    assert!(forgotten.unwrap() > 0);
+    drop(db);
+    publish(None);
+    assert_eq!(poller().poll(&store).await.unwrap(), 6);
+    check_lone_model(&store, true);
+    publish(Some(false));
+    assert_eq!(poller().poll(&store).await.unwrap(), 7);
+    check_lone_model(&store, false);
+}
+
 #[tokio::test]
 async fn store_poll_rederives_skipped_curation_after_reader_upgrade_at_same_head() {
     use subc_protocol::session::HealthStatus;
