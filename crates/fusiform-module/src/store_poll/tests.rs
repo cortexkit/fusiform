@@ -690,6 +690,22 @@ async fn store_poll_reports_a_held_model_as_retired_until_the_hold_ends() {
     publish(Some(false));
     assert_eq!(poller().poll(&store).await.unwrap(), 7);
     check_lone_model(&store, false);
+
+    // Such a build can also have ended the hold, and then the list still names it. No
+    // release has come since, so a poll doesn't correct the list.
+    let db = rusqlite::Connection::open(store.path()).unwrap();
+    let forgotten = db.execute(
+        "DELETE FROM store_document_era WHERE document = 'curated-holds' AND document_json IS NULL",
+        [],
+    );
+    assert_eq!(forgotten.unwrap(), 1);
+    drop((db, store));
+    let store = poll_store(&descriptor(&dir, "store.db"));
+    assert_eq!(poller().poll(&store).await.unwrap(), 7);
+    check_lone_model(&store, false);
+    let dated = json!({"provider_id":"lone","model_id":"m","at_ms":crate::route::now_ms()});
+    let dated = crate::route::serve_catalog_get(&store, dated.to_string().as_bytes()).unwrap();
+    assert!(dated.models.contains_key("lone/m"));
 }
 
 #[tokio::test]

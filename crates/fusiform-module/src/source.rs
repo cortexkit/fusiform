@@ -10,6 +10,7 @@ const PRODUCTION_STORE_URL: &str = "https://models.cortexkit.io/";
 const PRODUCTION_KEY_ID: &str = "models-1";
 const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U";
 
+#[derive(Clone)]
 pub struct Source {
     pub url: String,
     pub keys: Vec<PinnedKey>,
@@ -82,6 +83,7 @@ impl Source {
     }
 }
 
+#[derive(Clone)]
 pub struct PinnedKey {
     kid: String,
     public_key: String,

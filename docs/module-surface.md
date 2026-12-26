@@ -197,6 +197,13 @@ revision and the protocol crate version, also without a daemon.
    and duration are retained for health; neither the scan nor a failure stops
    reads or polling.
 
+If the store doesn't open because the disk is full or a read or write failed for the
+moment, the module tries again by itself: after a second, then after pauses that
+double up to a minute. Once it opens, the start goes on from step 2 as usual
+(`main.rs`: `a_store_that_could_not_be_written_opens_later_without_a_restart`). A
+damaged store, one that a newer version has written, and a missing permission are
+final until the module is restarted (`open_failures.rs` in `fusiform-store`).
+
 Tool calls before the store is open are refused with `unavailable`. On a fresh
 store, status reports a null release and zero counts until a release applies;
 other calls still return `unavailable`, never an empty catalog. Requests run
@@ -228,14 +235,14 @@ The health report is computed from in-memory signals only: no lock, no disk.
 
 | Status | When |
 | --- | --- |
-| `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`) |
+| `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`). The detail names the reason, and says so if the module is trying again (§3) |
 | `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
 | `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
-| `degraded` | the newest signed change in the store lies more than an hour ahead of this computer's clock. The detail says by about how much the clock is behind (`health.rs`: `a_clock_that_is_behind_is_named_from_one_hour_on`) |
 | `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
 | `ok` | a recently verified head with no sustained fetch, storage or bus problem. While the history of a new computer is loading, the detail says so, and a release verified in the last 4 minutes counts like a head (`health.rs`: `a_history_that_takes_longer_than_a_head_stays_fresh_is_ok`) |
 | `ok` | after an update of the program that reads more of the signed curation, while the stored curation is derived again. The detail says that the catalog is being brought up to date; reads answer from the stored catalog until the result takes its place. `degraded` once this fails, until a poll succeeds, or if no release was verified for 4 minutes (`health.rs`: `a_curation_replay_is_ok_until_it_fails_or_stops`) |
+| `ok` | the newest signed change in the store lies more than an hour ahead of this computer's clock, and nothing else is wrong. The detail says by about how much the clock is behind (`health.rs`: `a_clock_that_is_behind_is_named_from_one_hour_on`) |
 
 A missing store is checked first. A stale catalog is `degraded`, not `failing`:
 fusiform can still read the last verified release.
@@ -247,10 +254,12 @@ see [`backup-and-restore.md`](backup-and-restore.md) §4 for investigation and
 restore guidance.
 
 A clock that is behind never stops reads: they are answered as of the newest
-signed change ([`data-model.md`](data-model.md) §3.5). It is `degraded` because
-prices that start later then start late, and only a person can set the clock. Like
-the page check, it never raises health to `failing` and is appended to a serving
-problem.
+signed change ([`data-model.md`](data-model.md) §3.5). Prices that start later then
+start late, and only a person can set the clock, so the detail names it. The status
+stays what it is without it: `ck upgrade` waits until a module that was `ok` says so
+again and takes the update back otherwise, so such a computer could never be updated.
+The sentence is appended to any other problem. `ck doctor` has a warning of its own
+for it.
 
 The bus reason clears on reconnect, including when the catalog has not changed.
 It does not prevent startup or catalog reads and does not override a serving

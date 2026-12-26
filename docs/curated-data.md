@@ -474,7 +474,10 @@ alias file's `retired` list.
 The store keeps the signed `held` list in `store_document_era` under
 `curated-holds`, because a held row's era ends like that of a deleted one. Builds
 before that list didn't record it, so a computer that applied a hold with one of
-them reports the id again from the first release it applies after the upgrade.
+them reports the id again from the first release it applies after the upgrade. Such a
+build can also have ended a hold that a newer one had recorded. A row in force
+therefore wins over the list
+(`store_poll_reports_a_held_model_as_retired_until_the_hold_ends`).
 
 Load rules: a held entry naming no row in `models`, an id held twice, and an
 entry without a reason or a positive `held_since_ms` are rejects

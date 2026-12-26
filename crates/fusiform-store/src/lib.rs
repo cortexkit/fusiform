@@ -178,6 +178,45 @@ impl CatalogError {
     }
 }
 
+/// Whether the reason why the store did not open can pass by itself: a full disk, or
+/// a device that failed for a moment. A damaged database, one that a newer version
+/// has written, and a missing permission stay until a person does something.
+///
+/// `reason` is the text of the error, because SQLite's own errors and those from
+/// beside the database arrive only as text.
+pub fn open_failure_can_pass(descriptor: &StorageDescriptor, reason: &str) -> bool {
+    const PASSING: [&str; 7] = [
+        // SQLite.
+        "database or disk is full",
+        "disk I/O error",
+        // Linux and macOS.
+        "No space left on device",
+        "quota exceeded",
+        "Input/output error",
+        // A full disk and a device error on Windows, which translates its texts.
+        "(os error 112)",
+        "(os error 1117)",
+    ];
+    if PASSING.iter().any(|text| reason.contains(text)) {
+        return true;
+    }
+    // SQLite says the same of a database that it may not open and of a log file beside
+    // it that it can't create, for example on a full disk. A missing database isn't a
+    // matter of permission either: the lease file was just written in its folder.
+    let StorageBackend::Sqlite { path } = &descriptor.backend else {
+        return false;
+    };
+    reason.contains("unable to open database file")
+        && match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+        {
+            Ok(_) => true,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        }
+}
+
 impl From<StoreError> for CatalogError {
     fn from(e: StoreError) -> Self {
         // A fenced write has a specific correct response — stop writing — so it
@@ -1422,7 +1461,7 @@ impl CatalogStore {
     /// Consumers then refuse new versions until one exceeds the old maximum. That
     /// is accepted: a second counter outside the database would guard only against
     /// this pair. A restored version is also served if this write fails at start,
-    /// for example on a full disk, because reads open all the same.
+    /// because the store is open by then, and reads with it.
     ///
     /// Why this matters more than it looks: a rewound version is silent at the
     /// producer and total at the consumer. Fusiform keeps issuing versions that

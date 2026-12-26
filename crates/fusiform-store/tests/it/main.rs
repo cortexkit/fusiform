@@ -19,6 +19,7 @@ mod ingest;
 mod journal_mode;
 mod mode_rates;
 mod now;
+mod open_failures;
 mod priced_providers;
 mod quality_kind_migration;
 mod quick_check;

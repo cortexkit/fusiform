@@ -202,6 +202,13 @@ type StoreCheck = Box<dyn FnOnce(&CatalogStore) -> String + Send>;
 // Let the first catalog reads use the disk before the full database scan starts.
 const STORE_QUICK_CHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// The pause before the store is opened again after a failure that can pass. It
+/// doubles after each try, up to the longest one.
+const STORE_RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(1);
+const STORE_RETRY_LONGEST: std::time::Duration = std::time::Duration::from_secs(60);
+const STORE_RETRY_DETAIL: &str =
+    "the module tries again by itself at least once a minute and needs no restart";
+
 struct Fusiform {
     signals: Arc<Signals>,
     routes: Mutex<HashMap<RouteHandle, BoundRoute>>,
@@ -483,69 +490,75 @@ impl StoreStartup {
                 }
             };
 
-        // Opening can archive or migrate a database and waits for the disk. The
-        // runtime answers binds and health meanwhile.
         let uses_key_list = source.uses_key_list();
         let signals = Arc::clone(&self.signals);
-        let opened = tokio::task::spawn_blocking(move || {
-            let opened = self.open(&descriptor, source);
-            (self, opened)
-        });
-        let (startup, opened) = match opened.await {
-            Ok(done) => done,
-            Err(error) => {
-                signals.store_startup_status(format!("store startup did not complete: {error}"));
+        let (mut startup, mut inputs) = (self, (descriptor, source));
+        let mut pause = STORE_RETRY_FIRST;
+        let mut failed: Option<String> = None;
+        let opened = loop {
+            // Opening can archive or migrate a database and waits for the disk. The
+            // runtime answers binds and health meanwhile.
+            let opening = tokio::task::spawn_blocking(move || {
+                let opened = startup.open(&inputs.0, &inputs.1);
+                (startup, inputs, opened)
+            });
+            let opened;
+            (startup, inputs, opened) = match opening.await {
+                Ok(done) => done,
+                Err(error) => {
+                    let reason = format!("store startup did not complete: {error}");
+                    signals.store_startup_status(reason);
+                    return;
+                }
+            };
+            let reason = match opened {
+                Ok(opened) => break opened,
+                Err(reason) => reason,
+            };
+            // The same reason once a minute would only fill the log.
+            if failed.as_ref() != Some(&reason) {
+                tracing::error!(error = %reason, "store did not open");
+            }
+            if !fusiform_store::open_failure_can_pass(&inputs.0, &reason) {
+                signals.store_startup_status(reason);
                 return;
             }
+            signals.store_startup_status(format!("{reason}; {STORE_RETRY_DETAIL}"));
+            failed = Some(reason);
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(STORE_RETRY_LONGEST);
         };
-        // A failure is already in the signals.
-        if let Some(opened) = opened {
-            startup.serve(opened, uses_key_list).await;
+        if failed.is_some() {
+            tracing::info!("store opened after a failed try");
+            // Health must not name the old reason until the first poll has ended.
+            signals.store_poll_result(None);
         }
+        startup.serve(opened, uses_key_list).await;
     }
 
-    /// The steps before anything can read the store, in their order.
+    /// The steps before anything can read the store, in their order. After a failure
+    /// they can all be done again, and the error says for health what failed.
     fn open(
         &self,
         descriptor: &cortexkit_store_types::StorageDescriptor,
-        source: Source,
-    ) -> Option<OpenedStore> {
+        source: &Source,
+    ) -> Result<OpenedStore, String> {
         let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
         let at_ms = now_ms();
         #[cfg(test)]
         let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
-        let archive = match fusiform_store::move_aside_legacy_store(descriptor, at_ms) {
-            Ok(archive) => archive,
-            Err(error) => {
-                tracing::error!(error = %error, "could not prepare store for startup");
-                let reason = format!("could not prepare store for startup: {error}");
-                self.signals.store_startup_status(reason);
-                return None;
-            }
-        };
-        let store = match CatalogStore::open_for_store(descriptor) {
-            Ok(store) => Arc::new(store),
-            Err(e) => {
-                tracing::error!(error = %e, "store did not open");
-                self.signals
-                    .store_startup_status(format!("store did not open: {e}"));
-                return None;
-            }
-        };
+        let archive = fusiform_store::move_aside_legacy_store(descriptor, at_ms)
+            .map_err(|error| format!("could not prepare store for startup: {error}"))?;
+        let store = CatalogStore::open_for_store(descriptor)
+            .map_err(|error| format!("store did not open: {error}"))?;
+        let store = Arc::new(store);
 
         #[cfg(test)]
         if let Some(after_store_open) = self.after_store_open {
             after_store_open(&store);
         }
 
-        // Enroll the store with engram, the fleet's backup owner, by writing its
-        // descriptor beside the database. Placed by the path the store actually
-        // opened, so the descriptor's relative `store.db` names this database.
-        // A failure is logged and makes health Degraded but does not stop the
-        // module: a backup gap is not a reason to stop answering reads.
-        enrollment::write_beside_store(store.path(), &self.signals);
-
-        let mut poller = source.into_poller();
+        let mut poller = source.clone().into_poller();
         if let Ok(poller) = &mut poller {
             #[cfg(not(test))]
             poller.use_vault(Arc::new(DaemonVault::default()));
@@ -557,20 +570,15 @@ impl StoreStartup {
                 poller.use_daemon_lists(route);
             }
         }
-        let bootstrap = match store.latest_store_release() {
-            Ok(Some(cursor)) => {
-                if let Ok(poller) = &poller {
-                    poller.block_unproven_start(&self.signals, cursor.release);
-                }
-                self.signals.record_store_applied_release(cursor.release);
-                false
+        let cursor = store
+            .latest_store_release()
+            .map_err(|error| error.to_string())?;
+        if let Some(cursor) = &cursor {
+            if let Ok(poller) = &poller {
+                poller.block_unproven_start(&self.signals, cursor.release);
             }
-            Ok(None) => true,
-            Err(error) => {
-                self.signals.store_startup_status(error.to_string());
-                return None;
-            }
-        };
+            self.signals.record_store_applied_release(cursor.release);
+        }
         let archived_version = archive
             .as_ref()
             .map_or(0, |archive| archive.catalog_version);
@@ -582,24 +590,28 @@ impl StoreStartup {
             let name = archive.archive_name.clone();
             let advance =
                 store.advance_catalog_version_at_start(fusiform_core::Timestamp(startup_at));
-            if let Err(error) = advance
+            advance
                 .map_err(Into::into)
                 .and_then(|_| archive.complete(&store))
-            {
-                tracing::error!(archive = %name, error = %error, "could not complete archive");
-                let reason = format!("could not complete archive {name}: {error}");
-                self.signals.store_startup_status(reason);
-                return None;
-            }
+                .map_err(|error| format!("could not complete archive {name}: {error}"))?;
             tracing::warn!(name = %name, "moved the old models.dev database; starting with a fresh store");
             self.signals.record_legacy_store_moved_to(name);
         } else {
             advance_versions_at_start(&store, startup_at);
         }
-        Some(OpenedStore {
+
+        // Enroll the store with engram, the fleet's backup owner, by writing its
+        // descriptor beside the database. Placed by the path the store actually
+        // opened, so the descriptor's relative `store.db` names this database.
+        // A failure is logged and makes health Degraded but does not stop the
+        // module: a backup gap is not a reason to stop answering reads. That failure
+        // counts until the process ends, so this step comes last: when the steps
+        // before are done again, one that is over must not stay in health.
+        enrollment::write_beside_store(store.path(), &self.signals);
+        Ok(OpenedStore {
             store,
             poller,
-            bootstrap,
+            bootstrap: cursor.is_none(),
             startup_at,
         })
     }
@@ -755,9 +767,10 @@ async fn check_store_after_start(
     signals.record_store_quick_check(result, checked_at_ms, duration_ms);
 }
 
-/// A failed write here doesn't stop the reads: a computer with a full disk still
-/// needs its models. After a restore the catalog version is then lower than the
-/// last one served, until a later write goes through.
+/// A failed write here doesn't stop the reads, because the store is already open.
+/// (Opening it takes a write of its own. On a full disk that one fails first, and
+/// then nothing is read until a later try goes through.) After a restore the catalog
+/// version is then lower than the last one served, until a later write goes through.
 fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
     if let Err(e) = store.advance_catalog_version_at_start(fusiform_core::Timestamp(at_ms)) {
         tracing::warn!(
@@ -807,6 +820,58 @@ mod store_boot_tests {
         let report = fusiform_module::health::report(&module.signals, now_ms());
         assert_eq!(report.status, HealthStatus::Failing, "{report:?}");
         assert!(report.detail.unwrap().contains("store_release"));
+    }
+
+    /// A folder with the name of SQLite's log file stands for a full disk: the file
+    /// can't be created, and the reason passes.
+    #[tokio::test(start_paused = true)]
+    async fn a_store_that_could_not_be_written_opens_later_without_a_restart() {
+        use std::time::Duration;
+        for has_release in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let descriptor = store_descriptor(dir.path());
+            let store = CatalogStore::open_for_store(&descriptor).unwrap();
+            if has_release {
+                apply_first_release(&store);
+            }
+            let epoch = store.epoch();
+            drop(store);
+            let log = dir.path().join("store.db-wal");
+            std::fs::create_dir(&log).unwrap();
+
+            let source = Source::new("http://127.0.0.1:1/".into(), Source::default().keys);
+            let module = Fusiform::new(source, Instant::now());
+            let ack = hello_ack(descriptor);
+            let startup = module.boot_after_hello(&ack).unwrap();
+            tokio::time::sleep(Duration::from_secs(600)).await;
+            let report = module.health().await;
+            assert_eq!(report.status, HealthStatus::Failing);
+            let detail = report.detail.unwrap();
+            assert!(detail.contains("unable to open database file"), "{detail}");
+            assert!(detail.contains(STORE_RETRY_DETAIL), "{detail}");
+            let read = module.handle_tool(Vec::new()).await;
+            assert!(matches!(&read, HandlerOutcome::Error { code, .. } if code == "unavailable"));
+            assert!(module.boot_after_hello(&ack).is_none());
+
+            std::fs::remove_dir(&log).unwrap();
+            let opened = tokio::time::timeout(Duration::from_secs(61), startup).await;
+            opened.expect("the next try is late").unwrap();
+            let status = read_reply(&module, br#"{"name":"catalog.status"}"#).await;
+            assert_eq!(
+                status["store"]["release"].as_u64(),
+                has_release.then_some(1)
+            );
+            let report = module.health().await;
+            assert_eq!(report.status, HealthStatus::Degraded);
+            let detail = report.detail.unwrap();
+            assert!(!detail.contains("database file"), "{detail}");
+
+            // Each try took the writer's lease, which counts them: seven in about the
+            // first minute, then one a minute.
+            let store = module.store.lock().unwrap().clone().unwrap();
+            let tries = store.epoch() - epoch;
+            assert!((14..=18).contains(&tries), "{tries} tries in ten minutes");
+        }
     }
 
     static HELD_OPEN: Mutex<Option<std::sync::mpsc::Receiver<()>>> = Mutex::new(None);

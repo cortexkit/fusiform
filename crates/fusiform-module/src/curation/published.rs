@@ -161,9 +161,12 @@ impl PublishedCuration {
                 );
             }
         }
+        // A hold ends the row's era, so a row in force is offered again. A build from
+        // before this list can have ended the hold without taking it off the list.
+        let holds = load(&docs, CURATED_HOLDS, load_holds)?.into_iter();
         curated_models
             .held
-            .extend(load(&docs, CURATED_HOLDS, load_holds)?);
+            .extend(holds.filter(|(key, _)| !curated_models.models.contains_key(key)));
         let wire_corrections = load(
             &docs,
             "wire-corrections",

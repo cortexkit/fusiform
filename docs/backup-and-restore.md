@@ -151,9 +151,9 @@ version can fall after a restore in two cases, because the restored copy no long
 has the newest version:
 
 - the clock was set back too and reads earlier than that version;
-- the write at start fails, for example on a full disk. The module logs a warning
-  and opens reads all the same, because that computer still needs its models. They
-  carry the restored version until a later write advances it.
+- the write that raises the version at start fails. The module logs a warning and
+  opens reads all the same, because the store is already open. They carry the restored
+  version until a later write advances it.
 
 Consumers then ignore new versions until one exceeds the highest they have seen.
 

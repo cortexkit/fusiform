@@ -566,7 +566,7 @@ async fn first_start_reads_as_of_the_newest_release_when_the_clock_is_behind() {
     assert_eq!(plans["resolved_at_ms"], last.published_at_ms);
     assert_eq!(computer.status().await["model_count"], 2);
     let (status, detail) = computer.health();
-    assert_eq!(status, HealthStatus::Degraded);
+    assert_eq!(status, HealthStatus::Ok);
     assert!(detail.contains("about 2 days behind"), "{detail}");
 
     // A computer that had the earlier price. The last release brought it no curation, so
