@@ -1509,6 +1509,7 @@ fn serve_catalog_get_snapshot(
             if snapshot.models.is_empty()
                 && curated.is_empty()
                 && !provider_is_served(store, source, provider)?
+                && !(at.is_none() && provider_is_aliased(store, tables, provider)?)
             {
                 // The hint names the VOCABULARY rather than a casing rule.
                 //
@@ -3042,6 +3043,23 @@ fn provider_is_served(
     store
         .provider_is_known(source, provider_id)
         .map_err(|e| store_error(&e))
+}
+
+/// Whether a current read can answer for this provider from aliases alone. A
+/// live alias or a retired one is the provider's row even when neither upstream
+/// nor a curated model names the provider. Before the history arrives nobody
+/// can tell whether an alias applies, so it doesn't count yet.
+fn provider_is_aliased(
+    store: &CatalogStore,
+    tables: &curate::CurationSet<'_>,
+    provider_id: &str,
+) -> Result<bool, RouteError> {
+    let named = tables
+        .aliases
+        .keys()
+        .chain(tables.retired_aliases.keys())
+        .any(|(provider, _)| provider == provider_id);
+    Ok(named && has_history(store)?)
 }
 
 /// Whether models.dev publishes this model at an instant (`None` for now): the
