@@ -33,7 +33,9 @@ async fn serve(mut wire: TcpStream, info: Arc<ConnectionInfo>, reply: Arc<Reply>
     )
     .await
     .unwrap();
-    while let Some(request) = read_frame(&mut wire).await.unwrap() {
+    // Windows reports a client that exited as a reset connection, not as its end. A
+    // failed read in the middle of a command still shows, because the CLI gets no reply.
+    while let Ok(Some(request)) = read_frame(&mut wire).await {
         let header = request.header;
         let (kind, body) = match header.ty {
             FrameType::Goodbye => break,
