@@ -18,6 +18,7 @@ pub mod catalog_bus;
 pub mod catalog_trust;
 mod charge_basis;
 pub mod creators;
+mod credit_billing;
 pub mod curated_models;
 pub mod curation;
 pub mod doctor;

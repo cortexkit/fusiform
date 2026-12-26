@@ -5,6 +5,13 @@ use fusiform_store::{CatalogError, CatalogStore};
 pub(super) fn open_with_curation(
     descriptor: &StorageDescriptor,
 ) -> Result<CatalogStore, CatalogError> {
+    open_with_curation_at(descriptor, i64::MAX)
+}
+
+pub(super) fn open_with_curation_at(
+    descriptor: &StorageDescriptor,
+    boot_at_ms: i64,
+) -> Result<CatalogStore, CatalogError> {
     // Fixture stores in these tests are discarded after each test; power-loss
     // durability is covered by fusiform-store's own tests. Skip fsync barriers
     // for these disposable files so Windows runs do not flush on every commit.
@@ -14,6 +21,6 @@ pub(super) fn open_with_curation(
         }
     }
     let store = CatalogStore::open(descriptor)?;
-    fusiform_module::curation::load_snapshot_curation(&store, i64::MAX).unwrap();
+    fusiform_module::curation::load_snapshot_curation(&store, boot_at_ms).unwrap();
     Ok(store)
 }

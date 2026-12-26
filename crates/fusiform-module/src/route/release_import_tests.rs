@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Cursor,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
@@ -44,6 +44,23 @@ fn descriptor(path: &Path) -> StorageDescriptor {
 
 fn open(path: &Path) -> CatalogStore {
     CatalogStore::open(&descriptor(path)).unwrap()
+}
+
+fn data_for_small_catalog(dir: &Path) -> PathBuf {
+    // The synthetic catalog does not have both of the providers named in the
+    // credit document. This optional document is not part of these imports.
+    let data = dir.join("data");
+    fs::create_dir(&data).unwrap();
+    for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("data")).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("json")
+            && entry.file_name() != "credit-billing.json"
+        {
+            fs::copy(path, data.join(entry.file_name())).unwrap();
+        }
+    }
+    data
 }
 
 fn wire(value: impl serde::Serialize) -> Vec<u8> {
@@ -270,7 +287,7 @@ fn removed_image_addition_still_prices_a_dated_store_read() {
     let removed = initial + 1;
     let copy = dir.path().join("backup.db");
     backup(&path, &copy);
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let data = data_for_small_catalog(dir.path());
     let out = dir.path().join("import");
     build::import(&copy, &data, &out, initial).unwrap();
     let base: Value =
@@ -396,7 +413,7 @@ fn dated_store_release_keeps_era_facts_but_not_current_layers() {
 
     let copy = dir.path().join("backup.db");
     backup(&path, &copy);
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let data = data_for_small_catalog(dir.path());
     let out = dir.path().join("import");
     build::import(&copy, &data, &out, published_at).unwrap();
     let base: Value =
@@ -616,7 +633,7 @@ fn release_import_preserves_catalog_get_bytes() {
     let copy = dir.path().join("backup.db");
     backup(&path, &copy);
     let input_before = sha256(&fs::read(&copy).unwrap());
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let data = data_for_small_catalog(dir.path());
     let out = dir.path().join("import");
     let published_at = end + 7;
     let counts = build::import(&copy, &data, &out, published_at).unwrap();
@@ -716,7 +733,7 @@ fn release_import_classifies_every_store_table() {
     );
     let copy = dir.path().join("backup.db");
     backup(&path, &copy);
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let data = data_for_small_catalog(dir.path());
     let counts = build::import(&copy, &data, &dir.path().join("import"), at).unwrap();
     let excluded = BTreeSet::from([
         // SQLite sequences are regenerated as the original ids are inserted.
@@ -789,7 +806,7 @@ fn release_import_refuses_home_paths_in_buried_history_values() {
             .unwrap();
         let copy = dir.path().join("backup.db");
         backup(&path, &copy);
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let data = data_for_small_catalog(dir.path());
         let out = dir.path().join("import");
         let err = build::import(&copy, &data, &out, at + 2)
             .unwrap_err()
@@ -804,6 +821,38 @@ fn release_import_refuses_home_paths_in_buried_history_values() {
             "refused exports must not leave partial output"
         );
     }
+}
+
+#[test]
+fn credit_billing_import_refuses_a_provider_missing_from_its_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source.db");
+    let store = open(&path);
+    let at = 1_798_243_200_000;
+    observe(
+        &store,
+        br#"{"fixture":{"models":{"test":{"type":"chat","api":{},"capabilities":{}}}}}"#,
+        at,
+        true,
+    );
+    let data = dir.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let doc_path = data.join("credit-billing.json");
+    let mut doc = json!({"schema":"credit-billing/v1", "entries":[{
+        "provider_id":"fixture", "auth_method":"oauth", "basis":"list_price",
+        "established_at_ms":1_798_790_400_000_i64, "review_by_ms":1_803_427_200_000_i64,
+        "source":{"ref":"https://example.test/credits", "quote":"Fixture credit billing."},
+    }]});
+    fs::write(&doc_path, doc.to_string()).unwrap();
+    let db = Connection::open(&path).unwrap();
+    build::read_state(&db, &data).unwrap();
+    doc["entries"][0]["provider_id"] = json!("missing");
+    fs::write(doc_path, doc.to_string()).unwrap();
+    let error = build::read_state(&db, &data).unwrap_err().to_string();
+    assert!(
+        error.contains("missing/oauth: unknown catalog provider"),
+        "{error}"
+    );
 }
 
 #[test]

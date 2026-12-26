@@ -178,18 +178,17 @@ fn rows(kind: VendorDocument, doc: &Value) -> BTreeMap<String, &Value> {
 
     const MODEL: &[&str] = &["provider_id", "model_id"];
     const PROVIDER: &[&str] = &["provider_id"];
+    const SIGN_IN_DATE: &[&str] = &["provider_id", "auth_method", "established_at_ms"];
     let collections: &[(&str, &[&str])] = match kind {
         AttachmentLimits => &[("providers", PROVIDER)],
         BillingPlanes => &[("planes", &["provider_id", "auth_method"])],
         CacheLifetimes => &[("rules", MODEL)],
         CanonicalLinks => &[("links", MODEL)],
         ChargeBasis => &[
-            (
-                "entries",
-                &["provider_id", "auth_method", "established_at_ms"],
-            ),
+            ("entries", SIGN_IN_DATE),
             ("plans", &["provider_id", "tier", "established_at_ms"]),
         ],
+        CreditBilling => &[("entries", SIGN_IN_DATE)],
         CuratedModels => &[("models", MODEL), ("held", MODEL)],
         CuratedProviders => &[("providers", &["id"])],
         // Only a row for one billing plane has an `auth_method`.
@@ -262,6 +261,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn credit_billing_summary_uses_both_sign_in_and_start() {
+        let old =
+            json!({"entries":[{"provider_id":"p", "auth_method":"oauth", "established_at_ms":1}]});
+        let next = json!({"entries":[old["entries"][0], {"provider_id":"p", "auth_method":"oauth", "established_at_ms":2}]});
+        assert_eq!(
+            summarize(VendorDocument::CreditBilling, Some(&old), &next),
+            "added 1 [entries:p/oauth/2], removed 0, changed 0"
+        );
+    }
 
     #[test]
     fn the_summary_names_a_changed_plan_billing_and_a_plane_scoped_override() {

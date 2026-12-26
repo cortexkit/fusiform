@@ -1,0 +1,501 @@
+[
+  {
+    "name": "claude-extra-usage-with-cache-writes",
+    "call": {
+      "model": "anthropic/claude-sonnet-5-6",
+      "auth_method": "oauth",
+      "at_ms": 1798318800000,
+      "level": "standard",
+      "prompt_tokens": 216000,
+      "tokens": {
+        "input": 1000,
+        "cache_read": 200000,
+        "cache_write.ttl.5m": 10000,
+        "cache_write.ttl.1h": 5000,
+        "output": 2000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "87000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 1000,
+          "key": "rate.input",
+          "nanos_per_million": "2000000000",
+          "nanos": "2000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 200000,
+          "key": "rate.cache_read",
+          "nanos_per_million": "100000000",
+          "nanos": "20000000"
+        },
+        {
+          "class": "cache_write.ttl.5m",
+          "tokens": 10000,
+          "key": "rate.cache_write.ttl.5m",
+          "nanos_per_million": "2500000000",
+          "nanos": "25000000"
+        },
+        {
+          "class": "cache_write.ttl.1h",
+          "tokens": 5000,
+          "key": "rate.cache_write.ttl.1h",
+          "nanos_per_million": "4000000000",
+          "nanos": "20000000"
+        },
+        {
+          "class": "output",
+          "tokens": 2000,
+          "key": "rate.output",
+          "nanos_per_million": "10000000000",
+          "nanos": "20000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "claude-extra-usage-fast",
+    "call": {
+      "model": "anthropic/claude-fable-5-2",
+      "auth_method": "oauth",
+      "at_ms": 1798318800000,
+      "level": "fast",
+      "prompt_tokens": 51000,
+      "tokens": {
+        "input": 1000,
+        "cache_read": 50000,
+        "output": 2000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "196000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 1000,
+          "key": "rate.input.mode.fast",
+          "nanos_per_million": "16000000000",
+          "nanos": "16000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 50000,
+          "key": "rate.cache_read.mode.fast",
+          "nanos_per_million": "400000000",
+          "nanos": "20000000"
+        },
+        {
+          "class": "output",
+          "tokens": 2000,
+          "key": "rate.output.mode.fast",
+          "nanos_per_million": "80000000000",
+          "nanos": "160000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-standard",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "standard",
+      "prompt_tokens": 110000,
+      "tokens": {
+        "input": 10000,
+        "cache_read": 100000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "240000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input",
+          "nanos_per_million": "8000000000",
+          "nanos": "80000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 100000,
+          "key": "rate.cache_read",
+          "nanos_per_million": "400000000",
+          "nanos": "40000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output",
+          "nanos_per_million": "40000000000",
+          "nanos": "120000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-cache-write-counts-as-input",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "standard",
+      "prompt_tokens": 130000,
+      "tokens": {
+        "input": 10000,
+        "cache_write": 20000,
+        "cache_read": 100000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "400000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input",
+          "nanos_per_million": "8000000000",
+          "nanos": "80000000"
+        },
+        {
+          "class": "cache_write",
+          "tokens": 20000,
+          "key": "rate.input",
+          "nanos_per_million": "8000000000",
+          "nanos": "160000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 100000,
+          "key": "rate.cache_read",
+          "nanos_per_million": "400000000",
+          "nanos": "40000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output",
+          "nanos_per_million": "40000000000",
+          "nanos": "120000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-cache-write-with-lifetime-counts-as-input",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "standard",
+      "prompt_tokens": 30000,
+      "tokens": {
+        "input": 10000,
+        "cache_write.ttl.30m": 20000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "360000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input",
+          "nanos_per_million": "8000000000",
+          "nanos": "80000000"
+        },
+        {
+          "class": "cache_write.ttl.30m",
+          "tokens": 20000,
+          "key": "rate.input",
+          "nanos_per_million": "8000000000",
+          "nanos": "160000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output",
+          "nanos_per_million": "40000000000",
+          "nanos": "120000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-long-prompt-at-the-base-price",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "standard",
+      "prompt_tokens": 310000,
+      "tokens": {
+        "input": 10000,
+        "cache_read": 300000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "320000000",
+      "price_is_estimated": true,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input",
+          "nanos_per_million": "8000000000",
+          "nanos": "80000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 300000,
+          "key": "rate.cache_read",
+          "nanos_per_million": "400000000",
+          "nanos": "120000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output",
+          "nanos_per_million": "40000000000",
+          "nanos": "120000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-fast-long-prompt",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "fast",
+      "prompt_tokens": 310000,
+      "tokens": {
+        "input": 10000,
+        "cache_read": 300000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "640000000",
+      "price_is_estimated": true,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input.mode.fast",
+          "nanos_per_million": "16000000000",
+          "nanos": "160000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 300000,
+          "key": "rate.cache_read.mode.fast",
+          "nanos_per_million": "800000000",
+          "nanos": "240000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output.mode.fast",
+          "nanos_per_million": "80000000000",
+          "nanos": "240000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-ultrafast",
+    "call": {
+      "model": "openai/gpt-6.2-sol",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "ultrafast",
+      "prompt_tokens": 110000,
+      "tokens": {
+        "input": 10000,
+        "cache_read": 100000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "180000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input.mode.ultrafast",
+          "nanos_per_million": "6000000000",
+          "nanos": "60000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 100000,
+          "key": "rate.cache_read.mode.ultrafast",
+          "nanos_per_million": "300000000",
+          "nanos": "30000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output.mode.ultrafast",
+          "nanos_per_million": "30000000000",
+          "nanos": "90000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-ultrafast-older-model",
+    "call": {
+      "model": "openai/gpt-6-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "ultrafast",
+      "prompt_tokens": 110000,
+      "tokens": {
+        "input": 10000,
+        "cache_read": 100000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "priced",
+      "total_nanos": "2100000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "input",
+          "tokens": 10000,
+          "key": "rate.input.mode.ultrafast",
+          "nanos_per_million": "60000000000",
+          "nanos": "600000000"
+        },
+        {
+          "class": "cache_read",
+          "tokens": 100000,
+          "key": "rate.cache_read.mode.ultrafast",
+          "nanos_per_million": "6000000000",
+          "nanos": "600000000"
+        },
+        {
+          "class": "output",
+          "tokens": 3000,
+          "key": "rate.output.mode.ultrafast",
+          "nanos_per_million": "300000000000",
+          "nanos": "900000000"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chatgpt-credit-level-without-a-price",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798891200000,
+      "level": "ultrafast",
+      "prompt_tokens": 10000,
+      "tokens": {
+        "input": 10000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "unpriced",
+      "reason": "no list price rate.input.mode.ultrafast"
+    }
+  },
+  {
+    "name": "sign-in-without-an-entry",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "oauth",
+      "at_ms": 1798891200000,
+      "level": "standard",
+      "prompt_tokens": 10000,
+      "tokens": {
+        "input": 10000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "unpriced",
+      "reason": "no credit_billing entry for this sign-in at that time"
+    }
+  },
+  {
+    "name": "before-the-entry-starts",
+    "call": {
+      "model": "openai/gpt-6.3-astra",
+      "auth_method": "chatgpt",
+      "at_ms": 1798790399999,
+      "level": "standard",
+      "prompt_tokens": 10000,
+      "tokens": {
+        "input": 10000,
+        "output": 3000
+      }
+    },
+    "expected": {
+      "state": "unpriced",
+      "reason": "no credit_billing entry for this sign-in at that time"
+    }
+  },
+  {
+    "name": "claude-fast-cache-write-5m-unpriced-until-combined-key-is-served",
+    "call": {
+      "model": "anthropic/claude-fable-5-2",
+      "auth_method": "oauth",
+      "at_ms": 1798318800000,
+      "level": "fast",
+      "prompt_tokens": 10000,
+      "tokens": {
+        "cache_write.ttl.5m": 10000
+      }
+    },
+    "expected": {
+      "state": "unpriced",
+      "reason": "no list price rate.cache_write.mode.fast.ttl.5m"
+    }
+  },
+  {
+    "name": "claude-fast-cache-write-1h-unpriced-until-combined-key-is-served",
+    "call": {
+      "model": "anthropic/claude-fable-5-2",
+      "auth_method": "oauth",
+      "at_ms": 1798318800000,
+      "level": "fast",
+      "prompt_tokens": 10000,
+      "tokens": {
+        "cache_write.ttl.1h": 10000
+      }
+    },
+    "expected": {
+      "state": "unpriced",
+      "reason": "no list price rate.cache_write.mode.fast.ttl.1h"
+    }
+  }
+]

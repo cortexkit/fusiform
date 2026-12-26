@@ -93,6 +93,14 @@ fn clip_timeline<T>(
     set_end: impl Fn(&mut T, i64),
 ) -> Vec<T> {
     rows.retain(|row| key(row).2 <= at);
+    finish_timeline(rows, key, set_end)
+}
+
+pub(crate) fn finish_timeline<T>(
+    mut rows: Vec<T>,
+    key: impl Fn(&T) -> (&str, &str, i64),
+    set_end: impl Fn(&mut T, i64),
+) -> Vec<T> {
     rows.sort_by(|a, b| key(a).cmp(&key(b)));
     for i in 1..rows.len() {
         let (provider, method, date) = key(&rows[i]);

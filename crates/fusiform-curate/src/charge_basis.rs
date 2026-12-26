@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use fusiform_protocol::{ChargeAuthMethod, ChargeBasis, ChargeBasisSource, ChargeBasisWire};
+use fusiform_protocol::{ChargeBasis, ChargeBasisSource, ChargeBasisWire};
 use serde_json::Value;
 
 const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
@@ -141,14 +141,7 @@ fn validate(row: &ChargeBasisWire, known_provider: impl Fn(&str) -> bool) -> Res
     if row.provider_id.trim().is_empty() || !known_provider(&row.provider_id) {
         return Err("unknown catalog provider".into());
     }
-    if !matches!(
-        row.auth_method.0.as_str(),
-        ChargeAuthMethod::APIKEY
-            | ChargeAuthMethod::CHATGPT
-            | ChargeAuthMethod::OAUTH
-            | ChargeAuthMethod::ANTIGRAVITY
-            | ChargeAuthMethod::GATEWAY
-    ) {
+    if !crate::billing_planes::AUTH_METHODS.contains(&row.auth_method.0.as_str()) {
         return Err("unknown auth_method".into());
     }
     validate_claim(
@@ -171,16 +164,24 @@ fn validate_claim(
     ) {
         return Err("unknown basis".into());
     }
+    validate_evidence(source, established_at_ms)?;
+    if review_by_ms
+        .is_some_and(|review| review.checked_sub(established_at_ms) != Some(REVIEW_INTERVAL_MS))
+    {
+        return Err("review_by_ms must be 60 days after established_at_ms".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_evidence(
+    source: &ChargeBasisSource,
+    established_at_ms: i64,
+) -> Result<(), String> {
     if source.source_ref.trim().is_empty() || source.quote.trim().is_empty() {
         return Err("source reference and source quote must not be empty".into());
     }
     if established_at_ms <= 0 {
         return Err("established_at_ms must be positive".into());
-    }
-    if review_by_ms
-        .is_some_and(|review| review.checked_sub(established_at_ms) != Some(REVIEW_INTERVAL_MS))
-    {
-        return Err("review_by_ms must be 60 days after established_at_ms".into());
     }
     Ok(())
 }

@@ -55,4 +55,28 @@ fn plan_prices_serializes_empty_charge_basis_even_for_older_replies() {
     assert_eq!(encoded["charge_basis"], json!([]));
     assert_eq!(encoded["plan_charge_basis"], json!([]));
     assert_eq!(encoded["prices"][0], plan);
+    assert!(encoded.get("credit_billing").is_none());
+}
+
+#[test]
+fn credit_billing_preserves_future_vocabulary_in_a_dated_reply() {
+    let mut response = json!({
+        "prices": [], "resolved_at_ms": 4, "tier_vocabulary": "vendor", "unit_policy": "monthly",
+        "credit_billing": [{
+            "provider_id": "example", "auth_method": "future_sign_in", "basis": "future_basis",
+            "above_context":"future_context", "unstated":["future_rule"],
+            "established_at_ms": 8, "until_ms": 10,
+            "source": {"ref": "https://example.com", "quote": "An example quote."},
+            "additional_rule": "Unknown fields can be ignored without rejecting the reply."
+        }]
+    });
+    let decoded: PlanPricesResponse = serde_json::from_value(response.clone()).unwrap();
+    response["credit_billing"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("additional_rule");
+    assert_eq!(
+        serde_json::to_value(decoded).unwrap()["credit_billing"],
+        response["credit_billing"]
+    );
 }

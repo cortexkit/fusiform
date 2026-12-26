@@ -191,7 +191,7 @@ pub fn project_received_curation(
         retired_aliases,
         retired_models,
         mut skips,
-    } = validate_received_with(&docs, knows_override)?;
+    } = validate_received_with(&docs, knows_override, VendorDocument::from_name)?;
     set.vendor_facts = documents;
     set.grades = judgments(
         rows(raw, "grades")?,
@@ -310,15 +310,14 @@ fn nested_judgments<T: DeserializeOwned + Serialize>(
 /// A bad document envelope prevents replay. A rejected row does not: it is
 /// omitted before any of the document's claims are written or served.
 pub fn validate_received(documents: &Documents) -> Result<ReceivedDocuments, String> {
-    validate_received_with(documents, |_| true)
+    validate_received_with(documents, |_| true, VendorDocument::from_name)
 }
 
-/// The predicate lets tests model a reader that recognizes an older set of
-/// fact-override keys.
-/// The ordinary loader still validates every row the reader claims to know.
+/// Apply the fact and document vocabulary known to the reader.
 fn validate_received_with(
     documents: &Documents,
     knows_override: impl Fn(&str) -> bool,
+    document_kind: impl Fn(&str) -> Option<VendorDocument>,
 ) -> Result<ReceivedDocuments, String> {
     let mut out = ReceivedDocuments::default();
     // Login rows must not override a curated model's own allowlist.
@@ -343,7 +342,7 @@ fn validate_received_with(
     let mut planes = curate::billing_planes::Planes::new();
     for (name, raw) in documents {
         use VendorDocument::*;
-        let Some(kind) = VendorDocument::from_name(name) else {
+        let Some(kind) = document_kind(name) else {
             out.skips.add(name, "<document>", "unknown document name");
             continue;
         };
@@ -364,6 +363,7 @@ fn validate_received_with(
                 )
                 .1
             }
+            CreditBilling => curate::credit_billing::load_stored_reporting_rejects(text).1,
             CuratedModels => unreachable!("curated models were projected first"),
             // Only the envelope is known to the consumer; no read uses these rows.
             CuratedProviders => Vec::new(),
@@ -451,7 +451,7 @@ fn row_sets(kind: VendorDocument) -> &'static [RowSet] {
         ],
         PlanPrices => &[(&["cells"], false)],
         ChargeBasis => &[(&["entries"], false), (&["plans"], true)],
-        QuotaPools => &[(&["entries"], false)],
+        CreditBilling | QuotaPools => &[(&["entries"], false)],
         SpeedTwins => &[(&["speed_twins"], false)],
         TemperatureRanges => &[(&["ranges"], false)],
         TimeWindows => &[(&["entries"], false)],
@@ -627,5 +627,73 @@ fn accept_rows(
         let (left, right) = candidates.split_at(candidates.len() / 2);
         accept_rows(accepted, left, rejects, report);
         accept_rows(accepted, right, rejects, report);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credit_billing_preserves_new_words_and_counts_unreadable_rows() {
+        let newer = json!({
+            "provider_id":"p", "auth_method":"passkey", "basis":"daily",
+            "above_context":"surcharge", "unstated":["region"],
+            "billed_as":{"rate.future_class":"rate.input"}, "extra":"new field",
+            "established_at_ms":1, "source":{"ref":"https://example.test/credits", "quote":"Quote"},
+        });
+        let docs = Documents::from([(
+            "credit-billing".into(),
+            json!({
+                "schema":"credit-billing/v1", "entries":[{"auth_method":false}, newer],
+            }),
+        )]);
+        let current = validate_received(&docs).unwrap();
+        assert_eq!(
+            current.documents["credit-billing"]["entries"],
+            json!([newer])
+        );
+        let report = current.skips.report(1).unwrap();
+        assert_eq!(report.count, 1);
+        assert_eq!(report.entries[0].entry, "entries[0]");
+        assert!(report.entries[0].reason.contains("did not parse"));
+    }
+
+    #[test]
+    fn credit_billing_counts_as_one_unknown_document_for_an_older_reader() {
+        let credit = json!({"schema":"credit-billing/v1", "entries":[{
+            "provider_id":"p", "auth_method":"oauth", "basis":"list_price",
+            "established_at_ms":1, "review_by_ms":5184000001_i64,
+            "source":{"ref":"https://example.test/credits", "quote":"Quote"},
+        }]});
+        let docs = Documents::from([
+            ("credit-billing".into(), credit),
+            (
+                "charge-basis".into(),
+                json!({"schema":"charge-basis/v1", "entries":[]}),
+            ),
+        ]);
+        let older = validate_received_with(
+            &docs,
+            |_| true,
+            |name| {
+                VendorDocument::from_name(name)
+                    .filter(|kind| *kind != VendorDocument::CreditBilling)
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            older
+                .documents
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["charge-basis"]
+        );
+        let report = older.skips.report(1).unwrap();
+        assert_eq!(report.count, 1);
+        assert_eq!(report.entries[0].document, "credit-billing");
+        assert_eq!(report.entries[0].reason, "unknown document name");
+        assert!(validate_received(&docs).unwrap().skips.report(1).is_none());
     }
 }
