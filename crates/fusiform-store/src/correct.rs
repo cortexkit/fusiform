@@ -66,8 +66,8 @@ pub struct PlannedCorrection {
     /// Shown so an operator can see the fix landed before they commit: a
     /// boundary inside the corrected window is the refused case below.
     pub current_since: Timestamp,
-    // The writer compares this boundary including corrections, because another
-    // correction can change the history without changing the value in force.
+    // The newest boundary including corrections, because another correction can
+    // change the history without changing the value in force.
     expected_boundary: Timestamp,
 }
 
@@ -397,28 +397,37 @@ fn claim_at(
     fact: &FactKey,
     at: Timestamp,
 ) -> Result<Option<ClaimAt>, CatalogError> {
+    store.raw_conn(|conn| claim_in(conn, source, provider, model, fact, at))
+}
+
+fn claim_in(
+    conn: &rusqlite::Connection,
+    source: SourceId,
+    provider: &str,
+    model: &str,
+    fact: &FactKey,
+    at: Timestamp,
+) -> rusqlite::Result<Option<ClaimAt>> {
     // A correction restates a value, so only a non-correction era establishes
     // when the claim took effect. Read the newest boundary in the same SQL
     // snapshot so the writer's check cannot pair a stale value with a newer era.
-    store.raw_conn(|conn| {
-        conn.query_row(
-            "SELECT value_json, boundary_at_ms, (\
-                 SELECT MAX(boundary_at_ms) FROM era WHERE source = ?1 AND provider_id = ?2 \
-                   AND model_id = ?3 AND fact_key = ?4 AND boundary_at_ms <= ?5\
-             ) FROM era WHERE source = ?1 AND provider_id = ?2 AND model_id = ?3 \
-               AND fact_key = ?4 AND boundary_at_ms <= ?5 AND boundary_kind <> 'corrected' \
-             ORDER BY boundary_at_ms DESC LIMIT 1",
-            params![source.as_str(), provider, model, fact.as_str(), at.0],
-            |row| {
-                Ok(ClaimAt {
-                    value_json: row.get(0)?,
-                    boundary_at: Timestamp(row.get(1)?),
-                    latest_boundary: Timestamp(row.get(2)?),
-                })
-            },
-        )
-        .optional()
-    })
+    conn.query_row(
+        "SELECT value_json, boundary_at_ms, (\
+             SELECT MAX(boundary_at_ms) FROM era WHERE source = ?1 AND provider_id = ?2 \
+               AND model_id = ?3 AND fact_key = ?4 AND boundary_at_ms <= ?5\
+         ) FROM era WHERE source = ?1 AND provider_id = ?2 AND model_id = ?3 \
+           AND fact_key = ?4 AND boundary_at_ms <= ?5 AND boundary_kind <> 'corrected' \
+         ORDER BY boundary_at_ms DESC LIMIT 1",
+        params![source.as_str(), provider, model, fact.as_str(), at.0],
+        |row| {
+            Ok(ClaimAt {
+                value_json: row.get(0)?,
+                boundary_at: Timestamp(row.get(1)?),
+                latest_boundary: Timestamp(row.get(2)?),
+            })
+        },
+    )
+    .optional()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -472,8 +481,9 @@ fn window_contains_different_claim(
 /// repair. The one thing this module exists not to do, reached through the
 /// mechanism chosen to prevent it.
 ///
-/// So the plan is a compare-and-swap: every row remembers the newest boundary
-/// when it was planned, and this refuses if that boundary changed. Refusing is
+/// So the plan is a compare-and-swap: every row remembers the value in force, its
+/// boundary and the newest boundary when it was planned, and this refuses if one
+/// of them changed. Refusing is
 /// correct rather than conservative — the operator's diagnosis was made against
 /// a catalog state that no longer exists, and re-planning shows them what
 /// actually changed.
@@ -522,36 +532,44 @@ pub(crate) fn check_expected_eras_in(
 ) -> rusqlite::Result<Result<(), CatalogError>> {
     // The check must see the writer's view: a poll can commit after a reader
     // checks the plan but before the correction starts its write transaction.
-    let mut stmt = tx.prepare_cached(
-        "SELECT MAX(boundary_at_ms) FROM era WHERE source = ?1 AND provider_id = ?2 \
-         AND model_id = ?3 AND fact_key = ?4 AND boundary_at_ms <= ?5",
-    )?;
     for row in expected {
-        let boundary: Option<i64> = stmt.query_row(
-            rusqlite::params![
-                source.as_str(),
-                row.provider_id,
-                row.model_id,
-                row.fact_key.as_str(),
-                now.0
-            ],
-            |r| r.get(0),
+        let current = claim_in(
+            tx,
+            source,
+            &row.provider_id,
+            &row.model_id,
+            &row.fact_key,
+            now,
         )?;
-        // Compare era identity, not the value: another correction may have
-        // opened a new era holding the same value.
-        if boundary == Some(row.expected_boundary.0) {
+        // The value alone is not enough: another correction may have opened a new
+        // era holding the same one. The newest boundary alone is not enough either:
+        // a signed change observed before a correction can arrive after it, and
+        // then only the claim behind that correction moves.
+        if current.as_ref().is_some_and(|current| {
+            current.latest_boundary == row.expected_boundary
+                && current.boundary_at == row.current_since
+                && current.value_json == row.value_json
+        }) {
             continue;
         }
-        let current =
-            boundary.map_or_else(|| "no longer recorded".into(), |at| format!("now at {at}"));
+        let current = current.map_or_else(
+            || "no longer recorded".into(),
+            |c| {
+                format!(
+                    "now since {}, with the newest boundary at {}",
+                    c.boundary_at.0, c.latest_boundary.0
+                )
+            },
+        );
         return Ok(Err(CatalogError::Invariant(format!(
             "{}/{} {}: the catalog changed after this correction was planned \
-             — the newest boundary was at {} and is {}. Applying the plan \
-             would write the old value back and revert that change. Re-run without \
-             --commit to see the current state.",
+             — the value in force was recorded at {}, with the newest boundary at {}, \
+             and is {}. Applying the plan would write the old value back and revert \
+             that change. Re-run without --commit to see the current state.",
             row.provider_id,
             row.model_id,
             row.fact_key.as_str(),
+            row.current_since.0,
             row.expected_boundary.0,
             current
         ))));

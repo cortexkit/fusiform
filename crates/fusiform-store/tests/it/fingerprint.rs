@@ -3,8 +3,10 @@
 use std::collections::BTreeSet;
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+use fusiform_core::{FieldId, LimitId, SourceId, Timestamp};
 use fusiform_store::{
-    signed_tables, CatalogStore, ImportedTables, ReleaseArrival, SignedRows, StoreRelease,
+    correct::{apply_correction, plan_correction},
+    signed_tables, CatalogStore, FactKey, ImportedTables, ReleaseArrival, SignedRows, StoreRelease,
     NOT_SIGNED,
 };
 use serde_json::{json, Value};
@@ -137,20 +139,22 @@ fn corrected_value(path: &std::path::Path, boundary_at_ms: i64) -> String {
         .unwrap()
 }
 
+/// A release that sets `limit.context` to its own number.
+fn change(release: u64) -> ReleaseArrival {
+    let at = 2_000 + release as i64;
+    let observation =
+        json!({"id":release,"source":"models.dev","observed_at_ms":at,"outcome":"changed"});
+    let era = json!({"source":"models.dev","provider_id":"p","model_id":"m",
+        "fact_key":"limit.context","value_json":release.to_string(),"boundary_at_ms":at,
+        "boundary_kind":"observed","prior_observation_at_ms":at - 1,"observation_id":release});
+    arrival(release, &[("observation", observation), ("era", era)])
+}
+
 /// Applying a change that predates a local correction updates the value the
 /// correction repeats. A correction in the signed base must never change, even
 /// if its own date makes it look newer than the change.
 #[test]
 fn a_late_change_updates_only_corrections_made_on_this_computer() {
-    let change = |release: u64| {
-        let at = 2_000 + release as i64;
-        let observation =
-            json!({"id":release,"source":"models.dev","observed_at_ms":at,"outcome":"changed"});
-        let era = json!({"source":"models.dev","provider_id":"p","model_id":"m",
-            "fact_key":"limit.context","value_json":release.to_string(),"boundary_at_ms":at,
-            "boundary_kind":"observed","prior_observation_at_ms":at - 1,"observation_id":release});
-        arrival(release, &[("observation", observation), ("era", era)])
-    };
     // The commit that imports the base knows where it ends, so not even an
     // impossible date matters. A later one without a digest goes by the time of
     // the first release here, 3_001.
@@ -199,6 +203,66 @@ fn a_late_change_updates_only_corrections_made_on_this_computer() {
         assert_eq!(corrected_value(&path, 5_000), "3", "a local row");
         assert_eq!(corrected_value(&path, signed_at), "1", "a signed row");
     }
+}
+
+/// A change that was observed before the newest correction leaves that
+/// correction's boundary where it is, so a plan made before the change arrived
+/// must be refused for the claim behind it.
+#[test]
+fn a_change_arriving_behind_a_correction_makes_an_older_plan_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir.path().join("store.db"));
+    let base = rows(&[
+        (
+            "observation",
+            json!({"id":1,"source":"models.dev","observed_at_ms":1_000,"outcome":"changed"}),
+        ),
+        (
+            "era",
+            json!({"id":1,"source":"models.dev","provider_id":"p","model_id":"m",
+                "fact_key":"limit.context","value_json":"1","boundary_at_ms":1_000,"boundary_kind":"seed"}),
+        ),
+    ]);
+    store
+        .apply_store_releases(Some(&base), &[arrival(1, &[]), change(2)])
+        .unwrap();
+    let source = SourceId::ModelsDev;
+    let plan = |reason: &str, now: i64| {
+        plan_correction(
+            &store,
+            source,
+            "p",
+            "m",
+            &[FieldId::Limit {
+                limit: LimitId::Context,
+            }],
+            Timestamp(1_000),
+            Timestamp(2_002),
+            reason,
+            Timestamp(now),
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let first = plan("first", 5_000);
+    apply_correction(&store, source, &first, Timestamp(5_000)).unwrap();
+    let stale = plan("second", 6_000);
+
+    store.apply_store_releases(None, &[change(3)]).unwrap();
+    let error = apply_correction(&store, source, &stale, Timestamp(6_000))
+        .expect_err("the plan holds the value from before the change");
+    assert!(error.to_string().contains("the catalog changed"), "{error}");
+    let current = || {
+        let fact = FactKey::limit("context");
+        let era = store.recorded_value_at(source, "p", "m", &fact, Timestamp(7_000));
+        era.unwrap().unwrap().value_json
+    };
+    assert_eq!(current(), "3");
+
+    // Planned again, the same correction repeats the signed change.
+    let fresh = plan("second", 6_000);
+    apply_correction(&store, source, &fresh, Timestamp(6_000)).unwrap();
+    assert_eq!(current(), "3");
 }
 
 #[test]

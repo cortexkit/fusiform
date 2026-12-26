@@ -316,7 +316,9 @@ The rules:
    correction recorded twice
    (`correct::an_identical_correction_is_refused_the_second_time`), and a store
    that changed between planning and applying
-   (`correct::a_poll_between_plan_and_apply_is_refused`).
+   (`correct::a_poll_between_plan_and_apply_is_refused`), also if the change was
+   observed before the newest correction
+   (`fingerprint::a_change_arriving_behind_a_correction_makes_an_older_plan_stale`).
 
 How an operator writes one is in [`operations.md`](operations.md).
 
