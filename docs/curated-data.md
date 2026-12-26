@@ -499,9 +499,10 @@ Load rules:
 
 `model.kind` says what work the model does: `decision` (a typed choice among
 options the request defines) or `extraction` (typed values read, computed or
-estimated from the input). Neither writes replies. Only curated rows state it;
-fusiform never infers it for a models.dev row, so it is absent there, and
-absent means "not stated", never `chat`. A consumer must refuse chat work on a
+estimated from the input). Neither writes replies. A curated row states it. A
+models.dev row serves it only where upstream's `model.type` is `decision` or
+`extraction`: the value is that label, derived on each read and not stored.
+Absent means "not stated", never `chat`. A consumer must refuse chat work on a
 row whose `model.kind` is present and is not `chat`
 ([`wire-contract.md`](wire-contract.md) §4.6).
 
@@ -1449,7 +1450,8 @@ Omitted `kind` on withdrawal targets ELO/EQ, while a supplied kind targets only
 that task grade. `quality.grades` lists all current grades; with `prefix`,
 it lists current grades whose key starts with that literal string (routing
 uses `local:`). `prefix` and `model` are exclusive. With `model`, it returns that key's
-full history newest first, including times, reasons and withdrawals. A key with
+full history newest first, including times, reasons and withdrawals, and beside
+it the key's effort-specific grades and workload settings. A key with
 no history refuses `no_coverage`. The CLI calls those tools, never the database.
 
 Committed grades and withdrawals advance `catalog_version` atomically with the
@@ -1636,6 +1638,9 @@ the closed set. Every fence has a planted-violation test. The scheduled CI
 suite also runs `speed_twins_are_within_their_review_dates`; an expired claim
 names the source to re-read and requires re-dating both review timestamps
 or removing the pairing. The overdue test drives both sides of the deadline.
+The collision fence covers the seed only: upstream can start to price a level
+after the pairing was signed. Reads therefore check the base's upstream row at
+their own instant, and leave out a pair whose level that row prices.
 
 Current serving copies each non-mode twin rate to the base's mode selector,
 including its inherited-price marker, and adds `route.mode_wire_ids` and

@@ -104,6 +104,7 @@ pub(super) fn grade(
     };
     if pair.is_some() {
         require_effort(&models, &affected, &effort)?;
+        super::quality::require_chat(&models, &affected)?;
     } else if current.is_none() {
         return Err(missing());
     }
@@ -142,9 +143,42 @@ fn workload_wire(row: WorkloadEffortEra) -> WorkloadEffortWire {
         effort_default: row.effort_default,
         effort_minimum: row.effort_minimum,
         excluded: row.excluded,
+        set_by: None,
         reason: row.reason,
         recorded_at_ms: row.recorded_at_ms,
     }
+}
+
+/// One key's effort grades and workload settings, newest first.
+pub(super) fn history(
+    store: &CatalogStore,
+    model: &str,
+) -> Result<(Vec<QualityGradeWire>, Vec<WorkloadEffortWire>), RouteError> {
+    let mut efforts = Vec::new();
+    let mut workloads = Vec::new();
+    for (local, by) in [(false, "operator"), (true, "user")] {
+        efforts.extend(
+            store
+                .effort_grade_history(model, local)
+                .map_err(|e| store_error(&e))?
+                .into_iter()
+                .map(|row| grade_wire(row, by)),
+        );
+        workloads.extend(
+            store
+                .workload_effort_history(model, local)
+                .map_err(|e| store_error(&e))?
+                .into_iter()
+                .map(|row| WorkloadEffortWire {
+                    set_by: Some(by.into()),
+                    ..workload_wire(row)
+                }),
+        );
+    }
+    Ok((
+        super::quality::newest_first(efforts, |row| row.recorded_at_ms),
+        super::quality::newest_first(workloads, |row| row.recorded_at_ms),
+    ))
 }
 
 pub(super) fn workload(

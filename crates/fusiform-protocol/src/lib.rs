@@ -1952,17 +1952,18 @@ pub const SERVED_FACTS: &[ServedFact] = &[
         class: FactClass::Advisory,
         note: "verbatim models.dev type: the upstream's own sparse model label, \
                from its open-ended vocabulary. Absent or null upstream means \
-               no fact: unlabelled, never chat or text. Distinct from fusiform's \
-               curated model.kind (decision/extraction).",
+               no fact: unlabelled, never chat or text. The labels decision and \
+               extraction are also served as model.kind.",
     },
     ServedFact {
         key: "model.kind",
         class: FactClass::Advisory,
         note: "what kind of work the model does, from the closed set MODEL_KINDS: \
                decision (returns a typed choice) or extraction (returns typed \
-               values). Neither model writes conversational replies. Stated only \
-               on fusiform's curated rows; models.dev publishes no such field \
-               and fusiform never infers one. ABSENT MEANS NOT STATED, never \
+               values). Neither model writes conversational replies. Stated by \
+               fusiform's curated rows; an upstream row repeats models.dev's \
+               model.type when that is decision or extraction, and nothing \
+               else is inferred. ABSENT MEANS NOT STATED, never \
                chat. A consumer must refuse chat work on any row whose kind is \
                present and not chat. It gates which work a model receives, not \
                the bytes of a request, so it is advisory in this table.",
@@ -2699,7 +2700,17 @@ pub struct QualityGradesResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_id: Option<String>,
     /// Current grades ordered by key, or one key's history newest first.
+    /// Effort-specific grades are never here, so a listing without a `model`
+    /// has at most one row for each `(model, kind)`.
     pub grades: Vec<QualityGradeWire>,
+    /// One key's effort-specific grades, newest first, withdrawals included.
+    /// Only a request with a `model` returns them; omitted when it has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort_grades: Vec<QualityGradeWire>,
+    /// One key's workload settings, newest first, withdrawals included.
+    /// Only a request with a `model` returns them; omitted when it has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workloads: Vec<WorkloadEffortWire>,
 }
 
 /// Set the recommended effort, exclude the model, or withdraw the judgment for one workload.
@@ -2733,6 +2744,10 @@ pub struct WorkloadEffortWire {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub excluded: bool,
     pub withdrawn: bool,
+    /// Who set it: `operator` for a published setting, `user` for one made on
+    /// this computer. Only a history from `quality.grades` carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_by: Option<String>,
     pub reason: String,
     pub recorded_at_ms: i64,
 }

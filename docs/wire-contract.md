@@ -264,8 +264,8 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `model.canonical_id` | advisory | upstream canonical model id, or `null` |
 | `model.status` | advisory | upstream lifecycle label verbatim, or `null`; on current reads, `"deprecated"` may come from a sourced override of the stored `null`, disclosed in `fact_overrides` (§5.8) when the vendor deprecates a model models.dev has not yet marked. A curated row may state `"announced"`: the maker has priced the model but not opened its API. Such a row has no `wire.*` fact; treat the model as not existing yet and read only its prices |
 | `model.release_date` | advisory | models.dev's release date verbatim, a valid `YYYY-MM-DD` or `YYYY-MM` string; absent means unknown. Dates retain their published precision and do not say when a provider began offering the model |
-| `model.type` | advisory | models.dev's own sparse type label, verbatim from its open-ended vocabulary; absent or null upstream means no fact: unlabelled, never chat or text; distinct from curated `model.kind` |
-| `model.kind` | advisory | `"decision"` or `"extraction"`, on curated rows only; otherwise no fact (§4.6) |
+| `model.type` | advisory | models.dev's own sparse type label, verbatim from its open-ended vocabulary; absent or null upstream means no fact: unlabelled, never chat or text; `decision` and `extraction` also set `model.kind` |
+| `model.kind` | advisory | `"decision"` or `"extraction"`, stated by a curated row or read from upstream's `model.type`; otherwise no fact (§4.6) |
 | `wire.npm` | advisory | `{"value": "<published client package>", "from": "model" or "provider"}`; otherwise no fact |
 | `wire.api` | advisory | `{"value": "<base URL>", "from": "model", "provider" or "curated"}`; otherwise no fact; corrections/withholding disclosed in `wire_corrections` |
 | `wire.shape` | advisory | `{"value": "<published request shape>", "from": "model"}`; otherwise no fact |
@@ -487,8 +487,8 @@ Structured output is a model-level claim only: it is omitted when models.dev
 has no key, and it does not establish that any particular route enforces JSON
 schema. Route behavior may differ, so alias projection does not carry this fact.
 
-`model.type` follows the upstream's vocabulary rather than fusiform's curated
-`model.kind` (`decision`/`extraction`). Unknown and empty strings are preserved,
+`model.type` follows the upstream's vocabulary rather than the closed set of
+`model.kind` (`decision`/`extraction`, §4.6). Unknown and empty strings are preserved,
 not mapped to a closed set or inferred from modalities. Like `model.status`,
 the label is included on an alias when the target publishes it. Curated rows are
 served whole from `curated-models.json`, so they do not inherit either label
@@ -791,10 +791,11 @@ set `MODEL_KINDS` in the protocol crate:
 
 Neither kind writes conversational replies.
 
-1. Only curated rows state it ([`curated-data.md`](curated-data.md) §4).
-   models.dev publishes no such field and fusiform never infers one, so every
-   upstream row lacks the key
-   (`wire_fact_table::the_wire_fact_table_matches_what_the_producer_emits`).
+1. A curated row states it ([`curated-data.md`](curated-data.md) §4). On an
+   upstream row it repeats models.dev's `model.type` when that is `decision` or
+   `extraction`, on current and dated reads. It is derived on each read and
+   never stored. Every other label, and a missing one, leaves the key absent;
+   nothing else is inferred from the row.
 2. **Absent means not stated.** It never means `chat`, and a consumer must not
    default it to `chat`.
 3. **A consumer must refuse chat work on any row whose `model.kind` is present
@@ -1010,6 +1011,9 @@ also omitted because an alias reaches a different backend. Rules, tested in
 5. A retired or absent target serves nothing
    (`alias_tests::a_retired_target_serves_nothing`,
    `alias_tests::an_absent_target_serves_nothing_and_names_it`).
+6. A provider with only aliases, live or retired, is known on current reads: a
+   read of that provider answers with them
+   (`alias_tests::a_provider_read_serves_a_provider_that_has_only_aliases`).
 
 ### 5.6 Curated rows
 
@@ -1049,7 +1053,9 @@ entry in the disclosure. It is a curated identity claim, not an observation.
 
 Any non-null upstream identity wins without a disclosure, even if it disagrees.
 `at_ms` reads never apply links. Named, bulk and paged current reads all fill
-only null or absent identities and disclose each applied link. Fact-prefix
+only null or absent identities and disclose each applied link. An alias that
+serves its target's linked identity has its own entry, with the alias id in
+`model`. Fact-prefix
 filters still apply: `model.` and `model.canonical_id`
 include the value and disclosure; `rate.` alone includes neither. Neither the
 stored fact nor its history changes. Sources and review rules are in
@@ -1072,14 +1078,19 @@ the twin id are priced from the twin row, not from the base.
 
 On current reads, each derived mode rate copies the twin's served value in the same read context,
 including `inherited_from`. Plain reads copy the twin's own rates; apikey
-billing-plane reads copy its Moonshot Highspeed proxy card. Context selectors
-follow the mode selector (`rate.input.mode.fast.above_context.<n>`). Other API
+billing-plane reads copy its Moonshot Highspeed proxy card. A twin's
+context-tier price keeps the context selector first, as in every combined key
+(`rate.input.above_context.<n>.mode.fast`, §4.1). Other API
 mode rates remain stripped from quota proxies. Fact filters widen internally
 to obtain the twin rates, then narrow back to exactly the requested keys.
 On dated reads, the current pairing selects the twin, but the rate comes
 from the twin's stored era in force at `at_ms`. There is no projected key for
 a dimension before its first rate or while the rate or twin is withdrawn;
-the base rate is never substituted. Routing facts and `speed_twins` stay
+the base rate is never substituted. While the base's own upstream row prices
+the level, that price is served, the twin fills in no other dimension, and
+current reads advertise no pairing: no `route.mode_wire_ids`, `model.mode_of`
+or `speed_twins` entry for it. The pairing returns when upstream withdraws the
+price. Routing facts and `speed_twins` stay
 current-only. The projection creates no upstream eras on the base.
 
 `model.variant_of` (added in `fusiform-protocol` 0.109.0) marks Fireworks
@@ -1216,7 +1227,8 @@ id, never through a target's provider/model key. Billing-plane reads keep the
 plain read's grades for the same row.
 
 Chat rows (absent `model.type` or `chat`) receive `quality.elo` (general quality)
-and `quality.eq` (writing and judgment). A task grade is served from the row's
+and `quality.eq` (writing and judgment). Their effort-specific forms and
+`quality.graded_effort` follow the same rule; workload facts do not. A task grade is served from the row's
 grade key only if the row meets the kind's rule at the read instant, even when
 other rows share the same key. Transcription requires audio input; speech,
 image, and video require the corresponding output modality (audio for speech).
@@ -1292,7 +1304,7 @@ cached catalog page plans notice live grade changes.
 
 `model` names a canonical id carried by a current served row, or the row's own
 `provider/model` id when it has no canonical id. An unknown catalog grade key
-refuses `bad_request`. ELO/EQ still requires chat rows. Task grades require a
+refuses `bad_request`. ELO/EQ, with or without `effort_grade`, requires chat rows. Task grades require a
 `kind` from `transcription`, `speech`, `image`, `video`, `search`, or `decision`, and at least one reached
 row that meets that kind's rule. For media, `capability.input_modalities` contains
 `audio` for transcription; `capability.output_modalities` contains `audio`
@@ -1333,9 +1345,17 @@ kind of judgment; `withdraw-grade <key> [--kind K]` selects the judgment to with
 are exclusive. With neither it returns `{grades: [...]}` containing every
 current, non-withdrawn grade ordered by (key, kind). With `prefix`, it returns
 that current state only for keys starting with the literal prefix; `local:`
-is the local-engine refresh query. Empty results are `{grades: []}`.
+is the local-engine refresh query. Empty results are `{grades: []}`. These two
+forms have at most one row for each (key, kind) and never contain an
+effort-specific grade or a workload setting.
 With a key it returns that key's full history newest first, withdrawals
-included; no history refuses `no_coverage`. Request and response types live in
+included; no history refuses `no_coverage`. Besides `grades`, such a reply can
+have `effort_grades`, grade records with `effort_grade` set, and `workloads`,
+records with `model`, `workload`, `effort_default`, `effort_minimum`,
+`excluded`, `withdrawn`, `set_by`, `reason` and `recorded_at_ms`. Each list is
+newest first and is omitted when empty; `grades` is always there. They contain
+published rows (`graded_by` or `set_by` is `operator`) and rows written on this
+computer (`user`). Request and response types live in
 `fusiform-protocol`.
 
 Producer-generated samples and their SHA-256 manifest live in
@@ -1417,7 +1437,9 @@ the same `history_begins_at_ms` reported by `catalog.status`. Each segment has
 `from_ms`, `until_ms` (`null` means still in force), and `state`: `value`,
 `absent`, or `refused`. A value segment also has `value` and `source`:
 `upstream`, `override`, `curated`, `cache_lifetime`, `speed_twin`, or
-`time_window`. A
+`time_window`. An upstream row's `model.kind` and `wire.family` have no eras of
+their own; they carry `upstream`, the source of the `model.type` and `wire.*`
+facts they are read from. A
 `speed_twin` segment derives from the paired twin's stored rate in force at
 that instant. A `time_window` segment is a `rate.<role>.window.<name>` key: the
 base rate in force times the price-window definition in force, starting no
@@ -1437,7 +1459,8 @@ from the current catalog.
 Judgments (quality grades, marks, effort grades, workload efforts, and local
 judgment overrides) may appear in dated `catalog.get`, but `catalog.history`
 omits their keys and timelines. An exact key or prefix naming only judgment
-facts returns `bad_request`; use `quality.grades --model` to read their history.
+facts returns `bad_request`; read grades and workload settings from
+`quality.grades` with a `model`, and marks from `quality.marks`.
 For an alias, `served` is empty and `inherited_from.mapping: "current"`
 identifies the target as today's mapping.
 

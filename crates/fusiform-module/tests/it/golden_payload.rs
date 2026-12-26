@@ -2338,6 +2338,40 @@ fn render_quality_tools_uncached() -> serde_json::Map<String, serde_json::Value>
             serde_json::json!({"request":request,"response":response}),
         );
     }
+    // Written last, so the cases above keep their bytes.
+    let key = "synthetic/efforts";
+    for (elo, eq, reason, at) in [
+        (Some(1400), Some(1500), "derived evaluation", 124),
+        (None, None, "evaluation withdrawn", 125),
+    ] {
+        store
+            .append_override_effort(&fusiform_store::EffortGradeEra {
+                model: key.into(),
+                effort: "low".into(),
+                elo: elo.map(serde_json::Number::from),
+                eq: eq.map(serde_json::Number::from),
+                reason: reason.into(),
+                recorded_at_ms: at,
+            })
+            .unwrap();
+    }
+    store
+        .append_override_workload(&fusiform_store::WorkloadEffortEra {
+            model: key.into(),
+            workload: "code".into(),
+            effort_default: Some("high".into()),
+            effort_minimum: Some("low".into()),
+            excluded: false,
+            reason: "coding evaluation".into(),
+            recorded_at_ms: 126,
+        })
+        .unwrap();
+    let request = json!({"name":"quality.grades","arguments":{"model":key}});
+    let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+    cases.insert(
+        "quality.grades — effort and workload history".into(),
+        json!({"request":request,"response":response}),
+    );
     cases
 }
 

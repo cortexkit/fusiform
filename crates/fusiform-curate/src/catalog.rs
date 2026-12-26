@@ -134,6 +134,24 @@ fn speed_variants(
     curation: &CurationSet<'_>,
 ) -> (SpeedTwins, FireworksVariants) {
     let mut pairs = curation.speed_twins.clone();
+    // Upstream can start to price a level after the pairing was signed. Its
+    // price wins, and the twin is no longer the base's wire id for the level.
+    pairs.retain(|_, pair| {
+        let base = format!("{}/{}", pair.provider_id, pair.base_model_id);
+        !crate::speed_twins::publishes_mode(
+            upstream
+                .model(&pair.provider_id, &pair.base_model_id)
+                .into_iter()
+                .flatten()
+                .map(|(key, raw)| (key.as_str(), raw.as_str())),
+            upstream
+                .withheld
+                .iter()
+                .filter(|row| row.model == base)
+                .map(|row| row.fact_key.as_str()),
+            &pair.mode,
+        )
+    });
     let Some((rule, models)) = curation
         .fireworks_rule
         .filter(|rule| rule.established_by(upstream.resolved_at_ms))

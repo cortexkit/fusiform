@@ -25,6 +25,47 @@ fn report_notices(resolution: &mut FireworksResolution) {
     }
 }
 
+pub(crate) fn native_level_notice(base: &str, mode: &str, twin: &str) -> String {
+    format!("{base}: upstream .mode.{mode} conflicts with {twin}; keeping the upstream level")
+}
+
+/// Drop the signed pairs whose base row prices the level itself at `at`.
+/// Upstream can start to do that after a pairing was signed, so the check at
+/// signing is not enough. Only pairs that `models` serves cost a store read.
+pub(crate) fn drop_native_levels(
+    store: &CatalogStore,
+    source: SourceId,
+    at: Timestamp,
+    models: &std::collections::BTreeMap<String, fusiform_curate::Facts>,
+    pairs: &mut SpeedTwins,
+) -> Result<(), RouteError> {
+    let mut native = Vec::new();
+    for (key, pair) in pairs.iter() {
+        let base = format!("{}/{}", pair.provider_id, pair.base_model_id);
+        let twin = format!("{}/{}", pair.provider_id, pair.twin_model_id);
+        if !models.contains_key(&base) && !models.contains_key(&twin) {
+            continue;
+        }
+        let (row, withheld) = store
+            .read_model(source, &pair.provider_id, &pair.base_model_id, Some(at))
+            .map_err(|error| store_error(&error))?;
+        if publishes_mode(
+            row.iter()
+                .flat_map(|row| &row.facts)
+                .map(|(key, raw)| (key.as_str(), raw.as_str())),
+            withheld.iter().map(|row| row.fact_key.as_str()),
+            &pair.mode,
+        ) {
+            report(&native_level_notice(&base, &pair.mode, &pair.twin_model_id));
+            native.push(key.clone());
+        }
+    }
+    for key in native {
+        pairs.remove(&key);
+    }
+    Ok(())
+}
+
 const DOCUMENT: &str = include_str!("../data/speed-twins.json");
 
 pub(crate) fn rule_at(store: &CatalogStore, at: i64) -> Result<Option<FireworksRule>, RouteError> {

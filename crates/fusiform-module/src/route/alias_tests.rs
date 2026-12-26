@@ -526,6 +526,53 @@ fn a_bulk_read_includes_the_alias() {
 }
 
 #[test]
+fn a_provider_read_serves_a_provider_that_has_only_aliases() {
+    let (store, _d) = store();
+    seed_model(&store, "gemini-4-carbon", 300_000_000);
+    let doc = serde_json::json!({
+        "aliases":[{
+            "provider_id":"route-only", "model_id":"carbon",
+            "target":{"provider_id":"google", "model_id":"gemini-4-carbon"},
+            "basis":"the route forwards to this model", "source_ref":"https://example.test/alias",
+            "established_at_ms":1, "review_by_ms":5_184_000_001_i64
+        }],
+        "retired":[{
+            "provider_id":"route-gone", "model_id":"carbon", "retired_at_ms":2,
+            "reason":"the route was withdrawn"
+        }]
+    });
+    crate::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([("model-aliases".into(), doc)]),
+        i64::MAX,
+    )
+    .unwrap();
+    let live = get(&store, r#"{"provider_id":"route-only"}"#).unwrap();
+    assert_eq!(
+        live.models.len(),
+        1,
+        "the target's provider was not asked for"
+    );
+    assert_eq!(
+        live.models["route-only/carbon"]["rate.input"]["units"],
+        300_000_000
+    );
+    assert_eq!(live.aliased[0].target_provider_id, "google");
+    let retired = get(
+        &store,
+        r#"{"provider_id":"route-gone","include_retired":true}"#,
+    )
+    .unwrap();
+    assert_eq!(retired.models["route-gone/carbon"]["existence"], "absent");
+
+    let unknown = get(&store, r#"{"provider_id":"route-typo"}"#).unwrap_err();
+    assert_eq!(unknown.code, fusiform_protocol::CODE_NO_COVERAGE);
+    // An alias has no past, so nothing answers for its provider then.
+    let dated = get(&store, r#"{"provider_id":"route-only","at_ms":1500}"#).unwrap_err();
+    assert_eq!(dated.code, fusiform_protocol::CODE_NO_COVERAGE);
+}
+
+#[test]
 fn a_rate_filter_still_gets_rates_through_the_alias() {
     let (store, _d) = store();
     seed_model(&store, "gemini-4-carbon", 300_000_000);

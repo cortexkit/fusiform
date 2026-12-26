@@ -20,6 +20,7 @@ pub mod curated_models;
 pub mod fact_overrides;
 pub mod input_audio;
 pub mod login_methods;
+pub mod model_kind;
 pub mod model_lineage;
 pub mod plan_prices;
 pub mod quota_pools;

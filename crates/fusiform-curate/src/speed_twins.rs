@@ -326,6 +326,20 @@ pub fn is_native_mode_rate(key: &str, mode: &str) -> bool {
     native_mode(key) == Some(mode)
 }
 
+/// Whether an upstream row prices a level itself. A withheld rate still
+/// occupies its level, so a twin's price cannot stand in for it.
+pub fn publishes_mode<'a>(
+    facts: impl IntoIterator<Item = (&'a str, &'a str)>,
+    withheld: impl IntoIterator<Item = &'a str>,
+    mode: &str,
+) -> bool {
+    facts.into_iter().any(|(key, raw)| {
+        is_native_mode_rate(key, mode) && !is_missing_rate(&crate::fact_for_the_wire(raw))
+    }) || withheld
+        .into_iter()
+        .any(|key| is_native_mode_rate(key, mode))
+}
+
 pub fn is_missing_rate(value: &serde_json::Value) -> bool {
     value["state"] == "unpriced" && value["reason"] == "missing_rate"
 }
@@ -338,11 +352,12 @@ pub fn mode_rate_key(key: &str, mode: &str) -> Option<String> {
     if crate::is_mode_rate(key) || key.contains(".ttl.") {
         return None;
     }
-    let (dimension, suffix) = dimension
-        .split_once('.')
-        .map_or((dimension, String::new()), |(dimension, suffix)| {
-            (dimension, format!(".{suffix}"))
-        });
+    // The protocol names a context tier before the level.
+    let mut end = dimension.find('.').unwrap_or(dimension.len());
+    if let Some(threshold) = dimension[end..].strip_prefix(".above_context.") {
+        end = dimension.len() - threshold.len() + threshold.find('.').unwrap_or(threshold.len());
+    }
+    let (dimension, suffix) = dimension.split_at(end);
     Some(format!("rate.{dimension}.mode.{mode}{suffix}"))
 }
 

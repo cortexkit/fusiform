@@ -130,7 +130,7 @@ pub struct NormalizedModel {
     pub canonical_id: Option<String>,
     /// The upstream's lifecycle label, including values fusiform has not seen.
     pub status: Option<String>,
-    /// The upstream's sparse model-type label, not the curated `model.kind`.
+    /// The upstream's sparse model-type label, not the served `model.kind`.
     pub model_type: Option<String>,
     /// The published calendar date or month, at its original precision.
     pub release_date: Option<String>,

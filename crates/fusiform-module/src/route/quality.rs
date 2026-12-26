@@ -22,6 +22,18 @@ pub(super) fn judgment_targets(store: &CatalogStore) -> Result<CatalogGetRespons
     )
 }
 
+pub(super) fn require_chat(
+    models: &BTreeMap<String, curate::Facts>,
+    ids: &[String],
+) -> Result<(), RouteError> {
+    if ids.iter().any(|id| !curate::takes_chat_scores(&models[id])) {
+        return Err(RouteError::bad_request(
+            "ELO/EQ requires chat rows; media grades require kind and grade",
+        ));
+    }
+    Ok(())
+}
+
 fn local_key(model: &str) -> Result<bool, RouteError> {
     let Some(key) = model.strip_prefix("local:") else {
         return Ok(false);
@@ -223,43 +235,60 @@ pub(super) fn grades(
     if request.model.is_some() && request.prefix.is_some() {
         return Err(RouteError::bad_request("model and prefix are exclusive"));
     }
-    let read = || grade_rows(store, request.model.as_deref(), request.prefix.as_deref());
-    let rows = store
+    let read = || match request.model.as_deref() {
+        Some(model) => judgment_history(store, model),
+        None => current_grades(store, request.prefix.as_deref()),
+    };
+    store
         .with_read_snapshot(read)
-        .map_err(|e| store_error(&e))??;
+        .map_err(|e| store_error(&e))?
+}
+
+/// Order one key's published rows and the local rows after them, each in
+/// insertion order. IDs are only ordered within one table, so timestamp ties
+/// keep the newest insertion first, with local rows before published rows.
+pub(super) fn newest_first<T>(mut rows: Vec<T>, recorded_at: impl Fn(&T) -> i64) -> Vec<T> {
+    rows.reverse();
+    rows.sort_by_key(|row| std::cmp::Reverse(recorded_at(row)));
+    rows
+}
+
+fn judgment_history(
+    store: &CatalogStore,
+    model: &str,
+) -> Result<QualityGradesResponse, RouteError> {
+    let mut grades = store
+        .quality_grade_history(model)
+        .map_err(|e| store_error(&e))?;
+    grades.extend(
+        store
+            .local_quality_grade_history(model)
+            .map_err(|e| store_error(&e))?,
+    );
+    let (effort_grades, workloads) = super::quality_efforts::history(store, model)?;
+    if grades.is_empty() && effort_grades.is_empty() && workloads.is_empty() {
+        return Err(RouteError {
+            code: "no_coverage",
+            message: format!("no quality grade history for {model:?}"),
+        });
+    }
     Ok(QualityGradesResponse {
         trust_id: None,
-        grades: rows.into_iter().map(wire).collect(),
+        grades: newest_first(grades, |row| row.recorded_at_ms)
+            .into_iter()
+            .map(wire)
+            .collect(),
+        effort_grades,
+        workloads,
     })
 }
 
-fn grade_rows(
+/// The current grades that other programs refresh from. They identify a row by
+/// its model and kind, so effort-specific grades stay out.
+fn current_grades(
     store: &CatalogStore,
-    model: Option<&str>,
     prefix: Option<&str>,
-) -> Result<Vec<QualityGradeEra>, RouteError> {
-    if let Some(model) = model {
-        let mut history = store
-            .quality_grade_history(model)
-            .map_err(|e| store_error(&e))?;
-        history.extend(
-            store
-                .local_quality_grade_history(model)
-                .map_err(|e| store_error(&e))?,
-        );
-        if history.is_empty() {
-            return Err(RouteError {
-                code: "no_coverage",
-                message: format!("no quality grade history for {model:?}"),
-            });
-        }
-        history.reverse();
-        // IDs are only ordered within one table. Break timestamp ties by
-        // keeping the newest insertion first, with local rows before published rows.
-        history.sort_by_key(|row| std::cmp::Reverse(row.recorded_at_ms));
-        return Ok(history);
-    }
-
+) -> Result<QualityGradesResponse, RouteError> {
     let published = store
         .quality_grades_with_prefix(prefix)
         .map_err(|e| store_error(&e))?;
@@ -271,7 +300,12 @@ fn grade_rows(
         .chain(local)
         .map(|row| ((row.model.clone(), row.kind.clone()), row))
         .collect();
-    Ok(by_key.into_values().collect())
+    Ok(QualityGradesResponse {
+        trust_id: None,
+        grades: by_key.into_values().map(wire).collect(),
+        effort_grades: Vec::new(),
+        workloads: Vec::new(),
+    })
 }
 
 pub(super) fn grade(store: &CatalogStore, body: &[u8]) -> Result<QualityWriteResponse, RouteError> {
@@ -481,16 +515,7 @@ fn write(
         if let Some(effort) = &graded_effort {
             super::quality_efforts::require_effort(&catalog.models, &affected, effort)?;
         }
-        if affected.iter().any(|id| {
-            catalog.models[id]
-                .get("model.type")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|kind| kind != "chat")
-        }) {
-            return Err(RouteError::bad_request(
-                "ELO/EQ requires chat rows; media grades require kind and grade",
-            ));
-        }
+        require_chat(&catalog.models, &affected)?;
     }
     let new = QualityGradeWire {
         model: model.clone(),

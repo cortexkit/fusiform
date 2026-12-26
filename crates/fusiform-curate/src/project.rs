@@ -28,6 +28,11 @@ pub fn project_alias(
     }
 
     let alias_key = format!("{provider_id}/{model_id}");
+    // Final filtering keeps a disclosure only for a row it names, and a named
+    // read has no row for the target. `aliased` still says where it came from.
+    for link in &mut response.canonical_links {
+        link.model.clone_from(&alias_key);
+    }
     let context_override = alias.limit_context.as_ref().and_then(|limit| {
         let fact_key = "limit.context";
         let served = facts.get_mut(fact_key)?;

@@ -551,6 +551,8 @@ fn seed_speed_twins(store: &CatalogStore) {
     for (id, multiplier) in [("kimi-k3.1-pro", 1), ("kimi-k3.1-pro-highspeed", 2)] {
         let rates = card()
             .into_iter()
+            // A level the base prices itself would take the pairing's place.
+            .filter(|(key, _)| multiplier == 2 || !key.contains(".mode."))
             .map(|(key, mut value)| {
                 if let Some(units) = value["units"].as_i64() {
                     value["units"] = json!(units * multiplier);
@@ -666,22 +668,30 @@ fn speed_twins_plane_rates_preserve_origins_and_filter_last() {
     let bulk = get(&store, request(provider, None, "apikey", None)).unwrap();
     let base = &bulk.models["kimi-code-plan-global/k3.1-pro"];
     let twin = &bulk.models["kimi-code-plan-global/k3.1-pro-highspeed"];
+    let mut tiers = 0;
     for (key, value) in twin.iter().filter(|(key, _)| key.starts_with("rate.")) {
         assert!(
             !key.contains(".mode."),
             "API modes must still be stripped: {key}"
         );
-        let dimension = key.strip_prefix("rate.").unwrap();
-        let mode_key = match dimension.split_once('.') {
-            Some((dimension, suffix)) => format!("rate.{dimension}.mode.fast.{suffix}"),
-            None => format!("rate.{dimension}.mode.fast"),
-        };
+        let mode_key = format!("{key}.mode.fast");
         assert_eq!(&base[&mode_key], value, "{mode_key}");
+        if key.contains(".above_context.") {
+            assert!(
+                fusiform_protocol::served_fact_key_matches(
+                    "rate.<role>.above_context.<n>.mode.<value>",
+                    &mode_key
+                ),
+                "{mode_key}"
+            );
+            tiers += 1;
+        }
         assert_eq!(
             value["inherited_from"]["model_id"],
             "kimi-k3.1-pro-highspeed"
         );
     }
+    assert_eq!(tiers, 3);
     assert_eq!(base["rate.input"]["units"], 100);
     assert_eq!(base["rate.input.mode.fast"]["units"], 200);
     assert_eq!(
@@ -803,6 +813,12 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
     append(LAUNCH, twin, "existence", &json!("present"));
     append(LAUNCH, twin, "rate.input", &input);
     append(LAUNCH, twin, "rate.output", &output);
+    append(
+        LAUNCH,
+        twin,
+        "rate.input.above_context.32",
+        &priced(8_000_000_000),
+    );
     append(LAUNCH + 1, base, "rate.input", &priced(3_000_000_000));
     let read = |at, named| {
         let mut args =
@@ -845,6 +861,20 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
     let listed_served = history(json!({"fact_prefix":"rate.input.mode","served":true}));
     assert_eq!(listed_served["served_by_key"][input_key], served["served"]);
 
+    let tier_key = "rate.input.above_context.32.mode.fast";
+    let tier = get(
+        &store,
+        json!({"provider_id":provider,"model_id":base,"at_ms":LAUNCH,"fact_prefixes":[tier_key]}),
+    )
+    .unwrap();
+    assert_eq!(
+        tier.models[&model],
+        BTreeMap::from([(tier_key.to_owned(), priced(8_000_000_000))])
+    );
+    let tier = history(json!({"fact_key":tier_key,"served":true}));
+    assert_eq!(tier["served"][1]["from_ms"], LAUNCH);
+    assert_eq!(tier["served"][1]["source"], "speed_twin");
+
     let input_withdrawn = LAUNCH + 60_000;
     let twin_withdrawn = LAUNCH + 120_000;
     append(
@@ -869,6 +899,126 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
     assert_eq!(
         served["served"][2],
         json!({"from_ms":twin_withdrawn,"until_ms":null,"state":"absent"})
+    );
+}
+
+#[test]
+fn an_upstream_level_wins_over_a_signed_twin_while_it_is_published() {
+    let (store, _dir) = store();
+    let provider = "moonshotai";
+    let base = "kimi-k3.1-pro";
+    let twin = "kimi-k3.1-pro-highspeed";
+    let (base_row, twin_row) = (format!("{provider}/{base}"), format!("{provider}/{twin}"));
+    store
+        .record_observation(&fusiform_store::NewObservation {
+            source: SourceId::ModelsDev,
+            observed_at: Timestamp(1_000),
+            outcome: fusiform_core::ObservationOutcome::Seeded,
+            normalized_hash: None,
+            raw_hash: None,
+            etag: None,
+            duration_ms: None,
+            detail: None,
+        })
+        .unwrap();
+    seed(&store, provider, base, vec![("rate.input", priced(100))]);
+    seed(
+        &store,
+        provider,
+        twin,
+        vec![("rate.input", priced(200)), ("rate.output", priced(600))],
+    );
+    let publish = |at, value: Value| {
+        store
+            .append_eras(&[NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: provider.into(),
+                model_id: base.into(),
+                fact_key: FactKey::from_stored("rate.input.mode.fast".into()),
+                value_json: value.to_string(),
+                boundary_at: Timestamp(at),
+                boundary_kind: BoundaryKind::Seed,
+                observation_id: None,
+            }])
+            .unwrap();
+    };
+    let check = |at: Option<i64>, upstream: bool| {
+        let label = format!("{at:?}, upstream level: {upstream}");
+        for args in [
+            json!({}),
+            json!({"provider_id":provider}),
+            json!({"provider_id":provider,"model_id":base}),
+            json!({"provider_id":provider,"model_id":twin}),
+            json!({"paged":true}),
+        ] {
+            let mut args = args;
+            if let Some(at) = at {
+                args["at_ms"] = json!(at);
+            }
+            let read = get(&store, args).unwrap();
+            if let Some(facts) = read.models.get(&base_row) {
+                assert_eq!(
+                    facts["rate.input.mode.fast"]["units"],
+                    if upstream { 700 } else { 200 },
+                    "{label}"
+                );
+                assert_eq!(
+                    facts.contains_key("rate.output.mode.fast"),
+                    !upstream,
+                    "{label}"
+                );
+                if at.is_none() {
+                    assert_eq!(
+                        facts.contains_key("route.mode_wire_ids"),
+                        !upstream,
+                        "{label}"
+                    );
+                }
+            }
+            if at.is_none() {
+                assert_eq!(read.speed_twins.is_empty(), upstream, "{label}");
+                if let Some(facts) = read.models.get(&twin_row) {
+                    assert_eq!(facts.contains_key("model.mode_of"), !upstream, "{label}");
+                }
+            }
+        }
+    };
+    check(None, false);
+    publish(2_000, priced(700));
+    check(None, true);
+    publish(3_000, json!({"state":"unpriced","reason":"missing_rate"}));
+    check(None, false);
+    for (at, upstream) in [(1_500, false), (2_500, true), (3_500, false)] {
+        check(Some(at), upstream);
+    }
+    let history = serve_history(
+        &store,
+        &serde_json::to_vec(&json!({
+            "provider_id":provider, "model_id":base, "fact_key":"rate.input.mode.fast", "served":true
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let served = serde_json::to_value(history).unwrap()["served"].clone();
+    let segments: Vec<_> = served
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|segment| {
+            (
+                segment["from_ms"].as_i64().unwrap(),
+                segment["value"]["units"].as_i64().unwrap(),
+                segment["source"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        segments,
+        [
+            (1_000, 200, "speed_twin"),
+            (2_000, 700, "upstream"),
+            (3_000, 200, "speed_twin"),
+        ]
     );
 }
 

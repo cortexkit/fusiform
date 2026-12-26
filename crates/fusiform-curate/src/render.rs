@@ -158,9 +158,7 @@ pub fn render_row<'a>(
         name_the_provenance_of_a_pre_0_11_row(&mut value);
         facts.insert(key.to_string(), value);
     }
-    if let Some("decision" | "extraction") = facts.get("model.type").and_then(|v| v.as_str()) {
-        facts.insert("model.kind".to_string(), facts["model.type"].clone());
-    }
+    crate::model_kind::derive(&mut facts);
     let stored_shape = facts
         .get("wire.shape")
         .and_then(|claim| claim["value"].as_str());

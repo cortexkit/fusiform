@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use fusiform_protocol::{QualityScoresWire, WORKLOADS};
 use serde_json::{Number, Value};
 
-use crate::{fact_overrides::options_list_effort, Quality, ServedState};
+use crate::{fact_overrides::options_list_effort, takes_chat_scores, Quality, ServedState};
 
 pub const GRADED_EFFORT: &str = "quality.graded_effort";
 pub const ELO_EFFORT: &str = "quality.elo.effort.";
@@ -94,6 +94,7 @@ pub fn apply_effort_facts(
         }
         let model = canonical.unwrap_or(identity);
         let options = facts.get("capability.reasoning_options");
+        let chat = takes_chat_scores(facts);
         let mut additions = Vec::new();
         let mut add = |fact: String, value: Value, effort: Option<&str>, at: i64| {
             if prefixes.is_none_or(|prefixes| prefixes.iter().any(|p| fact.starts_with(p)))
@@ -103,7 +104,7 @@ pub fn apply_effort_facts(
                 newest = Some(newest.map_or(at, |old| old.max(at)));
             }
         };
-        let measured = graded.get(model);
+        let measured = graded.get(model).filter(|_| chat);
         if let Some(&(effort, at)) = measured {
             add(
                 GRADED_EFFORT.into(),
@@ -112,7 +113,7 @@ pub fn apply_effort_facts(
                 at,
             );
         }
-        for row in derived.get(model).into_iter().flatten() {
+        for row in derived.get(model).filter(|_| chat).into_iter().flatten() {
             if measured.is_some_and(|(effort, _)| *effort == row.effort) {
                 continue;
             }

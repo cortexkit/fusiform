@@ -33,7 +33,7 @@ Tools, as served: `catalog.get`, `catalog.history`, `catalog.status`,
 | `plan.prices` | pure | curated subscription list prices |
 | `quality.grade` | mutating | preview or commit operator ELO/EQ, its measured effort, derived grades at another effort, or per-kind media, search and decision grades |
 | `quality.withdraw` | mutating | preview or commit a grade withdrawal, retaining history |
-| `quality.grades` | pure | current grades optionally filtered by prefix, or one key's full history newest first |
+| `quality.grades` | pure | current grades optionally filtered by prefix, or one key's full history newest first, with its effort-specific grades and workload settings |
 | `quality.decommission` | mutating | preview or commit an operator routing veto |
 | `quality.restore` | mutating | preview or commit removal of a routing veto, retaining history |
 | `quality.marks` | pure | current decommissioned keys, or one key's mark history newest first |

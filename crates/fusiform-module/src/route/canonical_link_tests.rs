@@ -201,3 +201,42 @@ fn point_in_time_reads_do_not_apply_canonical_links() {
         assert!(response.models["ollama-cloud/kimi-k2.6"]["model.canonical_id"].is_null());
     }
 }
+
+#[test]
+fn an_alias_discloses_the_link_behind_its_targets_identity() {
+    let (store, _dir, _links) = fixture(Some(Value::Null));
+    let doc = json!({"aliases":[{
+        "provider_id":"route-only", "model_id":"kimi",
+        "target":{"provider_id":"ollama-cloud", "model_id":"kimi-k2.6"},
+        "basis":"the route forwards to this model", "source_ref":"https://example.org/alias",
+        "established_at_ms":1, "review_by_ms":5_184_000_001_i64
+    }]});
+    crate::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([("model-aliases".into(), doc)]),
+        i64::MAX,
+    )
+    .unwrap();
+    let alias = "route-only/kimi";
+    let named = json!({"provider_id":"route-only","model_id":"kimi"});
+    for mut args in [json!({}), json!({"paged":true}), named.clone()] {
+        for prefixes in [Value::Null, json!(["model.canonical_id"])] {
+            args["fact_prefixes"] = prefixes;
+            let read = get(&store, args.clone());
+            assert_eq!(
+                read.models[alias]["model.canonical_id"],
+                "moonshotai/kimi-k2.6"
+            );
+            let link = read
+                .canonical_links
+                .iter()
+                .find(|link| link.model == alias)
+                .unwrap_or_else(|| panic!("{args}: {:?}", read.canonical_links));
+            assert_eq!(link.canonical_id, "moonshotai/kimi-k2.6");
+            assert_eq!(link.source_ref, "https://example.org/provider/kimi-k2.6");
+        }
+    }
+    let mut rates = named;
+    rates["fact_prefixes"] = json!(["rate."]);
+    assert!(get(&store, rates).canonical_links.is_empty());
+}

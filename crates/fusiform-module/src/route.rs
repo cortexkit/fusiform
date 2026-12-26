@@ -1147,7 +1147,8 @@ fn serve_catalog_get_snapshot(
         if selects_effort {
             wide.push("capability.reasoning_options".to_string());
         }
-        if selects_chat_score {
+        if selects_chat_score || selects_effort {
+            // Only chat rows take ELO and EQ, whatever the effort.
             wide.push("model.type".to_string());
         }
         // A grade-only projection still needs the row facts that make it eligible.
@@ -1157,11 +1158,11 @@ fn serve_catalog_get_snapshot(
             }
         }
         // The quality.grade.decision guard can widen the filter to include
-        // model.kind. Fetch model.type too so render_row can derive the kind.
-        if wide.iter().any(|p| "model.kind".starts_with(p)) {
-            for fact in ["model.type", "existence"] {
+        // model.kind, so this comes after it.
+        if wide.iter().any(|p| curate::model_kind::KEY.starts_with(p)) {
+            for fact in curate::model_kind::INPUTS {
                 if !wide.iter().any(|p| fact.starts_with(p)) {
-                    wide.push(fact.to_string());
+                    wide.push((*fact).to_string());
                 }
             }
         }
@@ -1515,6 +1516,7 @@ fn serve_catalog_get_snapshot(
             if snapshot.models.is_empty()
                 && curated.is_empty()
                 && !provider_is_served(store, source, provider)?
+                && !(at.is_none() && provider_is_aliased(store, tables, provider)?)
             {
                 // The hint names the VOCABULARY rather than a casing rule.
                 //
@@ -2501,15 +2503,23 @@ fn finish_plane_view(
             .plane
             .as_ref()
             .map(|plane| plane.auth_method.clone());
+        let wants_twins = requested_prefixes.is_none_or(|prefixes| {
+            admits_rates(prefixes)
+                || crate::speed_twins::KEYS
+                    .iter()
+                    .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
+        });
         let mut pairs = tables.speed_twins.clone();
-        let variants = if has_fireworks
-            && (wants_variants
-                || requested_prefixes.is_none_or(|prefixes| {
-                    admits_rates(prefixes)
-                        || crate::speed_twins::KEYS
-                            .iter()
-                            .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
-                })) {
+        if wants_twins {
+            crate::speed_twins::drop_native_levels(
+                store,
+                source,
+                Timestamp(response.resolved_at_ms),
+                &response.models,
+                &mut pairs,
+            )?;
+        }
+        let variants = if has_fireworks && (wants_variants || wants_twins) {
             let fireworks = crate::speed_twins::fireworks_at(
                 store,
                 source,
@@ -3040,6 +3050,23 @@ fn provider_is_served(
     store
         .provider_is_known(source, provider_id)
         .map_err(|e| store_error(&e))
+}
+
+/// Whether a current read can answer for this provider from aliases alone. A
+/// live alias or a retired one is the provider's row even when neither upstream
+/// nor a curated model names the provider. Before the history arrives nobody
+/// can tell whether an alias applies, so it doesn't count yet.
+fn provider_is_aliased(
+    store: &CatalogStore,
+    tables: &curate::CurationSet<'_>,
+    provider_id: &str,
+) -> Result<bool, RouteError> {
+    let named = tables
+        .aliases
+        .keys()
+        .chain(tables.retired_aliases.keys())
+        .any(|(provider, _)| provider == provider_id);
+    Ok(named && has_history(store)?)
 }
 
 /// Whether models.dev publishes this model at an instant (`None` for now): the
