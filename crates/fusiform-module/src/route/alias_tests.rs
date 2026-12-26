@@ -512,7 +512,7 @@ fn a_bulk_read_includes_the_alias() {
 
 #[test]
 fn a_provider_read_serves_a_provider_that_has_only_aliases() {
-    let (store, _d) = store();
+    let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 300_000_000);
     let doc = serde_json::json!({
         "aliases":[{

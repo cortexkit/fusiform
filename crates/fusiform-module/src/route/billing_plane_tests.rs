@@ -889,7 +889,7 @@ fn speed_twins_dated_api_rates_follow_twin_eras() {
 
 #[test]
 fn an_upstream_level_wins_over_a_signed_twin_while_it_is_published() {
-    let (store, _dir) = store();
+    let (store, _dir) = temp_store_with_curation();
     let provider = "moonshotai";
     let base = "kimi-k3.1-pro";
     let twin = "kimi-k3.1-pro-highspeed";
