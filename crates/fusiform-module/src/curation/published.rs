@@ -2187,6 +2187,69 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_refusal_is_authored_and_served_without_entitlements() {
+        let cap = json!({"limit":3,"scope":"account","quote":"Synthetic cap",
+            "source_ref":"https://example.test/caps","established_at_ms":1,"review_by_ms":2});
+        let fast = json!({"state":"established","source_ref":"https://example.test/speed",
+            "tiers":[{"tier":"fast","included_usage_rate":{"units":2,"exponent":0}}],
+            "established_by":"operator","established_at_ms":1,"review_by_ms":2});
+        let mut priced = reinstatement_document(&[(2000, 200)]);
+        let cell = &mut priced.get_mut("plan-prices").unwrap()["cells"][0];
+        cell["concurrency"] = cap.clone();
+        cell["service_tiers"] = fast.clone();
+        validate_published(&priced, &Upstream::default()).unwrap();
+        let mut refused = priced.clone();
+        let cell = &mut refused.get_mut("plan-prices").unwrap()["cells"][0];
+        cell["price"] = Value::Null;
+        cell["refusal_reason"] = json!("Synthetic refusal");
+        let error = validate_published(&refused, &Upstream::default()).unwrap_err();
+        assert!(error.contains("cell 0: service_tiers"), "{error}");
+        assert!(error.contains("cell 0: concurrency"), "{error}");
+        // A signed document in this shape stays readable.
+        let received = validate_received(&refused).unwrap();
+        assert_eq!(received.documents, refused);
+
+        let dir = tempfile::tempdir().unwrap();
+        for (name, docs) in [("priced.db", &priced), ("refused.db", &refused)] {
+            let store = CatalogStore::open_for_store(&StorageDescriptor {
+                module_id: "fusiform".into(),
+                storage_namespace: "default".into(),
+                isolation: Isolation::Module,
+                backend: StorageBackend::Sqlite {
+                    path: dir.path().join(name).to_string_lossy().into_owned(),
+                },
+            })
+            .unwrap();
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, None, docs, 3000).unwrap();
+            store
+                .apply_store_releases(
+                    Some(&ImportedTables::new()),
+                    &[ReleaseArrival {
+                        published_at_ms: 3000,
+                        release: StoreRelease {
+                            release: 1,
+                            state_hash: "a".repeat(64),
+                            curation_hash: "b".repeat(64),
+                            applied_at_ms: 3000,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+            let response =
+                crate::route::serve_tool_call(&store, br#"{"name":"plan.prices","arguments":{}}"#)
+                    .unwrap();
+            let row = serde_json::to_value(response).unwrap()["prices"][0].clone();
+            let entitled = name == "priced.db";
+            assert_eq!(row.get("service_tiers"), entitled.then_some(&fast));
+            assert_eq!(row.get("concurrency"), entitled.then_some(&cap));
+            assert_eq!(row.get("refusal_reason").is_some(), !entitled);
+        }
+    }
+
+    #[test]
     fn plan_metadata_revision_keeps_price_origin_and_real_changes_break_the_run() {
         let dir = tempfile::tempdir().unwrap();
         let make = |name: &str| StorageDescriptor {

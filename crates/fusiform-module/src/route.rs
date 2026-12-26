@@ -3223,6 +3223,12 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         prices: rows
             .into_iter()
             .map(|(r, (quota, tiers, caps))| {
+                // A signed document can carry these on a refusal, where there
+                // is no priced plan for them to describe.
+                let (tiers, caps) = match r.minor_units {
+                    Some(_) => (tiers, caps),
+                    None => (None, None),
+                };
                 let (service_tiers, model_tiers) =
                     crate::plan_prices::read_service_tiers(tiers, &r).map_err(|err| {
                         RouteError::unavailable(format!(
