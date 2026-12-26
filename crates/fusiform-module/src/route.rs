@@ -1608,11 +1608,10 @@ fn serve_catalog_get_snapshot(
             {
                 continue;
             }
-            if !curate::retirement_applies(
-                store
-                    .model_is_known(source, provider, model)
-                    .map_err(|e| store_error(&e))?,
-            ) {
+            if store
+                .model_is_known(source, provider, model)
+                .map_err(|e| store_error(&e))?
+            {
                 continue;
             }
             retired_ids.push((provider, model, retired_at_ms, successor));
