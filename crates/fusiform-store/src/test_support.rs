@@ -28,8 +28,8 @@ thread_local! {
 }
 
 /// Let the next read of this part on this thread end as if the disk had failed for a
-/// moment. A rebuild reads a table under its own name, and the value that a correction
-/// has to repeat as `value in force`.
+/// moment. A rebuild names a table's read after the table. The read of the signed value
+/// that a correction has to repeat is named `value in force`.
 pub fn break_next_read(part: &'static str) {
     BROKEN_READS.with_borrow_mut(|parts| parts.push(part));
 }

@@ -271,7 +271,8 @@ fn validate_vendor_documents(
 
 /// Rules for a newly written document that the loaders don't have, because a
 /// signed document may break them. Only the check of a draft knows which document is
-/// new. The builder checks no more than the envelope, without which a reader stops.
+/// new. The builder checks no more than the schema and the lists of rows, because a
+/// reader stops at a document in which those are wrong.
 fn check_new_document(
     name: &str,
     raw: &Value,

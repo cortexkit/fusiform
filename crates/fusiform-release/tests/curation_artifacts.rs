@@ -425,7 +425,7 @@ fn curated_model(facts: Value) -> std::collections::BTreeMap<String, Value> {
     std::collections::BTreeMap::from([("curated-models".into(), doc)])
 }
 
-/// The drafting tool doesn't take the document. A signed one stays readable, and
+/// The drafting tool refuses the document. A signed one stays readable, and
 /// doesn't stop a release that changes something else: the builder can't tell which
 /// document of a set is new.
 fn check_refused_only_in_a_draft(docs: &std::collections::BTreeMap<String, Value>, detail: &str) {

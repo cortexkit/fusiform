@@ -2,9 +2,10 @@
 //!
 //! A second database, rebuilt from the signed files, is copied over the open one
 //! in a single SQLite transaction. That replaces every page and definition, so
-//! added triggers and damaged pages go too. Only a page that the disk can't read stops
-//! it, because SQLite reads the old page before it overwrites it. Open readers keep their snapshot
-//! until they finish, and a crash before the commit leaves the old content.
+//! added triggers and damaged pages go too. Only a page that the disk can't read
+//! stops it, because SQLite reads an old page before it overwrites it. Open
+//! readers keep their snapshot until they finish, and a crash before the commit
+//! leaves the old content.
 
 use std::{
     collections::BTreeMap,
@@ -366,7 +367,7 @@ impl CatalogStore {
                 let copy = old_pages * old_page;
                 let earlier = self.path.with_file_name(REPLACED_STORE_FILE);
                 let kept = if !must_keep && earlier.exists() {
-                    // It may hold rows of a person that nothing else has.
+                    // It may hold rows made on this computer that nothing else has.
                     Err(format!("{REPLACED_STORE_FILE} is an earlier one"))
                 } else if free - needed < copy {
                     if must_keep {
