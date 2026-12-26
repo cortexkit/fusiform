@@ -2700,7 +2700,17 @@ pub struct QualityGradesResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_id: Option<String>,
     /// Current grades ordered by key, or one key's history newest first.
+    /// Effort-specific grades are never here, so a listing without a `model`
+    /// has at most one row for each `(model, kind)`.
     pub grades: Vec<QualityGradeWire>,
+    /// One key's effort-specific grades, newest first, withdrawals included.
+    /// Only a request with a `model` returns them; omitted when it has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort_grades: Vec<QualityGradeWire>,
+    /// One key's workload settings, newest first, withdrawals included.
+    /// Only a request with a `model` returns them; omitted when it has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workloads: Vec<WorkloadEffortWire>,
 }
 
 /// Set the recommended effort, exclude the model, or withdraw the judgment for one workload.
@@ -2734,6 +2744,10 @@ pub struct WorkloadEffortWire {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub excluded: bool,
     pub withdrawn: bool,
+    /// Who set it: `operator` for a published setting, `user` for one made on
+    /// this computer. Only a history from `quality.grades` carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_by: Option<String>,
     pub reason: String,
     pub recorded_at_ms: i64,
 }

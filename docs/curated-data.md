@@ -1450,7 +1450,8 @@ Omitted `kind` on withdrawal targets ELO/EQ, while a supplied kind targets only
 that task grade. `quality.grades` lists all current grades; with `prefix`,
 it lists current grades whose key starts with that literal string (routing
 uses `local:`). `prefix` and `model` are exclusive. With `model`, it returns that key's
-full history newest first, including times, reasons and withdrawals. A key with
+full history newest first, including times, reasons and withdrawals, and beside
+it the key's effort-specific grades and workload settings. A key with
 no history refuses `no_coverage`. The CLI calls those tools, never the database.
 
 Committed grades and withdrawals advance `catalog_version` atomically with the

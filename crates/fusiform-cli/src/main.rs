@@ -2607,7 +2607,10 @@ fn render_grades(response: &serde_json::Value) -> String {
             out.push_str("No current decommissioned keys.\n");
         }
     } else if let Some(rows) = response["grades"].as_array() {
-        for row in rows {
+        // Older servers send neither of these lists.
+        let listed = |key: &str| response[key].as_array().map_or(&[][..], Vec::as_slice);
+        let (efforts, workloads) = (listed("effort_grades"), listed("workloads"));
+        for row in rows.iter().chain(efforts) {
             let dimensions = row
                 .get("grade")
                 .filter(|grade| !grade.is_null())
@@ -2620,8 +2623,12 @@ fn render_grades(response: &serde_json::Value) -> String {
                     },
                     |grade| format!("kind={} grade={grade}", row["kind"].as_str().unwrap_or("?")),
                 );
+            let effort = row["effort_grade"]
+                .as_str()
+                .map(|effort| format!("effort={effort} "))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "{}  {}{}  {}  {}: {}\n",
+                "{}  {effort}{}{}  {}  {}: {}\n",
                 row["model"].as_str().unwrap_or("?"),
                 dimensions,
                 if row["withdrawn"] == true {
@@ -2634,7 +2641,28 @@ fn render_grades(response: &serde_json::Value) -> String {
                 row["reason"].as_str().unwrap_or("?")
             ));
         }
-        if rows.is_empty() {
+        for row in workloads {
+            let mut setting = format!("workload={}", row["workload"].as_str().unwrap_or("?"));
+            for (field, label) in [("effort_default", "default"), ("effort_minimum", "minimum")] {
+                if let Some(effort) = row[field].as_str() {
+                    setting.push_str(&format!(" {label}={effort}"));
+                }
+            }
+            if row["excluded"] == true {
+                setting.push_str(" excluded");
+            }
+            if row["withdrawn"] == true {
+                setting.push_str(" (withdrawn)");
+            }
+            out.push_str(&format!(
+                "{}  {setting}  {}  {}: {}\n",
+                row["model"].as_str().unwrap_or("?"),
+                format_instant(row["recorded_at_ms"].as_i64().unwrap_or(0)),
+                row["set_by"].as_str().unwrap_or("?"),
+                row["reason"].as_str().unwrap_or("?")
+            ));
+        }
+        if rows.is_empty() && efforts.is_empty() && workloads.is_empty() {
             out.push_str("No current quality grades.\n");
         }
     }
@@ -3049,6 +3077,48 @@ mod tests {
         );
         for expected in ["lab/model", "withdrawn", "operator", "retracted", "1970"] {
             assert!(rendered.contains(expected), "{rendered}");
+        }
+    }
+
+    #[test]
+    fn grade_history_lists_effort_grades_and_workload_settings() {
+        let row = |extra: serde_json::Value| {
+            let mut row = serde_json::json!({
+                "model":"lab/model", "withdrawn":false, "reason":"measured", "recorded_at_ms":123
+            });
+            let fields = extra.as_object().unwrap().clone();
+            row.as_object_mut().unwrap().extend(fields);
+            row
+        };
+        let rendered = super::render_grades(&serde_json::json!({
+            "grades": [],
+            "effort_grades": [
+                row(serde_json::json!({"effort_grade":"high", "elo":null, "eq":null,
+                    "withdrawn":true, "graded_by":"user"})),
+                row(serde_json::json!({"effort_grade":"high", "elo":1200, "eq":1000,
+                    "graded_by":"operator"})),
+            ],
+            "workloads": [
+                row(serde_json::json!({"workload":"code", "withdrawn":true, "set_by":"user"})),
+                row(serde_json::json!({"workload":"code", "excluded":true, "set_by":"user"})),
+                row(serde_json::json!({"workload":"code", "effort_default":"high",
+                    "effort_minimum":"low", "set_by":"operator"})),
+            ],
+        }));
+        let lines: Vec<_> = rendered.lines().collect();
+        assert_eq!(lines.len(), 5, "{rendered}");
+        for (line, expected, by) in [
+            (0, "effort=high elo=null eq=null (withdrawn)", "user"),
+            (1, "effort=high elo=1200 eq=1000", "operator"),
+            (2, "workload=code (withdrawn)", "user"),
+            (3, "workload=code excluded", "user"),
+            (4, "workload=code default=high minimum=low", "operator"),
+        ] {
+            assert!(
+                lines[line].contains(&format!("lab/model  {expected}  "))
+                    && lines[line].contains(&format!("{by}: measured")),
+                "{rendered}"
+            );
         }
     }
 

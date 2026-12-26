@@ -1336,9 +1336,17 @@ kind of judgment; `withdraw-grade <key> [--kind K]` selects the judgment to with
 are exclusive. With neither it returns `{grades: [...]}` containing every
 current, non-withdrawn grade ordered by (key, kind). With `prefix`, it returns
 that current state only for keys starting with the literal prefix; `local:`
-is the local-engine refresh query. Empty results are `{grades: []}`.
+is the local-engine refresh query. Empty results are `{grades: []}`. These two
+forms have at most one row for each (key, kind) and never contain an
+effort-specific grade or a workload setting.
 With a key it returns that key's full history newest first, withdrawals
-included; no history refuses `no_coverage`. Request and response types live in
+included; no history refuses `no_coverage`. Besides `grades`, such a reply can
+have `effort_grades`, grade records with `effort_grade` set, and `workloads`,
+records with `model`, `workload`, `effort_default`, `effort_minimum`,
+`excluded`, `withdrawn`, `set_by`, `reason` and `recorded_at_ms`. Each list is
+newest first and is omitted when empty; `grades` is always there. They contain
+published rows (`graded_by` or `set_by` is `operator`) and rows written on this
+computer (`user`). Request and response types live in
 `fusiform-protocol`.
 
 Producer-generated samples and their SHA-256 manifest live in
@@ -1442,7 +1450,8 @@ from the current catalog.
 Judgments (quality grades, marks, effort grades, workload efforts, and local
 judgment overrides) may appear in dated `catalog.get`, but `catalog.history`
 omits their keys and timelines. An exact key or prefix naming only judgment
-facts returns `bad_request`; use `quality.grades --model` to read their history.
+facts returns `bad_request`; read grades and workload settings from
+`quality.grades` with a `model`, and marks from `quality.marks`.
 For an alias, `served` is empty and `inherited_from.mapping: "current"`
 identifies the target as today's mapping.
 

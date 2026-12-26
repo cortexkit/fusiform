@@ -30,6 +30,17 @@ impl WorkloadEffortEra {
     }
 }
 
+fn effort_row(r: &Row<'_>) -> rusqlite::Result<EffortGradeEra> {
+    Ok(EffortGradeEra {
+        model: r.get(0)?,
+        effort: r.get(1)?,
+        elo: number(r, 2)?,
+        eq: number(r, 3)?,
+        reason: r.get(4)?,
+        recorded_at_ms: r.get(5)?,
+    })
+}
+
 pub(super) fn workload_row(r: &Row<'_>) -> rusqlite::Result<WorkloadEffortEra> {
     Ok(WorkloadEffortEra {
         model: r.get(0)?,
@@ -66,18 +77,53 @@ impl CatalogStore {
                  ORDER BY model, effort",
             )?;
             let rows = stmt
-                .query_map([at.unwrap_or(i64::MAX)], |r| {
-                    Ok(EffortGradeEra {
-                        model: r.get(0)?,
-                        effort: r.get(1)?,
-                        elo: number(r, 2)?,
-                        eq: number(r, 3)?,
-                        reason: r.get(4)?,
-                        recorded_at_ms: r.get(5)?,
-                    })
-                })?
+                .query_map([at.unwrap_or(i64::MAX)], effort_row)?
                 .collect();
             rows
+        })
+    }
+
+    /// A model's published or local effort grades in insertion order,
+    /// withdrawals included.
+    pub fn effort_grade_history(
+        &self,
+        model: &str,
+        local: bool,
+    ) -> Result<Vec<EffortGradeEra>, CatalogError> {
+        let table = if local {
+            "override_effort_grade_era"
+        } else {
+            "effort_grade_era"
+        };
+        self.raw_conn(|conn| {
+            conn.prepare(&format!(
+                "SELECT model, effort, elo, eq, reason, recorded_at_ms FROM {table} \
+                 WHERE model = ?1 ORDER BY id"
+            ))?
+            .query_map([model], effort_row)?
+            .collect()
+        })
+    }
+
+    /// A model's published or local workload settings in insertion order,
+    /// withdrawals included.
+    pub fn workload_effort_history(
+        &self,
+        model: &str,
+        local: bool,
+    ) -> Result<Vec<WorkloadEffortEra>, CatalogError> {
+        let table = if local {
+            "override_workload_effort_era"
+        } else {
+            "workload_effort_era"
+        };
+        self.raw_conn(|conn| {
+            conn.prepare(&format!(
+                "SELECT model, workload, effort_default, effort_minimum, excluded, reason, recorded_at_ms \
+                 FROM {table} WHERE model = ?1 ORDER BY id"
+            ))?
+            .query_map([model], workload_row)?
+            .collect()
         })
     }
 
