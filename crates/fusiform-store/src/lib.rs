@@ -124,17 +124,6 @@ pub enum CatalogError {
     /// Distinct from a generic backend error because it has a specific correct
     /// response: this process is superseded and must stop writing, not retry.
     Fenced,
-    /// The poll has fact changes, but its timestamp is not after an observation
-    /// or fact boundary already written for that source.
-    PollBoundaryNotIncreasing {
-        observed_at: Timestamp,
-        latest: Timestamp,
-    },
-    /// Only a correction boundary prevents the poll from writing at this time.
-    PollOvertakenByCorrection {
-        observed_at: Timestamp,
-        correction_at: Timestamp,
-    },
     /// The disk has no room to replace the stored catalog. Nothing was changed.
     NoSpace {
         needed: u64,
@@ -159,22 +148,6 @@ impl std::fmt::Display for CatalogError {
             CatalogError::Fenced => {
                 write!(f, "write rejected: a newer writer owns this database")
             }
-            CatalogError::PollBoundaryNotIncreasing {
-                observed_at,
-                latest,
-            } => write!(
-                f,
-                "poll clock is at {} ms, not after the newest written boundary or observation at {} ms",
-                observed_at.0, latest.0
-            ),
-            CatalogError::PollOvertakenByCorrection {
-                observed_at,
-                correction_at,
-            } => write!(
-                f,
-                "poll at {} ms was overtaken by a correction recorded at {} ms; retrying on the next poll",
-                observed_at.0, correction_at.0
-            ),
             CatalogError::NoSpace { needed, free } => write!(
                 f,
                 "rebuilding the store needs {needed} bytes of free disk space, and {free} are free"
@@ -275,17 +248,12 @@ enum PollWrite<'a> {
         expected: &'a [correct::PlannedCorrection],
         now: Timestamp,
     },
-    Document {
-        observation: &'a NewObservation,
-        catalog: &'a fusiform_core::NormalizedCatalog,
-    },
 }
 
 struct EraWrite {
     count: usize,
     version: Option<i64>,
     observation_id: Option<i64>,
-    plan: Option<ingest::IngestPlan>,
 }
 
 pub use fusiform_core::upstream_facts::{prefix, rate_key, FactKey};
@@ -595,32 +563,6 @@ impl CatalogStore {
         Ok((written.count, issued))
     }
 
-    /// Diff a normalized body and commit its observation, eras and version
-    /// together. A matching saved digest can still require a diff on startup:
-    /// older writers could persist a digest without its eras.
-    pub fn commit_polled_document(
-        &self,
-        observation: &NewObservation,
-        catalog: &fusiform_core::NormalizedCatalog,
-    ) -> Result<(i64, ingest::IngestPlan, Option<i64>), CatalogError> {
-        let written = self.append_eras_inner(
-            &[],
-            Some(PollWrite::Document {
-                observation,
-                catalog,
-            }),
-        )?;
-        let plan = written.plan.expect("a polled document is diffed");
-        if let Some(version) = written.version {
-            self.publish_poll_write(&plan.eras, version);
-        }
-        Ok((
-            written.observation_id.expect("observation was inserted"),
-            plan,
-            written.version,
-        ))
-    }
-
     fn publish_poll_write(&self, eras: &[NewEra], issued: i64) {
         if eras
             .iter()
@@ -764,9 +706,10 @@ impl CatalogStore {
                     slot.insert(prior);
                 }
             }
-            let insert_observation =
-                |obs: &NewObservation, outcome: &ObservationOutcome| -> rusqlite::Result<i64> {
-                    let (outcome, failure_class) = outcome_columns(outcome);
+            let (observation_id, version_at) = match poll {
+                None => (None, None),
+                Some(PollWrite::Observation(obs)) => {
+                    let (outcome, failure_class) = outcome_columns(&obs.outcome);
                     tx.execute(
                         "INSERT INTO observation \
                      (source, observed_at_ms, outcome, failure_class, detail, \
@@ -784,13 +727,7 @@ impl CatalogStore {
                             obs.duration_ms
                         ],
                     )?;
-                    Ok(tx.last_insert_rowid())
-                };
-            let mut document = None;
-            let (observation_id, version_at) = match poll {
-                None => (None, None),
-                Some(PollWrite::Observation(obs)) => {
-                    (Some(insert_observation(obs, &obs.outcome)?), None)
+                    (Some(tx.last_insert_rowid()), None)
                 }
                 Some(PollWrite::Existing {
                     observation_id,
@@ -807,84 +744,14 @@ impl CatalogStore {
                     }
                     (None, Some(now))
                 }
-                Some(PollWrite::Document {
-                    observation,
-                    catalog,
-                }) => {
-                    let at = observation.observed_at;
-                    let prior = last_confirming_before_in(tx, observation.source, at)?;
-                    let boundary = if prior.is_some() {
-                        BoundaryKind::Observed
-                    } else {
-                        BoundaryKind::Seed
-                    };
-                    let mut plan = ingest::plan_ingest_in(tx, catalog, at, boundary, None)?;
-                    let changed = !plan.is_empty();
-                    if changed {
-                        let source = [observation.source.as_str()];
-                        let (latest_boundary, latest_correction): (Option<i64>, Option<i64>) = tx
-                            .query_row(
-                                "SELECT MAX(CASE WHEN boundary_kind <> 'corrected' THEN boundary_at_ms END), \
-                                        MAX(CASE WHEN boundary_kind = 'corrected' THEN boundary_at_ms END) \
-                                 FROM era WHERE source = ?1",
-                                source,
-                                |r| Ok((r.get(0)?, r.get(1)?)),
-                            )?;
-                        // An unchanged poll or an HTTP 304 Not Modified can confirm the old value
-                        // without opening a new era. Do not write a change
-                        // before that observation.
-                        let latest_observation: Option<i64> = tx.query_row(
-                            "SELECT MAX(observed_at_ms) FROM observation WHERE source = ?1",
-                            source,
-                            |r| r.get(0),
-                        )?;
-                        if let Some(latest) = latest_boundary
-                            .max(latest_observation)
-                            .filter(|&latest| latest >= at.0)
-                        {
-                            return Ok(Err(CatalogError::PollBoundaryNotIncreasing {
-                                observed_at: at,
-                                latest: Timestamp(latest),
-                            }));
-                        }
-                        // A correction can land while the fetch is in flight.
-                        // Writing behind it would let its copy of the old
-                        // value supersede this change.
-                        if let Some(latest) = latest_correction.filter(|&latest| latest >= at.0) {
-                            return Ok(Err(CatalogError::PollOvertakenByCorrection {
-                                observed_at: at,
-                                correction_at: Timestamp(latest),
-                            }));
-                        }
-                    }
-                    let outcome = if changed {
-                        ObservationOutcome::Changed { snapshot_seq: 0 }
-                    } else {
-                        ObservationOutcome::Unchanged
-                    };
-                    let id = insert_observation(observation, &outcome)?;
-                    if prior.is_some() {
-                        for era in &mut plan.eras {
-                            era.observation_id = Some(id);
-                        }
-                    }
-                    document = Some((plan, prior));
-                    (Some(id), changed.then_some(at))
-                }
             };
-            let eras = document.as_ref().map_or(eras, |(plan, _)| &plan.eras);
             let mut count = 0usize;
             for era in eras {
                 let (kind, correction) = boundary_columns(&era.boundary_kind);
                 let prior_ms = match era.boundary_kind {
-                    BoundaryKind::Observed => {
-                        let prior = if let Some((_, prior)) = &document {
-                            *prior
-                        } else {
-                            prior_by_key.get(&(era.source, era.boundary_at.0)).copied()
-                        };
-                        prior.map(|t| t.0)
-                    }
+                    BoundaryKind::Observed => prior_by_key
+                        .get(&(era.source, era.boundary_at.0))
+                        .map(|t| t.0),
                     _ => None,
                 };
                 tx.execute(
@@ -919,7 +786,6 @@ impl CatalogStore {
                 count,
                 version,
                 observation_id,
-                plan: document.map(|(plan, _)| plan),
             }))
         })?;
 

@@ -221,9 +221,9 @@ them as findings; the module replays the release's resulting state and never
 parses models.dev itself.
 
 Applying a signed release from the curated store decides eras with the same
-planner a poll uses (it compares each fact with the era in force, through
-`upstream_claim_of`). It runs that planner over the verified state the release
-produces, for the models the release touches, at the release's
+planner as the full-document test ingest (it compares each fact with the era
+in force, through `upstream_claim_of`). It runs that planner over the verified
+state the release produces, for the models the release touches, at the release's
 `upstream_observed_at_ms`, and stamps each written era's
 `prior_observation_at_ms` with the previous release's `upstream_observed_at_ms`
 (`crates/fusiform-store/src/store_consumer.rs`, `write_upstream_eras`). The

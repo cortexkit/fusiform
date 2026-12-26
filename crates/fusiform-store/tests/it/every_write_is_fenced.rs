@@ -284,7 +284,6 @@ fn version_helper_callers_are_all_named_and_fenced() {
             "lib.rs:append_poll_eras".into(),
             "lib.rs:append_correction_eras".into(),
             "lib.rs:record_observation".into(),
-            "lib.rs:commit_polled_document".into(),
         ])
     );
     assert_eq!(
