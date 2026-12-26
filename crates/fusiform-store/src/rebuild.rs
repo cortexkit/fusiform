@@ -336,6 +336,11 @@ impl CatalogStore {
                 .map_err(invalid)?;
             confirm(&digest).map_err(invalid)?;
             (options.progress)(ReplaceStep::BeforeSwap);
+            // Rows can have changed without a higher id, as after a curation replay.
+            // A reader of the new content must find this already raised. If the copy
+            // fails, readers only measure their pages once more.
+            self.curation_replay_version
+                .fetch_max(version, std::sync::atomic::Ordering::Release);
             rebuilt
                 .inner
                 .with_conn(|new| {
@@ -357,9 +362,6 @@ impl CatalogStore {
         }
         let (version, digest) = replaced?;
         *self.aggregates.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        // Rows can have changed without a higher id, as after a curation replay.
-        self.curation_replay_version
-            .fetch_max(version, std::sync::atomic::Ordering::Release);
         self.record_rates_version(version);
         self.signal_catalog_changed();
         Ok((result, digest))
