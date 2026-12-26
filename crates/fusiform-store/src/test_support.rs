@@ -23,6 +23,30 @@ pub(crate) fn count_read(part: &'static str) {
     READS.with_borrow_mut(|reads| *reads.entry(part).or_default() += 1);
 }
 
+thread_local! {
+    static BROKEN_READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Let the next read of this part on this thread end as if the disk had failed for a
+/// moment. A rebuild reads a table under its own name, and the value that a correction
+/// has to repeat as `value in force`.
+pub fn break_next_read(part: &'static str) {
+    BROKEN_READS.with_borrow_mut(|parts| parts.push(part));
+}
+
+pub(crate) fn check_read(part: &str) -> rusqlite::Result<()> {
+    let is_broken = BROKEN_READS.with_borrow_mut(|parts| {
+        let found = parts.iter().position(|broken| *broken == part);
+        found.map(|at| parts.remove(at)).is_some()
+    });
+    if is_broken {
+        // SQLite reports a failed read of the disk with this code too.
+        let error = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT);
+        return Err(rusqlite::Error::SqliteFailure(error, None));
+    }
+    Ok(())
+}
+
 static NO_FSYNC_FOLDERS: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 
 /// Skip fsync barriers for stores under `folder` for the rest of this process.

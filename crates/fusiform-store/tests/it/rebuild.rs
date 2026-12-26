@@ -446,6 +446,37 @@ fn a_passing_read_error_stops_a_rebuild_and_the_next_one_keeps_every_row() {
     }
 }
 
+/// SQLite calls the database corrupt if the disk fails for a moment. The rows are still
+/// there, so one such error at the second grade, which takes back the first, or at the
+/// value that shows that a correction was honest, loses nothing.
+#[test]
+fn a_disk_that_fails_for_a_moment_costs_a_rebuild_no_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = damaged(dir.path(), 0);
+    // The old value is only read if the new one has another form.
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("UPDATE era SET value_json = '2.0' WHERE value_json = '2'")
+        .unwrap();
+    let store = open(&path, "default");
+    store
+        .append_override_grade("p/m", None, None, "taken back", 6, None)
+        .unwrap();
+    for part in ["override_grade_era", "value in force"] {
+        fusiform_store::test_support::break_next_read(part);
+    }
+    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    assert!(result.lost.is_empty(), "{:?}", result.lost);
+    assert_eq!(result.dropped.len(), 1, "{:?}", result.dropped);
+    assert_eq!(
+        one::<i64>(&path, "SELECT count(*) FROM override_grade_era"),
+        2
+    );
+    assert!(store.local_quality_grades().unwrap().is_empty());
+    let kept = "SELECT value_json FROM era WHERE correction_reason = 'honest'";
+    assert_eq!(one::<String>(&path, kept), "2");
+}
+
 #[test]
 fn damaged_pages_never_stop_a_rebuild_and_losses_are_named() {
     let dir = tempfile::tempdir().unwrap();

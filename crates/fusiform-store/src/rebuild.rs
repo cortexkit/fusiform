@@ -104,6 +104,15 @@ fn is_damage(error: &rusqlite::Error) -> bool {
         .is_none_or(|code| matches!(code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
 }
 
+/// Read once more before believing in damage. SQLite also calls the database corrupt if
+/// the disk failed for a moment, and then the content is still there.
+fn twice<T>(mut read: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+    match read() {
+        Err(error) if is_damage(&error) => read(),
+        done => done,
+    }
+}
+
 /// Read as many rows as a damaged database still gives, and note any loss. An error
 /// that can pass is returned, because the rows are still there.
 fn read_rows(
@@ -114,16 +123,20 @@ fn read_rows(
 ) -> rusqlite::Result<Vec<Row>> {
     let mut found = Vec::new();
     let mut prepared = false;
-    let result = (|| {
+    let result = twice(|| {
+        found.clear();
+        prepared = false;
         let mut query = old.prepare(sql)?;
         prepared = true;
         let width = query.column_count();
         let mut rows = query.query([])?;
         while let Some(row) = rows.next()? {
             found.push((0..width).map(|i| row.get(i)).collect::<Result<Row, _>>()?);
+            #[cfg(feature = "test-support")]
+            crate::test_support::check_read(what)?;
         }
-        Ok::<_, rusqlite::Error>(())
-    })();
+        Ok(())
+    });
     if let Err(error) = result {
         // SQLite has only its general code for a table that is gone, and says so
         // before it reads a row. The table doesn't come back by itself.
@@ -496,7 +509,12 @@ impl CatalogStore {
                     if *now == row[5] {
                         return Ok(true);
                     }
-                    match in_force(old, &row[4]) {
+                    let then = twice(|| {
+                        #[cfg(feature = "test-support")]
+                        crate::test_support::check_read("value in force")?;
+                        in_force(old, &row[4])
+                    });
+                    match then {
                         Err(error) if is_damage(&error) => Ok(false),
                         then => then.map(|then| then.as_ref() == Some(&row[5])),
                     }
