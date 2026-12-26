@@ -84,6 +84,14 @@ impl ModelFacts {
     }
 }
 
+/// One present model's row identity and its `model.canonical_id`, when set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentModelKey {
+    pub provider_id: String,
+    pub model_id: String,
+    pub canonical_id: Option<String>,
+}
+
 /// Which models a read covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presence {
@@ -663,6 +671,92 @@ impl CatalogStore {
                 ..ReadScope::default()
             },
         )
+    }
+
+    /// Identities and canonical ids of the models present now, reading only the
+    /// `existence` and `model.canonical_id` facts rather than whole rows.
+    ///
+    /// For callers naming near matches after refusing a model id: building a
+    /// full catalog response just to list its ids reads and renders every fact.
+    pub fn current_model_keys(
+        &self,
+        source: SourceId,
+        provider: Option<&str>,
+    ) -> Result<Vec<CurrentModelKey>, CatalogError> {
+        self.with_read_snapshot(|| self.current_model_keys_at_now(source, provider))?
+    }
+
+    fn current_model_keys_at_now(
+        &self,
+        source: SourceId,
+        provider: Option<&str>,
+    ) -> Result<Vec<CurrentModelKey>, CatalogError> {
+        let resolved_at = self.instant_or_now(None)?;
+        let corrections = self.all_corrections_covering(source, resolved_at)?;
+        let canonical_fact = FactKey::from_stored("model.canonical_id".to_owned());
+        let mut values: [BTreeMap<(String, String), String>; 2] = Default::default();
+        self.raw_conn(|conn| {
+            for (index, fact_key) in ["existence", "model.canonical_id"].into_iter().enumerate() {
+                // `fact_key` is fixed for the statement, so the index order on
+                // (provider_id, model_id, boundary_at_ms DESC) needs no sort and
+                // the first row seen for a model is its newest at `resolved_at`.
+                let sql = if provider.is_some() {
+                    "SELECT e.provider_id, e.model_id, e.value_json FROM era e \
+                     WHERE e.source = ?1 AND e.fact_key = ?2 AND e.boundary_at_ms <= ?3 \
+                     AND e.provider_id = ?4 \
+                     ORDER BY e.provider_id, e.model_id, e.boundary_at_ms DESC"
+                } else {
+                    "SELECT e.provider_id, e.model_id, e.value_json FROM era e \
+                     WHERE e.source = ?1 AND e.fact_key = ?2 AND e.boundary_at_ms <= ?3 \
+                     ORDER BY e.provider_id, e.model_id, e.boundary_at_ms DESC"
+                };
+                let mut stmt = conn.prepare(sql)?;
+                let mut rows = match provider {
+                    Some(p) => stmt.query(params![source.as_str(), fact_key, resolved_at.0, p])?,
+                    None => stmt.query(params![source.as_str(), fact_key, resolved_at.0])?,
+                };
+                while let Some(row) = rows.next()? {
+                    let provider_id = row_text(row, 0)?.to_owned();
+                    let model_id = row_text(row, 1)?.to_owned();
+                    let value: String = row.get(2)?;
+                    values[index]
+                        .entry((provider_id, model_id))
+                        .or_insert(value);
+                }
+            }
+            Ok(())
+        })?;
+
+        let [existence_rows, mut canonical_rows] = values;
+        let mut keys = Vec::with_capacity(existence_rows.len());
+        for ((provider_id, model_id), existence) in existence_rows {
+            if existence != "\"present\""
+                || corrections.contains_key(&(
+                    provider_id.clone(),
+                    model_id.clone(),
+                    FactKey::existence(),
+                ))
+            {
+                continue;
+            }
+            let canonical_id = if corrections.contains_key(&(
+                provider_id.clone(),
+                model_id.clone(),
+                canonical_fact.clone(),
+            )) {
+                None
+            } else {
+                canonical_rows
+                    .remove(&(provider_id.clone(), model_id.clone()))
+                    .and_then(|raw| serde_json::from_str::<String>(&raw).ok())
+            };
+            keys.push(CurrentModelKey {
+                provider_id,
+                model_id,
+                canonical_id,
+            });
+        }
+        Ok(keys)
     }
 
     /// Read only a provider interval, including only its disclosures.

@@ -672,7 +672,11 @@ async fn store_poll_reports_a_held_model_as_retired_until_the_hold_ends() {
         // The provider is known, also while its only row was never served.
         let request = br#"{"provider_id":"lone","model_id":"never"}"#;
         let refusal = crate::route::serve_catalog_get(&store, request).unwrap_err();
-        assert!(refusal.message.contains("unknown model"), "{refusal:?}");
+        assert_eq!(refusal.code, "no_coverage");
+        assert!(
+            refusal.message.contains("Model Catalog doesn't know model"),
+            "{refusal:?}"
+        );
     }
 
     // Builds from before the list was recorded applied the hold without it. The

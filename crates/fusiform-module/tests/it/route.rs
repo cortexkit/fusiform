@@ -1865,10 +1865,10 @@ fn an_unknown_provider_is_refused_on_the_single_model_path_too() {
 /// An unknown model under a KNOWN provider is refused, and says so distinctly.
 ///
 /// Two refusals rather than one because the operator's next action differs: a
-/// wrong provider means the whole id is wrong, a wrong model under a real
-/// provider usually means a version suffix.
+/// wrong provider means the whole id is wrong, while a wrong model under a real
+/// provider gets close model ids or the command that lists the provider's ids.
 #[test]
-fn an_unknown_model_names_the_provider_as_known() {
+fn an_unknown_model_under_a_known_provider_is_no_coverage_with_lookup() {
     let f = fixture();
 
     match serve_catalog_get(
@@ -1898,8 +1898,9 @@ fn an_unknown_model_names_the_provider_as_known() {
                 e.message
             );
             assert!(
-                e.message.contains("provider exists"),
-                "must distinguish this from an unknown provider, got {:?}",
+                e.message.contains("Model Catalog doesn't know model")
+                    && e.message.contains("anthropic"),
+                "must say Model Catalog doesn't know the model and name its provider, got {:?}",
                 e.message
             );
         }
@@ -2105,9 +2106,8 @@ fn an_empty_history_names_which_cause_applies() {
         history("anthropic", "claude-sonnet-9-9", "limit.context").expect_err("must refuse")
     );
     assert!(
-        err.contains("unknown model") && err.contains("version suffix"),
-        "a wrong model under a real provider must say the provider exists and \
-         point at the id, which is the actionable half: {err}"
+        err.contains("Model Catalog doesn't know model") && err.contains("anthropic"),
+        "a wrong model under a real provider must say Model Catalog doesn't know it and name the provider: {err}"
     );
 
     // A real model, a fact key with nothing recorded. This is a REAL ANSWER

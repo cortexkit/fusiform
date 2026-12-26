@@ -956,3 +956,85 @@ fn a_filtered_read_equals_the_whole_read_without_the_other_facts() {
     let withheld = compare(CatalogQuery::at(SourceId::ModelsDev, Timestamp(1_500)));
     assert_eq!(withheld.withheld.len(), 1);
 }
+
+#[test]
+fn current_model_keys_reads_present_models_and_latest_canonical_ids() {
+    use fusiform_store::serve::CurrentModelKey;
+    use fusiform_store::NewEra;
+
+    let f = fixture();
+    let era = |provider: &str, model: &str, key: &str, value: String, at: i64| NewEra {
+        source: SourceId::ModelsDev,
+        provider_id: provider.to_string(),
+        model_id: model.to_string(),
+        fact_key: FactKey::from_stored(key.to_string()),
+        value_json: value,
+        boundary_at: Timestamp(at),
+        boundary_kind: BoundaryKind::Seed,
+        observation_id: None,
+    };
+    f.store
+        .append_eras(&[
+            era(
+                "openai",
+                "gpt-6.2-sol",
+                "existence",
+                "\"present\"".into(),
+                1_000,
+            ),
+            era(
+                "openai",
+                "gpt-6.2-sol",
+                "model.canonical_id",
+                "\"openai/old\"".into(),
+                1_000,
+            ),
+            era(
+                "openai",
+                "gpt-6.2-sol",
+                "model.canonical_id",
+                "\"openai/gpt-6.2-sol\"".into(),
+                2_000,
+            ),
+            // A later era of an unrelated fact must not disturb resolution.
+            era("openai", "gpt-6.2-sol", "rate.input", "1".into(), 3_000),
+            era("openai", "gone", "existence", "\"present\"".into(), 1_000),
+            era("openai", "gone", "existence", "\"absent\"".into(), 2_000),
+            era(
+                "anthropic",
+                "claude-sonnet-5-6",
+                "existence",
+                "\"present\"".into(),
+                1_000,
+            ),
+        ])
+        .unwrap();
+
+    assert_eq!(
+        f.store
+            .current_model_keys(SourceId::ModelsDev, None)
+            .unwrap(),
+        vec![
+            CurrentModelKey {
+                provider_id: "anthropic".into(),
+                model_id: "claude-sonnet-5-6".into(),
+                canonical_id: None,
+            },
+            CurrentModelKey {
+                provider_id: "openai".into(),
+                model_id: "gpt-6.2-sol".into(),
+                canonical_id: Some("openai/gpt-6.2-sol".into()),
+            },
+        ]
+    );
+    assert_eq!(
+        f.store
+            .current_model_keys(SourceId::ModelsDev, Some("openai"))
+            .unwrap(),
+        vec![CurrentModelKey {
+            provider_id: "openai".into(),
+            model_id: "gpt-6.2-sol".into(),
+            canonical_id: Some("openai/gpt-6.2-sol".into()),
+        }]
+    );
+}

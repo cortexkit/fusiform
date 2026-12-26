@@ -268,7 +268,7 @@ fn an_unknown_typesafe_model_is_refused_as_an_unknown_model() {
             try_get(&store, json!({"provider_id":"typesafe", "model_id":model})).unwrap_err();
         assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
         assert!(
-            refused.message.starts_with("unknown model"),
+            refused.message.contains("Model Catalog doesn't know model"),
             "typesafe is a served provider, so the refusal names the model: {}",
             refused.message
         );
@@ -282,7 +282,7 @@ fn an_unknown_typesafe_model_is_refused_as_an_unknown_model() {
         .unwrap_err();
         assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
         assert!(
-            refused.message.starts_with("unknown model"),
+            refused.message.contains("Model Catalog doesn't know model"),
             "{}",
             refused.message
         );
@@ -293,8 +293,9 @@ fn an_unknown_typesafe_model_is_refused_as_an_unknown_model() {
         json!({"provider_id":"typesafe", "model_id":"jev-9.9.9", "at_ms":now_ms()}),
     )
     .unwrap_err();
+    assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
     assert!(
-        refused.message.starts_with("unknown model"),
+        refused.message.contains("Model Catalog doesn't know model"),
         "{}",
         refused.message
     );

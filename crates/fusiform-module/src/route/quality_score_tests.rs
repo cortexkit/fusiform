@@ -1099,7 +1099,11 @@ fn quality_grade_refuses_unknown_invalid_and_missing_coverage() {
     )
     .unwrap_err();
     assert_eq!(unknown.code, "bad_request");
-    assert!(unknown.message.contains("missing/model") && unknown.message.contains("canonical"));
+    assert!(
+        unknown.message.contains("missing/model")
+            && unknown.message.contains("ck models get --provider missing"),
+        "{unknown:?}"
+    );
     for token in ["-1", "0", "1e9999", "null", "\"NaN\"", "\"Infinity\""] {
         for field in ["elo", "eq"] {
             let mut arguments =
@@ -1523,7 +1527,11 @@ fn quality_grade_media_roundtrip_history_and_dimension_refusals() {
     )
     .unwrap_err();
     assert_eq!(unknown.code, "bad_request");
-    assert!(unknown.message.contains("unknown") && unknown.message.contains("model.type"));
+    assert!(
+        unknown.message.contains("Model Catalog doesn't know model")
+            && unknown.message.contains("missing/media"),
+        "{unknown:?}"
+    );
     for token in ["0", "-1", "1e9999", "null", "\"NaN\""] {
         commit["grade"] = serde_json::from_str(token).unwrap();
         assert_eq!(

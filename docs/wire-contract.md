@@ -974,7 +974,10 @@ The golden case `catalog.get — first provider page` carries a real continuatio
    `route::an_unknown_provider_is_refused_on_the_single_model_path_too`).
    Provider ids are models.dev's own slugs.
 2. An unknown model under a known provider is `no_coverage`, and the message
-   says the provider exists (`route::an_unknown_model_names_the_provider_as_known`).
+   says Model Catalog doesn't know the model and names up to three close model
+   ids that exist (or `ck models get --provider <provider>` when nothing is close)
+   (`route::an_unknown_model_under_a_known_provider_is_no_coverage_with_lookup`).
+   `catalog.history` and `catalog.get` share this text.
 3. A known model that is retired, or did not yet exist at `at_ms`, is an
    answer, not a refusal
    (`route::a_known_but_retired_model_answers_rather_than_refusing`,
@@ -1343,8 +1346,19 @@ This version is also returned by `catalog.status`, so polling consumers and
 cached catalog page plans notice live grade changes.
 
 `model` names a canonical id carried by a current served row, or the row's own
-`provider/model` id when it has no canonical id. An unknown catalog grade key
-refuses `bad_request`. ELO/EQ, with or without `effort_grade`, requires at least one reached chat row;
+`provider/model` id when it has no canonical id. A judgment write on a key that
+reaches no current row refuses `bad_request`: when the key is a served row key
+whose row has a canonical id, or an alias row without one, the message names
+the key judgments belong to (the model's own canonical name, or for an alias
+the model it stands for) rather than calling it unknown. When the key names no
+current row or alias, the message says Model Catalog doesn't know the model and
+gives up to three close model keys that exist, or `ck models get --provider
+<provider>` when nothing is close. `quality.workload`, `quality.decommission`,
+`quality.restore` and effort-grade writes use the same write refusals
+(`bad_request`). On reads, `quality.grades` and `quality.marks` with a `model`
+that isn't in the catalog say Model Catalog doesn't know it (`no_coverage`),
+with close-id suggestions; a known model with no history keeps its plain
+no-history message. ELO/EQ, with or without `effort_grade`, requires at least one reached chat row;
 an effort named with it must be offered by one of these. An `effort_grade` for the
 `graded_effort` of the ELO/EQ in force refuses `bad_request`: that effort's score is `quality.elo`
 itself, so send `graded_effort` to replace it. Withdrawing such a grade stays possible. Task grades require a

@@ -209,7 +209,7 @@ fn an_unpublished_row_is_refused_as_an_unknown_model() {
     let refused = try_get(&store, request).unwrap_err();
     assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
     assert!(
-        refused.message.starts_with("unknown model"),
+        refused.message.contains("Model Catalog doesn't know model"),
         "{}",
         refused.message
     );
@@ -466,8 +466,9 @@ fn a_read_before_the_first_era_is_refused_with_the_reason() {
         json!({"provider_id":TYPESAFE, "model_id":"jev-9.9.9", "at_ms":before}),
     )
     .unwrap_err();
+    assert_eq!(refused.code, fusiform_protocol::CODE_NO_COVERAGE);
     assert!(
-        refused.message.starts_with("unknown model"),
+        refused.message.contains("Model Catalog doesn't know model"),
         "{}",
         refused.message
     );

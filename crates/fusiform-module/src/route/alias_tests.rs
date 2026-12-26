@@ -462,8 +462,8 @@ fn a_point_in_time_read_never_aliases() {
     assert_eq!(
         err.message,
         concat!(
-            r#"unknown model "antigravity-gemini-4-carbon" under provider "google": "#,
-            "the provider exists, so check the model id — upstream ids often carry a version suffix"
+            r#"Model Catalog doesn't know model "antigravity-gemini-4-carbon" under provider "google". "#,
+            "To find the right id, run: ck models get --provider google"
         )
     );
 
@@ -568,7 +568,7 @@ fn a_provider_read_serves_a_provider_that_has_only_aliases() {
     for refusal in [read, history] {
         assert_eq!(refusal.code, fusiform_protocol::CODE_NO_COVERAGE);
         assert!(
-            refusal.message.starts_with("unknown model"),
+            refusal.message.contains("Model Catalog doesn't know model"),
             "{}",
             refusal.message
         );

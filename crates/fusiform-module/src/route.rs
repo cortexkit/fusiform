@@ -45,6 +45,7 @@ pub(crate) mod serving_regression_tests;
 mod dated_model;
 mod history;
 mod local_overrides;
+mod near_models;
 mod page_plan;
 mod quality;
 mod quality_efforts;
@@ -57,6 +58,8 @@ mod canonical_link_tests;
 #[cfg(test)]
 #[path = "route/model_lineage_tests.rs"]
 mod model_lineage_tests;
+#[cfg(test)]
+mod near_models_route_tests;
 #[cfg(test)]
 #[path = "route/quality_score_tests.rs"]
 mod quality_score_tests;
@@ -535,7 +538,12 @@ fn upstream_history(
             .model_is_known(source, &request.provider_id, &request.model_id)
             .map_err(|e| store_error(&e))?
         {
-            return Err(unknown_model(&request.provider_id, &request.model_id));
+            return Err(unknown_model(
+                store,
+                source,
+                &request.provider_id,
+                &request.model_id,
+            )?);
         }
         // Known model, nothing recorded for this fact: a real answer, and now
         // the only remaining cause is the fact key. The empty response says
@@ -3000,7 +3008,10 @@ fn single_model_snapshot(
                 .model_is_known(source, provider_id, model_id)
                 .map_err(|e| store_error(&e))?,
         } {
-            return Err(unknown_id(store, unknown_model(provider_id, model_id)));
+            return Err(unknown_id(
+                store,
+                unknown_model(store, source, provider_id, model_id)?,
+            ));
         }
         // Known, and absent at this instant: that is a real answer about a real
         // model, so it stays an empty result rather than becoming an error.
@@ -3437,23 +3448,31 @@ fn curated_refusal_from_eras(
     }
 }
 
-/// One statement of the unknown-model refusal, for the two routes that ask it.
+/// The unknown-model refusal shared by `catalog.get` and `catalog.history`.
 ///
-/// `catalog.get` and `catalog.history` reach this from the same predicate —
-/// `model_is_known` returned false under a provider that exists — and carried
-/// byte-identical copies of the sentence. Operator-facing text duplicated
-/// across call sites drifts the moment one copy is improved, and the copy left
-/// behind is the one nobody is looking at.
-///
-/// The hint stays, unlike the provider-level refusal's, because it is GROUNDED
-/// rather than remembered: this branch runs only after the store has confirmed
-/// the provider is real, so "the provider exists" is something the code
-/// established rather than a likely cause recalled from one case.
-fn unknown_model(provider_id: &str, model_id: &str) -> RouteError {
-    RouteError::no_coverage(format!(
-        "unknown model {model_id:?} under provider {provider_id:?}: the provider \
-         exists, so check the model id — upstream ids often carry a version suffix"
-    ))
+/// Runs only after `model_is_known` has returned false under a provider that
+/// exists. Candidates are read from that provider's current keys in one query
+/// rather than by building the catalog, and only on this refusal path. The
+/// refusal code stays `no_coverage`; only the message text changes.
+fn unknown_model(
+    store: &CatalogStore,
+    source: SourceId,
+    provider_id: &str,
+    model_id: &str,
+) -> Result<RouteError, RouteError> {
+    let keys = store
+        .current_model_keys(source, Some(provider_id))
+        .map_err(|e| store_error(&e))?;
+    let candidates: BTreeSet<String> = keys
+        .into_iter()
+        .map(|key| format!("{}/{}", key.provider_id, key.model_id))
+        .collect();
+    let suggestions = near_models::suggestions(model_id, &candidates);
+    Ok(RouteError::no_coverage(near_models::message(
+        model_id,
+        &suggestions,
+        Some(provider_id),
+    )))
 }
 
 #[cfg(test)]

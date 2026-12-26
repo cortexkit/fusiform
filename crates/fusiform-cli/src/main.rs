@@ -5730,6 +5730,43 @@ mod paging_tests {
 }
 
 #[cfg(test)]
+mod unknown_model_refusal_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn module_refusal_text_passes_through_and_codes_still_drive_lookup() {
+        // `choose_model_id` and `run` decide whether to try a shorter model id
+        // from CallFailure::NoCoverage (the refusal code), never the message.
+        for model_id in ["claude-sonnet-5.6", "anthropic/claude-sonnet-5.6"] {
+            let message = format!(
+                "Model Catalog doesn't know model \"{model_id}\" under provider \"anthropic\". Did you mean \"anthropic/claude-sonnet-5-6\"?"
+            );
+            let body: subc_protocol::ErrorBody = serde_json::from_value(
+                json!({"code": fusiform_protocol::CODE_NO_COVERAGE, "message": message}),
+            )
+            .unwrap();
+            let failure =
+                classify_call_error("catalog.get", subc_client_rs::CallError::Module(body));
+            assert!(matches!(failure, CallFailure::NoCoverage(_)));
+            let printed = failure.to_string();
+            assert!(printed.contains(&message), "{printed}");
+            assert!(printed.contains("anthropic/claude-sonnet-5-6"), "{printed}");
+        }
+
+        let message =
+            "Model Catalog doesn't know model \"anthropic/claude-sonnet-5.6\". Did you mean \"anthropic/claude-sonnet-5-6\"?";
+        let body: subc_protocol::ErrorBody = serde_json::from_value(
+            json!({"code": fusiform_protocol::CODE_BAD_REQUEST, "message": message}),
+        )
+        .unwrap();
+        let failure = classify_call_error("quality.grade", subc_client_rs::CallError::Module(body));
+        assert!(matches!(failure, CallFailure::Other(_)));
+        assert!(failure.to_string().contains(message));
+    }
+}
+
+#[cfg(test)]
 mod served_history_tests {
     use super::*;
 

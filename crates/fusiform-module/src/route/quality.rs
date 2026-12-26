@@ -23,6 +23,107 @@ pub(super) fn judgment_targets(store: &CatalogStore) -> Result<CatalogGetRespons
     )
 }
 
+/// The `bad_request` refusal for a non-local judgment write whose key reached
+/// no current row (`affected` is empty). Shared by all four judgment write
+/// paths, and called only on that refusal path.
+///
+/// A key that IS a current row's `provider/model` id (or a served alias row)
+/// is known to Model Catalog, so it must not be called unknown:
+/// - A row with `model.canonical_id` takes judgments under that canonical id.
+/// - An alias row without one takes them from the target `catalog.aliased`
+///   names; name that target's judgment key (its canonical id if it has one,
+///   else the target row key).
+///
+/// Only a key that names no current row or alias gets near-id suggestions.
+pub(super) fn judgment_key_refusal(
+    models: &BTreeMap<String, curate::Facts>,
+    aliased: &[fusiform_protocol::AliasedModelWire],
+    typed: &str,
+) -> RouteError {
+    let canonical_of = |id: &str| {
+        models
+            .get(id)
+            .and_then(|facts| facts.get("model.canonical_id"))
+            .and_then(serde_json::Value::as_str)
+    };
+    if let Some(canonical) = canonical_of(typed) {
+        return RouteError::bad_request(format!(
+            "{typed:?} is offered under this name by one provider. Use the model's own name: {canonical:?}"
+        ));
+    }
+    if let Some(alias) = aliased.iter().find(|alias| alias.model == typed) {
+        let target_row = format!("{}/{}", alias.target_provider_id, alias.target_model_id);
+        let key = canonical_of(&target_row).unwrap_or(&target_row);
+        return RouteError::bad_request(format!(
+            "{typed:?} is an alias row; judgments belong to the model it stands for. Use the model's own name: {key:?}"
+        ));
+    }
+    let candidates: BTreeSet<String> = models
+        .iter()
+        .filter_map(|(id, facts)| {
+            let canonical = facts
+                .get("model.canonical_id")
+                .and_then(serde_json::Value::as_str);
+            if canonical.is_none() && aliased.iter().any(|alias| &alias.model == id) {
+                return None;
+            }
+            Some(canonical.unwrap_or(id).to_owned())
+        })
+        .collect();
+    let suggestions = super::near_models::suggestions(typed, &candidates);
+    RouteError::bad_request(super::near_models::message(typed, &suggestions, None))
+}
+
+/// The `no_coverage` refusal for a history read that found nothing. A model
+/// the catalog knows (currently or in its recorded history, or a `local:`
+/// engine key) keeps its plain no-history message; an unknown model gets near
+/// ids and how to look. Runs only when the history came back empty.
+fn unknown_read_model_message(
+    store: &CatalogStore,
+    model: &str,
+    no_history_message: String,
+) -> Result<RouteError, RouteError> {
+    if model.starts_with("local:") {
+        return Ok(RouteError {
+            code: "no_coverage",
+            message: no_history_message,
+        });
+    }
+    let keys = store
+        .current_model_keys(SourceId::ModelsDev, None)
+        .map_err(|e| store_error(&e))?;
+    let mut known = false;
+    let mut candidates = BTreeSet::new();
+    for key in keys {
+        let row_key = format!("{}/{}", key.provider_id, key.model_id);
+        if model == row_key || key.canonical_id.as_deref() == Some(model) {
+            known = true;
+        }
+        candidates.insert(key.canonical_id.unwrap_or(row_key));
+    }
+    if !known {
+        if let Some((provider, rest)) = model.split_once('/') {
+            if store
+                .model_is_known(SourceId::ModelsDev, provider, rest)
+                .map_err(|e| store_error(&e))?
+            {
+                known = true;
+            }
+        }
+    }
+    if known {
+        return Ok(RouteError {
+            code: "no_coverage",
+            message: no_history_message,
+        });
+    }
+    let suggestions = super::near_models::suggestions(model, &candidates);
+    Ok(RouteError {
+        code: "no_coverage",
+        message: super::near_models::message(model, &suggestions, None),
+    })
+}
+
 /// Keep the rows that show ELO and EQ. Another seller can offer the same model as a
 /// decision or speech model, and that must not stop a grade for the chat rows.
 pub(super) fn keep_chat(
@@ -97,10 +198,11 @@ fn mark_rows(store: &CatalogStore, model: Option<&str>) -> Result<Vec<ModelMarkW
                 .map_err(|e| store_error(&e))?,
         );
         if history.is_empty() {
-            return Err(RouteError {
-                code: "no_coverage",
-                message: format!("no model mark history for {model:?}"),
-            });
+            return Err(unknown_read_model_message(
+                store,
+                model,
+                format!("no model mark history for {model:?}"),
+            )?);
         }
         history.reverse();
         // The reverse insertion order breaks timestamp ties, putting local marks first.
@@ -156,7 +258,11 @@ pub(super) fn mark(
         .collect();
     // The person's own mark can outlive the last row it reached.
     if !request.withdraw && affected.is_empty() {
-        return Err(RouteError::bad_request(format!("unknown model mark key {:?}; use a canonical model id carried by a current served row, or the provider/model row id when it has no canonical id", request.model)));
+        return Err(judgment_key_refusal(
+            &catalog.models,
+            &catalog.aliased,
+            &request.model,
+        ));
     }
     let published = || {
         store
@@ -274,10 +380,11 @@ fn judgment_history(
     );
     let (effort_grades, workloads) = super::quality_efforts::history(store, model)?;
     if grades.is_empty() && effort_grades.is_empty() && workloads.is_empty() {
-        return Err(RouteError {
-            code: "no_coverage",
-            message: format!("no quality grade history for {model:?}"),
-        });
+        return Err(unknown_read_model_message(
+            store,
+            model,
+            format!("no quality grade history for {model:?}"),
+        )?);
     }
     Ok(QualityGradesResponse {
         trust_id: None,
@@ -502,7 +609,12 @@ fn write(
         })
         .collect();
     if !withdraw && !local && affected.is_empty() {
-        return Err(RouteError::bad_request(format!("unknown quality grade key {model:?}; model.type is unavailable because no current served row matches; use a canonical model id carried by a current served row, or the provider/model row id when it has no canonical id")));
+        let catalog = catalog.as_ref().expect("catalog keys resolve current rows");
+        return Err(judgment_key_refusal(
+            &catalog.models,
+            &catalog.aliased,
+            &model,
+        ));
     }
     if let (Some((kind, requirement)), Some(catalog)) = (requirement, &catalog) {
         affected.retain(|id| requirement.matches_row(&catalog.models[id]));

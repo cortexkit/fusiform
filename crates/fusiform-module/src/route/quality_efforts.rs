@@ -1,7 +1,7 @@
 use super::*;
 use fusiform_protocol::{
-    QualityGradeWire, QualityWriteResponse, WorkloadEffortRequest, WorkloadEffortWire,
-    WorkloadEffortWriteResponse, WORKLOADS,
+    AliasedModelWire, QualityGradeWire, QualityWriteResponse, WorkloadEffortRequest,
+    WorkloadEffortWire, WorkloadEffortWriteResponse, WORKLOADS,
 };
 use fusiform_store::{EffortGradeEra, QualityGradeEra, WorkloadEffortEra};
 use serde_json::Number;
@@ -12,12 +12,12 @@ fn target(
     store: &CatalogStore,
     model: &str,
     reason: &str,
-) -> Result<(TargetModels, Vec<String>), RouteError> {
+) -> Result<(TargetModels, Vec<AliasedModelWire>, Vec<String>), RouteError> {
     if reason.trim().is_empty() {
         return Err(RouteError::bad_request("reason must not be empty"));
     }
     if model.starts_with("local:") {
-        return Ok((BTreeMap::new(), Vec::new()));
+        return Ok((BTreeMap::new(), Vec::new(), Vec::new()));
     }
     let catalog = super::quality::judgment_targets(store)?;
     let affected = catalog
@@ -33,7 +33,7 @@ fn target(
             (canonical.unwrap_or(id) == model).then(|| id.clone())
         })
         .collect();
-    Ok((catalog.models, affected))
+    Ok((catalog.models, catalog.aliased, affected))
 }
 
 pub(super) fn require_effort(
@@ -105,7 +105,7 @@ pub(super) fn grade(
     reason: String,
     dry_run: bool,
 ) -> Result<QualityWriteResponse, RouteError> {
-    let (models, mut affected) = target(store, &model, &reason)?;
+    let (models, aliased, mut affected) = target(store, &model, &reason)?;
     let overrides = store
         .local_overrides_at(None)
         .map_err(|e| store_error(&e))?;
@@ -124,6 +124,11 @@ pub(super) fn grade(
             .map(|row| grade_wire(row, "operator"))
     };
     if pair.is_some() {
+        if !model.starts_with("local:") && affected.is_empty() {
+            return Err(super::quality::judgment_key_refusal(
+                &models, &aliased, &model,
+            ));
+        }
         super::quality::keep_chat(&models, &mut affected)?;
         require_effort(&models, &affected, &effort)?;
         refuse_measured_effort(store, overrides.grades, &model, &effort)?;
@@ -227,7 +232,14 @@ pub(super) fn workload(
             "specify a default effort (and optionally minimum), exclude, or withdraw; exclude and withdraw take no effort",
         ));
     }
-    let (models, affected) = target(store, &request.model, &request.reason)?;
+    let (models, aliased, affected) = target(store, &request.model, &request.reason)?;
+    if !request.withdraw && !request.model.starts_with("local:") && affected.is_empty() {
+        return Err(super::quality::judgment_key_refusal(
+            &models,
+            &aliased,
+            &request.model,
+        ));
+    }
     if request.exclude && affected.is_empty() {
         return Err(RouteError::bad_request(
             "no current row reached by this key",
