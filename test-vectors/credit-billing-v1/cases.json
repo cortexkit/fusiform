@@ -465,7 +465,7 @@
     }
   },
   {
-    "name": "claude-fast-cache-write-5m-unpriced-until-combined-key-is-served",
+    "name": "claude-fast-cache-write-5m",
     "call": {
       "model": "anthropic/claude-fable-5-2",
       "auth_method": "oauth",
@@ -477,12 +477,22 @@
       }
     },
     "expected": {
-      "state": "unpriced",
-      "reason": "no list price rate.cache_write.mode.fast.ttl.5m"
+      "state": "priced",
+      "total_nanos": "200000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "cache_write.ttl.5m",
+          "tokens": 10000,
+          "key": "rate.cache_write.mode.fast.ttl.5m",
+          "nanos_per_million": "20000000000",
+          "nanos": "200000000"
+        }
+      ]
     }
   },
   {
-    "name": "claude-fast-cache-write-1h-unpriced-until-combined-key-is-served",
+    "name": "claude-fast-cache-write-1h",
     "call": {
       "model": "anthropic/claude-fable-5-2",
       "auth_method": "oauth",
@@ -494,8 +504,18 @@
       }
     },
     "expected": {
-      "state": "unpriced",
-      "reason": "no list price rate.cache_write.mode.fast.ttl.1h"
+      "state": "priced",
+      "total_nanos": "320000000",
+      "price_is_estimated": false,
+      "lines": [
+        {
+          "class": "cache_write.ttl.1h",
+          "tokens": 10000,
+          "key": "rate.cache_write.mode.fast.ttl.1h",
+          "nanos_per_million": "32000000000",
+          "nanos": "320000000"
+        }
+      ]
     }
   }
 ]

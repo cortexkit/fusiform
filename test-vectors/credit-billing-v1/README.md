@@ -24,9 +24,9 @@ call was made. For each token class:
    above its threshold, unless `above_context` is `"base"`.
 3. Append `.mode.<level>` for a nonstandard level. If there is no price for
    the mode, there is no fallback to Standard.
-4. Append `.ttl.<lifetime>` to a cache write that step 1 did not replace. The
-   two Claude Fast cache-write examples have no price until the catalog serves
-   the combined mode and lifetime keys. Don't fall back to either price alone.
+4. Append `.ttl.<lifetime>` to a cache write that step 1 did not replace. If
+   the key for both the level and the lifetime is missing, don't fall back to
+   either price alone.
 
 Time windows still apply if a vendor has any; neither provider in these
 examples has one. A missing price for any class of tokens makes the whole
