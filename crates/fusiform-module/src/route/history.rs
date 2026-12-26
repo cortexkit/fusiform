@@ -39,7 +39,7 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
     // A removed curated row can have historical claims without a current card. Its
     // dated resolver decides each interval below. The boundaries are no evidence of
     // such a row, because a rule for the whole provider puts its dates there for any id.
-    let removed = |error: RouteError| {
+    let removed = |error: RouteError| -> Result<HistoryResponse, RouteError> {
         let refused = error.code == fusiform_protocol::CODE_NO_COVERAGE;
         let eras = if refused {
             store.curated_model_eras(provider, model)
