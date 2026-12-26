@@ -55,3 +55,32 @@ fn publisher_seed_matches_catalog_get_for_every_row() {
         serde_json::to_value(served).unwrap()
     );
 }
+
+#[test]
+fn publisher_drops_a_pairing_whose_base_prices_the_level() {
+    let mut upstream = crate::seed::upstream_state().unwrap();
+    upstream
+        .models
+        .get_mut("moonshotai")
+        .unwrap()
+        .get_mut("kimi-k3.1-pro")
+        .unwrap()
+        .insert(
+            "rate.input.mode.fast".into(),
+            r#"{"state":"priced","units":700,"exponent":9,"currency":"USD"}"#.into(),
+        );
+    let published = curate(
+        upstream,
+        &crate::curation::embedded(),
+        &fusiform_curate::Quality::default(),
+    );
+    let base = &published.models["moonshotai/kimi-k3.1-pro"];
+    assert_eq!(base["rate.input.mode.fast"]["units"], 700);
+    assert!(!base.contains_key("rate.output.mode.fast"));
+    assert!(!base.contains_key("route.mode_wire_ids"));
+    assert!(!published.models["moonshotai/kimi-k3.1-pro-highspeed"].contains_key("model.mode_of"));
+    assert!(published
+        .speed_twins
+        .iter()
+        .all(|pair| pair.model != "moonshotai/kimi-k3.1-pro"));
+}

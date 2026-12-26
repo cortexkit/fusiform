@@ -1076,7 +1076,11 @@ to obtain the twin rates, then narrow back to exactly the requested keys.
 On dated reads, the current pairing selects the twin, but the rate comes
 from the twin's stored era in force at `at_ms`. There is no projected key for
 a dimension before its first rate or while the rate or twin is withdrawn;
-the base rate is never substituted. Routing facts and `speed_twins` stay
+the base rate is never substituted. While the base's own upstream row prices
+the level, that price is served, the twin fills in no other dimension, and
+current reads advertise no pairing: no `route.mode_wire_ids`, `model.mode_of`
+or `speed_twins` entry for it. The pairing returns when upstream withdraws the
+price. Routing facts and `speed_twins` stay
 current-only. The projection creates no upstream eras on the base.
 
 `model.variant_of` (added in `fusiform-protocol` 0.109.0) marks Fireworks

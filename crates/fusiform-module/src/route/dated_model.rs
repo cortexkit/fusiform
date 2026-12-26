@@ -203,9 +203,14 @@ struct DatedFireworksBase {
 
 struct DatedSpeedTwin {
     base: String,
+    twin: String,
+    mode: String,
     existence: FactHistory,
     rates: BTreeMap<String, FactHistory>,
-    fireworks: Option<(ServiceTier, String, FactHistory)>,
+    fireworks: Option<(ServiceTier, FactHistory)>,
+    /// The base's own prices for this level. Empty on a Fireworks pair, whose
+    /// guard already holds them.
+    native: Vec<FactHistory>,
 }
 
 impl DatedSpeedTwins {
@@ -223,6 +228,19 @@ impl DatedSpeedTwins {
             fireworks: None,
         };
         twins.extend(store, source, &rows, matches_base)?;
+        for twin in &mut twins.twins {
+            let (provider, base) = twin
+                .base
+                .split_once('/')
+                .expect("a twin's base names its provider");
+            twin.native = store
+                .model_fact_histories(source, provider, base)
+                .map_err(|error| store_error(&error))?
+                .into_iter()
+                .filter(|(key, _)| speed_twins::is_native_mode_rate(key.as_str(), &twin.mode))
+                .map(|(_, eras)| FactHistory::new(eras))
+                .collect();
+        }
         Ok(twins)
     }
 
@@ -306,7 +324,7 @@ impl DatedSpeedTwins {
         for twin in &self.twins {
             for history in std::iter::once(&twin.existence)
                 .chain(twin.rates.values())
-                .chain(twin.fireworks.as_ref().map(|(_, _, canonical)| canonical))
+                .chain(twin.fireworks.as_ref().map(|(_, canonical)| canonical))
             {
                 history.extend_boundaries(boundaries);
             }
@@ -376,7 +394,7 @@ impl DatedSpeedTwin {
             let canonical = facts
                 .remove(&FactKey::from_stored("model.canonical_id".into()))
                 .unwrap_or_default();
-            (mode, twin.into(), FactHistory::new(canonical))
+            (mode, FactHistory::new(canonical))
         });
         let rates = facts
             .into_iter()
@@ -387,9 +405,12 @@ impl DatedSpeedTwin {
             .collect();
         Ok(Some(Self {
             base: format!("{provider}/{base}"),
+            twin: twin.into(),
+            mode: mode.into(),
             existence: FactHistory::new(existence),
             rates,
             fireworks,
+            native: Vec::new(),
         }))
     }
 
@@ -401,8 +422,14 @@ impl DatedSpeedTwin {
         if self.existence.readable_at(at) != Some("\"present\"") {
             return Ok(false);
         }
-        let Some((mode, twin, canonical)) = &self.fireworks else {
-            return Ok(true);
+        let twin = &self.twin;
+        let native_level = || speed_twins::native_level_notice(&self.base, &self.mode, twin);
+        let Some((mode, canonical)) = &self.fireworks else {
+            return if self.native.iter().any(|rate| rate.publishes_at(at)) {
+                Err(native_level())
+            } else {
+                Ok(true)
+            };
         };
         let guard = guard.expect("a dated Fireworks twin has its base's history");
         let index = guard.rules.partition_point(|(start, _)| *start <= at.0);
@@ -429,16 +456,9 @@ impl DatedSpeedTwin {
             ));
         }
         if guard.native.iter().any(|(key, history)| {
-            speed_twins::is_native_mode_rate(key, mode.as_str())
-                && history
-                    .raw_at(at)
-                    .is_some_and(|raw| !speed_twins::is_missing_rate(&fact_for_the_wire(raw)))
+            speed_twins::is_native_mode_rate(key, mode.as_str()) && history.publishes_at(at)
         }) {
-            return Err(format!(
-                "{}: upstream .mode.{} conflicts with {twin}; keeping the upstream level",
-                self.base,
-                mode.as_str()
-            ));
+            return Err(native_level());
         }
         Ok(true)
     }
@@ -477,6 +497,12 @@ impl FactHistory {
         index
             .checked_sub(1)
             .map(|index| self.eras[index].value_json.as_str())
+    }
+
+    /// Whether the row prices this rate, even if a correction withholds it.
+    fn publishes_at(&self, at: Timestamp) -> bool {
+        self.raw_at(at)
+            .is_some_and(|raw| !speed_twins::is_missing_rate(&fact_for_the_wire(raw)))
     }
 
     fn readable_at(&self, at: Timestamp) -> Option<&str> {

@@ -1636,6 +1636,9 @@ the closed set. Every fence has a planted-violation test. The scheduled CI
 suite also runs `speed_twins_are_within_their_review_dates`; an expired claim
 names the source to re-read and requires re-dating both review timestamps
 or removing the pairing. The overdue test drives both sides of the deadline.
+The collision fence covers the seed only: upstream can start to price a level
+after the pairing was signed. Reads therefore check the base's upstream row at
+their own instant, and leave out a pair whose level that row prices.
 
 Current serving copies each non-mode twin rate to the base's mode selector,
 including its inherited-price marker, and adds `route.mode_wire_ids` and

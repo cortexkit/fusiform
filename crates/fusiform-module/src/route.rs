@@ -2494,15 +2494,23 @@ fn finish_plane_view(
             .plane
             .as_ref()
             .map(|plane| plane.auth_method.clone());
+        let wants_twins = requested_prefixes.is_none_or(|prefixes| {
+            admits_rates(prefixes)
+                || crate::speed_twins::KEYS
+                    .iter()
+                    .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
+        });
         let mut pairs = tables.speed_twins.clone();
-        let variants = if has_fireworks
-            && (wants_variants
-                || requested_prefixes.is_none_or(|prefixes| {
-                    admits_rates(prefixes)
-                        || crate::speed_twins::KEYS
-                            .iter()
-                            .any(|key| prefixes.iter().any(|prefix| key.starts_with(prefix)))
-                })) {
+        if wants_twins {
+            crate::speed_twins::drop_native_levels(
+                store,
+                source,
+                Timestamp(response.resolved_at_ms),
+                &response.models,
+                &mut pairs,
+            )?;
+        }
+        let variants = if has_fireworks && (wants_variants || wants_twins) {
             let fireworks = crate::speed_twins::fireworks_at(
                 store,
                 source,
