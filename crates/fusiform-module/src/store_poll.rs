@@ -6,6 +6,7 @@ mod current;
 mod daemon_list;
 mod download;
 mod early;
+mod failure;
 mod first_start;
 mod fleet;
 mod history_day;
@@ -48,6 +49,8 @@ pub(crate) use bound::{Conflict, Version};
 pub use current::VerifiedStoreHead;
 pub use daemon_list::{DaemonKeyLists, KeyListError, KeyListReply, KeyListRoute, Refresh};
 use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
+pub(crate) use failure::PollFailure;
+use failure::{Named, Outage};
 use fleet::Fleet;
 pub use fusiform_release::validate_judgments;
 use install::{Machine, Scratch};
@@ -403,6 +406,10 @@ pub struct StorePoller {
     /// The whole catalog was installed again, perhaps under the same release number,
     /// and the rest of the module doesn't know yet.
     replaced: bool,
+    outage: Outage,
+    /// Why there was no current catalog before the history. The poll after it goes on
+    /// without one, so this isn't part of an outage.
+    current_failures: Named,
 }
 
 fn step<T, E: std::fmt::Display>(name: &str, value: Result<T, E>) -> Result<T, String> {
@@ -567,6 +574,8 @@ impl StorePoller {
             worker: ApplyWorker::default(),
             machine: Machine::default(),
             replaced: false,
+            outage: Outage::default(),
+            current_failures: Named::default(),
         })
     }
 
@@ -1351,13 +1360,16 @@ impl StorePoller {
                 adopt_release(store, signals, release, replaced).await;
                 signals.store_head_checked(crate::route::now_ms());
                 signals.store_poll_result(None);
+                self.outage.ended();
                 true
             }
             Err(PollError::Store(error)) => {
+                self.outage.failed(&error, false);
                 signals.store_poll_result(Some(error));
                 false
             }
             Err(PollError::Trust(error)) => {
+                self.outage.failed(&error, true);
                 signals.store_trust_poll_failure(error);
                 false
             }

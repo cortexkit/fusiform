@@ -114,10 +114,10 @@ async fn with_proxy_hint(detail: String, url: &Url) -> String {
     }
 }
 
-async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest::Error) -> String {
-    let url = error.url().unwrap_or(url);
-    let host = url.host_str().unwrap_or("the catalog server");
-    let problem = match cortexkit_tls::fault(&error) {
+/// The sentence before the technical part, if the failure has one. The kind of a failed
+/// poll is told from it, see [`super::PollFailure`].
+fn problem(fault: &Fault, host: &str) -> Option<String> {
+    match fault {
         Fault::Untrusted => Some(format!(
             "The certificate of {host} isn't trusted by this computer."
         )),
@@ -131,7 +131,13 @@ async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest:
             Some(format!("The proxy requires sign-in to connect to {host}."))
         }
         _ => None,
-    };
+    }
+}
+
+async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest::Error) -> String {
+    let url = error.url().unwrap_or(url);
+    let host = url.host_str().unwrap_or("the catalog server");
+    let problem = problem(&cortexkit_tls::fault(&error), host);
     let detail = if !error.is_connect() && error.is_timeout() {
         failure(
             path,
@@ -262,7 +268,49 @@ impl<'a> Download<'a> {
 mod tests {
     use cortexkit_tls::proxy::{ProxyScript, ProxySetting};
 
-    use super::proxy_hint;
+    use super::{super::PollFailure, problem, proxy_hint};
+
+    #[test]
+    fn the_kind_of_a_failed_poll_is_told_from_each_sentence() {
+        use cortexkit_tls::Fault;
+        for (fault, kind) in [
+            (Fault::Untrusted, PollFailure::Certificate),
+            (Fault::WrongHost, PollFailure::Certificate),
+            (Fault::Expired, PollFailure::CertificateDate),
+            (Fault::ProxyUnreachable, PollFailure::Proxy),
+            (Fault::ProxyRefused, PollFailure::Proxy),
+            (Fault::ProxyWantsSignIn, PollFailure::Proxy),
+        ] {
+            let sentence = problem(&fault, "models.example").unwrap();
+            let detail = format!("{sentence} v1/head: download failed after 0 decoded bytes: tls");
+            assert_eq!(PollFailure::of(&detail, false), kind, "{detail}");
+            // As the installation of the catalog passes it on.
+            let within = format!("could not install the published catalog (new): {detail}");
+            assert_eq!(PollFailure::of(&within, true), kind, "{within}");
+        }
+        let hint = |setting| proxy_hint(&setting).unwrap();
+        let failed = "v1/head: download failed after 0 decoded bytes: dns error";
+        for (detail, kind) in [
+            (failed.to_owned(), PollFailure::Connection),
+            (
+                format!(
+                    "{} {failed}",
+                    hint(ProxySetting::OnlyScript(ProxyScript::Address))
+                ),
+                PollFailure::Proxy,
+            ),
+            // Ordinary on Windows, so it says nothing about a proxy.
+            (
+                format!(
+                    "{} {failed}",
+                    hint(ProxySetting::OnlyScript(ProxyScript::Detection))
+                ),
+                PollFailure::Connection,
+            ),
+        ] {
+            assert_eq!(PollFailure::of(&detail, false), kind, "{detail}");
+        }
+    }
 
     #[test]
     fn only_a_proxy_that_a_script_names_gives_a_hint() {

@@ -279,6 +279,13 @@ Read them with:
 ck module logs fusiform
 ```
 
+When checks of the online catalog begin to fail, one line says
+`checks of the model store fail` with the error and its `kind`: `disk_full`,
+`certificate`, `certificate_date`, `proxy`, `http_status`, `timeout`, `connection`,
+`unreadable`, `signature`, `key_list` or `other`. There is another line only for a kind
+that hasn't occurred since the last success. `checks of the model store work again`
+ends it, with the number of failed checks as `count`.
+
 The lines do not also go to stderr, because the daemon captures stderr
 separately. If `logs/` cannot be opened at start, logging falls back to stderr
 (so the daemon's capture has the lines) and keeps serving; a later write failure
@@ -297,8 +304,8 @@ their plain stderr/stdout behaviour, and `ck models` output is unchanged.
 `ck doctor --issue` reads `logs/*.log` and includes only lines whose message
 text is listed in `doctor-manifest.json` (embedded in `ck-fusiform` and printed
 by `ck-fusiform doctor manifest`). Only the allow-listed fields on those
-templates are published (`count`, durations in ms, normalization `kind`, and the
-slow-request `tool_code`, `shape_code` and `phase_code` codes, with `shape_code`
+templates are published (`count`, durations in ms, the `kind` of a normalization or
+of a failed check, and the slow-request `tool_code`, `shape_code` and `phase_code` codes, with `shape_code`
 omitted when there is none); paths, errors, row details and everything else stay
 on this computer. Keep the
 manifest in sync with logging calls by installing and running the generator

@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 use super::{
     adopt_applied, check_head, count_models, step, translate, verify_attestation, Chain, Current,
-    Packer, Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller, HEAD_PATH,
+    Packer, PollFailure, Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller, HEAD_PATH,
 };
 use crate::{files, signals::Signals};
 
@@ -36,6 +36,7 @@ impl StorePoller {
     ) -> bool {
         match self.update_current(store, signals).await {
             Ok(Some((release, is_new))) => {
+                self.current_failures.clear();
                 let adopts = is_new || signals.store_applied_release() != Some(release);
                 if adopts {
                     signals.set_curation_skipped(self.last_skips.clone());
@@ -60,7 +61,9 @@ impl StorePoller {
             }
             Ok(None) => false,
             Err(error) => {
-                tracing::warn!(error = %error, "no current catalog before its history");
+                if self.current_failures.is_new(PollFailure::of(&error, false)) {
+                    tracing::warn!(error = %error, "no current catalog before its history");
+                }
                 false
             }
         }
