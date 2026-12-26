@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use fusiform_core::upstream_facts::{prefix::RATE, rate_key::is_mode_rate};
 pub use fusiform_protocol::CatalogGetResponse as ServedState;
 use serde_json::Value;
 
@@ -69,12 +70,6 @@ pub struct CurationSet<'a> {
     pub time_windows: &'a [fusiform_protocol::TimeWindowWire],
     pub wire_corrections: &'a wire_corrections::WireCorrections,
     pub wire_families: &'a wire_families::Families,
-}
-
-const RATE: &str = "rate.";
-
-fn is_mode_rate(key: &str) -> bool {
-    key.starts_with(RATE) && key.contains(".mode.")
 }
 
 fn stamp_rate_provenance(facts: &mut Facts, provider: &str, basis: &str, model: Option<&str>) {
