@@ -69,25 +69,41 @@ pub fn move_aside_legacy_store(
         return Ok(None);
     }
     let _lease = acquire_store_lease(descriptor)?;
-    if exists(&pending)? {
+    let has_intent = exists(&pending)?;
+    if has_intent {
         if !fs::symlink_metadata(&pending)?.is_file() {
             return Err(format!("{PENDING} is not a regular file").into());
         }
-        let intent: LegacyStoreArchive = serde_json::from_slice(&fs::read(&pending)?)
-            .map_err(|error| format!("cannot read {PENDING}: {error}"))?;
-        if !is_legacy_archive_name(&intent.archive_name) {
-            return Err(format!("invalid archive name in {PENDING}").into());
+        let intent = serde_json::from_slice::<LegacyStoreArchive>(&fs::read(&pending)?)
+            .ok()
+            .filter(|intent| is_legacy_archive_name(&intent.archive_name));
+        if let Some(intent) = intent {
+            finish_renames(parent, &intent.archive_name)?;
+            return Ok(Some(intent));
         }
-        finish_renames(parent, &intent.archive_name)?;
-        return Ok(Some(intent));
+        // Older builds wrote the intent under its final name, so a stop or a full
+        // disk could leave a part of it. They renamed nothing before it was whole:
+        // without an archive the old database is still in place, and the intent can
+        // be written again. With one, nobody can say what was already renamed.
+        if archive_begun(parent)? {
+            return Err(unreadable_intent(&pending));
+        }
     }
+    // An intent that is still here is unreadable.
+    let not_legacy = || {
+        if has_intent {
+            Err(unreadable_intent(&pending))
+        } else {
+            Ok(None)
+        }
+    };
     if !fs::symlink_metadata(path).is_ok_and(|entry| entry.is_file())
         || exists(&parent.join("removals"))?
     {
-        return Ok(None);
+        return not_legacy();
     }
     let Some(catalog_version) = legacy_catalog_version(path, descriptor)? else {
-        return Ok(None);
+        return not_legacy();
     };
 
     let utc = OffsetDateTime::from_unix_timestamp(at_ms.div_euclid(1000))?;
@@ -116,16 +132,54 @@ pub fn move_aside_legacy_store(
         archive_name: name,
         catalog_version,
     };
-    let bytes = serde_json::to_vec(&intent)?;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&pending)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    cortexkit_lease::sync_dir(parent)?;
+    write_intent(&pending, &serde_json::to_vec(&intent)?)?;
     finish_renames(parent, &intent.archive_name)?;
     Ok(Some(intent))
+}
+
+/// Write the intent beside its final name first, so that a stop or a full disk
+/// never leaves a part of it under the name that the next start reads.
+fn write_intent(pending: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temp = pending.with_file_name(format!(".{PENDING}.tmp"));
+    // A process that stopped here left its own behind.
+    let _ = fs::remove_file(&temp);
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        file.write_all(bytes)?;
+        drop(file);
+        cortexkit_lease::durable_replace(&temp, pending)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Whether the folder has an archive, or a sidecar that was renamed for one.
+fn archive_begun(parent: &Path) -> io::Result<bool> {
+    for entry in fs::read_dir(parent)? {
+        if entry?
+            .file_name()
+            .to_string_lossy()
+            .starts_with(ARCHIVE_PREFIX)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn unreadable_intent(pending: &Path) -> ArchiveError {
+    format!(
+        "{} is unreadable, and the old database may already have been renamed. Delete this \
+         file and start again. If a {ARCHIVE_PREFIX}*.db-wal or {ARCHIVE_PREFIX}*.db-shm file \
+         has no .db file of the same name, first rename it back to store.db-wal or store.db-shm",
+        pending.display()
+    )
+    .into()
 }
 
 fn store_parent(path: &Path) -> &Path {

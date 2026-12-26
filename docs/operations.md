@@ -89,6 +89,9 @@ and its SQLite sidecars together, then starts fresh. If an upgrade stops with
 `store.db.archive-pending` beside the database, leave the intent file and all
 database files in place. The next start finishes the same archive and removes
 the intent after the new store has advanced beyond the archived catalog version.
+A version before the one that writes the intent in one step could leave a part of it
+there. The next start then writes it again if nothing was renamed yet. Otherwise it
+stops, and `ck health` names the file and what to do.
 `ck models status` names the archive for the life of that process.
 Re-enter any local grades, efforts or marks you still want using the judgment
 tools; the archive remains available for reference.
