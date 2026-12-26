@@ -55,7 +55,7 @@ pub(super) fn judgment_key_refusal(
         let target_row = format!("{}/{}", alias.target_provider_id, alias.target_model_id);
         let key = canonical_of(&target_row).unwrap_or(&target_row);
         return RouteError::bad_request(format!(
-            "{typed:?} is an alias row; judgments belong to the model it stands for. Use the model's own name: {key:?}"
+            "{typed:?} is another name for a model. Use the model's own name: {key:?}"
         ));
     }
     let candidates: BTreeSet<String> = models
