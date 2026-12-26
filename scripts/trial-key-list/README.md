@@ -131,6 +131,7 @@ ck auth module-secret delete --module fusiform --name applied-catalog
 ck module start fusiform
 ```
 
+The deletion of the record asks for its name: type `fusiform:applied-catalog:`.
 This also deletes your own grades and corrections on this computer.
 
 ### The event on the message bus
@@ -200,7 +201,8 @@ ck auth module-secret delete --module fusiform --name applied-catalog
 ck module start fusiform
 ```
 
-Confirm the deletion when it asks. `ck auth module-secret list --module fusiform` shows
+The deletion asks for the name of the record: type `fusiform:applied-catalog:`, with the
+colon at the end. Anything else deletes nothing. `ck auth module-secret list --module fusiform` shows
 whether the record is still in the vault. The models are
 back after 51 to 73 seconds, with a new `id`.
 
@@ -222,6 +224,8 @@ ck module start fusiform
 ```
 
 Then stop the relay with Ctrl+C and delete `~/.local/state/ck-trial-relay.json`.
+
+The record in the vault doesn't matter to the ordinary program; deleting it only tidies up.
 
 **Delete all three files before the start.** The ordinary program never ends a withdrawal
 that it finds there, and it copies it into `catalog-trust-record.json`. With the files gone,
