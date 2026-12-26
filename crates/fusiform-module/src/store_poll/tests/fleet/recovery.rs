@@ -283,8 +283,10 @@ impl Computer {
         computer.serve(2);
         assert!(computer.tick().await);
         computer.assert_same(&expected).await;
+        // The recording is from the future, which is the only thing to complain about.
         let health = crate::health::report(&computer.signals, crate::route::now_ms());
-        assert_eq!(health.status, HealthStatus::Ok, "{:?}", health.detail);
+        let detail = health.detail.unwrap();
+        assert!(detail.starts_with("this computer's clock"), "{detail}");
     }
 
     async fn assert_same(&self, expected: &(Vec<Value>, BTreeMap<&'static str, Vec<String>>)) {

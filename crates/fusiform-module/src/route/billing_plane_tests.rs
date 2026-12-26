@@ -426,6 +426,14 @@ fn an_announced_model_never_gets_an_address_or_a_protocol() {
     let (store, _dir) = temp_store_with_curation();
     seed(&store, PROVIDER, "listed", vec![]);
     let review_by_ms = 1 + 60 * 86_400_000_i64;
+    // The shipped overrides name shipped planes.
+    let mut planes: Value =
+        serde_json::from_str(include_str!("../../data/billing-planes.json")).unwrap();
+    planes["planes"].as_array_mut().unwrap().push(json!({
+        "provider_id":PROVIDER, "auth_method":"apikey", "kind":"upstream",
+        "wire_family":"openai.chat_completions", "source_ref":"https://example.test/plane",
+        "established_by":"reader", "established_at_ms":1, "review_by_ms":review_by_ms,
+    }));
     crate::curation::append_snapshot_documents(
         &store,
         &BTreeMap::from([
@@ -440,11 +448,7 @@ fn an_announced_model_never_gets_an_address_or_a_protocol() {
             ),
             (
                 "billing-planes".into(),
-                json!({"planes":[{
-                    "provider_id":PROVIDER, "auth_method":"apikey", "kind":"upstream",
-                    "wire_family":"openai.chat_completions", "source_ref":"https://example.test/plane",
-                    "established_by":"reader", "established_at_ms":1, "review_by_ms":review_by_ms,
-                }]}),
+                planes,
             ),
         ]),
         i64::MAX,

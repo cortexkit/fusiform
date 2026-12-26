@@ -111,7 +111,7 @@ impl PagePlanCache {
             cached.remove(i)
         } else {
             let previous = index.map(|i| &cached[i]);
-            let plan = start_plan(store, request, key, budget, inputs, (previous, shared))?;
+            let plan = start_plan(store, key, budget, inputs, (previous, shared))?;
             if let Some(i) = index {
                 cached.remove(i);
             }
@@ -340,7 +340,6 @@ fn retain_range(response: &mut CatalogGetResponse, range: &ProviderRange) {
 /// shape's previous plan that the changes since then cannot have altered.
 fn start_plan(
     store: &CatalogStore,
-    request: &CatalogGetRequest,
     key: WholeCatalogKey,
     budget: usize,
     inputs: &PageInputs<'_>,

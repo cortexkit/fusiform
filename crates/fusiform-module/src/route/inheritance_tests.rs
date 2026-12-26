@@ -801,7 +801,7 @@ fn a_withdrawn_creator_model_lends_no_price() {
     store
         .append_eras(&[NewEra {
             boundary_at: Timestamp(2_000),
-            boundary_kind: BoundaryKind::Observed,
+            boundary_kind: BoundaryKind::Seed,
             ..era("zai", "glm-x", "existence", r#""absent""#)
         }])
         .unwrap();

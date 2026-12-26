@@ -61,9 +61,10 @@ if (process.argv[2] === 'prepare') {
       }
     }
     t.diagnostic(`growth poll: ${memory.buffer.byteLength} bytes (${(memory.buffer.byteLength / 1024 ** 2).toFixed(2)} MiB), ${decoded.ops.length} ops`);
-    // This threshold detects a regression toward the 316 MB full-tree encoder;
-    // it does not claim the poll fits within a Worker's memory budget.
-    assert.ok(memory.buffer.byteLength < 240 * 1024 * 1024,
+    // This threshold detects a regression toward the full-tree encoder, which used
+    // 15,800 bytes per model. It grows with the catalog, and it does not claim the poll
+    // fits within a Worker's memory budget.
+    assert.ok(memory.buffer.byteLength < 12_600 * decoded.model_count,
       `growth poll used ${memory.buffer.byteLength} bytes of Wasm linear memory`);
   });
 }

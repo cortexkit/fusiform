@@ -17182,7 +17182,6 @@
             "from": "model",
             "value": "https://api.openai.com/v1"
           },
-          "wire.family": "openai.responses",
           "wire.npm": {
             "from": "model",
             "value": "@ai-sdk/openai"
@@ -36583,6 +36582,31 @@
       "unit_policy": "US list price, monthly-billed, web subscription. An operator on an annual term, in another country, or subscribed through an app store pays something else, and this plane cannot see which."
     }
   },
+  "quality.decommission — catalog closed after the write": {
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "model": "synthetic/unmarked",
+        "reason": "routing veto"
+      },
+      "name": "quality.decommission"
+    },
+    "response": {
+      "affected_count": 0,
+      "affected_ids": [],
+      "catalog_withheld": true,
+      "current": null,
+      "dry_run": false,
+      "model": "synthetic/unmarked",
+      "new": {
+        "decommissioned": true,
+        "marked_by": "user",
+        "model": "synthetic/unmarked",
+        "reason": "routing veto",
+        "recorded_at_ms": -1
+      }
+    }
+  },
   "quality.decommission — commit": {
     "request": {
       "arguments": {
@@ -36784,6 +36808,51 @@
           "reason": "synthetic decision evaluation",
           "recorded_at_ms": 127,
           "withdrawn": false
+        }
+      ]
+    }
+  },
+  "quality.grades — effort and workload history": {
+    "request": {
+      "arguments": {
+        "model": "synthetic/efforts"
+      },
+      "name": "quality.grades"
+    },
+    "response": {
+      "effort_grades": [
+        {
+          "effort_grade": "low",
+          "elo": null,
+          "eq": null,
+          "graded_by": "user",
+          "model": "synthetic/efforts",
+          "reason": "evaluation withdrawn",
+          "recorded_at_ms": 125,
+          "withdrawn": true
+        },
+        {
+          "effort_grade": "low",
+          "elo": 1400,
+          "eq": 1500,
+          "graded_by": "user",
+          "model": "synthetic/efforts",
+          "reason": "derived evaluation",
+          "recorded_at_ms": 124,
+          "withdrawn": false
+        }
+      ],
+      "grades": [],
+      "workloads": [
+        {
+          "effort_default": "high",
+          "effort_minimum": "low",
+          "model": "synthetic/efforts",
+          "reason": "coding evaluation",
+          "recorded_at_ms": 126,
+          "set_by": "user",
+          "withdrawn": false,
+          "workload": "code"
         }
       ]
     }
