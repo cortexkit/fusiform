@@ -109,6 +109,15 @@ pub fn build_release_with_jumps(
         }
         validate_upstream_key(op.key())
             .map_err(|err| ArtifactRefusal::new("invalid_summary", err))?;
+        // A removal may still name such a provider from an older release.
+        if let ChangeOp::Set { provider, .. } = op
+            && provider.contains('/')
+        {
+            return Err(ArtifactRefusal::new(
+                "invalid_summary",
+                format!("provider id {provider:?} contains a slash"),
+            ));
+        }
     }
     if !summary
         .ops

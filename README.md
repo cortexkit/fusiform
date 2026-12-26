@@ -120,6 +120,9 @@ curation_write from-local --model "$MODEL_KEY" --local-json local-judgments.json
   and the verified upstream catalog. It reports row additions, removals, and
   changes, and copies the file's JSON verbatim into `request.json`. The
   comparison is against the last published copy, not any unpublished edit.
+  A model that the catalog no longer has is refused in the file. In another
+  signed document it's a printed warning, so that one document can be repaired
+  at a time.
 - `draft` accepts `grades`, `effort_grades`, `kind_grades`, `workload_efforts`,
   and `decommissioned`. Pass the whole value for one model key as `--value`,
   or use `--remove`. The example shows the signed value beside the proposal

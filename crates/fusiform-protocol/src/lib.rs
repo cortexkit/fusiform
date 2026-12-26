@@ -1421,17 +1421,17 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "quality.decommissioned",
         class: FactClass::Advisory,
-        note: "operator routing veto: routing must never select a row carrying this fact. True only; absence means not decommissioned. Current reads only, disclosed in quality_scores.",
+        note: "operator routing veto: routing must never select a row carrying this fact. True only; absence means not decommissioned. Current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.elo",
         class: FactClass::Advisory,
-        note: "operator-assigned general quality score for routing selection, not request bytes; current reads only, disclosed in quality_scores.",
+        note: "operator-assigned general quality score for routing selection, not request bytes; current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.eq",
         class: FactClass::Advisory,
-        note: "operator-assigned writing and judgment score for routing selection, not request bytes; current reads only, disclosed in quality_scores.",
+        note: "operator-assigned writing and judgment score for routing selection, not request bytes; current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.graded_effort",
@@ -1462,27 +1462,27 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "quality.grade.transcription",
         class: FactClass::Advisory,
-        note: "operator-assigned transcription quality score, comparable only among transcription engines; higher is better. Current reads only, disclosed in quality_scores.",
+        note: "operator-assigned transcription quality score, comparable only among transcription engines; higher is better. Current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.grade.speech",
         class: FactClass::Advisory,
-        note: "operator-assigned speech quality score, comparable only among speech engines; higher is better. Current reads only, disclosed in quality_scores.",
+        note: "operator-assigned speech quality score, comparable only among speech engines; higher is better. Current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.grade.image",
         class: FactClass::Advisory,
-        note: "operator-assigned image quality score, comparable only among image engines; higher is better. Current reads only, disclosed in quality_scores.",
+        note: "operator-assigned image quality score, comparable only among image engines; higher is better. Current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.grade.video",
         class: FactClass::Advisory,
-        note: "operator-assigned video quality score, comparable only among video engines; higher is better. Current reads only, disclosed in quality_scores.",
+        note: "operator-assigned video quality score, comparable only among video engines; higher is better. Current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.grade.search",
         class: FactClass::Advisory,
-        note: "operator-assigned search quality score, comparable only among search engines; higher is better. Current reads only, disclosed in quality_scores.",
+        note: "operator-assigned search quality score, comparable only among search engines; higher is better. Current and dated reads, disclosed in quality_scores.",
     },
     ServedFact {
         key: "quality.grade.decision",

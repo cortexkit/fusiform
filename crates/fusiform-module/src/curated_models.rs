@@ -266,7 +266,9 @@ mod tests {
     fn the_shipped_file_loads_and_its_held_list_names_rows() {
         // What the shipped file holds changes over time, so this checks only
         // that whatever it holds is valid.
-        let (_, rejects) = load_table_reporting_rejects(DOCUMENT);
+        let (table, rejects) = load_table_reporting_rejects(DOCUMENT);
+        assert!(rejects.is_empty(), "{rejects:?}");
+        let rejects = authoring_rejects(&table.models);
         assert!(rejects.is_empty(), "{rejects:?}");
     }
 

@@ -418,7 +418,10 @@ output tokenization is model-specific rather than a provider-wide conversion.
 
 A row with `model.status: "announced"` describes a model that its maker has
 priced and introduced but not opened on its API. It carries the announced
-prices and no `wire.*` fact, so there is no address to call it at. Consumers
+prices and no `wire.*` fact, so there is no address to call it at. No read gives
+it one: a provider's default address and a billing plane's protocol skip the row
+(`billing_plane_tests::an_announced_model_never_gets_an_address_or_a_protocol`),
+and a new document that states a `wire.*` fact on it is refused. Consumers
 must treat it as a model that doesn't exist yet and may only read its prices.
 This is for a model that a plan already includes, because usage of the plan is valued
 at the maker's API prices ([`billing-planes.md`](billing-planes.md)). Like every curated
@@ -490,6 +493,10 @@ Load rules:
 
 - a fact key outside `SERVED_FACTS` is rejected
   (`curated_models.rs`: `planted_unknown_fact_is_rejected`);
+- a new document can't state a judgment, that is a `quality.*` or `workload.*`
+  fact. Those have their own drafts (§11), and `quality.restore` couldn't take
+  back a mark that a curated row states. A signed document with one stays
+  readable (`a_new_curated_row_cannot_state_a_judgment`);
 - only a row whose `auth_methods` is exactly `["apikey"]` may carry `rate.*`
   facts, because a row a subscription login can read must not claim an API
   list price (`planted_subscription_price_is_rejected`);
@@ -1479,7 +1486,7 @@ Gates cover populated-v7 migration exactness and constraints, reopen/import
 idempotence, atomic grade/version writes, read-pool isolation, preview/commit,
 validation and withdrawal. `route/quality_score_tests.rs` covers canonical and
 own-key joins, aliases, billing planes, filters, page cache invalidation and
-current-only catalog reads. Golden cases pin both the served facts and the
+current and dated catalog reads. Golden cases pin both the served facts and the
 three operator tools. The former CSV importer and its CI test are removed;
 there is no compiled-in serving loader.
 

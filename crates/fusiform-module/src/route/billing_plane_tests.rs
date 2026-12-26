@@ -400,6 +400,102 @@ fn kimi_plan_borrows_only_exact_canonical_api_cards_without_changing_storage() {
 }
 
 #[test]
+fn an_announced_model_never_gets_an_address_or_a_protocol() {
+    const PROVIDER: &str = "moonshotai";
+    let mut doc = crate::curated_models::document_with_retired_test_models();
+    let rows = doc["models"].as_array_mut().unwrap();
+    let flash = rows
+        .iter()
+        .find(|row| row["model_id"] == "kimi-k3.2-flash")
+        .unwrap()
+        .clone();
+    let mut open = flash.clone();
+    open["model_id"] = json!("open");
+    open["facts"]
+        .as_object_mut()
+        .unwrap()
+        .remove("model.status");
+    // Signed before such a row was refused.
+    let mut contradictory = flash;
+    contradictory["model_id"] = json!("contradictory");
+    contradictory["facts"]["wire.api"] =
+        json!({"value":"https://api.example.test/early", "from":"curated"});
+    contradictory["facts"]["wire.family"] = json!("openai.responses");
+    rows.extend([open, contradictory]);
+    let _rows = crate::curated_models::plant(&doc.to_string());
+    let (store, _dir) = temp_store_with_curation();
+    seed(&store, PROVIDER, "listed", vec![]);
+    let review_by_ms = 1 + 60 * 86_400_000_i64;
+    crate::curation::append_snapshot_documents(
+        &store,
+        &BTreeMap::from([
+            (
+                "wire-corrections".into(),
+                json!({"corrections":[{
+                    "provider":PROVIDER, "model":"*", "field":"wire.api",
+                    "value":"https://api.example.test/v1", "withheld":false,
+                    "source_ref":{"repo":"R", "commit":"C", "file":"F"}, "quote":"Synthetic default",
+                    "established_by":"fusiform", "established_at_ms":1, "review_by_ms":review_by_ms,
+                }]}),
+            ),
+            (
+                "billing-planes".into(),
+                json!({"planes":[{
+                    "provider_id":PROVIDER, "auth_method":"apikey", "kind":"upstream",
+                    "wire_family":"openai.chat_completions", "source_ref":"https://example.test/plane",
+                    "established_by":"reader", "established_at_ms":1, "review_by_ms":review_by_ms,
+                }]}),
+            ),
+        ]),
+        i64::MAX,
+    )
+    .unwrap();
+
+    for plane in [false, true] {
+        for filter in [None, Some("wire."), Some("wire.api"), Some("wire.family")] {
+            let read = |model: Option<&str>| {
+                let mut args = request(PROVIDER, model, "apikey", filter);
+                if !plane {
+                    args.as_object_mut().unwrap().remove("auth_method");
+                }
+                get(&store, args).unwrap()
+            };
+            let bulk = read(None);
+            for model in ["kimi-k3.2-flash", "contradictory"] {
+                let id = format!("{PROVIDER}/{model}");
+                for response in [&bulk, &read(Some(model))] {
+                    let facts = response.models.get(&id);
+                    assert!(
+                        facts.is_none_or(|facts| !facts.keys().any(|key| key.starts_with("wire."))),
+                        "{id}, plane {plane}, {filter:?}: {facts:?}"
+                    );
+                    assert!(!response
+                        .wire_corrections
+                        .iter()
+                        .any(|row| row.model == model));
+                    if filter.is_none() {
+                        assert_eq!(facts.unwrap()["rate.input"]["units"], 300_000_000);
+                    }
+                }
+            }
+            // A model of the same provider with an open API still gets both.
+            for response in [&bulk, &read(Some("open"))] {
+                let facts = response.models.get("moonshotai/open");
+                if filter != Some("wire.family") {
+                    assert_eq!(
+                        facts.unwrap()["wire.api"],
+                        json!({"value":"https://api.example.test/v1", "from":"curated"})
+                    );
+                }
+                if plane && filter != Some("wire.api") {
+                    assert_eq!(facts.unwrap()["wire.family"], "openai.chat_completions");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn kimi_plan_borrows_an_announced_price_until_models_dev_publishes_the_model() {
     const FLASH: &str = "kimi-k3.2-flash";
     // Keeps the row available after models.dev lists the model and the shipped

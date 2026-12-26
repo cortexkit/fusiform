@@ -1,6 +1,6 @@
 use fusiform_release::{
     ArtifactRefusal, CurationSet, ProviderFacts, Release, ReleaseEnvelope, Upstream, build_release,
-    canonical_json, decode_curation, validate_published, validate_received,
+    canonical_json, decode_curation, validate_draft, validate_published, validate_received,
 };
 use serde_json::{Value, json};
 
@@ -372,6 +372,280 @@ fn received_bad_known_document_envelope_is_not_skipped() {
                 .starts_with("fact-overrides:")
         );
     }
+}
+
+/// A reader stops for good at a release whose document has a bad envelope.
+#[test]
+fn a_new_document_needs_the_envelope_that_a_reader_accepts() {
+    let (parent, _) = legacy_carbon_curation();
+    for (name, collection) in [
+        ("login-methods", "models"),
+        ("canonical-links", "links"),
+        ("model-aliases", "aliases"),
+    ] {
+        let docs = |doc: Value| std::collections::BTreeMap::from([(name.to_owned(), doc)]);
+        let next = |docs: &std::collections::BTreeMap<String, Value>| {
+            let (_, mut curation) = legacy_carbon_curation();
+            curation.version += 1;
+            curation.vendor_facts = docs.clone();
+            build_next_with_curation(&parent, &curation)
+        };
+        let mut wrong = json!({"schema": format!("{name}/v2")});
+        wrong[collection] = json!([]);
+        let wrong = docs(wrong);
+        let expected = format!("{name}: expected schema {name}/v1");
+        assert_eq!(validate_received(&wrong).unwrap_err(), expected);
+        assert_eq!(
+            validate_published(&wrong, &Upstream::new()).unwrap_err(),
+            expected
+        );
+        assert_eq!(next(&wrong).unwrap_err().detail, expected);
+
+        // Documents written before the field existed don't have a schema.
+        for schema in [None, Some(format!("{name}/v1"))] {
+            let mut doc = json!({});
+            if let Some(schema) = schema {
+                doc["schema"] = json!(schema);
+            }
+            doc[collection] = json!([]);
+            let docs = docs(doc);
+            validate_published(&docs, &Upstream::new()).unwrap();
+            next(&docs).unwrap();
+            assert_eq!(validate_received(&docs).unwrap().documents, docs);
+        }
+    }
+}
+
+fn curated_model(facts: Value) -> std::collections::BTreeMap<String, Value> {
+    let doc = json!({"schema":"curated-models/v1", "models":[{
+        "provider_id":"p", "model_id":"m", "auth_methods":["apikey"], "facts":facts,
+        "source_ref":"https://example.test/m", "established_at_ms":1,
+        "review_by_ms":1 + 60 * 86_400_000_i64,
+    }]});
+    std::collections::BTreeMap::from([("curated-models".into(), doc)])
+}
+
+/// Neither the drafting tool nor the builder takes the document, but a signed
+/// one stays readable.
+fn check_refused_only_when_new(docs: &std::collections::BTreeMap<String, Value>, detail: &str) {
+    let error = validate_published(docs, &Upstream::new()).unwrap_err();
+    assert!(error.contains(detail), "{error}");
+    check_refusal(|set| set["vendor_facts"] = json!(docs), detail);
+    let (_, mut curation) = legacy_carbon_curation();
+    curation.vendor_facts = docs.clone();
+    decode_curation(&serde_json::to_vec(&curation).unwrap()).unwrap();
+    let received = validate_received(docs).unwrap();
+    assert_eq!(&received.documents, docs);
+    assert!(received.skips.report(1).is_none());
+}
+
+#[test]
+fn a_new_announced_model_cannot_carry_an_address() {
+    for (key, value) in [
+        (
+            "wire.api",
+            json!({"value":"https://api.example.test/v1", "from":"curated"}),
+        ),
+        ("wire.family", json!("openai.responses")),
+    ] {
+        let open = curated_model(json!({key: value}));
+        validate_published(&open, &Upstream::new()).unwrap();
+        let announced = curated_model(json!({"model.status":"announced", key: value}));
+        check_refused_only_when_new(
+            &announced,
+            &format!("curated p/m: an announced model has no API yet, so it must not carry {key}"),
+        );
+    }
+}
+
+#[test]
+fn a_new_curated_row_cannot_state_a_judgment() {
+    let judgments: Vec<_> = fusiform_protocol::SERVED_FACTS
+        .iter()
+        .map(|fact| fact.key)
+        .filter(|key| key.starts_with("quality.") || key.starts_with("workload."))
+        .collect();
+    assert!(judgments.contains(&"quality.decommissioned"));
+    assert!(judgments.contains(&"workload.code.effort_minimum"));
+    for key in judgments {
+        check_refused_only_when_new(
+            &curated_model(json!({key: true})),
+            &format!("curated p/m: {key} is a judgment"),
+        );
+    }
+}
+
+#[test]
+fn a_new_row_cannot_name_a_provider_with_a_slash() {
+    let renamed = |provider: &str, model: &str| {
+        let mut docs = curated_model(json!({"model.name":"M"}));
+        let row = &mut docs.get_mut("curated-models").unwrap()["models"][0];
+        row["provider_id"] = json!(provider);
+        row["model_id"] = json!(model);
+        docs
+    };
+    // Both would be served as p/a/b.
+    validate_published(&renamed("p", "a/b"), &Upstream::new()).unwrap();
+    check_refused_only_when_new(
+        &renamed("p/a", "b"),
+        r#"curated-models: provider_id "p/a" contains a slash"#,
+    );
+    let corrections = std::collections::BTreeMap::from([(
+        "wire-corrections".into(),
+        json!({"corrections":[{
+            "provider":"p/a", "model":"b", "field":"wire.api",
+            "value":"https://api.example.test/v1", "withheld":false,
+            "source_ref":{"repo":"R", "commit":"C", "file":"F"},
+            "established_by":"fusiform", "established_at_ms":1,
+            "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]}),
+    )]);
+    check_refused_only_when_new(
+        &corrections,
+        r#"wire-corrections: provider "p/a" contains a slash"#,
+    );
+}
+
+#[test]
+fn a_release_cannot_add_a_provider_with_a_slash_but_can_drop_one() {
+    let first: Release = serde_json::from_slice(include_bytes!(
+        "../fixtures/release-format-v1/chain/release-1.json"
+    ))
+    .unwrap();
+    let build = |op: Value| {
+        let mut curation = first.change.curation_set.clone().unwrap();
+        curation.version += 1;
+        build_release(
+            &canonical_json(&json!({
+                "base_upstream_hash": first.envelope.upstream_hash,
+                "upstream_hash": first.envelope.upstream_hash,
+                "ops": [op],
+            })),
+            &serde_json::to_vec(&curation).unwrap(),
+            &serde_json::to_vec(&first.envelope).unwrap(),
+            2,
+            first.envelope.published_at_ms + 1,
+            first.envelope.upstream_observed_at_ms + 1,
+        )
+    };
+    let set = |provider: &str, model: &str| json!({"op":"set", "provider":provider, "model":model, "fact":"model.name", "value":"M"});
+    build(set("p", "a/b")).unwrap();
+    let error = build(set("p/a", "b")).unwrap_err();
+    assert_eq!(error.class, "invalid_summary");
+    assert_eq!(error.detail, r#"provider id "p/a" contains a slash"#);
+    build(json!({"op":"remove", "provider":"p/a", "model":"b", "fact":"model.name"})).unwrap();
+}
+
+/// A withdrawn model can stand in several documents, and a draft repairs one.
+#[test]
+fn a_draft_is_refused_for_outdated_names_in_its_own_document_only() {
+    const REVIEW: i64 = 1 + 60 * 86_400_000;
+    let mut plan = plan_with_model_speed_tier();
+    plan["cells"][0]["provider_id"] = json!("openai");
+    plan["cells"][0]["model_service_tiers"][0]["models"] = json!(["openai/gone"]);
+    let docs = std::collections::BTreeMap::from([
+        (
+            "attachment-limits".to_owned(),
+            json!({"schema":"attachment-limits/v1", "providers":[{
+                "provider_id":"openai", "established_at_ms":1, "review_by_ms":REVIEW,
+                "notes":"endpoint evidence", "limits":[{
+                    "fact":"limit.request_bytes", "models":["gone"],
+                    "rule":{"kind":"fixed", "value":123},
+                    "source_ref":"https://developers.openai.com/api/docs/guides/images-vision",
+                    "quote":"source quote", "notes":"source notes",
+                }],
+            }]}),
+        ),
+        (
+            "charge-basis".into(),
+            json!({"schema":"charge-basis/v1", "entries":[{
+                "provider_id":"closed", "auth_method":"apikey", "basis":"metered_api",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+                "source":{"ref":"https://example.test/api", "quote":"Synthetic metered API."},
+            }]}),
+        ),
+        (
+            "login-methods".into(),
+            json!({"models":[{
+                "provider_id":"openai", "model_id":"gone", "auth_methods":["apikey"],
+                "source_ref":"https://example.test/login", "quote":"Synthetic login",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+            }]}),
+        ),
+        (
+            "model-aliases".into(),
+            json!({"aliases":[{
+                "provider_id":"openai", "model_id":"alias",
+                "target":{"provider_id":"openai", "model_id":"gone"},
+                "basis":"Synthetic route", "source_ref":"https://example.test/route",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+            }]}),
+        ),
+        ("plan-prices".into(), plan),
+        (
+            "quota-pools".into(),
+            json!({"schema":"quota-pools/v1", "entries":[{
+                "provider_id":"openai", "pool_id":"Weekly",
+                "models":["openai/gone", "openai/live", "openai/lost"],
+                "source_ref":"https://example.test/quota", "quote":"Synthetic pool membership",
+                "established_at_ms":1, "review_by_ms":REVIEW,
+            }]}),
+        ),
+        (
+            "time-windows".into(),
+            json!({"schema":"time-windows/v1", "entries":[{
+                "provider":"openai", "window":"peak", "models":["gone"],
+                "multiplier":{"numerator":2, "denominator":1}, "timezone":"UTC",
+                "spans":[{"weekdays":[1], "start_minute":0, "end_minute":60}], "exceptions":[],
+                "established_at_ms":1, "review_by_ms":REVIEW,
+                "source_ref":"https://example.test/peak", "quote":"Synthetic peak",
+            }]}),
+        ),
+    ]);
+    let upstream = Upstream::from([(
+        "openai".into(),
+        ProviderFacts {
+            provider: Default::default(),
+            models: [("live".into(), Default::default())].into(),
+        },
+    )]);
+    let warning =
+        |(name, id): (&str, &str)| format!("{name} names {id}, which the catalog no longer has");
+    let outdated = [
+        ("attachment-limits", "openai/gone"),
+        ("charge-basis", "closed"),
+        ("login-methods", "openai/gone"),
+        ("model-aliases", "openai/gone"),
+        ("plan-prices", "openai/gone"),
+        ("quota-pools", "openai/gone"),
+        ("quota-pools", "openai/lost"),
+        ("time-windows", "openai/gone"),
+    ];
+    let mut other = docs.clone();
+    other.insert("canonical-links".into(), json!({"links":[]}));
+    assert_eq!(
+        validate_draft(&other, "canonical-links", &upstream).unwrap(),
+        outdated.map(warning)
+    );
+    for name in docs.keys() {
+        let error = validate_draft(&docs, name, &upstream).unwrap_err();
+        assert!(error.starts_with(&format!("{name}: ")), "{error}");
+        for entry in outdated {
+            if entry.0 == name {
+                assert!(!error.contains(&warning(entry)), "{error}");
+                let id = entry.1.trim_start_matches("openai/");
+                assert!(error.contains(id), "{name}: {error}");
+            } else {
+                assert!(error.contains(&warning(entry)), "{name}: {error}");
+            }
+        }
+    }
+
+    // The builder doesn't refuse such a name either.
+    let (parent, mut curation) = legacy_carbon_curation();
+    curation.version += 1;
+    curation.vendor_facts = docs;
+    build_next_with_curation(&parent, &curation).unwrap();
 }
 
 #[test]

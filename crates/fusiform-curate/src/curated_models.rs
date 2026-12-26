@@ -138,6 +138,34 @@ impl Table {
     }
 }
 
+/// Whether the maker has priced the model but not opened its API. Such a row is
+/// served for its prices only, so nothing may give it an address or a protocol.
+pub fn is_announced(facts: &crate::Facts) -> bool {
+    facts
+        .get("model.status")
+        .is_some_and(|status| status == "announced")
+}
+
+/// Rules for a newly written document only. The loaders still accept a signed
+/// document that breaks one of them, so that its other claims stay readable.
+pub fn authoring_rejects(rows: &CuratedModels) -> Vec<String> {
+    let mut rejects = Vec::new();
+    for ((provider, model), row) in rows {
+        for key in row.facts.keys() {
+            if crate::is_judgment_key(key) {
+                rejects.push(format!(
+                    "curated {provider}/{model}: {key} is a judgment, which has its own drafts; a restoration couldn't undo it here"
+                ));
+            } else if key.starts_with("wire.") && is_announced(&row.facts) {
+                rejects.push(format!(
+                    "curated {provider}/{model}: an announced model has no API yet, so it must not carry {key}"
+                ));
+            }
+        }
+    }
+    rejects
+}
+
 /// Reject unsupported facts rather than silently exposing a new wire vocabulary.
 /// A row that admits a subscription login must never claim an API list price,
 /// so only an `apikey`-only row may carry `rate.*` facts.

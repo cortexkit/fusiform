@@ -115,6 +115,23 @@ fn refuses_empty_upstream_ids() {
 }
 
 #[test]
+fn refuses_a_slash_in_a_provider_id_but_not_in_a_model_id() {
+    let previous = empty_snapshot_index();
+    let evidence = ChargeUnitEvidence::default();
+    let publish = |provider: &str, model: &str| {
+        let row = json!({"type":"chat", "capabilities":{}, "api":{}});
+        let input = json!({provider: {"models": {model: row}}}).to_string();
+        publish_step(input.as_bytes(), &previous, &evidence, 0)
+    };
+    // Both would be served as p/a/b.
+    assert_eq!(publish("p", "a/b").unwrap().model_count, 1);
+    assert!(matches!(
+        publish("p/a", "b"),
+        Err(PublishRefusal::Parse(reason)) if reason.contains(r#"provider id "p/a" contains a slash"#)
+    ));
+}
+
+#[test]
 fn the_index_refuses_corruption_truncation_and_unsupported_versions() {
     let step = publish_step(
         &document(2),

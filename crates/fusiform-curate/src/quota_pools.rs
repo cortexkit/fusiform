@@ -73,6 +73,7 @@ fn validate(row: &QuotaPoolWire, known_model: impl Fn(&str, &str) -> bool) -> Re
         return Err("models must be nonempty".into());
     }
     let mut seen = BTreeSet::new();
+    let mut unknown = Vec::new();
     for id in &row.models {
         if !seen.insert(id) {
             return Err(format!("duplicate model {id:?}"));
@@ -86,10 +87,13 @@ fn validate(row: &QuotaPoolWire, known_model: impl Fn(&str, &str) -> bool) -> Re
             ));
         };
         if !known_model(provider, model) {
-            return Err(format!(
+            unknown.push(format!(
                 "model {id:?} is neither an upstream model nor a current alias"
             ));
         }
+    }
+    if !unknown.is_empty() {
+        return Err(unknown.join("; "));
     }
     Ok(())
 }

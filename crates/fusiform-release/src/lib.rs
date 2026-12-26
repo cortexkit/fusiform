@@ -18,7 +18,7 @@ pub use artifacts::*;
 pub use chain::{Jumps, ParentRefusal};
 pub use checkpoint::{check_release_signer_bound, verify_checkpoint_state};
 pub use curation::{
-    validate_judgments, validate_plan_model_membership, validate_published,
+    validate_draft, validate_judgments, validate_plan_model_membership, validate_published,
     validate_published_plan_membership,
 };
 pub use hash::*;
