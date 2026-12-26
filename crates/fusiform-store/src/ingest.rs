@@ -38,7 +38,7 @@ use fusiform_core::{BoundaryKind, RateValue, SourceId, Timestamp};
 use crate::{CatalogError, CatalogStore, FactKey, NewEra};
 
 pub use fusiform_core::upstream_facts::Existence;
-use fusiform_core::upstream_facts::{facts_of, json_rate, FactConflict};
+use fusiform_core::upstream_facts::{facts_of, json_rate};
 
 /// What one ingest would write.
 ///
@@ -292,11 +292,10 @@ fn plan_model_eras<'a>(
     }
 }
 
-/// A digest over exactly the facts this module would store.
+/// A digest of the upstream claims used to seed fixture stores.
 ///
-/// The poll loop compares this digest to skip diffing a matching document.
-/// The digest and the diff both use `facts_of` for the incoming projection.
-/// If a diff runs, only written fact changes advance the catalog version.
+/// The digest and the full-document diff both use `facts_of` so they compare
+/// the same incoming claims.
 ///
 /// It also inherits every normalization decision for free. Sorted modalities,
 /// zero limits as absence, the three rate states kept distinct: each is already
@@ -306,11 +305,6 @@ fn plan_model_eras<'a>(
 /// Fed in sorted order, so the digest depends on the fact set rather than on
 /// the order the normalizer happened to emit providers in.
 pub fn catalog_digest(catalog: &NormalizedCatalog) -> String {
-    catalog_digest_with_conflicts(catalog).0
-}
-
-/// Hash the upstream facts and return the conflicting keys the projection omitted.
-pub fn catalog_digest_with_conflicts(catalog: &NormalizedCatalog) -> (String, Vec<FactConflict>) {
     // Sort only model references. Fact tuples live for one model identity at a
     // time instead of retaining a second copy of the entire catalog.
     let mut models: Vec<_> = catalog.models().collect();
@@ -318,7 +312,6 @@ pub fn catalog_digest_with_conflicts(catalog: &NormalizedCatalog) -> (String, Ve
         (&a.key.provider_id, &a.key.model_id).cmp(&(&b.key.provider_id, &b.key.model_id))
     });
     let mut hasher = blake3::Hasher::new();
-    let mut conflicts = Vec::new();
     for group in models
         .chunk_by(|a, b| a.key.provider_id == b.key.provider_id && a.key.model_id == b.key.model_id)
     {
@@ -327,18 +320,14 @@ pub fn catalog_digest_with_conflicts(catalog: &NormalizedCatalog) -> (String, Ve
         // constructed outside the normalizer.
         let mut facts: Vec<_> = group
             .iter()
-            .flat_map(|model| {
-                let projected = facts_of(model);
-                conflicts.extend(projected.conflicts);
-                projected.values
-            })
+            .flat_map(|model| facts_of(model).values)
             .collect();
         facts.sort();
         for (key, value) in facts {
             hash_projection(&mut hasher, model, key.as_str(), &value);
         }
-        // Otherwise an unreadable rate and a later absent cost block could
-        // compare equal, hiding a real withdrawal on the digest fast path.
+        // An unreadable rate holds the previous claim; an absent cost block
+        // withdraws it. They must not have the same digest.
         for scope in group
             .iter()
             .flat_map(|model| &model.refused)
@@ -354,7 +343,7 @@ pub fn catalog_digest_with_conflicts(catalog: &NormalizedCatalog) -> (String, Ve
             hash_projection(&mut hasher, model, tag, value);
         }
     }
-    (hasher.finalize().to_hex().to_string(), conflicts)
+    hasher.finalize().to_hex().to_string()
 }
 
 fn hash_projection(hasher: &mut blake3::Hasher, model: &NormalizedModel, key: &str, value: &str) {

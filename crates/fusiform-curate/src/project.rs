@@ -265,12 +265,6 @@ pub fn curated_applies(upstream_present: bool, held: bool) -> bool {
     !upstream_present && !held
 }
 
-/// A held row or a retired alias is only a curated retirement when there is no
-/// upstream record for the same id.
-pub fn retirement_applies(upstream_known: bool) -> bool {
-    !upstream_known
-}
-
 pub struct CuratedRowRules<'a> {
     pub wire_corrections: Option<&'a crate::wire_corrections::WireCorrections>,
     pub fact_overrides: &'a crate::fact_overrides::FactOverrides,
