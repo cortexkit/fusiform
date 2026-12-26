@@ -76,8 +76,9 @@ pub(crate) fn validate_stored_documents(documents: &Documents) -> Result<(), Str
 }
 
 pub(crate) fn validate_new_release_documents(documents: &Documents) -> Result<(), String> {
-    // The draft was checked against upstream. A withdrawal after approval must
-    // not prevent the approved release from being built.
+    // The draft was checked against upstream and the rules for new documents. A
+    // withdrawal after approval must not prevent the approved release from being
+    // built, and neither must a document of the set that the draft didn't touch.
     validate_vendor_documents(documents, None, false, None).map(drop)
 }
 
@@ -256,7 +257,7 @@ fn validate_vendor_documents(
     }
     if refused.is_empty() {
         for (name, raw) in documents.iter().filter(|(name, _)| is_new(name)) {
-            refused.extend(check_new_document(name, raw, &curated).err());
+            refused.extend(check_new_document(name, raw, &curated, upstream.is_some()).err());
         }
     }
     let outdated = outdated.into_inner();
@@ -269,11 +270,13 @@ fn validate_vendor_documents(
 }
 
 /// Rules for a newly written document that the loaders don't have, because a
-/// signed document may break them.
+/// signed document may break them. Only the check of a draft knows which document is
+/// new. The builder checks no more than the envelope, without which a reader stops.
 fn check_new_document(
     name: &str,
     raw: &Value,
     curated: &curate::curated_models::Table,
+    is_draft: bool,
 ) -> Result<(), String> {
     let kind = document_kind(name)?;
     let field = match kind {
@@ -281,7 +284,11 @@ fn check_new_document(
         VendorDocument::TimeWindows | VendorDocument::WireCorrections => "provider",
         _ => "provider_id",
     };
-    for row in document_rows(name, kind, raw)? {
+    let rows = document_rows(name, kind, raw)?;
+    if !is_draft {
+        return Ok(());
+    }
+    for row in rows {
         // Replies name a model `provider/model`, so a provider with a slash
         // could take the name of another provider's model.
         if let Some(provider) = row.value[field].as_str()
