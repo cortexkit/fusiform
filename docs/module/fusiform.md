@@ -37,7 +37,26 @@ To change how routing treats a model on this computer, set your own grade or tak
 ```
 ck models grade openai/gpt-6.2-sol --elo 2000 --eq 1700 --reason "my own ranking"
 ck models decommission openai/gpt-6.1-sol --reason "replaced by 6.2"
-ck models restore openai/gpt-6.1-sol --reason "needed again"
+```
+
+To use that model again, take back your own mark:
+
+```
+ck models decommission openai/gpt-6.1-sol --withdraw --reason "needed again"
+```
+
+The catalog can take a model out of routing too, for everybody. To use such a model all the same on this computer:
+
+```
+ck models restore openai/gpt-6.1-sol --reason "I still need it"
+```
+
+Don't use `restore` to undo your own `decommission`. It would stay in force, and if the catalog takes the model out later, this computer would go on using it. If you did that, the command with `--withdraw` above takes it back too.
+
+Some models have a published grade of their own for some reasoning efforts, such as `high`. Your grade doesn't change those. After `ck models grade`, a line names these efforts. To change one, name it:
+
+```
+ck models grade openai/gpt-6.2-sol --effort-grade high --elo 2000 --eq 1700 --reason "my own ranking"
 ```
 
 Your own grades and marks apply only on this computer. Replies label them as yours, and they are never sent to the online catalog.
@@ -106,11 +125,30 @@ use `ck models status` for live information.
 The checks don't change files or apply fixes. If SQLite sidecars are present,
 the database checks are skipped; stop Model Catalog normally and rerun them.
 The full check also looks for database corruption. To rebuild from the online
-catalog, stop Model Catalog, move `store.db` aside, then start Model Catalog
+catalog, stop Model Catalog, move `store.db` aside together with `store.db-wal`,
+`store.db-shm` and `store.db-journal` if they are there, then start Model Catalog
 again. The rebuilt database will not contain your local `ck models grade` and
-`ck models decommission` overrides. To recover a separate copy instead, open
-Backup & Restore in Alfonso Desktop, choose a restore point, and select
-**Restore…** beside the database. That does not replace the live database.
+`ck models decommission` overrides. To get those back from a backup, see
+[Put a backup back](#put-a-backup-back).
+
+## Put a backup back
+
+You rarely need this. The catalog itself comes from the internet, so a new computer gets all models and prices without a backup. Only what you made yourself is missing there: your own grades, your marks and your corrections. Put a backup back if you want those, or if the database is damaged.
+
+Backup and Restore puts the restored file into a folder that you choose. It doesn't replace the database in use. You do that yourself, and it works the same on macOS, Linux and Windows:
+
+1. Open Backup & Restore in Alfonso Desktop, choose a restore point, and select **Restore…** beside the database of Model Catalog (`fusiform/store`). Choose an empty folder. Inside it you then find a folder `fusiform_store` with the file `store.db`.
+2. Stop Model Catalog. Type `ck module stop fusiform`, then `ck module list`. The line for `fusiform` has to say `stopped`.
+3. Open the data folder of Model Catalog:
+   - macOS and Linux: `~/.local/share/cortexkit/fusiform`, or `$XDG_DATA_HOME/cortexkit/fusiform` if you set `XDG_DATA_HOME`. The folder `.local` is hidden. In the Finder, choose **Go > Go to Folder…** and type the path.
+   - Windows: `%LOCALAPPDATA%\cortexkit\fusiform`. Type it into the address bar of the Explorer.
+4. Move `store.db` to another place, for example a new folder on your desktop. Move `store.db-wal`, `store.db-shm` and `store.db-journal` there too, all that you find. Leave the other files.
+5. Copy the restored `store.db` into the data folder.
+6. Start Model Catalog. Type `ck module start fusiform`.
+
+**Don't skip the files beside `store.db`.** They belong to the old database. An old `store.db-wal` mixes the old data into the restored data, and the result can be wrong without any warning. An old `store.db-journal` can empty the restored file.
+
+To check, type `ck models grades` and `ck models marks`. Your own entries say `user`. `ck models status` shows how the newer catalog updates arrive, which takes a few minutes. Grades, marks and corrections that you made after the backup are not in it. If something went wrong, stop Model Catalog again and move the old files back, all together.
 
 ## Troubleshooting
 
@@ -124,8 +162,19 @@ Backup & Restore in Alfonso Desktop, choose a restore point, and select
 - **"this computer's clock is about … behind the newest signed release".** Set the clock. Until then, models and prices are served as of that release.
 - **The message bus has been unreachable for a minute.** Other modules then refresh on their own schedule instead of at once.
 - **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.
-- **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. Restore the database from a backup if the damage is confirmed.
+- **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. If the damage is confirmed, [put a backup back](#put-a-backup-back).
 
 It reports **failing** only when its database could not be opened, and then it answers no reads.
 
-If a model you expect is missing, check `ck models get --provider <id> --include-retired`. A model shown as `absent` was withdrawn by its provider.
+### Why isn't my new model offered?
+
+Go through these reasons in this order. The examples use `openai`; type your own provider and model.
+
+1. **The catalog doesn't have it yet.** Type `ck models get --provider openai --include-retired`. You see one line for each model. If yours isn't there, wait: new models arrive by themselves. If its line says `absent`, the provider has withdrawn it.
+2. **Nobody has graded it yet.** Look at the same line. A graded chat model has `quality.elo=` and `quality.eq=` there. Without them, AI Model Routing doesn't choose the model by itself. This is normal for a new model, because grades are set by hand. You can wait, or give it a grade of your own:
+   - Type `ck models get --model openai/gpt-6.2-sol`. If you see a line `model.canonical_id`, use its value, without the quotation marks, as the name in the next command. If not, use the provider and model as you typed them.
+   - Type `ck models grade openai/gpt-6.2-sol --elo 2000 --eq 1700 --reason "my own ranking" --commit`.
+3. **It was taken out of routing.** The line from step 1 then says `out of routing`. Type `ck models marks` to see who did it and why. If it says `user`, it was you: take it back with `ck models decommission <model> --withdraw --reason "needed again" --commit`. If it says `operator`, the catalog did it for everybody: to use the model all the same, type `ck models restore <model> --reason "I still need it" --commit`. For `<model>`, use the name at the start of the line in `ck models marks`.
+4. **It isn't offered for your kind of sign-in.** Type `ck models get --model openai/gpt-6.2-sol` and look for `allowed login methods`. `apikey` is an API key, `chatgpt` a ChatGPT sign-in and `antigravity` a Google Antigravity sign-in. If yours isn't named, this model doesn't work with it. Some models have no such line. With an API key, that doesn't matter. But if other models of the same provider name your sign-in there and yours has no line, AI Model Routing doesn't use it with that sign-in either.
+
+If none of this fits, the reason is in AI Model Routing. For example, it uses models that are billed per use only when you name them, unless you allow more in its settings.

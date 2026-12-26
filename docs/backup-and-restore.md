@@ -94,8 +94,34 @@ without its history. After a restore of that copy, the module loads the history 
 
 ## 3. What a restore does
 
-A restore replaces the database file with an older copy. Each piece of state
-behaves differently:
+### Putting a backup back
+
+Engram never writes over the live database. It puts the restored copy into a folder that
+the person chooses, as `fusiform_store/store.db`, and the module goes on with the data it
+has. The person puts the copy in place, in the same way on macOS, Linux and Windows:
+
+1. In Backup and Restore, restore `fusiform/store` into an empty folder.
+2. Run `ck module stop fusiform`. `ck module list` then shows the module as `stopped`.
+3. In the module's data folder, move `store.db`, `store.db-wal`, `store.db-shm` and
+   `store.db-journal` aside together, all that are there. The folder is
+   `~/.local/share/cortexkit/fusiform` on macOS and Linux and
+   `%LOCALAPPDATA%\cortexkit\fusiform` on Windows. If `XDG_DATA_HOME` is set, it is
+   `cortexkit/fusiform` in that folder.
+4. Copy the restored `store.db` there.
+5. Run `ck module start fusiform`.
+
+The three other files belong to the old database and must not stay. SQLite doesn't notice
+that they belong to another file. It reads the pages of a leftover `-wal` into the restored
+database, which leaves a mix of both, and `PRAGMA quick_check` can still say `ok`. It rolls
+a leftover `-journal` back into the restored database, which can empty the file. They can
+be there after a clean stop too.
+
+A new computer needs this only for the grades, marks and corrections that a person made on
+the old one. Everything else comes with the published catalog.
+
+### What the module does with the older copy
+
+Each piece of state behaves differently:
 
 | State | After a restore | Recovers |
 | --- | --- | --- |
@@ -166,10 +192,9 @@ restart or a rebuild records a check of the replacement database. Investigate
 the reported SQLite result and the module log (see
 [`operations.md`](operations.md)); an
 I/O error running the check is not itself proof of damaged pages. If damage is
-confirmed, stop the module and restore a known-good whole-database backup via
-engram rather than replacing a live database file. Restart and read the new
-check result and timestamp. Section 3 describes the history and catalog changes
-to expect after restoring an older copy.
+confirmed, put a known-good backup in place as section 3 describes, with the module
+stopped. Then start it and read the new check result and timestamp. Section 3 also
+describes the history and catalog changes to expect after restoring an older copy.
 
 ## 5. When the stored rows are not the proven ones
 
@@ -323,6 +348,7 @@ Limits:
   installation shows the second one. Until then the applied one is served.
 
 A `store.db` that SQLite cannot open still stops the module at start, with or without
-a key list. Restore it from a backup, or move it aside and start again. The same helps if
-a block of the disk stays unreadable, which no installation can repair
+a key list. Put a backup back (§3), or move it aside together with the files that §3
+names and start again. The same helps if a block of the disk stays unreadable, which no
+installation can repair
 ([`operations.md`](operations.md), "Is fusiform healthy and current?").

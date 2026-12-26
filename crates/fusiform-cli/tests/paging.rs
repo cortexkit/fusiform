@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fusiform_protocol::{
     CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, CODE_UNAVAILABLE, MODULE_ID, TOOL_CORRECT, TOOL_GET,
-    TOOL_HISTORY,
+    TOOL_HISTORY, TOOL_QUALITY_GRADE, TOOL_QUALITY_GRADES,
 };
 use serde_json::{json, Value};
 use subc_protocol::{Flags, Frame, FrameType, Priority, PROTOCOL_VERSION};
@@ -251,6 +251,65 @@ async fn a_correction_keeps_the_typed_model_id_if_the_question_about_it_fails() 
     let (get, correct) = (Value::from(TOOL_GET), Value::from(TOOL_CORRECT));
     let expected = [(get, "p/m".to_owned()), (correct, "p/m".to_owned())];
     assert_eq!(*asked.lock().unwrap(), expected);
+}
+
+/// The reply to a grade doesn't have the published grades by effort, so the text asks for
+/// them. `--json` prints the reply alone, and a saved grade stays saved if that read fails.
+#[tokio::test]
+async fn a_grade_says_which_efforts_keep_a_published_grade() {
+    let saved = json!({"dry_run":false, "current":null, "new":{}, "affected_count":1,
+                       "affected_ids":["p/m"]});
+    let efforts = json!({"grades":[], "effort_grades":[
+        {"effort_grade":"low", "graded_by":"operator", "withdrawn":false}]});
+    let refusal = json!({"code":CODE_UNAVAILABLE, "message":"starting"});
+    for (json, history, tools, expected) in [
+        (
+            false,
+            (FrameType::Response, efforts.clone()),
+            &[TOOL_QUALITY_GRADE, TOOL_QUALITY_GRADES][..],
+            "their own: low\n",
+        ),
+        (
+            false,
+            (FrameType::Error, refusal),
+            &[TOOL_QUALITY_GRADE, TOOL_QUALITY_GRADES][..],
+            "Couldn't check",
+        ),
+        (
+            true,
+            (FrameType::Response, efforts),
+            &[TOOL_QUALITY_GRADE][..],
+            "",
+        ),
+    ] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (seen, reply) = (asked.clone(), saved.clone());
+        let reply = move |request: Value| {
+            assert_eq!(request["arguments"]["model"], "p/m");
+            seen.lock().unwrap().push(request["name"].clone());
+            if request["name"] == TOOL_QUALITY_GRADES {
+                history.clone()
+            } else {
+                (FrameType::Response, reply.clone())
+            }
+        };
+        let mut args = vec![
+            "grade", "p/m", "--elo", "2", "--eq", "1", "--reason", "mine", "--commit",
+        ];
+        args.extend(json.then_some("--json"));
+        let (output, _) = run_cli(&args, Arc::new(reply)).await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(*asked.lock().unwrap(), tools);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        if json {
+            let alone = serde_json::to_string_pretty(&saved).unwrap();
+            assert_eq!(stdout, format!("{alone}\n"));
+        } else {
+            assert!(stdout.starts_with("Committed\n"), "{stdout}");
+            assert!(stdout.contains(expected), "{stdout}");
+        }
+    }
 }
 
 /// A curated model that was removed has a history but no current card.
