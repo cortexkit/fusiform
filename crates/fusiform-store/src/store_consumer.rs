@@ -77,6 +77,24 @@ pub(crate) fn unsafe_local_row(
     }))
 }
 
+/// The first instant from `at` on at which nothing is recorded for the fact, which is
+/// named by source, provider, model and key. A fact has one row for each instant, so a
+/// correction made on this computer moves on when a signed change needs its place.
+pub(crate) fn free_instant(
+    conn: &Connection,
+    fact: [&rusqlite::types::Value; 4],
+    mut at: i64,
+) -> rusqlite::Result<i64> {
+    let mut recorded = conn.prepare_cached(
+        "SELECT 1 FROM era WHERE source = ?1 AND provider_id = ?2 AND model_id = ?3 \
+         AND fact_key = ?4 AND boundary_at_ms = ?5",
+    )?;
+    while recorded.exists(params![fact[0], fact[1], fact[2], fact[3], at])? {
+        at += 1;
+    }
+    Ok(at)
+}
+
 /// Tells corrections made on this computer from those in the signed base, which
 /// must never change.
 #[derive(Clone, Copy)]
@@ -834,6 +852,37 @@ impl CatalogStore {
             // corrections inside the base are signed history.
             let local_corrections = std::cell::Cell::new(None::<LocalCorrections>);
             let insert = |table: &str, columns: &[&str], values: &[rusqlite::types::Value]| {
+                let value = |name: &str| {
+                    let index = columns.iter().position(|&column| column == name);
+                    index.map_or(&rusqlite::types::Value::Null, |index| &values[index])
+                };
+                let boundary = value("boundary_at_ms");
+                // This change was observed before a correction was written here, or in
+                // the same millisecond, but arrived after it.
+                let late = match boundary {
+                    rusqlite::types::Value::Integer(at) if table == "era" => local_corrections
+                        .get()
+                        .filter(|local| *at <= local.newest)
+                        .map(|local| (local, *at)),
+                    _ => None,
+                };
+                if let Some((mut local, at)) = late {
+                    let fact = ["source", "provider_id", "model_id", "fact_key"].map(value);
+                    let free = free_instant(tx, fact, at)?;
+                    if free > at {
+                        tx.prepare_cached(
+                            "UPDATE era SET boundary_at_ms = ?1 WHERE boundary_kind = 'corrected' \
+                             AND source = ?2 AND provider_id = ?3 AND model_id = ?4 AND fact_key = ?5 \
+                             AND boundary_at_ms = ?6 AND id > ?7 AND boundary_at_ms >= ?8",
+                        )?
+                        .execute(params![
+                            free, fact[0], fact[1], fact[2], fact[3], at, local.after_id, local.since
+                        ])?;
+                        // The next change of this batch can need that place too.
+                        local.newest = local.newest.max(free);
+                        local_corrections.set(Some(local));
+                    }
+                }
                 // The row writer validates table and column names; row values
                 // are passed as SQL parameters, never interpolated.
                 let sql = format!(
@@ -842,21 +891,9 @@ impl CatalogStore {
                     vec!["?"; columns.len()].join(",")
                 );
                 tx.prepare_cached(&sql)?.execute(params_from_iter(values.iter()))?;
-                if table != "era" {
-                    return Ok(());
-                }
-                let value = |name: &str| {
-                    let index = columns.iter().position(|&column| column == name);
-                    index.map_or(&rusqlite::types::Value::Null, |index| &values[index])
-                };
-                let boundary = value("boundary_at_ms");
-                let rusqlite::types::Value::Integer(at) = boundary else {
-                    return Ok(());
-                };
-                if let Some(local) = local_corrections.get().filter(|local| *at < local.newest) {
-                    // This change was observed before a correction was written
-                    // here, but arrived after it. The correction must repeat the
-                    // new claim, or its old one would hide the signed change.
+                if let Some((local, _)) = late {
+                    // The correction must repeat the new claim, or its old one would
+                    // hide the signed change.
                     tx.prepare_cached(
                         "UPDATE era SET value_json = ?1 WHERE boundary_kind = 'corrected' \
                          AND source = ?2 AND provider_id = ?3 AND model_id = ?4 AND fact_key = ?5 \

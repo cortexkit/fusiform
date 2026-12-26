@@ -145,7 +145,12 @@ change that was observed before a correction made on this computer, but arrives
 after it, the `value_json` of that correction is set to the changed value. That
 column of a correction is a copy of the claim in force and not a claim of its own
 (§5). An outdated copy would hide the signed change, because reads take the
-newest row. Corrections in the signed history base are never touched
+newest row. If the change was observed in the very millisecond of the correction, the
+correction also moves on to the next free one, with its window unchanged, because a fact
+has one row for each instant. A rebuild of the store does the same
+(`fingerprint::a_correction_makes_room_for_a_change_in_its_millisecond`,
+`rebuild::a_correction_makes_room_for_a_change_that_a_rebuild_brings`).
+Corrections in the signed history base are never touched
 (`fingerprint::a_late_change_updates_only_corrections_made_on_this_computer`).
 
 - There is no `valid_to` column. An era ends where the next era for the same

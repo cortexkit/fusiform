@@ -156,21 +156,25 @@ fn replace(
     free_space: Option<u64>,
     progress: &dyn Fn(ReplaceStep),
 ) -> Result<Replaced, CatalogError> {
+    let options = ReplaceOptions {
+        keep_old: true,
+        free_space,
+        progress,
+    };
+    replace_as(store, filler, &options)
+}
+
+fn replace_as(
+    store: &CatalogStore,
+    filler: usize,
+    options: &ReplaceOptions<'_>,
+) -> Result<Replaced, CatalogError> {
     let (scratch, rows) = replay(store.path().parent().unwrap(), filler);
     let mut confirmed = String::new();
-    let (result, digest) = store.replace_with(
-        &scratch,
-        rows,
-        &ReplaceOptions {
-            keep_old: true,
-            free_space,
-            progress,
-        },
-        &mut |digest| {
-            confirmed = digest.hex();
-            Ok(())
-        },
-    )?;
+    let (result, digest) = store.replace_with(&scratch, rows, options, &mut |digest| {
+        confirmed = digest.hex();
+        Ok(())
+    })?;
     // The digest given before the swap is the one of the store after it.
     assert_eq!(digest.hex(), confirmed);
     assert_eq!(store.signed_fingerprint(rows)?.unwrap().hex(), confirmed);
@@ -359,6 +363,89 @@ fn an_honest_correction_survives_a_change_of_the_stored_form() {
     assert_eq!(one::<String>(&path, kept), "2");
 }
 
+/// The releases can hold a change that this store didn't have yet, at the very instant
+/// of a correction.
+#[test]
+fn a_correction_makes_room_for_a_change_that_a_rebuild_brings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let store = open(&path, "default");
+    let spool = spool();
+    let first = spool.split_inclusive(|byte| *byte == b'\n').next().unwrap();
+    store
+        .apply_spooled_store_releases(Some(base(0)), first, 1, None)
+        .unwrap();
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, correction_reason) \
+             VALUES ('models.dev','p','m','limit.context','1',2000,'corrected','[]',1,2,'first'), \
+                    ('models.dev','p','m','limit.context','1',2001,'corrected','[]',1,2,'second')",
+        )
+        .unwrap();
+    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    assert!(result.dropped.is_empty(), "{:?}", result.dropped);
+    let rows = "SELECT group_concat(boundary_at_ms || ' ' || boundary_kind || ' ' || value_json) \
+        FROM (SELECT * FROM era WHERE boundary_at_ms > 1000 ORDER BY boundary_at_ms)";
+    assert_eq!(
+        one::<String>(&path, rows),
+        "2000 observed 2,2001 corrected 2,2002 corrected 2"
+    );
+}
+
+/// An error that isn't about damage can be gone at the next try, so it must not cost a
+/// row. A view in the place of a table raises one at a chosen row: at the second grade,
+/// which takes back the first, and at the value that shows that a correction was honest.
+#[test]
+fn a_passing_read_error_stops_a_rebuild_and_the_next_one_keeps_every_row() {
+    for (table, column, fails) in [
+        ("override_grade_era", "withdrawn", "id = 2"),
+        ("era", "value_json", "prior_observation_at_ms IS NOT NULL"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = damaged(dir.path(), 0);
+        let store = open(&path, "default");
+        store
+            .append_override_grade("p/m", None, None, "taken back", 6, None)
+            .unwrap();
+        // SQLite refuses the absolute value of the smallest integer.
+        let failing = format!(
+            "CASE WHEN abs(-9223372036854775807 - ({fails})) THEN {column} END AS {column}"
+        );
+        let columns: String = one(
+            &path,
+            &format!(
+                "SELECT group_concat(CASE name WHEN '{column}' THEN '{failing}' ELSE name END) \
+                 FROM pragma_table_info('{table}')"
+            ),
+        );
+        let change = |sql: &str| {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(sql).unwrap();
+        };
+        change(&format!(
+            "ALTER TABLE {table} RENAME TO hidden; \
+             CREATE VIEW {table} AS SELECT {columns} FROM hidden;"
+        ));
+        let error = replace(&store, 0, None, &|_| ()).unwrap_err().to_string();
+        assert!(error.contains("integer overflow"), "{table}: {error}");
+        assert!(one::<bool>(&path, TAMPERED), "nothing was replaced");
+
+        change(&format!(
+            "DROP VIEW {table}; ALTER TABLE hidden RENAME TO {table};"
+        ));
+        let result = replace(&store, 0, None, &|_| ()).unwrap();
+        assert!(result.lost.is_empty(), "{:?}", result.lost);
+        assert!(!one::<bool>(&path, TAMPERED));
+        assert_eq!(
+            one::<i64>(&path, "SELECT count(*) FROM override_grade_era"),
+            2
+        );
+        assert!(store.local_quality_grades().unwrap().is_empty());
+    }
+}
+
 #[test]
 fn damaged_pages_never_stop_a_rebuild_and_losses_are_named() {
     let dir = tempfile::tempdir().unwrap();
@@ -380,7 +467,14 @@ fn damaged_pages_never_stop_a_rebuild_and_losses_are_named() {
 
     let store = open(&path, "default");
     assert_ne!(store.quick_check(), "ok");
-    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    let options = ReplaceOptions {
+        keep_old: false,
+        free_space: None,
+        progress: &|_| (),
+    };
+    let result = replace_as(&store, 0, &options).unwrap();
+    // What was lost stays in the old database, also if nobody asked for a copy.
+    assert!(path.with_file_name(REPLACED_STORE_FILE).exists());
     assert_eq!(result.lost.len(), 1, "{:?}", result.lost);
     assert!(result.lost[0].starts_with("override_grade_era"));
     assert_eq!(store.quick_check(), "ok");
@@ -390,6 +484,7 @@ fn damaged_pages_never_stop_a_rebuild_and_losses_are_named() {
     );
 }
 
+/// Unless the copy would be the only place that still has a row of this computer.
 #[test]
 fn a_full_disk_costs_the_kept_copy_before_the_repair() {
     let dir = tempfile::tempdir().unwrap();
@@ -403,6 +498,15 @@ fn a_full_disk_costs_the_kept_copy_before_the_repair() {
     let pages: i64 = one(scratch.path(), "PRAGMA page_count");
     drop(scratch);
     let room = (pages as u64 + 10) * (4_096 + 24);
+    let error = replace(&store, 0, Some(room), &|_| ()).unwrap_err();
+    assert!(matches!(error, CatalogError::NoSpace { .. }), "{error}");
+    assert!(one::<bool>(&path, TAMPERED), "nothing was replaced");
+
+    // The new database keeps every other local row.
+    Connection::open(&path)
+        .unwrap()
+        .execute("DELETE FROM era WHERE correction_reason = 'forged'", [])
+        .unwrap();
     let result = replace(&store, 0, Some(room), &|_| ()).unwrap();
     assert_eq!(
         result.copy_error.as_deref(),
