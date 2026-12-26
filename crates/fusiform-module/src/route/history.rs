@@ -131,9 +131,11 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
             }
     };
     let with_timeline = request.fact_key.is_some() || request.served == Some(true);
-    // Definitions behind the window rates this reply serves; a later read
-    // replaces an earlier read's copy, which may lack its until_ms.
-    let mut windows = BTreeMap::new();
+    // The names and starts of the definitions behind the window rates this
+    // reply serves. A read's own copy may lack the end: the definition that
+    // closes it can leave this model out, so no later read returns either one.
+    let mut windows = BTreeSet::new();
+    let last_sample = boundaries.last().map_or(begin.0, |at| *at);
     for at in boundaries {
         // Keep the full row for override guards and TTL rate derivation, and
         // use the dated-get resolver with inputs owned only by this request.
@@ -166,14 +168,7 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
             for key in &matching {
                 if let Some((_, name)) = fusiform_protocol::time_window_key(key) {
                     for era in read.time_windows.iter().filter(|era| era.window == name) {
-                        windows.insert(
-                            (
-                                era.provider.clone(),
-                                era.window.clone(),
-                                era.established_at_ms,
-                            ),
-                            era.clone(),
-                        );
+                        windows.insert((era.window.clone(), era.established_at_ms));
                     }
                 }
             }
@@ -219,7 +214,10 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
         }
         response.fact_keys = Some(keys.into_iter().collect());
     }
-    response.time_windows = windows.into_values().collect();
+    response.time_windows = curate::time_windows::eras_at(&prepared.time_windows, last_sample)
+        .into_iter()
+        .filter(|era| windows.contains(&(era.window.clone(), era.established_at_ms)))
+        .collect();
     Ok(response)
 }
 

@@ -307,6 +307,31 @@ fn served_history_starts_the_window_rate_with_its_definition() {
 }
 
 #[test]
+fn served_history_closes_a_definition_whose_successor_leaves_the_model_out() {
+    let (store, _dir) = store();
+    let mut covering = synthetic("ollama-cloud");
+    covering["established_at_ms"] = json!(2000);
+    covering["review_by_ms"] = json!(9000);
+    let mut successor = covering.clone();
+    successor["established_at_ms"] = json!(3000);
+    successor["models"] = json!(["deepseek-v4.1-flash"]);
+    plant(&store, json!([covering, successor]));
+    let body = serde_json::to_vec(&json!({
+        "provider_id":"ollama-cloud", "model_id":"kimi-k3",
+        "fact_key":"rate.input.window.peak", "served":true
+    }))
+    .unwrap();
+    let history = serde_json::to_value(serve_history(&store, &body).unwrap()).unwrap();
+    let served = history["served"].as_array().unwrap();
+    assert_eq!(served[1]["source"], "time_window");
+    assert_eq!(served[1]["until_ms"], 3000);
+    let windows = history["time_windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 1, "{windows:?}");
+    assert_eq!(windows[0]["established_at_ms"], 2000);
+    assert_eq!(windows[0]["until_ms"], 3000);
+}
+
+#[test]
 fn a_model_scope_prices_only_the_listed_rows() {
     let (store, _dir) = store();
     let response = get(&store, json!({"provider_id":"ollama-cloud"}));
