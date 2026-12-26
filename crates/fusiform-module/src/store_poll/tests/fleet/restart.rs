@@ -1,7 +1,12 @@
 //! What a restarted module may serve at once, and when it installs the published
 //! catalog again instead.
 
-use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicUsize};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
 
 use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
@@ -518,6 +523,62 @@ async fn fleet_installation_removes_leftovers_before_it_looks_for_room() {
         Some(if taken { 0 } else { u64::MAX })
     });
     assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(2).await;
+}
+
+/// Whether the history is complete decides how much room an installation needs. That
+/// question can wait for other readers of the store, and the runtime must go on
+/// meanwhile. Here it is what lets the readers end.
+#[tokio::test]
+async fn fleet_installation_looks_for_room_without_stopping_the_runtime() {
+    let mut module = module().await.restart(|dir| {
+        change_price(dir);
+        // Smaller databases are not asked that question.
+        let padding = "CREATE TABLE padding AS SELECT zeroblob(11000000) AS bytes";
+        execute(&dir.join(STORE), padding);
+    });
+    let [reading, may_end, gave_up] = [(); 3].map(|()| Arc::new(AtomicBool::new(false)));
+    let (store, started) = (Arc::clone(&module.store), Arc::clone(&reading));
+    let (end, late) = (Arc::clone(&may_end), Arc::clone(&gave_up));
+    // The disk is asked right before the store.
+    module.poller.machine.free_space = Arc::new(move |_| {
+        if started.load(Ordering::Relaxed) {
+            return Some(u64::MAX);
+        }
+        let (ready, waiting) = std::sync::mpsc::channel();
+        for _ in 0..4 {
+            let (store, ready) = (Arc::clone(&store), ready.clone());
+            let (end, late) = (Arc::clone(&end), Arc::clone(&late));
+            std::thread::spawn(move || {
+                let read = store.with_read_snapshot(|| {
+                    ready.send(()).unwrap();
+                    let since = Instant::now();
+                    while !end.load(Ordering::Relaxed) {
+                        if since.elapsed() > Duration::from_secs(5) {
+                            late.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                });
+                read.unwrap();
+            });
+        }
+        for _ in 0..4 {
+            waiting.recv().unwrap();
+        }
+        started.store(true, Ordering::Relaxed);
+        Some(u64::MAX)
+    });
+    let on_runtime = tokio::spawn(async move {
+        while !reading.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        may_end.store(true, Ordering::Relaxed);
+    });
+    assert!(module.tick().await, "{}", module.issue());
+    on_runtime.await.unwrap();
+    assert!(!gave_up.load(Ordering::Relaxed), "the runtime waited too");
     module.assert_served(2).await;
 }
 

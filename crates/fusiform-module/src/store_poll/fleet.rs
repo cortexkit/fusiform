@@ -1165,13 +1165,20 @@ impl StorePoller {
         why: &str,
         progress: &Progress,
     ) -> Result<u64, PollError> {
-        let path = store.path();
-        Scratch::remove_leftovers(path);
-        let (free, now) = ((self.machine.free_space)(path), (self.machine.now)());
+        // Looking for room deletes files and reads the store, which can wait for the
+        // other readers.
+        let (machine, measured) = (self.machine.clone(), Arc::clone(store));
+        let room = self.worker.run("look for disk space", move || {
+            let path = measured.path();
+            Scratch::remove_leftovers(path);
+            Ok::<_, String>(((machine.free_space)(path), needed_room(&measured)))
+        });
+        let (free, needed) = room.await.map_err(PollError::Trust)?;
+        let now = (self.machine.now)();
         let fleet = self.fleet();
         let keys = fleet.keys_in_force()?;
         let about = (*keys.list().document_digest(), head.release.get());
-        let needed = needed_room(store).max(fleet.schedule.room);
+        let needed = needed.max(fleet.schedule.room);
         if let Some(free) = free.filter(|free| *free < needed) {
             let why = format!(
                 "could not install the published catalog: it needs {needed} bytes of free disk space, not {free}"
