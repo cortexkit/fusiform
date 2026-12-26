@@ -169,11 +169,18 @@ impl PublishedCuration {
             "wire-corrections",
             curate::wire_corrections::load_stored_reporting_rejects,
         )?;
-        let login_methods = load(&docs, "login-methods", |doc| {
-            // The publisher checked these identities against its catalog. A
-            // later withdrawal must not invalidate a signed document on reload.
-            curate::login_methods::load_where(doc, &curated_models.models, |_, _| true)
-        })?;
+        // Dated reads have no sign-in rules. Checking them there could refuse a read
+        // over two documents that were never published together: a curated row can
+        // start before the release that brought it.
+        let login_methods = if current {
+            load(&docs, "login-methods", |doc| {
+                // The publisher checked these identities against its catalog. A
+                // later withdrawal must not invalidate a signed document on reload.
+                curate::login_methods::load_where(doc, &curated_models.models, |_, _| true)
+            })?
+        } else {
+            Default::default()
+        };
         let (aliases, retired_aliases) = if let Some(doc) = docs.get("model-aliases") {
             load_aliases(doc, || {
                 store
@@ -925,6 +932,117 @@ mod tests {
             assert_eq!(served("kimi-k3.2-flash", at), announced, "announced, {at}");
             assert_eq!(served("open-model", at), open, "open, {at}");
         }
+    }
+
+    /// The curated row starts at its announcement, while the sign-in rule for the
+    /// same model was still published. No release ever had both.
+    #[test]
+    fn a_dated_read_does_not_check_sign_in_rules() {
+        const DAY: i64 = 86_400_000;
+        const ANNOUNCED: i64 = 1_797_897_600_000;
+        let bundled = crate::curated_models::document_with_retired_test_models();
+        let flash = bundled["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["model_id"] == "kimi-k3.2-flash")
+            .unwrap();
+        let login = Documents::from([(
+            "login-methods".into(),
+            json!({"schema":"login-methods/v1", "models":[{
+                "provider_id":"moonshotai", "model_id":"kimi-k3.2-flash",
+                "auth_methods":["apikey"], "source_ref":"https://example.test/login",
+                "quote":"Synthetic listing", "established_at_ms":1, "review_by_ms":1 + 60 * DAY,
+            }]}),
+        )]);
+        let curated = Documents::from([(
+            "curated-models".into(),
+            json!({"schema":"curated-models/v1", "models":[flash]}),
+        )]);
+        let mut both = login.clone();
+        both.extend(curated.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let store = CatalogStore::open_for_store(&StorageDescriptor {
+            module_id: "fusiform".into(),
+            storage_namespace: "default".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: dir.path().join("store.db").to_str().unwrap().into(),
+            },
+        })
+        .unwrap();
+        let existence = |provider: &str, model: &str, value: &str, at: i64| {
+            json!({"source":"models.dev", "provider_id":provider, "model_id":model,
+                "fact_key":"existence", "value_json":json!(value).to_string(),
+                "boundary_at_ms":at, "boundary_kind":"asserted"})
+            .as_object()
+            .unwrap()
+            .clone()
+        };
+        let (start, withdrawn) = (ANNOUNCED - 2 * DAY, ANNOUNCED - DAY);
+        let releases = [
+            (
+                1,
+                start,
+                login.clone(),
+                vec![
+                    existence("lab", "other", "present", start),
+                    existence("moonshotai", "kimi-k3.2-flash", "present", start),
+                ],
+            ),
+            (
+                2,
+                withdrawn,
+                login,
+                vec![existence(
+                    "moonshotai",
+                    "kimi-k3.2-flash",
+                    "absent",
+                    withdrawn,
+                )],
+            ),
+            (3, ANNOUNCED + DAY, Documents::new(), Vec::new()),
+            (4, ANNOUNCED + 2 * DAY, curated, Vec::new()),
+            (5, ANNOUNCED + 3 * DAY, both, Vec::new()),
+        ];
+        let mut before = None;
+        for (release, at, docs, eras) in &releases {
+            let mut rows = ImportedTables::new();
+            document_rows(&mut rows, before, docs, *at).unwrap();
+            rows.insert("era".into(), eras.clone());
+            store
+                .apply_store_releases(
+                    (*release == 1).then_some(&ImportedTables::new()),
+                    &[ReleaseArrival {
+                        published_at_ms: *at,
+                        release: StoreRelease {
+                            release: *release,
+                            state_hash: "a".repeat(64),
+                            curation_hash: "b".repeat(64),
+                            applied_at_ms: *at,
+                        },
+                        rows,
+                        upstream: None,
+                    }],
+                )
+                .unwrap();
+            before = Some(docs);
+        }
+        let get = |arguments: Value| {
+            crate::route::serve_catalog_get(&store, arguments.to_string().as_bytes())
+        };
+        let at = ANNOUNCED + 1;
+        for arguments in [
+            json!({"provider_id":"lab", "model_id":"other", "at_ms":at}),
+            json!({"paged":true, "at_ms":at}),
+        ] {
+            let reply = get(arguments).unwrap();
+            assert!(reply.models.contains_key("lab/other"));
+            assert!(reply.login_methods.is_empty());
+        }
+        // The newest release has both, which a current read still refuses.
+        let error = get(json!({})).unwrap_err();
+        assert!(error.message.contains("already curated"), "{error:?}");
     }
 
     #[test]
@@ -1785,7 +1903,10 @@ mod tests {
                 CuratedModels => !served.curated_models.models.is_empty(),
                 FactOverrides => !served.fact_overrides.is_empty(),
                 InputAudioPerToken => !served.input_audio.is_empty(),
-                LoginMethods => !served.login_methods.is_empty(),
+                LoginMethods => {
+                    let current = PublishedCuration::load(&store, None).unwrap();
+                    served.login_methods.is_empty() && !current.login_methods.is_empty()
+                }
                 ModelAliases => !served.aliases.is_empty(),
                 ModelCreators => !served.creators.is_empty(),
                 ModelLineage => {
