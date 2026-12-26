@@ -121,7 +121,7 @@ Backup & Restore in Alfonso Desktop, choose a restore point, and select
 - **"the price history is still loading".** This is normal in the first minutes on a new computer. Current models and prices already work. If it stays for longer, the same line names the reason.
 - **"the catalog is being brought up to date after an update of the program".** This can take a few minutes after an update, and nothing is wrong: the status stays **ok**, and models and prices stay available. If it fails or stops, the status becomes **degraded** and the same line names the reason.
 - **"the published store poll loop has had no activity".** Restart the module.
-- **"this computer's clock is about … behind the newest signed release".** Set the clock. Until then, models and prices are served as of that release.
+- **"this computer's clock is about … behind the newest signed release".** Set the clock. Until then, models and prices are served as of that release, and a price that starts later starts too late. The status stays **ok** if nothing else is wrong.
 - **The message bus has been unreachable for a minute.** Other modules then refresh on their own schedule instead of at once.
 - **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.
 - **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. Restore the database from a backup if the damage is confirmed.

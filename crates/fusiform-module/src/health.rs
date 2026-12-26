@@ -148,24 +148,6 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             report.status = HealthStatus::Degraded;
         }
     }
-    // Reads are answered as of the newest signed change then, so nothing is missing.
-    // But a price that starts later starts late here, and only a person can set the
-    // clock.
-    let behind = signals.clock_behind_ms(now_ms);
-    if let Some(behind) = behind.filter(|behind| *behind > CLOCK_BEHIND_AFTER_MS) {
-        let detail = format!(
-            "this computer's clock is about {} behind the newest signed release; set the \
-             clock. Models and prices are served as of that release",
-            hours(behind)
-        );
-        report.detail = Some(match report.detail.take() {
-            Some(d) if report.status != HealthStatus::Ok => format!("{d}; also, {detail}"),
-            _ => detail,
-        });
-        if report.status == HealthStatus::Ok {
-            report.status = HealthStatus::Degraded;
-        }
-    }
     let bus_age = signals.bus_unreachable_age(tokio::time::Instant::now());
     if let Some(metrics) = &mut report.metrics {
         metrics["process_bus_unreachable_age_ms"] =
@@ -181,6 +163,23 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
         if report.status == HealthStatus::Ok {
             report.status = HealthStatus::Degraded;
         }
+    }
+    // Reads are answered as of the newest signed change then, so nothing is missing.
+    // But a price that starts later starts late here, and only a person can set the
+    // clock. That is a note and not a fault: `ck upgrade` waits until a module that was
+    // `ok` says so again, and takes the update back otherwise, so such a computer could
+    // never be updated. The note comes last, so that it is added to every problem.
+    let behind = signals.clock_behind_ms(now_ms);
+    if let Some(behind) = behind.filter(|behind| *behind > CLOCK_BEHIND_AFTER_MS) {
+        let detail = format!(
+            "this computer's clock is about {} behind the newest signed release; set the \
+             clock. Models and prices are served as of that release",
+            hours(behind)
+        );
+        report.detail = Some(match report.detail.take() {
+            Some(d) if report.status != HealthStatus::Ok => format!("{d}; also, {detail}"),
+            _ => detail,
+        });
     }
     report
 }
@@ -641,8 +640,13 @@ mod tests {
         ] {
             signals.store_head_checked(now);
             let report = report(&signals, now);
-            assert_eq!(report.status, HealthStatus::Degraded);
+            assert_eq!(
+                report.status,
+                HealthStatus::Ok,
+                "`ck upgrade` waits for this"
+            );
             let detail = report.detail.unwrap();
+            assert!(detail.starts_with("this computer's clock"), "{detail}");
             assert!(detail.contains(behind), "{detail}");
             assert!(detail.contains("set the clock"), "{detail}");
         }
