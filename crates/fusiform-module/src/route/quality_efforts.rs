@@ -85,7 +85,7 @@ pub(super) fn grade(
     reason: String,
     dry_run: bool,
 ) -> Result<QualityWriteResponse, RouteError> {
-    let (models, affected) = target(store, &model, &reason)?;
+    let (models, mut affected) = target(store, &model, &reason)?;
     let local = store
         .local_overrides_at(None)
         .map_err(|e| store_error(&e))?
@@ -103,8 +103,8 @@ pub(super) fn grade(
             .map(|row| grade_wire(row, "operator"))
     };
     if pair.is_some() {
+        super::quality::keep_chat(&models, &mut affected)?;
         require_effort(&models, &affected, &effort)?;
-        super::quality::require_chat(&models, &affected)?;
     } else if current.is_none() {
         return Err(missing());
     }

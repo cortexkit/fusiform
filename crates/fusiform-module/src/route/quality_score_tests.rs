@@ -412,6 +412,76 @@ fn effort_scores_need_a_chat_row_like_ordinary_grades() {
 }
 
 #[test]
+fn chat_scores_reach_the_chat_rows_of_a_key_with_other_rows() {
+    let (store, _dir) = fixture_in_mode(true, true);
+    let efforts = |effort: &str| json!([{"type":"effort","values":[effort]}]);
+    for (provider, model, key, value) in [
+        (
+            "reseller",
+            "shared",
+            "capability.reasoning_options",
+            efforts("high"),
+        ),
+        (
+            "google",
+            "gemini-4-carbon",
+            "capability.reasoning_options",
+            efforts("low"),
+        ),
+        ("google", "gemini-4-carbon", "model.type", json!("decision")),
+        ("reseller", "own", "model.type", json!("decision")),
+    ] {
+        store
+            .append_eras(&[NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: provider.into(),
+                model_id: model.into(),
+                fact_key: FactKey::from_stored(key.into()),
+                value_json: value.to_string(),
+                boundary_at: Timestamp(1000),
+                boundary_kind: BoundaryKind::Seed,
+                observation_id: None,
+            }])
+            .unwrap();
+    }
+    let grade = |model: &str, mut arguments: Value| {
+        arguments["model"] = json!(model);
+        arguments["reason"] = json!("my own test");
+        arguments["dry_run"] = json!(false);
+        serve_tool_call(
+            &store,
+            &serde_json::to_vec(&json!({"name":"quality.grade","arguments":arguments})).unwrap(),
+        )
+        .map(|response| serde_json::to_value(response).unwrap())
+    };
+    for scores in [
+        json!({"elo":1200,"eq":900}),
+        json!({"elo":1300,"eq":1000,"effort_grade":"high"}),
+    ] {
+        let saved = grade("lab/shared", scores.clone()).unwrap();
+        assert_eq!(saved["affected_count"], 1, "{saved}");
+        assert_eq!(saved["affected_ids"], json!(["reseller/shared"]));
+        // A key without any chat row still can't have these scores.
+        let error = grade("reseller/own", scores).unwrap_err();
+        assert_eq!(error.code, "bad_request");
+        assert!(error.message.contains("requires chat rows"), "{error:?}");
+    }
+    let models = get(&store, json!({})).models;
+    assert_eq!(models["reseller/shared"]["quality.elo"], 1200);
+    assert_eq!(models["reseller/shared"]["quality.elo.effort.high"], 1300);
+    assert!(!models["google/gemini-4-carbon"]
+        .keys()
+        .any(|key| key.starts_with("quality.")));
+
+    // Only the decision row offers this effort, so no row would show the score.
+    for field in ["graded_effort", "effort_grade"] {
+        let error = grade("lab/shared", json!({"elo":1,"eq":1,field:"low"})).unwrap_err();
+        assert_eq!(error.code, "bad_request");
+        assert!(error.message.contains("is not listed"), "{error:?}");
+    }
+}
+
+#[test]
 fn workload_minimum_is_served_without_an_offered_effort() {
     let (store, _dir) = fixture_in_mode(true, true);
     store

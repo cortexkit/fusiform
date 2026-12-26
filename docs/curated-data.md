@@ -1451,7 +1451,8 @@ ck models grades [--model <key> | --prefix <prefix>]
 ```
 
 `quality.grade` validates that a catalog key reaches a current served row.
-ELO/EQ requires chat rows (absent `model.type` means chat). A media kind
+ELO/EQ requires at least one reached chat row (absent `model.type` means chat)
+and is served and counted only there. A media kind
 requires at least one reached row whose modality list contains audio input
 (transcription), audio output (speech), image output (image), or video output
 (video). The lists are `capability.input_modalities` and
