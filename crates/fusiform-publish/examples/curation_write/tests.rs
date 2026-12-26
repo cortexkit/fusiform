@@ -357,6 +357,8 @@ async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
             "curated-models",
             models(true).to_string(),
         ),
+        // The signed release can bring the plan and the hold together.
+        (signed(true, true), "model-aliases", alias_file("neon")),
     ]
     .into_iter()
     .enumerate()
