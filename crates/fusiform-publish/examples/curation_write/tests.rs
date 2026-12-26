@@ -94,7 +94,8 @@ fn fake_store_with(tamper_release: bool, edit: impl FnOnce(&mut State)) -> Strin
     state
         .curation_set
         .vendor_facts
-        .insert("model-aliases".into(), json!({"aliases":[]}));
+        .entry("model-aliases".into())
+        .or_insert_with(|| json!({"aliases":[]}));
     state.curation_set.grades.insert(
         "google/neon".into(),
         serde_json::from_value(json!({"elo":2100,"eq":2000,"graded_effort":"high"})).unwrap(),
@@ -336,6 +337,96 @@ async fn rejects_draft_effort_outside_verified_reasoning_options() {
         "{error}"
     );
     assert!(!dir.path().join("request.json").exists());
+}
+
+#[tokio::test]
+async fn drafts_need_the_key_that_the_catalog_looks_up() {
+    let store = || {
+        fake_store_with(false, |state| {
+            state.upstream.insert(
+                "r".into(),
+                serde_json::from_value(json!({"provider":{}, "models":{
+                    "m":{"model.canonical_id":"lab/base"},
+                    "linked":{"model.name":"Linked"},
+                }}))
+                .unwrap(),
+            );
+            let documents = &mut state.curation_set.vendor_facts;
+            documents.insert(
+                "canonical-links".into(),
+                json!({"links":[{
+                    "provider_id":"r", "model_id":"linked", "canonical_id":"lab/linked",
+                    "source_ref":"https://example.test/proxy", "quote":"Synthetic listing",
+                    "lab_source_ref":"https://example.test/lab", "lab_quote":"Synthetic listing",
+                    "established_by":"fusiform", "established_at_ms":1,
+                    "review_by_ms":1 + 60 * 86_400_000_i64,
+                }]}),
+            );
+            documents.insert(
+                "model-aliases".into(),
+                serde_json::from_str(&alias_file("neon")).unwrap(),
+            );
+            for key in ["r/m", "gone/model"] {
+                state.curation_set.decommissioned.insert(
+                    key.into(),
+                    fusiform_release::Decommissioned {
+                        reason: "stale".into(),
+                    },
+                );
+            }
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let retire = [
+        "--value",
+        r#"{"reason":"Withdrawn by the lab"}"#,
+        "--note",
+        "n",
+    ];
+    for key in [
+        "r/m",
+        "r/linked",
+        "google/antigravity-neon",
+        "unknown/model",
+    ] {
+        let command: Vec<_> = ["draft", "decommissioned", key]
+            .into_iter()
+            .chain(retire)
+            .collect();
+        let error = invoke(&store(), &dir.path().join("refused"), &command)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("no served model has the judgment key"),
+            "{key}: {error}"
+        );
+    }
+    for (index, key) in ["lab/base", "lab/linked", "google/neon"]
+        .into_iter()
+        .enumerate()
+    {
+        let command: Vec<_> = ["draft", "decommissioned", key]
+            .into_iter()
+            .chain(retire)
+            .collect();
+        invoke(
+            &store(),
+            &dir.path().join(format!("accepted-{index}")),
+            &command,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{key}: {error}"));
+    }
+    // A signed entry that reaches no row can only be taken back.
+    for (index, key) in ["r/m", "gone/model"].into_iter().enumerate() {
+        invoke(
+            &store(),
+            &dir.path().join(format!("removed-{index}")),
+            &["draft", "decommissioned", key, "--remove", "--note", "n"],
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{key}: {error}"));
+    }
 }
 
 #[tokio::test]

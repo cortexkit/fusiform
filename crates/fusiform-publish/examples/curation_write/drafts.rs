@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use fusiform_curate::{
-    aliases, curated_models, fact_overrides::options_list_effort, model_lineage::valid_model_key,
+    canonical_links, curated_models, fact_overrides::options_list_effort,
+    model_lineage::valid_model_key,
 };
 use fusiform_module::store_poll::validate_judgments;
 use fusiform_release::{
@@ -49,12 +50,23 @@ impl Input {
 
     fn compare(self, state: &State) -> Result<(bool, Request)> {
         let family = self.proposal.family();
-        if !self.key.starts_with("local:") {
+        let efforts: Vec<_> = self
+            .proposal
+            .efforts()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let (current, value) = self
+            .proposal
+            .checked_values(&state.curation_set, &self.key)?;
+        // An entry whose model has gone must still be removable.
+        let removes_entry = value.is_null() && !current.is_null();
+        if !self.key.starts_with("local:") && !removes_entry {
             let options = model_options(state, &self.key)?;
-            for effort in self.proposal.efforts() {
+            for effort in efforts {
                 if !options
                     .iter()
-                    .any(|option| options_list_effort(Some(option), effort))
+                    .any(|option| options_list_effort(Some(option), &effort))
                 {
                     return Err(format!(
                         "{}: effort {effort:?} is not listed in capability.reasoning_options for {}",
@@ -63,9 +75,6 @@ impl Input {
                 }
             }
         }
-        let (current, value) = self
-            .proposal
-            .checked_values(&state.curation_set, &self.key)?;
         let changed = current != value;
         Ok((
             changed,
@@ -213,6 +222,9 @@ fn check_key(key: &str) -> Result<()> {
 
 const OPTIONS: &str = "capability.reasoning_options";
 
+/// The efforts of every served row that a judgment on this key reaches. As in
+/// the catalog, a row's key is its canonical id, and its own id only if it has
+/// none. An alias adds no key: it shares its target's canonical id or has none.
 fn model_options(state: &State, key: &str) -> Result<Vec<Value>> {
     let documents = &state.curation_set.vendor_facts;
     let curated = documents
@@ -220,66 +232,43 @@ fn model_options(state: &State, key: &str) -> Result<Vec<Value>> {
         .map_or_else(curated_models::Table::default, |doc| {
             curated_models::load_table_reporting_rejects(&doc.to_string()).0
         });
+    let links = documents
+        .get("canonical-links")
+        .map_or_else(BTreeMap::new, |doc| {
+            canonical_links::load_reporting_rejects(&doc.to_string()).0
+        });
     let mut found = false;
     let mut options = Vec::new();
-    let mut collect = |provider: &str, model: &str, facts: &Facts| {
-        if matches_id(key, provider, model)
-            || facts.get("model.canonical_id").and_then(Value::as_str) == Some(key)
-        {
+    let mut collect = |provider: &str, model: &str, facts: &Facts, link: Option<&str>| {
+        let canonical = facts
+            .get("model.canonical_id")
+            .and_then(Value::as_str)
+            .or(link);
+        if canonical.map_or_else(|| matches_id(key, provider, model), |id| id == key) {
             found = true;
             options.extend(facts.get(OPTIONS).cloned());
         }
     };
     for (provider, row) in &state.upstream {
         for (model, facts) in &row.models {
-            collect(provider, model, facts);
+            let link = links.get(&(provider.clone(), model.clone()));
+            let link = link.map(|link| link.canonical_id.as_str());
+            collect(provider, model, facts, link);
         }
     }
-    for ((provider, model), row) in &curated.models {
-        if !curated
-            .held
-            .contains_key(&(provider.clone(), model.clone()))
-        {
-            collect(provider, model, &row.facts);
-        }
-    }
-    if !found && let Some(doc) = documents.get("model-aliases") {
-        for ((provider, model), alias) in aliases::load_stored_reporting_rejects(&doc.to_string()).0
-        {
-            if !matches_id(key, &provider, &model) {
-                continue;
-            }
-            let target = (alias.target_provider_id, alias.target_model_id);
-            let target_facts = state
-                .upstream
-                .get(&target.0)
-                .and_then(|row| row.models.get(&target.1))
-                .or_else(|| {
-                    (!curated.held.contains_key(&target))
-                        .then(|| curated.models.get(&target))
-                        .flatten()
-                        .map(|row| &row.facts)
-                });
-            if let Some(facts) = target_facts {
-                found = true;
-                if let Some(target_options) = facts.get(OPTIONS) {
-                    if alias.reasoning_wire_ids.is_empty() {
-                        options.push(target_options.clone());
-                    } else {
-                        let values: Vec<_> = alias
-                            .reasoning_wire_ids
-                            .keys()
-                            .filter(|effort| options_list_effort(Some(target_options), effort))
-                            .collect();
-                        options.push(serde_json::json!([{"type":"effort","values":values}]));
-                    }
-                }
-            }
+    for (id, row) in &curated.models {
+        let (provider, model) = id;
+        let upstream_serves_it = state
+            .upstream
+            .get(provider)
+            .is_some_and(|row| row.models.contains_key(model));
+        if !curated.held.contains_key(id) && !upstream_serves_it {
+            collect(provider, model, &row.facts, None);
         }
     }
     if !found {
         return Err(format!(
-            "model key {key:?} is absent from verified upstream and curated models/aliases"
+            "no served model has the judgment key {key:?}; use the canonical id of a row, or its provider/model id if it has none"
         ));
     }
     Ok(options)
