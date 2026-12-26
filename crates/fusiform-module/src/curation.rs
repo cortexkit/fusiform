@@ -13,8 +13,10 @@ mod published;
 pub use fusiform_release::validate_published;
 #[cfg(feature = "test-support")]
 pub(crate) use published::document_rows;
-pub(crate) use published::received_document_rows;
-pub(crate) use published::PublishedCuration;
+pub(crate) use published::{
+    curated_holds, has_curated_holds_history, holds_provider, received_document_rows,
+    record_curated_holds, recorded_curated_holds, PublishedCuration,
+};
 
 /// Record the bundled documents in a fixture store without a release cursor.
 #[cfg(feature = "test-support")]

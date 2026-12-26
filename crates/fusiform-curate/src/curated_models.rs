@@ -131,6 +131,13 @@ pub struct Table {
     pub held: HeldModels,
 }
 
+impl Table {
+    /// Whether the document offers this row, and doesn't only keep its data.
+    pub fn is_active(&self, key: &(String, String)) -> bool {
+        self.models.contains_key(key) && !self.held.contains_key(key)
+    }
+}
+
 /// Reject unsupported facts rather than silently exposing a new wire vocabulary.
 /// A row that admits a subscription login must never claim an API list price,
 /// so only an `apikey`-only row may carry `rate.*` facts.

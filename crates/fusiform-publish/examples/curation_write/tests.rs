@@ -17,6 +17,11 @@ const KID: &str = "test-key";
 const PUBLIC_KEY: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
 
 fn fake_store(tamper_release: bool) -> String {
+    fake_store_with(tamper_release, |_| ())
+}
+
+/// A store whose first release also carries what `edit` adds.
+fn fake_store_with(tamper_release: bool, edit: impl FnOnce(&mut State)) -> String {
     // RFC 8032 test vector; this key has no authority outside the fake store.
     let signing = SigningKey::from_bytes(&[
         0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c,
@@ -38,6 +43,18 @@ fn fake_store(tamper_release: bool) -> String {
         .unwrap(),
         curation_set,
     };
+    edit(&mut state);
+    let first_facts = state.upstream.iter().flat_map(|(provider, row)| {
+        row.models.iter().flat_map(move |(model, facts)| {
+            facts.iter().map(move |(fact, value)| ChangeOp::Set {
+                provider: provider.clone(),
+                model: model.clone(),
+                fact: fact.clone(),
+                value: value.clone(),
+            })
+        })
+    });
+    let first_facts = first_facts.collect();
     let sign_release = |state: &State, change: Change| {
         let n = state.curation_set.version;
         let upstream_hash = upstream_state_hash(&state.upstream);
@@ -63,12 +80,7 @@ fn fake_store(tamper_release: bool) -> String {
     let first = sign_release(
         &state,
         Change {
-            upstream: vec![ChangeOp::Set {
-                provider: "google".to_owned(),
-                model: "neon".to_owned(),
-                fact: "capability.reasoning_options".to_owned(),
-                value: options,
-            }],
+            upstream: first_facts,
             curation_set: Some(state.curation_set.clone()),
         },
     );
@@ -82,7 +94,8 @@ fn fake_store(tamper_release: bool) -> String {
     state
         .curation_set
         .vendor_facts
-        .insert("model-aliases".into(), json!({"aliases":[]}));
+        .entry("model-aliases".into())
+        .or_insert_with(|| json!({"aliases":[]}));
     state.curation_set.grades.insert(
         "google/neon".into(),
         serde_json::from_value(json!({"elo":2100,"eq":2000,"graded_effort":"high"})).unwrap(),
@@ -171,14 +184,18 @@ async fn invoke(url: &str, out: &Path, command: &[&str]) -> Result<()> {
 }
 
 async fn vendor(url: &str, dir: &Path, file: &str) -> Result<()> {
-    let input = dir.join("alias.json");
+    vendor_document(url, dir, "model-aliases", file).await
+}
+
+async fn vendor_document(url: &str, dir: &Path, document: &str, file: &str) -> Result<()> {
+    let input = dir.join("document.json");
     fs::write(&input, file).unwrap();
     invoke(
         url,
         dir,
         &[
             "vendor",
-            "model-aliases",
+            document,
             "--file",
             input.to_str().unwrap(),
             "--note",
@@ -256,6 +273,102 @@ async fn rejects_tampered_later_release_before_writing() {
     assert!(!dir.path().join("request.json").exists());
 }
 
+fn plan_file(boundary_at_ms: i64) -> String {
+    json(json!({"cells":[{
+        "provider_id":"google", "tier":"pro", "name":"Pro", "boundary_at_ms":boundary_at_ms,
+        "price":{"minor_units":2000,"exponent":2,"currency":"USD","period":"month"},
+        "source_ref":"https://example.test/prices", "established_by":"fixture",
+        "established_at_ms":1000, "review_by_ms":2000,
+    }]}))
+}
+
+#[tokio::test]
+async fn refuses_a_plan_price_before_the_day_it_takes_effect() {
+    const FAR_FUTURE: i64 = 4_000_000_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let file = plan_file(FAR_FUTURE);
+    let error = vendor_document(&fake_store(false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("google/pro") && error.contains("on the day it takes effect"),
+        "{error}"
+    );
+    assert!(!dir.path().join("request.json").exists());
+
+    // A signed document that already has one must not stop other changes.
+    let signed = fake_store_with(false, |state| {
+        state
+            .curation_set
+            .vendor_facts
+            .insert("plan-prices".into(), serde_json::from_str(&file).unwrap());
+    });
+    vendor(&signed, dir.path(), &alias_file("neon"))
+        .await
+        .unwrap();
+    fs::remove_file(dir.path().join("request.json")).unwrap();
+    let file = plan_file(1000);
+    vendor_document(&fake_store(false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap();
+    assert!(dir.path().join("request.json").exists());
+}
+
+#[tokio::test]
+async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
+    let models = |held: bool| {
+        let mut doc = json!({"schema":"curated-models/v1", "models":[{
+            "provider_id":"google", "model_id":"curated", "auth_methods":["apikey"],
+            "facts":{"model.name":"Curated"}, "source_ref":"https://example.test/model",
+            "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]});
+        if held {
+            doc["held"] = json!([{"provider_id":"google", "model_id":"curated",
+                "held_since_ms":1, "reason":"held by a test"}]);
+        }
+        doc
+    };
+    let mut plan: serde_json::Value = serde_json::from_str(&plan_file(1000)).unwrap();
+    plan["cells"][0]["model_service_tiers"] = json!([{
+        "mode":"fast", "models":["google/curated"], "included_usage_rate":{"units":2,"exponent":0},
+        "source_ref":"https://example.test/prices", "quote":"Synthetic model rate",
+        "established_at_ms":1000, "review_by_ms":2000,
+    }]);
+    let signed = |held: bool, with_plan: bool| {
+        fake_store_with(false, |state| {
+            let documents = &mut state.curation_set.vendor_facts;
+            documents.insert("curated-models".into(), models(held));
+            if with_plan {
+                documents.insert("plan-prices".into(), plan.clone());
+            }
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = plan.to_string();
+    let error = vendor_document(&signed(true, false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap_err();
+    assert!(error.contains("google/curated"), "{error}");
+
+    for (index, (store, document, file)) in [
+        (signed(false, false), "plan-prices", file),
+        (
+            signed(false, true),
+            "curated-models",
+            models(true).to_string(),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = dir.path().join(index.to_string());
+        fs::create_dir(&out).unwrap();
+        vendor_document(&store, &out, document, &file)
+            .await
+            .unwrap_or_else(|error| panic!("{document}: {error}"));
+    }
+}
+
 #[tokio::test]
 async fn rejects_draft_effort_outside_verified_reasoning_options() {
     let dir = tempfile::tempdir().unwrap();
@@ -279,6 +392,96 @@ async fn rejects_draft_effort_outside_verified_reasoning_options() {
         "{error}"
     );
     assert!(!dir.path().join("request.json").exists());
+}
+
+#[tokio::test]
+async fn drafts_need_the_key_that_the_catalog_looks_up() {
+    let store = || {
+        fake_store_with(false, |state| {
+            state.upstream.insert(
+                "r".into(),
+                serde_json::from_value(json!({"provider":{}, "models":{
+                    "m":{"model.canonical_id":"lab/base"},
+                    "linked":{"model.name":"Linked"},
+                }}))
+                .unwrap(),
+            );
+            let documents = &mut state.curation_set.vendor_facts;
+            documents.insert(
+                "canonical-links".into(),
+                json!({"links":[{
+                    "provider_id":"r", "model_id":"linked", "canonical_id":"lab/linked",
+                    "source_ref":"https://example.test/proxy", "quote":"Synthetic listing",
+                    "lab_source_ref":"https://example.test/lab", "lab_quote":"Synthetic listing",
+                    "established_by":"fusiform", "established_at_ms":1,
+                    "review_by_ms":1 + 60 * 86_400_000_i64,
+                }]}),
+            );
+            documents.insert(
+                "model-aliases".into(),
+                serde_json::from_str(&alias_file("neon")).unwrap(),
+            );
+            for key in ["r/m", "gone/model"] {
+                state.curation_set.decommissioned.insert(
+                    key.into(),
+                    fusiform_release::Decommissioned {
+                        reason: "stale".into(),
+                    },
+                );
+            }
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let retire = [
+        "--value",
+        r#"{"reason":"Withdrawn by the lab"}"#,
+        "--note",
+        "n",
+    ];
+    for key in [
+        "r/m",
+        "r/linked",
+        "google/antigravity-neon",
+        "unknown/model",
+    ] {
+        let command: Vec<_> = ["draft", "decommissioned", key]
+            .into_iter()
+            .chain(retire)
+            .collect();
+        let error = invoke(&store(), &dir.path().join("refused"), &command)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("no served model has the judgment key"),
+            "{key}: {error}"
+        );
+    }
+    for (index, key) in ["lab/base", "lab/linked", "google/neon"]
+        .into_iter()
+        .enumerate()
+    {
+        let command: Vec<_> = ["draft", "decommissioned", key]
+            .into_iter()
+            .chain(retire)
+            .collect();
+        invoke(
+            &store(),
+            &dir.path().join(format!("accepted-{index}")),
+            &command,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{key}: {error}"));
+    }
+    // A signed entry that reaches no row can only be taken back.
+    for (index, key) in ["r/m", "gone/model"].into_iter().enumerate() {
+        invoke(
+            &store(),
+            &dir.path().join(format!("removed-{index}")),
+            &["draft", "decommissioned", key, "--remove", "--note", "n"],
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{key}: {error}"));
+    }
 }
 
 #[tokio::test]

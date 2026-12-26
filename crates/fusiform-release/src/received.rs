@@ -141,7 +141,7 @@ impl ReceivedCuration {
                     let (provider, id) = model.split_once('/').expect("qualified plan member");
                     let key = (provider.to_owned(), id.to_owned());
                     let known = known_upstream(provider, id)
-                        || (curated.models.contains_key(&key) && !curated.held.contains_key(&key))
+                        || curated.is_active(&key)
                         || (aliases.contains_key(&key) && !retired.contains_key(&key));
                     if !known {
                         self.plan_skips.add(

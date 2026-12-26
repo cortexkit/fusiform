@@ -13,7 +13,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use fusiform_release::HeadBody;
 use fusiform_store::{CatalogError, CatalogStore, ReplaceOptions, SignedRows};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{
     adopt_release, check_head, step, translate, verify_attestation, Chain, Current, Packer,
@@ -215,6 +215,7 @@ impl StorePoller {
                     current,
                     // The snapshot is the first observation of this store.
                     last_observation: 1,
+                    holds: Some(Value::Null),
                     arrivals: spool,
                     rules,
                     skip_warnings: Vec::new(),

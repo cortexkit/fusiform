@@ -104,7 +104,8 @@ a priced cell. Groups inherit `provider_id` and `tier` from that cell. Each has
 `mode`, a nonempty list of provider-qualified `models`, exact positive
 `included_usage_rate` and optional `credit_rate`, `source_ref`, a verbatim
 first-party `quote`, `established_at_ms` and `review_by_ms`. Model ids must be
-known to the plan provider's catalog, and a model may occur only once per mode
+known to the plan provider's catalog, where a curated row on hold (§4) doesn't
+count for a new plan document, and a model may occur only once per mode
 on the same plan era. An invalid group rejects the document, rather than
 silently falling back to the plan-wide rate. Older documents can omit the
 array. The groups share the plan era's private service-tier JSON and are
@@ -119,9 +120,11 @@ integer overrides keyed by model, `source_ref`, a verbatim first-party `quote`,
 `established_at_ms` and `review_by_ms`. Overrides are valid only with
 `account_model`; other models use `limit`. Empty source or quote, nonpositive or
 noninteger limits, unknown scopes, missing provenance and `per_model` with
-`account` are counted rejects without losing the price. These caps are joined
-onto current reads, omitted for tombstones, never stored and never create a
-price era. Review each cap after 60 days; the review-date gate checks it
+`account` are counted rejects without losing the price. A release stores the cap
+in the plan's `plan_price_era` row, so current and dated reads serve the cap that
+was in force; tombstones carry none. A release that changes only the cap adds a
+row at its publication and leaves the price's start date as it was. Review each
+cap after 60 days; the review-date gate checks it
 independently of the price. Usage allowances and requests-per-time limits do
 not establish concurrency.
 
@@ -460,18 +463,23 @@ exactly that on 2026-10-17. So an id fusiform has served is never deleted
 from what it reports: a curated row is held, and an alias is moved to the
 alias file's `retired` list.
 
+The store keeps the signed `held` list in `store_document_era` under
+`curated-holds`, because a held row's era ends like that of a deleted one. Builds
+before that list didn't record it, so a computer that applied a hold with one of
+them reports the id again from the first release it applies after the upgrade.
+
 Load rules: a held entry naming no row in `models`, an id held twice, and an
 entry without a reason or a positive `held_since_ms` are rejects
 (`planted_held_entry_naming_no_row_is_rejected`,
 `planted_duplicate_or_malformed_held_entry_is_rejected`), and held entries
-load (`held_entries_load_and_keep_their_rows`). These tests, and the serving
-tests in
-`route/curated_held_tests.rs`, plant a copy of the file that holds
-decision and extraction rows, so they test the mechanism whatever the shipped file holds.
-They include the control that removing a held
-entry serves the row as curated again
-(`releasing_a_held_entry_serves_the_row_as_curated_again`), and for a held id
-the store holds as a withdrawn upstream row in
+load (`held_entries_load_and_keep_their_rows`). These tests plant a copy of the file
+that holds decision and extraction rows, so they test the mechanism whatever the
+shipped file holds. The serving tests follow signed releases:
+`store_poll_reports_a_held_model_as_retired_until_the_hold_ends` in
+`store_poll/tests.rs` also removes the hold again, and
+`first_start_reports_a_model_that_the_snapshot_holds` in
+`store_poll/tests/first_start.rs` starts from a snapshot. A held id that the store
+has as a withdrawn upstream row is covered in
 `curated_withdrawn_tests::a_held_row_leaves_the_withdrawn_upstream_row_to_report_itself`.
 The serving tests in `system_one_tests` and `curated_withdrawn_tests` that
 cover these rows as served plant the shipped file with its `held` array

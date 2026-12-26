@@ -414,6 +414,36 @@ fn refuses_rejected_plan_price_row() {
     );
 }
 
+#[test]
+fn plan_price_exponents_outside_the_served_range_are_refused() {
+    let docs = |exponent: i64| {
+        let mut doc = plan_with_model_speed_tier();
+        let cell = doc["cells"][0].as_object_mut().unwrap();
+        cell.remove("model_service_tiers");
+        cell["price"]["exponent"] = json!(exponent);
+        std::collections::BTreeMap::from([("plan-prices".into(), doc)])
+    };
+    for exponent in [i32::MIN, 2, i32::MAX].map(i64::from) {
+        let docs = docs(exponent);
+        validate_published(&docs, &Upstream::new()).unwrap();
+        assert_eq!(validate_received(&docs).unwrap().documents, docs);
+    }
+    for exponent in [
+        i64::from(i32::MIN) - 1,
+        i64::from(i32::MAX) + 1,
+        4_294_967_298,
+    ] {
+        let docs = docs(exponent);
+        let reason = format!("cell 0: price exponent {exponent} is outside the supported range");
+        let error = validate_published(&docs, &Upstream::new()).unwrap_err();
+        assert!(error.contains(&reason), "{error}");
+        check_refusal(|set| set["vendor_facts"] = json!(docs), &reason);
+        let received = validate_received(&docs).unwrap();
+        assert_eq!(received.documents["plan-prices"]["cells"], json!([]));
+        assert_eq!(received.skips.report(9).unwrap().count, 1);
+    }
+}
+
 fn plan_with_model_speed_tier() -> Value {
     json!({"cells": [{
         "provider_id": "p", "tier": "pro", "name": "Pro", "boundary_at_ms": 1000,
@@ -497,6 +527,38 @@ fn plan_model_speed_tiers_reject_bad_entries_in_drafts_and_signed_curation() {
             .unwrap_err()
             .contains("unknown catalog model")
     );
+}
+
+#[test]
+fn authoring_and_replay_agree_on_a_plan_member_that_is_on_hold() {
+    let first: Release = serde_json::from_slice(include_bytes!(
+        "../fixtures/release-format-v1/chain/release-1.json"
+    ))
+    .unwrap();
+    let mut set = serde_json::to_value(first.change.curation_set.unwrap()).unwrap();
+    set["vendor_facts"] = json!({
+        "plan-prices": plan_with_model_speed_tier(),
+        "curated-models": {"models":[{
+            "provider_id":"p", "model_id":"m", "auth_methods":["apikey"],
+            "facts":{"model.name":"M"}, "source_ref":"https://example.test/m",
+            "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]},
+    });
+    for held in [false, true] {
+        if held {
+            set["vendor_facts"]["curated-models"]["held"] = json!([{
+                "provider_id":"p", "model_id":"m", "held_since_ms":1, "reason":"held by a test",
+            }]);
+        }
+        let mut received = fusiform_release::project_received_curation(&set, |_| true).unwrap();
+        let docs = received.set.vendor_facts.clone();
+        let authored = fusiform_release::validate_plan_model_membership(&docs, |_, _| false);
+        received.resolve_plan_members(None, |_, _| false);
+        let kept = received.set.vendor_facts["plan-prices"]["cells"][0]
+            .get("model_service_tiers")
+            .is_some();
+        assert_eq!((authored.is_ok(), kept), (!held, !held));
+    }
 }
 
 #[test]

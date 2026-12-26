@@ -3047,9 +3047,14 @@ fn provider_is_served(
     {
         return Ok(true);
     }
-    store
+    if store
         .provider_is_known(source, provider_id)
-        .map_err(|e| store_error(&e))
+        .map_err(|e| store_error(&e))?
+    {
+        return Ok(true);
+    }
+    // A row that was on hold when it was first published has no era.
+    crate::curation::holds_provider(store, provider_id).map_err(RouteError::unavailable)
 }
 
 /// Whether a current read can answer for this provider from aliases alone. A
@@ -3257,6 +3262,12 @@ fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResp
         prices: rows
             .into_iter()
             .map(|(r, (quota, tiers, caps))| {
+                // A signed document can carry these on a refusal, where there
+                // is no priced plan for them to describe.
+                let (tiers, caps) = match r.minor_units {
+                    Some(_) => (tiers, caps),
+                    None => (None, None),
+                };
                 let (service_tiers, model_tiers) =
                     crate::plan_prices::read_service_tiers(tiers, &r).map_err(|err| {
                         RouteError::unavailable(format!(

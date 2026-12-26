@@ -98,7 +98,8 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
     load(doc, true)
 }
 
-/// Signed documents can predate plan names; a name they do carry must be valid.
+/// Signed documents can predate plan names, and can carry entitlements on a cell
+/// without a price; a name they do carry must be valid.
 pub fn load_stored_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
     load(doc, false)
 }
@@ -131,7 +132,7 @@ const PRICED_KEYS_WITHOUT_A_SOURCED_NAME: &[(&str, &str)] = &[
 
 const MAX_NAME_CHARS: usize = 128;
 
-fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
+fn load(doc: &str, authoring: bool) -> (Vec<PlanPrice>, Vec<String>) {
     let mut rows = Vec::new();
     let mut rejects = Vec::new();
 
@@ -215,11 +216,17 @@ fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
                 ));
                 continue;
             };
+            let Ok(exponent) = i32::try_from(exponent) else {
+                rejects.push(at(&format!(
+                    "price exponent {exponent} is outside the supported range"
+                )));
+                continue;
+            };
             // Published documents are reparsed during verification and replay.
             // Keep these strings owned so discarding the rows frees them.
             Some(Amount {
                 minor_units,
-                exponent: exponent as i32,
+                exponent,
                 currency: currency.to_owned(),
                 period: period.to_owned(),
             })
@@ -241,7 +248,7 @@ fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
                     continue;
                 }
             },
-            None if require_names
+            None if authoring
                 && price.is_some()
                 && !PRICED_KEYS_WITHOUT_A_SOURCED_NAME.contains(&(provider_id, tier)) =>
             {
@@ -285,6 +292,12 @@ fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
         // Invalid entitlements must not discard an independently sourced price.
         let service_tiers = match cell.get("service_tiers") {
             None => None,
+            Some(_) if authoring && price.is_none() => {
+                rejects.push(at(
+                    "service_tiers: a cell without a price cannot carry them",
+                ));
+                None
+            }
             Some(value) => match parse_service_tiers(value) {
                 Ok(value) => Some(value),
                 Err(reason) => {
@@ -313,6 +326,10 @@ fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
         // A malformed cap must not erase an independently sourced price.
         let concurrency = match cell.get("concurrency") {
             None => None,
+            Some(_) if authoring && price.is_none() => {
+                rejects.push(at("concurrency: a cell without a price cannot carry it"));
+                None
+            }
             Some(value) => match parse_concurrency(value) {
                 Ok(value) => Some(value),
                 Err(reason) => {
@@ -341,6 +358,21 @@ fn load(doc: &str, require_names: bool) -> (Vec<PlanPrice>, Vec<String>) {
     }
 
     (rows, rejects)
+}
+
+/// Refuse cells that take effect after a new document can be published. Replay
+/// treats a plan's latest date as its current claim, so a later change to the
+/// plan could start such a price early or bring a cancelled one back.
+pub fn validate_in_force(plans: &[PlanPrice], published_at_ms: i64) -> Result<(), String> {
+    for plan in plans {
+        if plan.boundary_at_ms > published_at_ms {
+            return Err(format!(
+                "{}/{}: boundary_at_ms {} is in the future; publish this price on the day it takes effect",
+                plan.provider_id, plan.tier, plan.boundary_at_ms
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Validate one model speed-tier list, including when it is read back from
