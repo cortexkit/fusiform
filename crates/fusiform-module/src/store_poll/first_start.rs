@@ -16,8 +16,8 @@ use fusiform_store::{CatalogError, CatalogStore, ReplaceOptions, SignedRows};
 use serde_json::{json, Value};
 
 use super::{
-    adopt_release, check_head, step, translate, verify_attestation, Chain, Current, Packer,
-    Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller, HEAD_PATH,
+    adopt_applied, check_head, count_models, step, translate, verify_attestation, Chain, Current,
+    Packer, Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller, HEAD_PATH,
 };
 use crate::{files, signals::Signals};
 
@@ -36,20 +36,24 @@ impl StorePoller {
     ) -> bool {
         match self.update_current(store, signals).await {
             Ok(Some((release, is_new))) => {
-                if is_new || signals.store_applied_release() != Some(release) {
+                let adopts = is_new || signals.store_applied_release() != Some(release);
+                if adopts {
                     signals.set_curation_skipped(self.last_skips.clone());
                     // Whoever sees the release must also see that its history is missing.
                     signals.set_history_loading(true);
-                    adopt_release(store, signals, release, false).await;
+                    adopt_applied(store, signals, release, Signals::adopt_records).await;
                 }
-                if self.fleet.is_some() {
-                    if !self.serve_early(store).await {
-                        return false;
-                    }
-                    if is_new {
-                        // What failed before was that there was no catalog.
-                        signals.store_poll_result(None);
-                    }
+                let serves = self.fleet.is_none() || self.serve_early(store).await;
+                if adopts {
+                    // Neither the first models nor the notice about them wait for this.
+                    tokio::spawn(count_models(store, signals));
+                }
+                if !serves {
+                    return false;
+                }
+                if self.fleet.is_some() && is_new {
+                    // What failed before was that there was no catalog.
+                    signals.store_poll_result(None);
                 }
                 signals.store_head_checked(crate::route::now_ms());
                 true

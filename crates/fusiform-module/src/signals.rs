@@ -733,6 +733,13 @@ impl Signals {
         }
     }
 
+    /// No count ends before `meanwhile` does.
+    #[cfg(test)]
+    pub(crate) fn hold_counts_for_tests(&self, meanwhile: impl FnOnce()) {
+        let _counting = self.counting.lock().unwrap();
+        meanwhile();
+    }
+
     /// Adopt the last observation instant recorded in the store.
     ///
     /// Called once when the store opens, before the poll loop starts. Without

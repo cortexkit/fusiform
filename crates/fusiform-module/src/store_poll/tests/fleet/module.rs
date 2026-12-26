@@ -233,7 +233,13 @@ impl Module {
             signals,
             ..
         } = self;
-        drop((poller, signals, store));
+        drop((poller, signals));
+        // A count of the models can still read the store.
+        let started = std::time::Instant::now();
+        while Arc::strong_count(&store) > 1 && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(store);
         fixture.requests.lock().unwrap().clear();
         Stopped { fixture, dir }
     }

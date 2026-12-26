@@ -22,11 +22,13 @@ mod vault;
 
 use std::{
     fs::File,
+    future::Future,
     io::{Read, Seek, SeekFrom, Write},
     sync::Arc,
     time::Duration,
 };
 
+use fusiform_core::SourceId;
 use fusiform_protocol::CurationSkippedWire;
 use fusiform_release::{
     history_day_name, validate_history_files, verify_head, verify_history_attestation, Hasher,
@@ -447,19 +449,53 @@ async fn adopt_release(
     if is_known && !replaced && !signals.history_is_loading() {
         return;
     }
+    adopt_applied(store, signals, release, Signals::adopt_from_store).await;
+}
+
+/// Tell health and trust about the release that the store holds now. `read` is what
+/// health takes over from the store.
+async fn adopt_applied(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    release: u64,
+    read: fn(&Signals, &CatalogStore, SourceId),
+) {
     signals.record_store_applied_release(release);
     signals.poll_recorded();
-    let (store, adopted) = (Arc::clone(store), Arc::clone(signals));
-    if let Err(error) = tokio::task::spawn_blocking(move || {
-        if let Err(error) = adopted.catalog_trust.first_release_committed(&store) {
-            adopted.catalog_trust.record_result(Err(error));
+    adopt_health(store, signals, move |signals, store| {
+        if let Err(error) = signals.catalog_trust.first_release_committed(store) {
+            signals.catalog_trust.record_result(Err(error));
         }
-        adopted.adopt_from_store(&store, fusiform_core::SourceId::ModelsDev);
+        read(signals, store, SourceId::ModelsDev);
     })
-    .await
-    {
-        tracing::warn!(error = %error, "could not adopt store health after poll");
-        signals.adoption_failed();
+    .await;
+}
+
+/// Reads the whole catalog, also if nobody waits for it. It never replaces the result
+/// of a count that began later.
+fn count_models(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+) -> impl Future<Output = ()> + Send + 'static {
+    adopt_health(store, signals, |signals, store| {
+        signals.adopt_counts(store, SourceId::ModelsDev);
+    })
+}
+
+/// Begins at once, off the runtime.
+fn adopt_health(
+    store: &Arc<CatalogStore>,
+    signals: &Arc<Signals>,
+    read: impl FnOnce(&Signals, &CatalogStore) + Send + 'static,
+) -> impl Future<Output = ()> + Send + 'static {
+    let (store, signals) = (Arc::clone(store), Arc::clone(signals));
+    let adopted = Arc::clone(&signals);
+    let reading = tokio::task::spawn_blocking(move || read(&adopted, &store));
+    async move {
+        if let Err(error) = reading.await {
+            tracing::warn!(error = %error, "could not adopt store health after poll");
+            signals.adoption_failed();
+        }
     }
 }
 
