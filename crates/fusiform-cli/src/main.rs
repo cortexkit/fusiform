@@ -51,6 +51,7 @@ use std::{
 
 mod catalog_json;
 mod catalog_render;
+mod judgment_notes;
 
 use fusiform_core::upstream_facts::prefix;
 use std::fmt::Write as _;
@@ -921,6 +922,7 @@ async fn choose_model_id<'a>(
 async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result<(), String> {
     let consumer = connect(args.connection_file.as_deref()).await?;
     let short = choose_model_id(&consumer, &args, &mut arguments).await;
+    let mut note = String::new();
     let response = if args.verb == Verb::Get && args.provider.is_none() {
         let merged =
             read_catalog_pages(arguments, |arguments| call(&consumer, tool, arguments)).await;
@@ -939,12 +941,28 @@ async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result
             raw = call(&consumer, tool, arguments).await.or(raw);
         }
         let raw = raw.map_err(|e| e.to_string())?;
+        let response = serde_json::from_slice(&raw)
+            .map_err(|e| format!("{tool} returned a body that did not parse: {e}"))?;
+        let mut history = None;
+        if let Some(read) = judgment_notes::read_for(&args, &response) {
+            let model = serde_json::json!({"model": args.model});
+            history = match call(&consumer, read, model).await {
+                Ok(raw) => serde_json::from_slice(&raw).ok(),
+                // The model has no grades or marks at all.
+                Err(CallFailure::NoCoverage(_)) => Some(serde_json::json!({})),
+                // A write that was saved must not look like a failed one.
+                Err(_) => None,
+            };
+        }
         consumer.close().await;
-        serde_json::from_slice(&raw)
-            .map_err(|e| format!("{tool} returned a body that did not parse: {e}"))?
+        note = judgment_notes::render(&args, &response, history.as_ref());
+        response
     };
 
-    stdout(|out| write_reply(out, &args, &response))
+    stdout(|out| {
+        write_reply(out, &args, &response)?;
+        write!(out, "{note}")
+    })
 }
 
 fn write_reply(
@@ -2902,6 +2920,40 @@ mod tests {
                 serde_json::json!({"field":"rate_key","key":key})
             );
         }
+    }
+
+    /// People copy these commands, so each one has to work as it is written.
+    #[test]
+    fn every_command_on_the_module_page_is_accepted() {
+        let page = include_str!("../../../docs/module/fusiform.md");
+        // A placeholder where a number belongs.
+        let page = page.replace("<epoch-ms>", "1");
+        let mut checked = 0;
+        for (command, _) in page
+            .split("ck models ")
+            .skip(1)
+            .filter_map(|rest| rest.split_once(['`', '\n']))
+            .filter(|(command, _)| !command.contains("help"))
+        {
+            // Every second piece was between quotes.
+            let words: Vec<OsString> = command
+                .split('"')
+                .enumerate()
+                .flat_map(|(i, piece)| match i % 2 {
+                    0 => piece.split_whitespace().map(OsString::from).collect(),
+                    _ => vec![OsString::from(piece)],
+                })
+                .collect();
+            command_spec(&words[0]).unwrap_or_else(|error| panic!("{command}: {error}"));
+            // A verb alone only names the command.
+            if words.len() > 1 {
+                let argv = std::iter::once(OsString::from("ck-models")).chain(words);
+                let args = parse_args(argv).unwrap_or_else(|error| panic!("{command}: {error}"));
+                request_for(&args).unwrap_or_else(|error| panic!("{command}: {error}"));
+                checked += 1;
+            }
+        }
+        assert!(checked > 10, "only {checked} commands found");
     }
 
     #[test]
