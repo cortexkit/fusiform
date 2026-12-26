@@ -59,6 +59,25 @@ pub fn selects_effort_facts(prefix: &str) -> bool {
         })
 }
 
+/// Whether a judgment may name an effort that a program then sends: the effort
+/// of a grade, or a workload's default. `reached` has the
+/// `capability.reasoning_options` of the rows that the judgment reaches, and one
+/// of them must list the effort.
+pub fn is_request_effort<'a>(reached: impl IntoIterator<Item = &'a Value>, effort: &str) -> bool {
+    !effort.trim().is_empty()
+        && reached
+            .into_iter()
+            .any(|options| options_list_effort(Some(options), effort))
+}
+
+/// Whether a judgment may name an effort as a workload's minimum. A minimum is a
+/// threshold and may rule out every row that the judgment reaches, so any row of
+/// the catalog can list it. `catalog` has the options of all of them. This still
+/// refuses a misspelled effort.
+pub fn is_minimum_effort<'a>(catalog: impl IntoIterator<Item = &'a Value>, effort: &str) -> bool {
+    is_request_effort(catalog, effort)
+}
+
 pub fn apply_effort_facts(
     quality: &Quality,
     response: &mut ServedState,

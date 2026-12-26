@@ -547,6 +547,84 @@ async fn rejects_draft_effort_outside_verified_reasoning_options() {
     assert!(!dir.path().join("request.json").exists());
 }
 
+/// The same rules as for `quality.workload` in the module.
+#[tokio::test]
+async fn a_minimum_can_be_an_effort_that_only_another_model_offers() {
+    let store = || {
+        fake_store_with(false, |state| {
+            let options = json!([{"type":"effort","values":["xhigh"]}]);
+            let google = state.upstream.get_mut("google").unwrap();
+            google.models.insert(
+                "argon".into(),
+                [("capability.reasoning_options".to_owned(), options)].into(),
+            );
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workload = r#"{"code":{"default":"high","minimum":"xhigh"}}"#;
+    let expected = format!(r#"{{"note":"test note","value":{workload}}}"#);
+    let draft = |family: &'static str, value: &'static str| {
+        [
+            "draft",
+            family,
+            "google/neon",
+            "--value",
+            value,
+            "--note",
+            "test note",
+        ]
+    };
+
+    let out = dir.path().join("draft");
+    invoke(&store(), &out, &draft("workload_efforts", workload))
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(out.join("request.json")).unwrap(),
+        expected
+    );
+
+    let input = dir.path().join("local.json");
+    fs::write(
+        &input,
+        format!(r#"{{"note":"test note","workload_efforts":{workload}}}"#),
+    )
+    .unwrap();
+    let out = dir.path().join("local");
+    invoke(
+        &store(),
+        &out,
+        &[
+            "from-local",
+            "--model",
+            "google/neon",
+            "--local-json",
+            input.to_str().unwrap(),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(out.join("workload_efforts/request.json")).unwrap(),
+        expected
+    );
+
+    for (family, value) in [
+        ("workload_efforts", r#"{"code":{"default":"xhigh"}}"#),
+        ("grades", r#"{"elo":1,"eq":1,"graded_effort":"xhigh"}"#),
+        ("effort_grades", r#"{"xhigh":{"elo":1,"eq":1}}"#),
+    ] {
+        let out = dir.path().join("refused");
+        let error = invoke(&store(), &out, &draft(family, value))
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains(r#"effort "xhigh" is not listed"#) && error.contains("google/neon"),
+            "{family}: {error}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn drafts_need_the_key_that_the_catalog_looks_up() {
     let store = || {

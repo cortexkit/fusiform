@@ -41,14 +41,10 @@ pub(super) fn require_effort(
     ids: &[String],
     effort: &str,
 ) -> Result<(), RouteError> {
-    if effort.trim().is_empty()
-        || !ids.iter().any(|id| {
-            curate::fact_overrides::options_list_effort(
-                models[id].get("capability.reasoning_options"),
-                effort,
-            )
-        })
-    {
+    let reached = ids
+        .iter()
+        .filter_map(|id| models[id].get("capability.reasoning_options"));
+    if !curate::is_request_effort(reached, effort) {
         return Err(RouteError::bad_request(format!("effort {effort:?} is not listed in capability.reasoning_options on any current row reached by this key")));
     }
     Ok(())
@@ -260,14 +256,10 @@ pub(super) fn workload(
         require_effort(&models, &affected, effort)?;
     }
     if let Some(effort) = &request.effort_minimum {
-        if effort.trim().is_empty()
-            || !models.values().any(|facts| {
-                curate::fact_overrides::options_list_effort(
-                    facts.get("capability.reasoning_options"),
-                    effort,
-                )
-            })
-        {
+        let catalog = models
+            .values()
+            .filter_map(|facts| facts.get("capability.reasoning_options"));
+        if !curate::is_minimum_effort(catalog, effort) {
             return Err(RouteError::bad_request(format!("minimum effort {effort:?} is not listed in capability.reasoning_options on any current catalog row")));
         }
     }

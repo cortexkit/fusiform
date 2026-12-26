@@ -128,7 +128,9 @@ curation_write from-local --model "$MODEL_KEY" --local-json local-judgments.json
   or use `--remove`. The example shows the signed value beside the proposal
   and checks the key and any named efforts against the verified catalog. The
   key must be the canonical id of a served row, or its provider/model id if it
-  has none. An entry that no longer reaches a row can only be removed.
+  has none. A row with that key must offer the effort of a grade or of a
+  workload's default. A workload's minimum is a threshold, so any model of the
+  catalog can offer it. An entry that no longer reaches a row can only be removed.
 - `from-local` accepts a hand-prepared JSON object with a `note` and zero or
   more of the five draft-family keys, each containing the value for the
   selected model. Use `null` for an explicit removal; omit a family to leave

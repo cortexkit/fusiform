@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fusiform_curate::{
-    canonical_links, curated_models, fact_overrides::options_list_effort,
+    canonical_links, curated_models, is_minimum_effort, is_request_effort,
     model_lineage::valid_model_key,
 };
 use fusiform_module::store_poll::validate_judgments;
@@ -50,27 +50,26 @@ impl Input {
 
     fn compare(self, state: &State) -> Result<(bool, Request)> {
         let family = self.proposal.family();
-        let efforts: Vec<_> = self
-            .proposal
-            .efforts()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let efforts = self.proposal.efforts();
         let (current, value) = self
             .proposal
             .checked_values(&state.curation_set, &self.key)?;
         // An entry whose model has gone must still be removable.
         let removes_entry = value.is_null() && !current.is_null();
         if !self.key.starts_with("local:") && !removes_entry {
-            let options = model_options(state, &self.key)?;
-            for effort in efforts {
-                if !options
-                    .iter()
-                    .any(|option| options_list_effort(Some(option), &effort))
-                {
+            let options = reasoning_options(state, &self.key)?;
+            for effort in efforts.request {
+                if !is_request_effort(&options.reached, &effort) {
                     return Err(format!(
-                        "{}: effort {effort:?} is not listed in capability.reasoning_options for {}",
-                        family, self.key
+                        "{family}: effort {effort:?} is not listed in capability.reasoning_options for {}",
+                        self.key
+                    ));
+                }
+            }
+            for effort in efforts.minimum {
+                if !is_minimum_effort(&options.catalog, &effort) {
+                    return Err(format!(
+                        "{family}: minimum effort {effort:?} is not listed in capability.reasoning_options for any model"
                     ));
                 }
             }
@@ -89,6 +88,14 @@ impl Input {
             },
         ))
     }
+}
+
+/// The efforts that a proposal names. A workload's minimum is a threshold for
+/// routing, the others are settings of a request.
+#[derive(Default)]
+struct Efforts {
+    request: Vec<String>,
+    minimum: Vec<String>,
 }
 
 impl Proposal {
@@ -122,20 +129,20 @@ impl Proposal {
         }
     }
 
-    fn efforts(&self) -> Vec<&str> {
+    fn efforts(&self) -> Efforts {
+        let mut efforts = Efforts::default();
         match self {
-            Self::Grades(Some(grade)) => grade.graded_effort.as_deref().into_iter().collect(),
-            Self::EffortGrades(Some(grades)) => grades.keys().map(String::as_str).collect(),
-            Self::WorkloadEfforts(Some(workloads)) => workloads
-                .values()
-                .flat_map(|row| {
-                    [row.default.as_deref(), row.minimum.as_deref()]
-                        .into_iter()
-                        .flatten()
-                })
-                .collect(),
-            _ => Vec::new(),
+            Self::Grades(Some(grade)) => efforts.request.extend(grade.graded_effort.clone()),
+            Self::EffortGrades(Some(grades)) => efforts.request.extend(grades.keys().cloned()),
+            Self::WorkloadEfforts(Some(workloads)) => {
+                for row in workloads.values() {
+                    efforts.request.extend(row.default.clone());
+                    efforts.minimum.extend(row.minimum.clone());
+                }
+            }
+            _ => {}
         }
+        efforts
     }
 
     fn checked_values(self, current: &CurationSet, key: &str) -> Result<(Value, Value)> {
@@ -222,10 +229,18 @@ fn check_key(key: &str) -> Result<()> {
 
 const OPTIONS: &str = "capability.reasoning_options";
 
-/// The efforts of every served row that a judgment on this key reaches. As in
+struct ReasoningOptions {
+    /// Of the served rows that the judgment reaches.
+    reached: Vec<Value>,
+    /// Of every served row.
+    catalog: Vec<Value>,
+}
+
+/// The reasoning options that a judgment on this key is checked against. As in
 /// the catalog, a row's key is its canonical id, and its own id only if it has
 /// none. An alias adds no key: it shares its target's canonical id or has none.
-fn model_options(state: &State, key: &str) -> Result<Vec<Value>> {
+/// It adds no effort either, because it offers only efforts of its target.
+fn reasoning_options(state: &State, key: &str) -> Result<ReasoningOptions> {
     let documents = &state.curation_set.vendor_facts;
     let curated = documents
         .get("curated-models")
@@ -238,7 +253,10 @@ fn model_options(state: &State, key: &str) -> Result<Vec<Value>> {
             canonical_links::load_reporting_rejects(&doc.to_string()).0
         });
     let mut found = false;
-    let mut options = Vec::new();
+    let mut options = ReasoningOptions {
+        reached: Vec::new(),
+        catalog: Vec::new(),
+    };
     let mut collect = |provider: &str, model: &str, facts: &Facts, link: Option<&str>| {
         let canonical = facts
             .get("model.canonical_id")
@@ -246,8 +264,9 @@ fn model_options(state: &State, key: &str) -> Result<Vec<Value>> {
             .or(link);
         if canonical.map_or_else(|| matches_id(key, provider, model), |id| id == key) {
             found = true;
-            options.extend(facts.get(OPTIONS).cloned());
+            options.reached.extend(facts.get(OPTIONS).cloned());
         }
+        options.catalog.extend(facts.get(OPTIONS).cloned());
     };
     for (provider, row) in &state.upstream {
         for (model, facts) in &row.models {
