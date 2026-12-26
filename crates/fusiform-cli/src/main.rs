@@ -873,9 +873,9 @@ fn request_for(args: &Args) -> Result<(&'static str, serde_json::Value), String>
 ///
 /// The prefix can be part of the ID (`openrouter/pareto-code` at `openrouter`) or
 /// only repeat the provider (`openai/gpt-5.5` at `openai`). The ID as given wins.
-/// The shorter one is taken only if the module refuses the given one and knows the
-/// shorter. A read of its own asks that, because the command itself can be refused
-/// for other reasons, and a correction must not then land on another model.
+/// The shorter one is taken only if the module says that it doesn't know the given one
+/// and knows the shorter. A read of its own asks that, because the command itself can
+/// be refused for other reasons, and a correction must not then land on another model.
 ///
 /// A model that is gone has no current card, so nothing is known about either ID then.
 /// For a read of the past, the shorter one is returned, to ask for if the module has
@@ -887,20 +887,17 @@ async fn choose_model_id<'a>(
 ) -> Option<&'a str> {
     let (provider, given) = (args.provider.as_ref()?, args.model.as_ref()?);
     let short = without_provider(given, provider).filter(|id| !id.is_empty())?;
-    let is_known = |model: &str| {
+    let card = |model: &str| {
         let read = serde_json::json!({
             "provider_id": provider, "model_id": model, "fact_prefixes": ["existence"],
         });
-        async move {
-            call(consumer, fusiform_protocol::TOOL_GET, read)
-                .await
-                .is_ok()
-        }
+        call(consumer, fusiform_protocol::TOOL_GET, read)
     };
-    if is_known(given).await {
+    // Any other error says nothing about the ID, so the given one stays.
+    if !matches!(card(given).await, Err(CallFailure::NoCoverage(_))) {
         return None;
     }
-    if is_known(short).await {
+    if card(short).await.is_ok() {
         arguments["model_id"] = short.into();
         return None;
     }

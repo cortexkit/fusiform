@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fusiform_protocol::{
-    CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, MODULE_ID, TOOL_CORRECT, TOOL_GET, TOOL_HISTORY,
+    CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, CODE_UNAVAILABLE, MODULE_ID, TOOL_CORRECT, TOOL_GET,
+    TOOL_HISTORY,
 };
 use serde_json::{json, Value};
 use subc_protocol::{Flags, Frame, FrameType, Priority, PROTOCOL_VERSION};
@@ -208,6 +209,48 @@ async fn a_model_id_that_starts_with_its_providers_name_is_tried_as_given_first(
             "{args:?}"
         );
     }
+}
+
+/// A question that failed for a moment says nothing about the id, and a correction must
+/// not land on another model because of it.
+#[tokio::test]
+async fn a_correction_keeps_the_typed_model_id_if_the_question_about_it_fails() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let reply = move |request: Value| {
+        let model = request["arguments"]["model_id"].as_str().unwrap();
+        let is_first = seen.lock().unwrap().is_empty();
+        seen.lock()
+            .unwrap()
+            .push((request["name"].clone(), model.to_owned()));
+        if is_first {
+            let refusal = json!({"code":CODE_UNAVAILABLE, "message":"starting"});
+            return (FrameType::Error, refusal);
+        }
+        (FrameType::Response, json!({"written":false}))
+    };
+    let args = [
+        "correct",
+        "--json",
+        "--provider",
+        "p",
+        "--model",
+        "p/m",
+        "--field",
+        "existence",
+        "--from",
+        "1",
+        "--until",
+        "2",
+        "--reason",
+        "source",
+    ];
+    let (output, _) = run_cli(&args, Arc::new(reply)).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let (get, correct) = (Value::from(TOOL_GET), Value::from(TOOL_CORRECT));
+    let expected = [(get, "p/m".to_owned()), (correct, "p/m".to_owned())];
+    assert_eq!(*asked.lock().unwrap(), expected);
 }
 
 /// A curated model that was removed has a history but no current card.
