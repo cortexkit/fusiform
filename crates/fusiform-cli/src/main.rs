@@ -505,13 +505,25 @@ fn finish(result: Result<(), String>) {
     }
 }
 
-fn stdout(write: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<()>) -> Result<(), String> {
-    let mut out = io::stdout().lock();
-    match write(&mut out).and_then(|()| out.flush()) {
+fn stdout(
+    write: impl FnOnce(&mut io::BufWriter<io::StdoutLock<'_>>) -> io::Result<()>,
+) -> Result<(), String> {
+    match in_blocks(io::stdout().lock(), write) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         Err(error) => Err(format!("could not write stdout: {error}")),
     }
+}
+
+/// Standard output writes at each end of a line, also to a file or a pipe, and the
+/// whole catalog has hundreds of thousands of lines.
+fn in_blocks<W: io::Write>(
+    out: W,
+    write: impl FnOnce(&mut io::BufWriter<W>) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut out = io::BufWriter::with_capacity(64 * 1024, out);
+    write(&mut out)?;
+    out.flush()
 }
 
 /// Drop any module identity inherited from the environment.
@@ -2711,6 +2723,42 @@ fn render_grades(response: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::catalog_render::{render_billing_plane, render_catalog_models};
+
+    #[test]
+    fn a_whole_catalog_is_written_in_blocks() {
+        #[derive(Default)]
+        struct Sink {
+            bytes: Vec<u8>,
+            writes: usize,
+        }
+        impl io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.writes += 1;
+                self.bytes.write(bytes)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let models: std::collections::BTreeMap<_, _> = (0..10_000)
+            .map(|n| (format!("p/{n:05}"), serde_json::json!({"limit.output": n})))
+            .collect();
+        let reply = serde_json::json!({
+            "source": "models.dev", "catalog_version": 1, "resolved_at_ms": 1, "models": models,
+        });
+        let catalog = serde_json::from_value(reply.clone()).unwrap();
+        let mut sink = Sink::default();
+        // As standard output is.
+        let out = io::LineWriter::new(&mut sink);
+        in_blocks(out, |out| catalog_json::write(out, &catalog)).unwrap();
+        let mut expected = serde_json::to_vec_pretty(&reply).unwrap();
+        expected.push(b'\n');
+        assert!(sink.bytes == expected, "the same bytes");
+        // Each block can leave the start of a line for a write of its own.
+        let most = 2 * (expected.len() / (64 * 1024) + 1);
+        assert!(sink.writes <= most, "{} writes, not {most}", sink.writes);
+    }
 
     fn help_text(spec: &VerbSpec) -> String {
         let mut output = Vec::new();

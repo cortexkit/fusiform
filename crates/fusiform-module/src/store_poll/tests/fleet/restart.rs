@@ -2,7 +2,7 @@
 //! catalog again instead.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::{Duration, Instant},
@@ -10,12 +10,15 @@ use std::{
 
 use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
-use crate::files::faults::{Fault, Watch};
+use crate::{
+    catalog_bus::{run_publisher, EventPublisher},
+    files::faults::{Fault, Watch},
+};
 
 use super::{
     super::super::{KeyListError, KeyListReply, KeyListRoute},
     damaged::Backup,
-    module::{change_price, number, price, Outage, STATE, STORE, TRUST},
+    module::{change_price, number, price, Outage, READ, STATE, STORE, TRUST},
     *,
 };
 
@@ -67,6 +70,106 @@ async fn fleet_restart_waits_for_the_vault_and_changes_nothing_meanwhile() {
         assert!(!module.tick().await);
         module.assert_served(2).await;
     }
+}
+
+/// A reader that asks for the catalog the moment it is woken.
+struct FastReader {
+    store: Arc<CatalogStore>,
+    signals: Arc<Signals>,
+    wakes: tokio::sync::mpsc::UnboundedSender<Wake>,
+}
+
+/// The event, and what the reader got.
+type Wake = (String, HandlerOutcome);
+
+#[async_trait::async_trait]
+impl EventPublisher for FastReader {
+    async fn publish(
+        &mut self,
+        event: &str,
+        _msg_id: &str,
+        _body: Vec<u8>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let read = request(&self.store, &self.signals, READ).await;
+        let _ = self.wakes.send((event.into(), read));
+        Ok(())
+    }
+}
+
+struct Wakes(
+    tokio::sync::mpsc::UnboundedReceiver<Wake>,
+    tokio::task::JoinHandle<()>,
+);
+
+impl Wakes {
+    fn of(module: &Module) -> Self {
+        let (store, signals) = (Arc::clone(&module.store), Arc::clone(&module.signals));
+        let (wakes, received) = tokio::sync::mpsc::unbounded_channel();
+        let reader = FastReader {
+            store: Arc::clone(&store),
+            signals: Arc::clone(&signals),
+            wakes,
+        };
+        let publisher = tokio::spawn(run_publisher(store, signals, reader));
+        Self(received, publisher)
+    }
+
+    async fn next(&mut self) -> Wake {
+        // Well before the check that runs each minute.
+        let wake = tokio::time::timeout(Duration::from_secs(20), self.0.recv()).await;
+        wake.expect("a wake").expect("the publisher runs")
+    }
+}
+
+impl Drop for Wakes {
+    fn drop(&mut self) {
+        self.1.abort();
+    }
+}
+
+#[tokio::test]
+async fn fleet_restart_wakes_readers_when_reads_open_and_not_before() {
+    let module = module().await;
+    module.vault.outage(Some(Outage::Unreachable));
+    let mut module = module.restart(|_| {});
+    let version = module.store.catalog_version().unwrap();
+    let mut wakes = Wakes::of(&module);
+    assert!(!module.tick().await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    if let Ok(early) = wakes.0.try_recv() {
+        panic!("woken while reads wait: {early:?}");
+    }
+
+    module.vault.outage(None);
+    module.go_offline();
+    assert!(!module.tick().await);
+    // No write can have woken the publisher.
+    assert_eq!(module.store.catalog_version().unwrap(), version);
+    let (event, read) = wakes.next().await;
+    assert_eq!(event, "catalog_changed");
+    assert!(matches!(read, HandlerOutcome::Response(_)), "{read:?}");
+}
+
+/// The stored rows are not the proven ones, so reads never open here.
+#[tokio::test]
+async fn fleet_restart_announces_a_withdrawal_while_reads_wait() {
+    let module = module().await;
+    module.fixture.list(2, true, None);
+    let mut module = module.restart(change_price);
+    let mut wakes = Wakes::of(&module);
+    assert!(!module.tick().await);
+    module.assert(Withdrawn, false, Reads::Withdrawn).await;
+    let mut events = BTreeSet::new();
+    while events.len() < 2 {
+        let (event, read) = wakes.next().await;
+        assert!(
+            matches!(&read, HandlerOutcome::ErrorWithDetail { code, .. } if code == CODE_CATALOG_WITHDRAWN),
+            "{event}: {read:?}"
+        );
+        events.insert(event);
+    }
+    let both = ["catalog_changed", "catalog_trust"].map(str::to_owned);
+    assert_eq!(events, BTreeSet::from(both));
 }
 
 /// The vault is another program, which restarts now and then.

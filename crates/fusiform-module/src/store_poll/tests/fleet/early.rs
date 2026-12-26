@@ -132,6 +132,38 @@ async fn fleet_early_catalog_is_served_and_then_proven_under_the_same_id() {
     assert!(module.requested().is_empty());
 }
 
+/// Counting reads the whole catalog, and the first models must not wait for that.
+#[tokio::test]
+async fn fleet_early_catalog_is_served_before_its_models_are_counted() {
+    use std::{sync::mpsc, time::Duration};
+
+    let mut module = new_computer();
+    let signals = Arc::clone(&module.signals);
+    let (count, held) = mpsc::channel::<()>();
+    let (holds, is_held) = mpsc::channel();
+    let holding = std::thread::spawn(move || {
+        signals.hold_counts_for_tests(|| {
+            holds.send(()).unwrap();
+            let _ = held.recv();
+        });
+    });
+    is_held.recv().unwrap();
+    let patience = Duration::from_secs(20);
+    let quick = tokio::time::timeout(patience, module.quick()).await;
+    assert!(quick.expect("reads waited for the counts"));
+    module.assert_early(3).await;
+    assert_eq!(module.signals.model_counts(), (None, None));
+
+    drop(count);
+    holding.join().unwrap();
+    let counted = tokio::time::timeout(patience, async {
+        while module.signals.model_counts().0.is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    counted.await.expect("the counts arrive");
+}
+
 /// Each line of the gate, without the checks elsewhere that overlap with it.
 #[test]
 fn fleet_early_gate_needs_every_condition() {

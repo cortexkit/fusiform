@@ -80,6 +80,9 @@ pub struct Signals {
     store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
     catalog_read_refusal: arc_swap::ArcSwapOption<String>,
+    /// Reads have waited since the start for the check of the stored catalog.
+    start_unproven: AtomicBool,
+    start_proven: tokio::sync::Notify,
     daemon_reconnect: tokio::sync::Notify,
     /// The stored catalog disagreed with this module's own record of it.
     catalog_fault: arc_swap::ArcSwapOption<String>,
@@ -230,6 +233,8 @@ impl Signals {
             store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
             catalog_read_refusal: arc_swap::ArcSwapOption::empty(),
+            start_unproven: AtomicBool::new(false),
+            start_proven: tokio::sync::Notify::new(),
             daemon_reconnect: tokio::sync::Notify::new(),
             catalog_fault: arc_swap::ArcSwapOption::empty(),
             last_store_head_check_ms: AtomicI64::new(NEVER),
@@ -338,8 +343,27 @@ impl Signals {
     }
 
     pub(crate) fn set_catalog_read_refusal(&self, reason: Option<String>) {
+        let opens = reason.is_none();
         self.catalog_read_refusal
             .store(reason.map(std::sync::Arc::new));
+        // Whoever is woken by this has to find reads open.
+        if opens && self.start_unproven.swap(false, Ordering::AcqRel) {
+            self.start_proven.notify_one();
+        }
+    }
+
+    /// Refuse reads until the catalog that a start found is proven.
+    pub(crate) fn refuse_unproven_start(&self, reason: String) {
+        self.set_catalog_read_refusal(Some(reason));
+        self.start_unproven.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn start_is_unproven(&self) -> bool {
+        self.start_unproven.load(Ordering::Acquire)
+    }
+
+    pub(crate) async fn start_proven(&self) {
+        self.start_proven.notified().await;
     }
 
     pub(crate) fn set_catalog_fault(&self, fault: Option<String>) {
@@ -707,6 +731,13 @@ impl Signals {
                 );
             }
         }
+    }
+
+    /// No count ends before `meanwhile` does.
+    #[cfg(test)]
+    pub(crate) fn hold_counts_for_tests(&self, meanwhile: impl FnOnce()) {
+        let _counting = self.counting.lock().unwrap();
+        meanwhile();
     }
 
     /// Adopt the last observation instant recorded in the store.

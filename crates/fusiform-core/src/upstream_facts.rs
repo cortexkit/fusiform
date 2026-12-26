@@ -361,6 +361,21 @@ impl Existence {
     }
 }
 
+/// Whether [`facts_of`] leaves this fact out while the source states nothing. For the
+/// others it says `null` then, and a price that is gone has a state of its own.
+pub fn is_sparse(key: &str) -> bool {
+    key.starts_with(prefix::WIRE)
+        || matches!(
+            key,
+            "model.name"
+                | "provider.name"
+                | "model.type"
+                | "model.release_date"
+                | "capability.structured_output"
+                | "capability.temperature"
+        )
+}
+
 /// The exact fact keys and JSON values a normalized model contributes to an observation.
 /// Presence is tracked separately because a store records withdrawals as tombstones.
 pub fn facts_of(model: &NormalizedModel) -> ModelFacts {

@@ -1,7 +1,7 @@
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::normalize::normalize_models_dev;
 use fusiform_core::{BoundaryKind, ObservationOutcome, SourceId, Timestamp};
-use fusiform_module::route::serve_catalog_get;
+use fusiform_module::route::{serve_catalog_get, serve_history};
 use fusiform_store::ingest::plan_ingest;
 use fusiform_store::{CatalogStore, NewObservation};
 use serde_json::{json, Value};
@@ -119,6 +119,68 @@ fn temperature_published_boolean_reaches_wire_and_absence_stays_unknown() {
     assert!(response["models"]
         .get("acme/unknown")
         .is_none_or(|facts| facts.get("capability.temperature").is_none()));
+}
+
+/// Prices are left out: a withdrawn one says that no rate is published any more.
+#[test]
+fn facts_that_upstream_withdrew_are_served_like_those_it_never_stated() {
+    let mut first = json!({"acme":{"name":"Acme", "models":{"m":{
+        "type":"chat", "name":"M", "family":"f", "canonical_id":"acme/m", "status":"beta",
+        "release_date":"2026-01-02", "open_weights":true,
+        "limit":{"context":1000, "output":100},
+        "modalities":{"input":["text", "image"], "output":["text"]},
+        "api":{"interactions":{"base_url":"https://example.test/v1", "sdk":{"aisdk":"@ai-sdk/google"}}},
+        "capabilities":{"reasoning":{"supported":true, "effort":["low"]}, "tools":{"supported":true},
+            "structured_output":true, "temperature":true}
+    }}}});
+    // In a provider of its own: all rows of a provider share its `provider.name`.
+    let nothing = || json!({"models":{"m":model(None)}});
+    first["quiet"] = nothing();
+    let (store, _dir) = store(first.clone());
+    let card = |provider: &str, at: Option<i64>| {
+        let mut args = json!({"provider_id":provider, "model_id":"m"});
+        if let Some(at) = at {
+            args["at_ms"] = json!(at);
+        }
+        get(&store, args)["models"][format!("{provider}/m")].clone()
+    };
+    let stated = card("acme", None);
+    for key in ["model.name", "provider.name", "wire.shape", "wire.family"] {
+        assert!(
+            stated[key].is_string() || stated[key].is_object(),
+            "{key}: {stated}"
+        );
+    }
+    assert_eq!(stated["capability.temperature"], true);
+
+    ingest(&store, json!({"acme":nothing(), "quiet":nothing()}), 2_000);
+    for at in [None, Some(2_000)] {
+        let withdrawn = card("acme", at);
+        assert_eq!(withdrawn, card("quiet", at), "{at:?}");
+        assert_eq!(withdrawn.get("limit.context"), Some(&Value::Null));
+    }
+    assert_eq!(card("acme", Some(1_999))["capability.temperature"], true);
+    let narrow = json!({"provider_id":"acme", "fact_prefixes":["capability.temperature"]});
+    assert_eq!(get(&store, narrow)["models"], json!({}));
+    let history = json!({"provider_id":"acme", "model_id":"m",
+        "fact_key":"capability.temperature", "served":true});
+    let history = serve_history(&store, history.to_string().as_bytes()).unwrap();
+    let history = serde_json::to_value(history).unwrap();
+    let eras = history["eras"].as_array().unwrap();
+    assert_eq!(eras.len(), 2);
+    assert_eq!(
+        eras[1]["value"],
+        Value::Null,
+        "the withdrawal stays recorded"
+    );
+    let last = history["served"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (&last["from_ms"], &last["state"]),
+        (&json!(2_000), &json!("absent"))
+    );
+
+    ingest(&store, first, 3_000);
+    assert_eq!(card("acme", None), stated);
 }
 
 #[test]

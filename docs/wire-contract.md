@@ -589,9 +589,12 @@ These are different states and fusiform never converts one into another.
    the read's filters excluded it, or the fact was withheld (§5.3). For a rate
    it is a statement about publication, never about price: an absent rate
    does not mean free (`served_corrections::an_ordinary_read_preserves_unsourced_rate_absence`).
-2. **`null`** means unknown. Some fact keys are sparse instead (for example,
-   `capability.structured_output` is omitted when the upstream did not state
-   it). Consumers must not coerce either form to `false` or a number.
+2. **`null`** means unknown. Some upstream facts are sparse instead: `model.name`,
+   `provider.name`, `model.type`, `model.release_date`, `capability.structured_output`,
+   `capability.temperature` and `wire.*` are omitted while the upstream does not state
+   them, also if it did before
+   (`temperature::facts_that_upstream_withdrew_are_served_like_those_it_never_stated`).
+   Consumers must not coerce either form to `false` or a number.
 3. **Limits**: an upstream limit of `0` is served as `null`, the same as an
    absent limit, because no model accepts zero tokens
    (`served_vocabulary::every_limit_field_reaches_a_fact`).
@@ -1527,8 +1530,8 @@ only, and `correction` (`affected_from_ms`, `affected_until_ms`, `reason`,
    (`route::the_served_last_change_ignores_an_artifact_poll`). It is absent when
    the fact has no non-correction era.
 2. An empty `eras` list says which of its causes applies: an unknown provider
-   or model is `no_coverage`; a known model with nothing recorded for the key
-   returns an empty list (`route::an_empty_history_names_which_cause_applies`).
+   or model is `no_coverage`, also where a rule covers every model of the
+   provider; a known model with nothing recorded for the key returns an empty list (`route::an_empty_history_names_which_cause_applies`).
 3. A rate served by open-weight inheritance has no eras on the serving row;
    the response names the origin in `inherited_from`
    (`crates/fusiform-module/src/route.rs`: `inheritance_tests::the_history_route_serves_the_origin`).
@@ -1652,7 +1655,9 @@ catalog version, so duplicate retries collapse. The event contains no catalog
 facts: readers wake and re-read `catalog.status` or `catalog.get`.
 
 One task publishes after startup and after committed version advances listed in
-§3. Multiple advances awaiting publication coalesce into the newest version read
+§3. After a restart with a signing-key list, it waits with the first event until the
+stored catalog is proven and reads open, so a woken reader is not refused. A
+withdrawal and `catalog_trust` events do not wait. Multiple advances awaiting publication coalesce into the newest version read
 from the store; the task never publishes an older or equal version after an
 acknowledged one. Publication is outside every write transaction and never
 delays a tool reply. Failures retry with capped exponential backoff (1–60 s),

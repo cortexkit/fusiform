@@ -198,6 +198,17 @@ fn served_history_refuses_typos_but_covers_removed_curated_models() {
         .append_curated_models(&[label_card()], &[], BOOT)
         .unwrap();
     store.append_curated_models(&[], &[], BOOT + 200).unwrap();
+    // A rule for every model of the provider has dates, also for an id that never was.
+    let row = |provider: &str| {
+        let [model, fact] = ["*", "rate.reasoning"].map(str::to_owned);
+        (provider.to_owned(), model, fact, None::<String>)
+    };
+    let mut rule = fusiform_module::fact_overrides::overrides()[&row("openai")].clone();
+    rule.provider_id = "fixture-label".into();
+    rule.established_at_ms = BOOT;
+    rule.review_by_ms = BOOT + 60 * 86_400_000;
+    let rules = [(row("fixture-label"), rule)].into_iter().collect();
+    fusiform_module::fact_overrides::apply_to_store(&store, &rules, BOOT).unwrap();
 
     for selector in [
         json!({"fact_key":"limit.context","served":true}),
@@ -214,6 +225,7 @@ fn served_history_refuses_typos_but_covers_removed_curated_models() {
             serve_history(&store, &request("typo")).unwrap_err().code,
             "no_coverage"
         );
+        assert!(serve_history(&store, &request("upstream")).is_ok());
         let removed = serve_history(&store, &request("curated")).unwrap();
         if let Some(keys) = removed.fact_keys {
             assert_eq!(keys, ["limit.context"]);

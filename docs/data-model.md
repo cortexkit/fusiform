@@ -160,7 +160,8 @@ Corrections in the signed history base are never touched
 - A model that disappears gets only an `existence` era with value `"absent"`.
   If the model is still present, a rate that disappears gets an era whose
   value is unpriced with reason `missing_rate`; a limit or capability that
-  disappears gets `null`. The old value stays readable
+  disappears gets `null`, which a read serves as an absent key if the fact is a
+  sparse one ([`wire-contract.md`](wire-contract.md) §4.2). The old value stays readable
   (`ingest::a_disappeared_model_is_tombstoned_and_stays_readable`,
   `ingest::a_withdrawn_rate_is_tombstoned_rather_than_left_current`,
   `ingest::a_withdrawn_limit_becomes_null`).

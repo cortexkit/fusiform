@@ -1636,7 +1636,7 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
             .await
             .expect("poll did not verify the head")
             .unwrap();
-        while signals.history_is_loading() {
+        while signals.history_is_loading() || signals.model_counts().0.is_none() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         task.abort();

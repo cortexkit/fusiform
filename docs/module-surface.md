@@ -274,7 +274,8 @@ Model counts are cached from the same store aggregates used by `catalog.status`,
 at startup and after applying a new signed release; checks that find an
 unchanged head leave them unchanged.
 Before the first successful count, `model_count` and `models_priced` are `null`.
-With a signing-key list configured, the catalog can already be served then.
+With a signing-key list configured, or on a new computer, the catalog can already be
+served then.
 An age that has never been set is `null`, not zero.
 
 Health checks that the poll loop is active and the published
