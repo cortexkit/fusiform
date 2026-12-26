@@ -296,6 +296,10 @@ Gates (`aliases.rs`):
   `a_chained_alias_is_refused`);
 - alias rows with unknown fields are rejected, including the former output
   limit field (`a_removed_alias_output_limit_is_rejected_and_counted`);
+- a new document can't make one id both an alias and a curated model (§4) that
+  isn't held, because a named read would serve the alias and a read of the
+  provider the curated model. A signed release with both stays readable
+  (`one_id_cannot_be_an_alias_and_a_curated_model_in_a_new_document`);
 - no alias is past its review date (`no_alias_is_past_its_review_date`).
 
 The live 3.8 Flash and Argon aliases carry tier maps for `low`, `medium` and

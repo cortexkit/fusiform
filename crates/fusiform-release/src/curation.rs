@@ -18,7 +18,9 @@ pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<
 /// Check a draft that replaces the document `changed` in a signed set. A draft
 /// can repair only one document, so a name that the catalog no longer has is
 /// refused there and only reported from the other documents. Otherwise two
-/// documents naming a withdrawn model would block each other's repair.
+/// documents naming a withdrawn model would block each other's repair. An id that
+/// is both an alias and a curated model is refused in a draft of either document
+/// and reported from a draft of any other.
 pub fn validate_draft(
     documents: &Documents,
     changed: &str,
@@ -82,7 +84,7 @@ pub(crate) fn validate_new_release_documents(documents: &Documents) -> Result<()
     validate_vendor_documents(documents, None, false, None).map(drop)
 }
 
-/// Returns the outdated names that don't refuse the set, see [`validate_draft`].
+/// Returns the faults that don't refuse the set, see [`validate_draft`].
 fn validate_vendor_documents(
     documents: &Documents,
     upstream: Option<&Upstream>,
@@ -114,7 +116,7 @@ fn validate_vendor_documents(
         .unwrap_or_default();
 
     let is_new = |name: &str| !stored && changed.is_none_or(|changed| changed == name);
-    let outdated = RefCell::new(BTreeSet::new());
+    let warnings = RefCell::new(BTreeSet::new());
     // Whether the document may name this model or provider.
     let admits = |document: &str, id: String, known: bool| {
         if known || upstream.is_none() {
@@ -123,7 +125,7 @@ fn validate_vendor_documents(
         if is_new(document) {
             return false;
         }
-        outdated.borrow_mut().insert(format!(
+        warnings.borrow_mut().insert(format!(
             "{document} names {id}, which the catalog no longer has"
         ));
         true
@@ -260,11 +262,28 @@ fn validate_vendor_documents(
             refused.extend(check_new_document(name, raw, &curated, upstream.is_some()).err());
         }
     }
-    let outdated = outdated.into_inner();
+    let mut warnings = warnings.into_inner();
+    // A read of the named model would serve the alias, and a read of its
+    // provider the curated model. A held model isn't served, so it leaves the id
+    // to the alias. Without an upstream catalog the set belongs to a release that
+    // is signed or approved already, and must pass.
+    if upstream.is_some() {
+        for id in aliases.keys().filter(|id| curated.is_active(id)) {
+            let both = format!(
+                "{}/{} is both an alias in model-aliases and a model in curated-models",
+                id.0, id.1
+            );
+            if is_new("model-aliases") || is_new("curated-models") {
+                refused.push(both);
+            } else {
+                warnings.insert(both);
+            }
+        }
+    }
     if refused.is_empty() {
-        Ok(outdated.into_iter().collect())
+        Ok(warnings.into_iter().collect())
     } else {
-        refused.extend(outdated);
+        refused.extend(warnings);
         Err(refused.join("; "))
     }
 }

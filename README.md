@@ -122,7 +122,9 @@ curation_write from-local --model "$MODEL_KEY" --local-json local-judgments.json
   comparison is against the last published copy, not any unpublished edit.
   A model that the catalog no longer has is refused in the file. In another
   signed document it's a printed warning, so that one document can be repaired
-  at a time.
+  at a time. An id that is both an alias and a curated model that isn't held is
+  refused in a new `model-aliases` or `curated-models` file, and a warning for
+  any other document.
 - `draft` accepts `grades`, `effort_grades`, `kind_grades`, `workload_efforts`,
   and `decommissioned`. Pass the whole value for one model key as `--value`,
   or use `--remove`. The example shows the signed value beside the proposal
