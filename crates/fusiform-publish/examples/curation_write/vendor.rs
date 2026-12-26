@@ -203,13 +203,20 @@ fn rows(kind: VendorDocument, doc: &Value) -> BTreeMap<String, &Value> {
         BillingPlanes => &[("planes", &["provider_id", "auth_method"])],
         CacheLifetimes => &[("rules", MODEL)],
         CanonicalLinks => &[("links", MODEL)],
-        ChargeBasis => &[(
-            "entries",
-            &["provider_id", "auth_method", "established_at_ms"],
-        )],
+        ChargeBasis => &[
+            (
+                "entries",
+                &["provider_id", "auth_method", "established_at_ms"],
+            ),
+            ("plans", &["provider_id", "tier", "established_at_ms"]),
+        ],
         CuratedModels => &[("models", MODEL), ("held", MODEL)],
         CuratedProviders => &[("providers", &["id"])],
-        FactOverrides => &[("overrides", &["provider_id", "model_id", "fact_key"])],
+        // Only a row for one billing plane has an `auth_method`.
+        FactOverrides => &[(
+            "overrides",
+            &["provider_id", "model_id", "fact_key", "auth_method"],
+        )],
         InputAudioPerToken | OutputAudioPerToken => {
             &[("providers", PROVIDER), ("declined", PROVIDER)]
         }
@@ -246,7 +253,9 @@ fn rows(kind: VendorDocument, doc: &Value) -> BTreeMap<String, &Value> {
         {
             let key = keys
                 .iter()
-                .map(|key| match &row[*key] {
+                .map(|key| &row[*key])
+                .filter(|value| !value.is_null())
+                .map(|value| match value {
                     Value::String(text) => text.clone(),
                     Value::Array(values) => {
                         let mut parts: Vec<_> = values.iter().map(Value::to_string).collect();
@@ -266,4 +275,60 @@ fn rows(kind: VendorDocument, doc: &Value) -> BTreeMap<String, &Value> {
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_summary_names_a_changed_plan_billing_and_a_plane_scoped_override() {
+        let billing = |basis: &str| {
+            json!({"entries":[], "plans":[
+                {"provider_id":"google", "tier":"pro", "established_at_ms":1, "basis":basis},
+                {"provider_id":"google", "tier":"ultra", "established_at_ms":1, "basis":"metered_api"},
+            ]})
+        };
+        assert_eq!(
+            summarize(
+                VendorDocument::ChargeBasis,
+                Some(&billing("subscription_included")),
+                &billing("metered_api"),
+            ),
+            "added 0, removed 0, changed 1 [plans:google/pro/1]"
+        );
+
+        let limits = |on_the_plane: u64| {
+            json!({"overrides":[
+                {"provider_id":"google", "model_id":"neon", "fact_key":"limit.context", "value":1},
+                {"provider_id":"google", "model_id":"neon", "fact_key":"limit.context",
+                    "auth_method":"oauth", "value":on_the_plane},
+            ]})
+        };
+        assert_eq!(
+            summarize(VendorDocument::FactOverrides, Some(&limits(2)), &limits(3)),
+            "added 0, removed 0, changed 1 [overrides:google/neon/limit.context/oauth]"
+        );
+    }
+
+    #[test]
+    fn the_summary_reads_every_list_of_every_shipped_document() {
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../fusiform-module/data");
+        for &(kind, name) in VendorDocument::ALL {
+            let text = std::fs::read_to_string(format!("{data}/{name}.json")).unwrap();
+            let doc: Value = serde_json::from_str(&text).unwrap();
+            for (field, _) in doc
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(_, value)| value.is_array())
+            {
+                // A shipped list can be empty, so ask with a row of our own.
+                let one_row = json!({(field.as_str()): [{}]});
+                assert_eq!(rows(kind, &one_row).len(), 1, "{name}: {field}");
+            }
+        }
+    }
 }
