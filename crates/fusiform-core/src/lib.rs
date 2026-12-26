@@ -378,14 +378,6 @@ pub enum MediaTokenClass {
     CachedInputVideo,
 }
 
-/// A provider's named quality level for a generated artifact.
-///
-/// Left as a source-declared string rather than an enum: normalising quality
-/// names across providers would assert that two providers' tiers are
-/// equivalent, which is a claim fusiform has no basis to make.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct QualityTier(pub String);
-
 /// What a rate is charged for.
 ///
 /// A closed enum rather than a string, so a consumer can *fail* on a basis it
@@ -400,11 +392,6 @@ pub enum ChargeBasis {
     PerMillionMediaTokens {
         class: MediaTokenClass,
     },
-    PerImage {
-        width: u32,
-        height: u32,
-        quality: QualityTier,
-    },
     PerSecond,
     PerMinute,
     /// A per-minute price for time with video shared, charged on top of the
@@ -413,7 +400,6 @@ pub enum ChargeBasis {
     /// meters keep distinct keys.
     PerVideoMinute,
     PerCharacter,
-    PerRequest,
 }
 
 impl ChargeBasis {
