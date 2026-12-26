@@ -1056,6 +1056,93 @@ fn an_upstream_level_that_a_plan_drops_leaves_the_twin_in_place() {
     assert!(plain.speed_twins.is_empty());
 }
 
+/// A curated row for the base of the maker's signed pair, beside the shipped rows.
+pub(super) fn curated_kimi_pro() -> crate::curated_models::Planted {
+    let mut doc: Value =
+        serde_json::from_str(&crate::curated_models::document_without_held()).unwrap();
+    doc["models"].as_array_mut().unwrap().push(json!({
+        "provider_id":"moonshotai", "model_id":"kimi-k3.1-pro", "auth_methods":["apikey"],
+        "facts":{
+            "existence":"present",
+            "rate.input":{"state":"priced", "units":300, "exponent":9, "currency":"USD",
+                "unit_provenance":{"kind":"stated"}},
+        },
+        "source_ref":"https://example.test/model",
+        "established_at_ms":1_000, "review_by_ms":1_000 + 60 * 86_400_000_i64,
+    }));
+    crate::curated_models::plant(&doc.to_string())
+}
+
+/// A withdrawal leaves the row's other facts in the store, its prices among them.
+#[test]
+fn a_withdrawn_upstream_level_leaves_a_curated_row_its_twin() {
+    let _curated = curated_kimi_pro();
+    let (store, _dir) = temp_store_with_curation();
+    let provider = "moonshotai";
+    let (base, twin) = ("kimi-k3.1-pro", "kimi-k3.1-pro-highspeed");
+    let base_row = format!("{provider}/{base}");
+    store
+        .record_observation(&fusiform_store::NewObservation {
+            source: SourceId::ModelsDev,
+            observed_at: Timestamp(1_000),
+            outcome: fusiform_core::ObservationOutcome::Seeded,
+            normalized_hash: None,
+            raw_hash: None,
+            etag: None,
+            duration_ms: None,
+            detail: None,
+        })
+        .unwrap();
+    seed(
+        &store,
+        provider,
+        base,
+        vec![
+            ("rate.input", priced(100)),
+            ("rate.input.mode.fast", priced(700)),
+        ],
+    );
+    seed(&store, provider, twin, vec![("rate.input", priced(200))]);
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: provider.into(),
+            model_id: base.into(),
+            fact_key: FactKey::existence(),
+            value_json: json!("absent").to_string(),
+            boundary_at: Timestamp(2_000),
+            boundary_kind: BoundaryKind::Seed,
+            observation_id: None,
+        }])
+        .unwrap();
+    for (at, input, fast) in [
+        (None, 300, 200),
+        (Some(1_500), 100, 700),
+        (Some(2_500), 300, 200),
+    ] {
+        for model in [None, Some(base)] {
+            let mut args = json!({"provider_id":provider});
+            if let Some(model) = model {
+                args["model_id"] = json!(model);
+            }
+            if let Some(at) = at {
+                args["at_ms"] = json!(at);
+            }
+            let read = get(&store, args).unwrap();
+            let facts = &read.models[&base_row];
+            assert_eq!(facts["rate.input"]["units"], input, "{at:?} {model:?}");
+            assert_eq!(
+                facts["rate.input.mode.fast"]["units"], fast,
+                "{at:?} {model:?}"
+            );
+            if at.is_none() {
+                assert_eq!(facts["route.mode_wire_ids"], json!({"fast":twin}));
+                assert_eq!(read.speed_twins.len(), 1);
+            }
+        }
+    }
+}
+
 #[test]
 fn speed_twins_do_not_advertise_an_absent_twin() {
     let (store, _dir) = temp_store_with_curation();

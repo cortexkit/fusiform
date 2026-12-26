@@ -213,6 +213,9 @@ struct DatedSpeedTwin {
     /// The base's own prices for this level. Empty on a Fireworks pair, whose
     /// guard already holds them.
     native: Vec<FactHistory>,
+    /// Whether upstream offered the base. A withdrawn row keeps its stored
+    /// prices, but nobody serves them. None on a Fireworks pair.
+    base_existence: Option<FactHistory>,
 }
 
 impl DatedSpeedTwins {
@@ -234,9 +237,11 @@ impl DatedSpeedTwins {
                 .base
                 .split_once('/')
                 .expect("a twin's base names its provider");
-            twin.native = store
+            let mut facts = store
                 .model_fact_histories(source, provider, base)
-                .map_err(|error| store_error(&error))?
+                .map_err(|error| store_error(&error))?;
+            twin.base_existence = facts.remove(&FactKey::existence()).map(FactHistory::new);
+            twin.native = facts
                 .into_iter()
                 .filter(|(key, _)| speed_twins::is_native_mode_rate(key.as_str(), &twin.mode))
                 .map(|(_, eras)| FactHistory::new(eras))
@@ -412,6 +417,7 @@ impl DatedSpeedTwin {
             rates,
             fireworks,
             native: Vec::new(),
+            base_existence: None,
         }))
     }
 
@@ -420,13 +426,15 @@ impl DatedSpeedTwin {
         at: Timestamp,
         guard: Option<&DatedFireworksBase>,
     ) -> Result<bool, String> {
-        if self.existence.readable_at(at) != Some("\"present\"") {
+        let present = |existence: &FactHistory| existence.readable_at(at) == Some("\"present\"");
+        if !present(&self.existence) {
             return Ok(false);
         }
         let twin = &self.twin;
         let native_level = || speed_twins::native_level_notice(&self.base, &self.mode, twin);
         let Some((mode, canonical)) = &self.fireworks else {
-            return if self.native.iter().any(|rate| rate.publishes_at(at)) {
+            let base_present = self.base_existence.as_ref().is_some_and(present);
+            return if base_present && self.native.iter().any(|rate| rate.publishes_at(at)) {
                 Err(native_level())
             } else {
                 Ok(true)

@@ -30,7 +30,9 @@ pub(crate) fn native_level_notice(base: &str, mode: &str, twin: &str) -> String 
 
 /// Drop the signed pairs whose base row prices the level itself at `at`.
 /// Upstream can start to do that after a pairing was signed, so the check at
-/// signing is not enough. Only pairs that `models` serves cost a store read.
+/// signing is not enough. A withdrawn row keeps its stored prices, but nobody
+/// serves them, so they drop nothing. Only pairs that `models` serves cost a
+/// store read.
 pub(crate) fn drop_native_levels(
     store: &CatalogStore,
     source: SourceId,
@@ -48,9 +50,12 @@ pub(crate) fn drop_native_levels(
         let (row, withheld) = store
             .read_model(source, &pair.provider_id, &pair.base_model_id, Some(at))
             .map_err(|error| store_error(&error))?;
+        let Some(row) = row.filter(|row| row.is_present()) else {
+            continue;
+        };
         if publishes_mode(
-            row.iter()
-                .flat_map(|row| &row.facts)
+            row.facts
+                .iter()
                 .map(|(key, raw)| (key.as_str(), raw.as_str())),
             withheld.iter().map(|row| row.fact_key.as_str()),
             &pair.mode,
