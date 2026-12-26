@@ -1517,8 +1517,8 @@ only, and `correction` (`affected_from_ms`, `affected_until_ms`, `reason`,
    (`route::the_served_last_change_ignores_an_artifact_poll`). It is absent when
    the fact has no non-correction era.
 2. An empty `eras` list says which of its causes applies: an unknown provider
-   or model is `no_coverage`; a known model with nothing recorded for the key
-   returns an empty list (`route::an_empty_history_names_which_cause_applies`).
+   or model is `no_coverage`, also where a rule covers every model of the
+   provider; a known model with nothing recorded for the key returns an empty list (`route::an_empty_history_names_which_cause_applies`).
 3. A rate served by open-weight inheritance has no eras on the serving row;
    the response names the origin in `inherited_from`
    (`crates/fusiform-module/src/route.rs`: `inheritance_tests::the_history_route_serves_the_origin`).

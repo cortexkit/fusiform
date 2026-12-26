@@ -36,18 +36,25 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
         .model_history_keys(source, provider, model)
         .map_err(|e| store_error(&e))?;
     keys.retain(|key| !is_judgment_key(key));
-    let mut response = if request.fact_key.is_some() {
-        match upstream_history(store, request.clone()) {
-            Ok(response) => response,
-            // A removed curated row can have historical claims without a
-            // current card. Its dated resolver decides each interval below.
+    // A removed curated row can have historical claims without a current card. Its
+    // dated resolver decides each interval below. The boundaries are no evidence of
+    // such a row, because a rule for the whole provider puts its dates there for any id.
+    let removed = |error: RouteError| {
+        let refused = error.code == fusiform_protocol::CODE_NO_COVERAGE;
+        let eras = if refused {
+            store.curated_model_eras(provider, model)
+        } else {
+            Ok(Vec::new())
+        };
+        let eras = eras.map_err(|e| store_error(&e))?;
+        if eras.iter().any(|era| era.claim.is_some()) {
+            Ok(envelope(&request, source))
+        } else {
             Err(error)
-                if error.code == fusiform_protocol::CODE_NO_COVERAGE && !boundaries.is_empty() =>
-            {
-                envelope(&request, source)
-            }
-            Err(error) => return Err(error),
         }
+    };
+    let mut response = if request.fact_key.is_some() {
+        upstream_history(store, request.clone()).or_else(removed)?
     } else {
         // Reuse the existing identity checks by probing the existence fact,
         // including current curated and alias ids.
@@ -62,12 +69,7 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
                 response.fact_prefix = request.fact_prefix.clone();
                 response
             }
-            Err(error)
-                if error.code == fusiform_protocol::CODE_NO_COVERAGE && !boundaries.is_empty() =>
-            {
-                envelope(&request, source)
-            }
-            Err(error) => return Err(error),
+            Err(error) => removed(error)?,
         }
     };
     if response
