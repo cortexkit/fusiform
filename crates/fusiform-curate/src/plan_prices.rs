@@ -98,8 +98,7 @@ pub fn load_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
     load(doc, true)
 }
 
-/// Signed documents can predate plan names, and can carry entitlements on a cell
-/// without a price; a name they do carry must be valid.
+/// Signed documents can predate plan names; a name they do carry must be valid.
 pub fn load_stored_reporting_rejects(doc: &str) -> (Vec<PlanPrice>, Vec<String>) {
     load(doc, false)
 }
@@ -292,12 +291,6 @@ fn load(doc: &str, authoring: bool) -> (Vec<PlanPrice>, Vec<String>) {
         // Invalid entitlements must not discard an independently sourced price.
         let service_tiers = match cell.get("service_tiers") {
             None => None,
-            Some(_) if authoring && price.is_none() => {
-                rejects.push(at(
-                    "service_tiers: a cell without a price cannot carry them",
-                ));
-                None
-            }
             Some(value) => match parse_service_tiers(value) {
                 Ok(value) => Some(value),
                 Err(reason) => {
@@ -326,10 +319,6 @@ fn load(doc: &str, authoring: bool) -> (Vec<PlanPrice>, Vec<String>) {
         // A malformed cap must not erase an independently sourced price.
         let concurrency = match cell.get("concurrency") {
             None => None,
-            Some(_) if authoring && price.is_none() => {
-                rejects.push(at("concurrency: a cell without a price cannot carry it"));
-                None
-            }
             Some(value) => match parse_concurrency(value) {
                 Ok(value) => Some(value),
                 Err(reason) => {
@@ -370,6 +359,25 @@ pub fn validate_in_force(plans: &[PlanPrice], published_at_ms: i64) -> Result<()
                 "{}/{}: boundary_at_ms {} is in the future; publish this price on the day it takes effect",
                 plan.provider_id, plan.tier, plan.boundary_at_ms
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse speed tiers and concurrency limits on a new cell without a price. Such
+/// a cell is served without them, so they would only look recorded.
+pub fn validate_entitlements(plans: &[PlanPrice]) -> Result<(), String> {
+    for plan in plans.iter().filter(|plan| plan.price.is_none()) {
+        for (field, present) in [
+            ("service_tiers", plan.service_tiers.is_some()),
+            ("concurrency", plan.concurrency.is_some()),
+        ] {
+            if present {
+                return Err(format!(
+                    "{}/{}: a cell without a price cannot carry {field}",
+                    plan.provider_id, plan.tier
+                ));
+            }
         }
     }
     Ok(())

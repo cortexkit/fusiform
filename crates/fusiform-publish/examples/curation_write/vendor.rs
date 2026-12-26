@@ -151,7 +151,9 @@ fn check_new_plan_prices(
         .expect("the clock is after 1970")
         .as_millis();
     let now = i64::try_from(now).expect("the clock fits in milliseconds");
-    plan_prices::validate_in_force(&plan_prices::load_reporting_rejects(file).0, now)
+    let plans = plan_prices::load_reporting_rejects(file).0;
+    plan_prices::validate_entitlements(&plans)
+        .and_then(|()| plan_prices::validate_in_force(&plans, now))
         .map_err(|error| format!("plan-prices: {error}"))
 }
 

@@ -2273,10 +2273,23 @@ mod tests {
         let cell = &mut refused.get_mut("plan-prices").unwrap()["cells"][0];
         cell["price"] = Value::Null;
         cell["refusal_reason"] = json!("Synthetic refusal");
-        let error = validate_published(&refused, &Upstream::default()).unwrap_err();
-        assert!(error.contains("cell 0: service_tiers"), "{error}");
-        assert!(error.contains("cell 0: concurrency"), "{error}");
-        // A signed document in this shape stays readable.
+        for field in ["service_tiers", "concurrency"] {
+            let mut doc = refused["plan-prices"].clone();
+            let other = if field == "concurrency" {
+                "service_tiers"
+            } else {
+                "concurrency"
+            };
+            doc["cells"][0].as_object_mut().unwrap().remove(other);
+            let (plans, rejects) =
+                fusiform_curate::plan_prices::load_reporting_rejects(&doc.to_string());
+            assert!(rejects.is_empty(), "{rejects:?}");
+            let error = fusiform_curate::plan_prices::validate_entitlements(&plans).unwrap_err();
+            assert!(error.contains(field), "{error}");
+        }
+        // A signed document in this shape stays readable, and passes the check that
+        // a change to another document runs on it.
+        validate_published(&refused, &Upstream::default()).unwrap();
         let received = validate_received(&refused).unwrap();
         assert_eq!(received.documents, refused);
 

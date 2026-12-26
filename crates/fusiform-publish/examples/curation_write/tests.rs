@@ -315,6 +315,38 @@ async fn refuses_a_plan_price_before_the_day_it_takes_effect() {
 }
 
 #[tokio::test]
+async fn a_signed_refusal_with_a_limit_does_not_stop_other_drafts() {
+    let mut plan: serde_json::Value = serde_json::from_str(&plan_file(1000)).unwrap();
+    let cell = &mut plan["cells"][0];
+    cell["price"] = json!(null);
+    cell["refusal_reason"] = json!("Synthetic refusal");
+    cell["concurrency"] = json!({
+        "limit":3, "scope":"account", "source_ref":"https://example.test/limits",
+        "quote":"Synthetic limit", "established_at_ms":1000, "review_by_ms":2000,
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let file = plan.to_string();
+    let error = vendor_document(&fake_store(false), dir.path(), "plan-prices", &file)
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("google/pro: a cell without a price cannot carry concurrency"),
+        "{error}"
+    );
+    assert!(!dir.path().join("request.json").exists());
+
+    let signed = fake_store_with(false, |state| {
+        state
+            .curation_set
+            .vendor_facts
+            .insert("plan-prices".into(), plan);
+    });
+    vendor(&signed, dir.path(), &alias_file("neon"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn a_new_plan_cannot_name_a_held_model_but_a_signed_one_keeps_it() {
     let models = |held: bool| {
         let mut doc = json!({"schema":"curated-models/v1", "models":[{

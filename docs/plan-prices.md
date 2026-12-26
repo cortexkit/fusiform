@@ -118,8 +118,9 @@ consumed. It is optional and tagged by `state`:
 5. A refusal row carries no quota value, and neither does a tombstoned key
    (`a_price_refusal_cannot_carry_a_quota_value`,
    `route::plan_prices_joins_quota_values_and_omits_them_for_tombstones`).
-   The same holds for `service_tiers` and `concurrency`: a new refusal cell with
-   either is rejected, and an already signed one is served without them
+   The same holds for `service_tiers` and `concurrency`: `curation-write` refuses a
+   new document with either on a refusal cell, and an already signed one is served
+   without them and doesn't stop a change to another document
    (`a_plan_refusal_is_authored_and_served_without_entitlements`, in
    `curation/published.rs`).
 6. A malformed quota value is rejected without losing the row's price
