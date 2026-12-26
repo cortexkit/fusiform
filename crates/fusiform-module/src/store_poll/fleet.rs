@@ -45,6 +45,8 @@ use crate::{
 const VAULT_RETRY: Duration = Duration::from_secs(1);
 /// With more releases than this, a new installation costs less.
 const UPDATE_LIMIT: usize = 500;
+const VAULT_SILENT: &str =
+    "the vault did not take the record of the new releases; they wait until it answers again";
 
 /// The stored rows are those of the entry.
 #[derive(Clone)]
@@ -100,6 +102,9 @@ pub(super) struct Fleet {
     refuted: Vec<Version>,
     verdict: Verdict,
     conflict: Option<Box<Conflict>>,
+    /// The key list and the head of the last update that was replayed without finding
+    /// anything wrong.
+    replayed: Option<([u8; 32], HeadBody)>,
     /// The model store answered the last poll.
     answered: bool,
     schedule: Schedule,
@@ -138,6 +143,7 @@ impl Fleet {
             refuted: Vec::new(),
             verdict: Verdict::Permitted,
             conflict: None,
+            replayed: None,
             answered: false,
             schedule: Schedule::default(),
             waiting: None,
@@ -895,10 +901,14 @@ impl StorePoller {
 
     /// Whether both places hold what this process has learned.
     async fn is_saved(&self) -> bool {
-        let vault = self.fleet_ref().vault.clone();
-        let vault = vault.expect("the vault was read");
-        let read = vault.lock().await.is_read();
-        read && self.signals().catalog_trust.is_saved()
+        self.vault_is_read().await && self.signals().catalog_trust.is_saved()
+    }
+
+    /// Whether the vault can take a record now.
+    async fn vault_is_read(&self) -> bool {
+        let vault = self.fleet_ref().vault.as_ref();
+        let vault = vault.expect("the vault was read").lock().await;
+        vault.is_read()
     }
 
     async fn set_conflict(&mut self, store: &Arc<CatalogStore>, conflict: Box<Conflict>) {
@@ -1041,6 +1051,13 @@ impl StorePoller {
         progress: &Progress,
     ) -> Result<bool, PollError> {
         let fleet = self.fleet_ref();
+        let keys = fleet.keys_in_force()?;
+        let about = (*keys.list().document_digest(), head.clone());
+        // Only a replay can find a second version of a release, so each new head gets
+        // one also without the vault. Another one of the same head finds nothing new.
+        if fleet.replayed.as_ref() == Some(&about) && !self.vault_is_read().await {
+            return Err(VAULT_SILENT.to_owned().into());
+        }
         let limit = fleet.update_limit;
         let proof = fleet.proof.clone().expect("rows are proven");
         let chain = Chain::after(&proof.entry.chain);
@@ -1068,9 +1085,13 @@ impl StorePoller {
             .run("finish release replay", move || replay.finish())
             .await?;
         let chain = done.chain.take().expect("a chain under a key list");
-        let keys = self.fleet_ref().keys_in_force()?;
         if self.fleet_ref().contradicted(&chain, &keys) != Ok(Vec::new()) {
             return Ok(false);
+        }
+        self.fleet().replayed = Some(about);
+        if !self.vault_is_read().await {
+            // A commit would digest all rows and then end without the record.
+            return Err(VAULT_SILENT.to_owned().into());
         }
         let commit = self.commit(&stored.store, chain, &keys)?;
         let spool = done.spool;

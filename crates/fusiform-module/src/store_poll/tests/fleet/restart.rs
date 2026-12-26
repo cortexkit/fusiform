@@ -91,6 +91,51 @@ async fn fleet_update_waits_for_the_vault_while_the_catalog_is_served() {
     module.assert_served(4).await;
 }
 
+/// The first try learns that the vault does not answer. After it, the same releases
+/// are not replayed again, and the stored rows are not digested again.
+#[tokio::test]
+async fn fleet_update_is_replayed_once_for_each_head_while_the_vault_is_away() {
+    let mut module = module().await;
+    module.vault.outage(Some(Outage::Unreachable));
+    let fetched = |module: &Module, release: u64| {
+        let path = format!("/v1/releases/{release}");
+        module.requested().contains(&path)
+    };
+    for release in [3, 4] {
+        publish_next(&mut module);
+        for poll in 0..3 {
+            let watch = Watch::new(module.dir.path(), None);
+            assert!(!module.tick().await);
+            let issue = module.issue();
+            assert!(issue.contains("did not take the record"), "{issue}");
+            module.assert_served(2).await;
+            assert_eq!(fetched(&module, release), poll == 0, "{release}: {poll}");
+            let digests = watch
+                .seen()
+                .iter()
+                .filter(|at| *at == "read store.db")
+                .count();
+            // Only a commit that failed leaves a doubt about the rows.
+            assert_eq!(digests, usize::from((release, poll) == (3, 0)));
+        }
+    }
+    module.vault.outage(None);
+    assert!(module.tick().await, "{}", module.issue());
+    module.assert_served(4).await;
+    assert_eq!(module.vault.release(), 4);
+    assert_eq!(module.installations(), 1);
+
+    // A key list that retires the signer of the stored catalog still counts at once.
+    module.vault.outage(Some(Outage::Unreachable));
+    publish_next(&mut module);
+    for _ in 0..2 {
+        assert!(!module.tick().await);
+    }
+    module.fixture.list(2, true, None);
+    assert!(!module.tick().await);
+    module.assert_reads(Reads::Withdrawn).await;
+}
+
 /// The stored rows were never recorded, or by a build that this one cannot read.
 /// That is an ordinary first start.
 #[tokio::test]
