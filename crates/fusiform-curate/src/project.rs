@@ -60,26 +60,9 @@ pub fn project_alias(
         if context_override.is_some() && row.fact_key == "limit.context" {
             return false;
         }
-        let Some(served) = facts.get(&row.fact_key) else {
-            return false;
-        };
-        if served == &row.value {
-            return true;
-        }
-        // Alias prices acquire a borrowed-rate marker above. Keep the
-        // source disclosure when that marker is the only difference, and
-        // disclose the actual served value rather than the unmarked price.
-        if row.fact_key.starts_with(RATE) {
-            let mut unmarked = served.clone();
-            if let Some(object) = unmarked.as_object_mut() {
-                object.remove("inherited_from");
-            }
-            if unmarked == row.value {
-                row.value = served.clone();
-                return true;
-            }
-        }
-        false
+        facts
+            .get(&row.fact_key)
+            .is_some_and(|served| follow_rate_marker(row, served))
     });
     for row in &mut response.fact_overrides {
         row.model = alias_key.clone();
@@ -93,6 +76,32 @@ pub fn project_alias(
         source_ref: alias.source_ref.clone(),
     });
     Some(response)
+}
+
+/// Whether an override supplied this served value.
+///
+/// An alias or a quota plane marks each rate with the provider whose price it
+/// is, after the override was applied. Keep the source disclosure when that
+/// marker is the only difference, and disclose the actual served value rather
+/// than the unmarked price.
+pub(crate) fn follow_rate_marker(
+    row: &mut fusiform_protocol::FactOverrideWire,
+    served: &serde_json::Value,
+) -> bool {
+    if served == &row.value {
+        return true;
+    }
+    if row.fact_key.starts_with(RATE) {
+        let mut unmarked = served.clone();
+        if let Some(object) = unmarked.as_object_mut() {
+            object.remove("inherited_from");
+        }
+        if unmarked == row.value {
+            row.value = served.clone();
+            return true;
+        }
+    }
+    false
 }
 
 /// Route-dependent claims do not necessarily survive routing through an alias.

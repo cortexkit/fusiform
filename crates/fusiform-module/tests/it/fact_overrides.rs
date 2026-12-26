@@ -240,6 +240,29 @@ fn gpt_live_standby_rate_serves_from_its_established_instant() {
     assert!(disclosed_fact(&response, MODEL, KEY).is_empty());
 }
 
+/// The ChatGPT plane marks each price as OpenAI's own. A hand-kept price must
+/// still say that it is hand-kept, with the marked value that the plane serves.
+#[test]
+fn a_quota_plane_discloses_a_sourced_rate_with_its_marker() {
+    const MODEL: &str = "openai/gpt-live-1.2";
+    const KEY: &str = "rate.standby.per_second";
+    let document = seed_subset(&[("openai", &["gpt-live-1.2"])]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&document).unwrap());
+    for args in [
+        json!({"provider_id":"openai", "auth_method":"chatgpt"}),
+        json!({"provider_id":"openai", "auth_method":"chatgpt", "model_id":"gpt-live-1.2"}),
+    ] {
+        let response = get(&store, args);
+        let served = &response.models[MODEL][KEY];
+        assert_eq!(served["units"], 20_000_000);
+        assert_eq!(served["inherited_from"]["basis"], "quota_proxy");
+        let disclosed = disclosed_fact(&response, MODEL, KEY);
+        assert_eq!(disclosed.len(), 1);
+        assert_eq!(&disclosed[0].value, served);
+        assert!(disclosed[0].replaces.is_null());
+    }
+}
+
 fn assert_no_added_reasoning_rate(reasoning: Option<bool>) {
     let mut row = json!({"id":"speech", "type":"chat", "name":"Speech", "capabilities":{}, "api":{},
         "cost":{"text":{"output":{"price":10}}}});

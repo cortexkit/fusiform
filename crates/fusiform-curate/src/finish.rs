@@ -229,6 +229,17 @@ pub fn project_plane(
         .fact_overrides
         .retain(|row| row.fact_key != "rate.reasoning" || !replaced_reasoning.contains(&row.model));
     response.fact_overrides.extend(borrowed_reasoning);
+    if declared.is_some_and(marks_its_own_rates) {
+        for row in &mut response.fact_overrides {
+            if let Some(served) = response
+                .models
+                .get(&row.model)
+                .and_then(|facts| facts.get(&row.fact_key))
+            {
+                crate::project::follow_rate_marker(row, served);
+            }
+        }
+    }
 }
 
 /// Narrow only after the plane and speed modes have used the supporting facts.
@@ -640,6 +651,11 @@ fn borrow_plane_rates(facts: &mut Facts, provider: &str, origin: Option<(&str, &
     }
 }
 
+/// Whether the plane serves its provider's own list prices as quota weights.
+fn marks_its_own_rates(plane: &Plane) -> bool {
+    plane.kind == PlaneKind::QuotaProxy && plane.borrows_rates_from().is_none()
+}
+
 fn apply_billing_plane(
     identity: &str,
     facts: &mut BTreeMap<String, serde_json::Value>,
@@ -662,7 +678,7 @@ fn apply_billing_plane(
         // would claim a charge for a mode whose availability is not established.
         facts.retain(|key, _| !is_mode_rate(key));
     }
-    if plane.kind == PlaneKind::QuotaProxy && plane.borrows_rates_from().is_none() {
+    if marks_its_own_rates(plane) {
         stamp_rate_provenance(facts, &plane.provider_id, "quota_proxy", None);
     }
 
