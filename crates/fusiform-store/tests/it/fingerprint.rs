@@ -6,8 +6,8 @@ use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
 use fusiform_core::{FieldId, LimitId, SourceId, Timestamp};
 use fusiform_store::{
     correct::{apply_correction, plan_correction},
-    signed_tables, CatalogStore, FactKey, ImportedTables, ReleaseArrival, SignedRows, StoreRelease,
-    NOT_SIGNED,
+    signed_tables, CatalogStore, FactKey, ImportedTables, PointInTime, ReleaseArrival, SignedRows,
+    StoreRelease, NOT_SIGNED,
 };
 use serde_json::{json, Value};
 
@@ -141,7 +141,10 @@ fn corrected_value(path: &std::path::Path, boundary_at_ms: i64) -> String {
 
 /// A release that sets `limit.context` to its own number.
 fn change(release: u64) -> ReleaseArrival {
-    let at = 2_000 + release as i64;
+    change_at(release, 2_000 + release as i64)
+}
+
+fn change_at(release: u64, at: i64) -> ReleaseArrival {
     let observation =
         json!({"id":release,"source":"models.dev","observed_at_ms":at,"outcome":"changed"});
     let era = json!({"source":"models.dev","provider_id":"p","model_id":"m",
@@ -263,6 +266,63 @@ fn a_change_arriving_behind_a_correction_makes_an_older_plan_stale() {
     let fresh = plan("second", 6_000);
     apply_correction(&store, source, &fresh, Timestamp(6_000)).unwrap();
     assert_eq!(current(), "3");
+}
+
+/// A fact has one row for each instant. A release that was observed in the very
+/// millisecond of a correction takes that place, and the correction moves on.
+#[test]
+fn a_correction_makes_room_for_a_change_in_its_millisecond() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let store = open(&path);
+    let base = rows(&[
+        (
+            "observation",
+            json!({"id":1,"source":"models.dev","observed_at_ms":1_000,"outcome":"changed"}),
+        ),
+        (
+            "era",
+            json!({"id":1,"source":"models.dev","provider_id":"p","model_id":"m",
+                "fact_key":"limit.context","value_json":"1","boundary_at_ms":1_000,"boundary_kind":"seed"}),
+        ),
+    ]);
+    store
+        .apply_store_releases(Some(&base), &[arrival(1, &[]), change(2)])
+        .unwrap();
+    let source = SourceId::ModelsDev;
+    for (reason, now) in [("first", 5_000), ("second", 5_001)] {
+        let fields = [FieldId::Limit {
+            limit: LimitId::Context,
+        }];
+        let (from, until, now) = (Timestamp(1_000), Timestamp(2_001), Timestamp(now));
+        let plan = plan_correction(&store, source, "p", "m", &fields, from, until, reason, now);
+        apply_correction(&store, source, &plan.unwrap().unwrap(), now).unwrap();
+    }
+    let fact = FactKey::limit("context");
+    let recorded = |at: i64| {
+        let era = store.recorded_value_at(source, "p", "m", &fact, Timestamp(at));
+        era.unwrap().unwrap().value_json
+    };
+
+    // The second release needs the place that a correction has just moved to.
+    for (release, at) in [(3, 5_000), (4, 5_001)] {
+        let change = change_at(release, at);
+        store.apply_store_releases(None, &[change]).unwrap();
+        let value = release.to_string();
+        assert_eq!((recorded(at), recorded(9_000)), (value.clone(), value));
+        let inside = store.value_at(source, "p", "m", &fact, Timestamp(1_500));
+        let PointInTime::Corrected { corrections } = inside.unwrap() else {
+            panic!("the corrected window is still withheld");
+        };
+        assert_eq!(corrections.len(), 2);
+        let base = SignedRows {
+            observation_artifact_event: 0,
+            ..BASE
+        };
+        store.signed_fingerprint(base).unwrap().unwrap();
+    }
+    assert_eq!(corrected_value(&path, 5_002), "4");
+    assert_eq!(corrected_value(&path, 5_003), "4");
 }
 
 #[test]

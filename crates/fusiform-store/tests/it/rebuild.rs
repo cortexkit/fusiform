@@ -363,6 +363,37 @@ fn an_honest_correction_survives_a_change_of_the_stored_form() {
     assert_eq!(one::<String>(&path, kept), "2");
 }
 
+/// The releases can hold a change that this store didn't have yet, at the very instant
+/// of a correction.
+#[test]
+fn a_correction_makes_room_for_a_change_that_a_rebuild_brings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let store = open(&path, "default");
+    let spool = spool();
+    let first = spool.split_inclusive(|byte| *byte == b'\n').next().unwrap();
+    store
+        .apply_spooled_store_releases(Some(base(0)), first, 1, None)
+        .unwrap();
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO era (source, provider_id, model_id, fact_key, value_json, boundary_at_ms, \
+             boundary_kind, corrected_fields_json, affected_from_ms, affected_until_ms, correction_reason) \
+             VALUES ('models.dev','p','m','limit.context','1',2000,'corrected','[]',1,2,'first'), \
+                    ('models.dev','p','m','limit.context','1',2001,'corrected','[]',1,2,'second')",
+        )
+        .unwrap();
+    let result = replace(&store, 0, None, &|_| ()).unwrap();
+    assert!(result.dropped.is_empty(), "{:?}", result.dropped);
+    let rows = "SELECT group_concat(boundary_at_ms || ' ' || boundary_kind || ' ' || value_json) \
+        FROM (SELECT * FROM era WHERE boundary_at_ms > 1000 ORDER BY boundary_at_ms)";
+    assert_eq!(
+        one::<String>(&path, rows),
+        "2000 observed 2,2001 corrected 2,2002 corrected 2"
+    );
+}
+
 /// An error that isn't about damage can be gone at the next try, so it must not cost a
 /// row. A view in the place of a table raises one at a chosen row: at the second grade,
 /// which takes back the first, and at the value that shows that a correction was honest.

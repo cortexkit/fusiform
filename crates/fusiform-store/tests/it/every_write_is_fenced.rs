@@ -456,6 +456,7 @@ fn no_write_escapes_the_fence() {
     //   INSERT INTO fact_override_era          (fact_overrides.rs: claim or tombstone)
     //   INSERT INTO cache_lifetime_era         (cache_lifetimes.rs: rule or tombstone)
     //   UPDATE era                             (store_consumer.rs: a late change behind a local correction)
+    //   UPDATE era                             (store_consumer.rs: a local correction in the place of a signed change)
     //   INSERT INTO {table}                    (rebuild.rs: this computer's rows, into a rebuilt scratch store)
     //   UPDATE store_release                   (rebuild.rs: when each release was first applied here)
     //   UPDATE cortexkit_owner                 (rebuild.rs: the scratch store takes the live store's owner)
@@ -482,8 +483,8 @@ fn no_write_escapes_the_fence() {
     // list that quietly became wrong, which is worse than no list — a reader
     // checking the guard against three sites concludes it is complete.
     assert_eq!(
-        writes_seen, 24,
-        "the write detector found {writes_seen} write sites; twenty-four are enumerated \
+        writes_seen, 25,
+        "the write detector found {writes_seen} write sites; twenty-five are enumerated \
          above. If you ADDED a write, add it to that list and update this number \
          — the list is how the next reader checks this guard, and a stale list \
          is worse than none. If you added nothing, either WRITE_KEYWORDS has \

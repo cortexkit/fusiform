@@ -21,7 +21,7 @@ use rusqlite::{
 };
 
 use crate::fingerprint::checked_fingerprint;
-use crate::store_consumer::{invalid, LOCAL_TABLES};
+use crate::store_consumer::{free_instant, invalid, LOCAL_TABLES};
 use crate::{
     advance_catalog_version_in, CatalogError, CatalogStore, SignedFingerprint, SignedRows,
 };
@@ -469,9 +469,17 @@ impl CatalogStore {
                 )?;
             }
             for row in &local.corrections {
-                let in_force = |conn: &Connection| {
+                // The releases can hold a change at the very instant of the correction.
+                let at = match &row[4] {
+                    Value::Integer(at) => {
+                        let fact = [&row[0], &row[1], &row[2], &row[3]];
+                        Value::Integer(free_instant(tx, fact, *at)?)
+                    }
+                    other => other.clone(),
+                };
+                let in_force = |conn: &Connection, at: &Value| {
                     conn.prepare_cached(VALUE_IN_FORCE)?
-                        .query_row(params_from_iter(&row[..5]), |found| {
+                        .query_row(params_from_iter(row[..4].iter().chain([at])), |found| {
                             found.get::<_, Value>(0)
                         })
                         .optional()
@@ -482,12 +490,12 @@ impl CatalogStore {
                     if *now == row[5] {
                         return Ok(true);
                     }
-                    match in_force(old) {
+                    match in_force(old, &row[4]) {
                         Err(error) if is_damage(&error) => Ok(false),
                         then => then.map(|then| then.as_ref() == Some(&row[5])),
                     }
                 };
-                let now = match in_force(tx)? {
+                let now = match in_force(tx, &at)? {
                     Some(now) if is_honest(&now)? => now,
                     _ => {
                         refused.push(format!(
@@ -499,6 +507,7 @@ impl CatalogStore {
                     }
                 };
                 let mut values: Vec<_> = row.iter().collect();
+                values[4] = &at;
                 values[5] = &now;
                 let kind = Value::Text("corrected".into());
                 values.push(&kind);
