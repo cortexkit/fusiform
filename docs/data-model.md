@@ -583,7 +583,8 @@ back to the row id exactly as grades do. Point-in-time catalog reads use the
 mark, if any, in force at the requested instant.
 Current facts share the `quality_scores` attribution, whose time includes marks.
 The latest mark id also participates in the page-plan cache key.
-`quality.marks` lists current decommissioned keys, or one key's full history.
+`quality.marks` lists current decommissioned keys, or one key's decommissions and
+restorations, without the withdrawals of local marks.
 
 ## 7c. Fact override history
 

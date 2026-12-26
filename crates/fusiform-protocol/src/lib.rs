@@ -2815,7 +2815,8 @@ pub struct QualityMarksResponse {
     /// Trust period of this read; absent only on older producers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust_id: Option<String>,
-    /// Current decommissioned keys, or one key's history newest first.
+    /// Current decommissioned keys, or one key's decommissions and restorations newest
+    /// first. The withdrawal of a local mark is neither, so the history leaves it out.
     pub marks: Vec<ModelMarkWire>,
 }
 

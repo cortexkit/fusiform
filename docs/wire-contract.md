@@ -1394,8 +1394,11 @@ in lexical order). Mark records contain `model`, `decommissioned` (boolean),
 remain in the append-only history.
 
 `quality.marks {model?: key}` is Pure. Without a key, `{marks: [...]}` lists
-current decommissioned keys ordered by key. With a key it returns full history,
-newest first, including restorations; no history refuses `no_coverage`.
+current decommissioned keys ordered by key. With a key it returns that key's
+decommissions and restorations, published and local, newest first; no history refuses
+`no_coverage`. It leaves out withdrawals of a local mark (`withdraw: true`), because a
+withdrawal is neither of the two. So the newest row can be a local restoration while
+the published mark is in force again; the list without a key shows what is.
 `quality.grades` remains unchanged.
 
 CLI equivalents are `ck models decommission <model> --reason TEXT [--commit]`,
