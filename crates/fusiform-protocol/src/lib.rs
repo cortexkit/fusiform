@@ -32,6 +32,7 @@
 use std::collections::BTreeMap;
 
 pub mod catalog_trust;
+pub mod credit_billing;
 pub mod money;
 pub mod refusal;
 
@@ -40,6 +41,7 @@ pub use catalog_trust::{
     CatalogTrustState, CatalogTrustStatus, CatalogUse, CatalogWithdrawnDetail, CATALOG_TRUST_PATH,
 };
 
+pub use credit_billing::{CreditRateKey, CreditUsage};
 pub use refusal::{
     RefusalKind, CODE_BAD_REQUEST, CODE_CATALOG_CHANGED, CODE_CATALOG_WITHDRAWN, CODE_NO_COVERAGE,
     CODE_REFUSED, CODE_UNAVAILABLE,

@@ -7,6 +7,7 @@
 
 mod billing_planes;
 mod charge_basis;
+mod credit_billing;
 mod deps;
 mod refusal_kinds;
 mod served_fact_selectors;

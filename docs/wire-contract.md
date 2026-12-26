@@ -2089,6 +2089,10 @@ word makes the amount an estimate. None of these rules says whether a call
 actually consumed credit or what the account paid for that credit. See the
 [worked examples](../test-vectors/credit-billing-v1/README.md).
 
+In Rust, `CreditBillingWire::in_force` picks the entry and `rate_key` gives the key of
+the price, so a reader doesn't write these steps again
+(`crates/fusiform-protocol/src/credit_billing.rs`).
+
 Starting with `fusiform-protocol` 0.102, `plan_charge_basis` carries the same
 timeline for exact `(provider_id, tier)` keys, sorted by
 `(provider_id, tier, established_at_ms)`. Entries have the same fields as the

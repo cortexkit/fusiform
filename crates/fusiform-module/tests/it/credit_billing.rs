@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use fusiform_protocol::{CreditBillingWire, PlanPricesResponse};
+use fusiform_protocol::{CreditBillingWire, CreditUsage, PlanPricesResponse};
 use fusiform_store::CatalogStore;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -165,6 +165,50 @@ fn sort_lines(result: &mut Value) {
     }
 }
 
+/// `calculate` is written apart from the protocol crate's rule, so the two check
+/// each other.
+fn check_shared_rule(
+    name: &str,
+    call: &Call,
+    rules: &[CreditBillingWire],
+    rates: &Value,
+    expected: &Value,
+) {
+    let (provider, _) = call.model.split_once('/').unwrap();
+    let entry = CreditBillingWire::in_force(rules, provider, &call.auth_method, call.at_ms);
+    let Some(entry) = entry else {
+        assert_eq!(expected["state"], "unpriced", "{name}");
+        return;
+    };
+    let mut is_estimate = false;
+    let mut keys = BTreeMap::new();
+    for class in call.tokens.keys() {
+        let (stem, lifetime) = class
+            .split_once(".ttl.")
+            .map_or((class.as_str(), None), |(stem, ttl)| (stem, Some(ttl)));
+        let usage = CreditUsage {
+            class: &format!("rate.{stem}"),
+            lifetime,
+            level: Some(&call.level),
+            prompt_tokens: call.prompt_tokens,
+        };
+        let rate = entry.rate_key(usage, rates.as_object().unwrap().keys().map(String::as_str));
+        is_estimate |= rate.is_estimate;
+        keys.insert(class.as_str(), rate.key);
+    }
+    if expected["state"] == "unpriced" {
+        assert!(
+            keys.values().any(|key| price_nanos(&rates[key]).is_none()),
+            "{name}"
+        );
+        return;
+    }
+    assert_eq!(expected["price_is_estimated"], is_estimate, "{name}");
+    for line in expected["lines"].as_array().unwrap() {
+        assert_eq!(line["key"], keys[line["class"].as_str().unwrap()], "{name}");
+    }
+}
+
 #[test]
 fn credit_billing_examples_price_calls_from_the_served_rules() {
     let (store, _dir) = embedded_store();
@@ -200,6 +244,7 @@ fn credit_billing_examples_price_calls_from_the_served_rules() {
             &reply.credit_billing,
             &list_prices["models"][&call.model],
         );
+        check_shared_rule(&name, &call, &reply.credit_billing, &rates, &actual);
         sort_lines(&mut actual);
         sort_lines(&mut from_sample);
         sort_lines(&mut expected);
