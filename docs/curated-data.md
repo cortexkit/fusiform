@@ -120,9 +120,11 @@ integer overrides keyed by model, `source_ref`, a verbatim first-party `quote`,
 `established_at_ms` and `review_by_ms`. Overrides are valid only with
 `account_model`; other models use `limit`. Empty source or quote, nonpositive or
 noninteger limits, unknown scopes, missing provenance and `per_model` with
-`account` are counted rejects without losing the price. These caps are joined
-onto current reads, omitted for tombstones, never stored and never create a
-price era. Review each cap after 60 days; the review-date gate checks it
+`account` are counted rejects without losing the price. A release stores the cap
+in the plan's `plan_price_era` row, so current and dated reads serve the cap that
+was in force; tombstones carry none. A release that changes only the cap adds a
+row at its publication and leaves the price's start date as it was. Review each
+cap after 60 days; the review-date gate checks it
 independently of the price. Usage allowances and requests-per-time limits do
 not establish concurrency.
 

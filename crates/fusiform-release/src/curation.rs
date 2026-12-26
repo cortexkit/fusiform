@@ -18,8 +18,8 @@ pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<
         .unwrap_or_default()
         .held;
     validate_plan_model_membership(documents, |provider, model| {
-        // The plan document can be the signed one, and a plan keeps its members
-        // when one of them is put on hold later.
+        // The plan document here can be an already published one. Its plans keep
+        // naming a model that is put on hold later.
         upstream
             .get(provider)
             .is_some_and(|row| row.models.contains_key(model))
@@ -29,8 +29,8 @@ pub fn validate_published(documents: &Documents, upstream: &Upstream) -> Result<
 
 /// Check model references when a plan-prices document is first applied. An
 /// upstream-only change need not revalidate model references of an older era.
-/// A curated model on hold doesn't count, because a replay drops it from a new
-/// plan document.
+/// A curated model on hold doesn't count: when a computer applies a new plan
+/// document, it leaves such a model out of the plan.
 pub fn validate_plan_model_membership(
     documents: &Documents,
     known_upstream: impl Fn(&str, &str) -> bool,

@@ -476,7 +476,8 @@ impl Recorded {
         })
     }
 
-    /// For a store that takes these rows after its history base.
+    /// For an empty store, which gets the history base and then the replayed
+    /// releases. The base has no hold list.
     fn nothing(last_observation: i64) -> Self {
         Self {
             last_observation,

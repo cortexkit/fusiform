@@ -110,9 +110,11 @@ consumed. It is optional and tagged by `state`:
    needing one number takes `low`, which undervalues the subscription.
 3. Fusiform never estimates a quota value; the only sources are a dated
    measurement and a figure the operator states.
-4. Quota values are joined onto served rows at read time and are not part of
-   the stored price claim, so changing only a quota value writes no
-   `plan_price_era` row (`changing_only_quota_value_writes_no_plan_price_era`).
+4. A quota value is stored in the plan's `plan_price_era` row but is not part of
+   the price claim. A release that changes only a quota value adds a row at its
+   publication, and the price keeps its start date
+   (`plan_metadata_revision_keeps_price_origin_and_real_changes_break_the_run`,
+   in `curation/published.rs`).
 5. A refusal row carries no quota value, and neither does a tombstoned key
    (`a_price_refusal_cannot_carry_a_quota_value`,
    `route::plan_prices_joins_quota_values_and_omits_them_for_tombstones`).
@@ -177,10 +179,11 @@ models use `limit`.
 
 Each cap carries `source_ref`, a verbatim first-party `quote`,
 `established_at_ms` and `review_by_ms`, due after 60 days. These are concurrent
-requests, not a usage allowance or a requests-per-time rate. Caps are
-joined by `(provider_id, tier)`, omitted for
-tombstones, and never stored. Changing only concurrency writes no
-`plan_price_era`. Malformed caps are counted rejects without dropping the price;
+requests, not a usage allowance or a requests-per-time rate. A cap is stored in
+the plan's `plan_price_era` row, like the quota value (§5), so current and dated
+reads serve the cap that was in force; tombstones carry none. A release that
+changes only the cap adds a row at its publication, and the price keeps its start
+date. Malformed caps are counted rejects without dropping the price;
 their review dates expire independently of the price.
 
 ### 5.3. Quota pools
@@ -254,8 +257,8 @@ Load rules (rejected rows are reported with their cell index):
 
 - every provenance field is required;
 - a cell with neither a price nor a refusal, or with both, is rejected;
-- a price missing any of its four parts, or with an `exponent` that doesn't fit in 32
-  bits, is rejected;
+- a price without `minor_units`, `exponent`, `currency` or `period`, or with an
+  `exponent` that doesn't fit in 32 bits, is rejected;
 - a present `name` must be a non-empty, trimmed string of at most 128 characters;
 - a new priced cell must have a sourced `name`, except for OpenAI's `pro_100`,
   `pro_200` and `pro_500`, whose mapping to current names is not established.
