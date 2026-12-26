@@ -90,6 +90,8 @@ pub struct Signals {
     /// Zero until a release is known. Adopted from the store at startup, so
     /// the metric describes the catalog rather than resetting per process.
     store_applied_release: AtomicU64,
+    /// The instant of the newest signed change in the store, in unix ms.
+    newest_signed_change_ms: AtomicI64,
     /// The store holds only the current catalog so far.
     history_loading: AtomicBool,
     /// The poller is reading curation again that an older build skipped.
@@ -237,6 +239,7 @@ impl Signals {
             last_store_head_check_ms: AtomicI64::new(NEVER),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
+            newest_signed_change_ms: AtomicI64::new(NEVER),
             history_loading: AtomicBool::new(false),
             curation_replaying: AtomicBool::new(false),
             curation_replay_failed: AtomicBool::new(false),
@@ -408,6 +411,17 @@ impl Signals {
         let release = self.store_applied_release.load(Ordering::Acquire);
         // Persisted release numbers start at one.
         (release != 0).then_some(release)
+    }
+
+    pub(crate) fn record_newest_signed_change(&self, at_ms: i64) {
+        self.newest_signed_change_ms.store(at_ms, Ordering::Relaxed);
+    }
+
+    /// How far this computer's clock is behind what signed releases have said, or a
+    /// negative number.
+    pub(crate) fn clock_behind_ms(&self, now_ms: i64) -> Option<i64> {
+        let at = self.newest_signed_change_ms.load(Ordering::Relaxed);
+        (at != NEVER).then(|| at.saturating_sub(now_ms))
     }
 
     pub(crate) fn set_history_loading(&self, loading: bool) {
@@ -606,6 +620,13 @@ impl Signals {
                 self.adoption_failed();
                 tracing::warn!(error = %error, "could not read whether the history is complete");
             }
+        }
+
+        // The read right below fails with the same database, and says so in the log.
+        match store.newest_signed_change() {
+            Ok(Some(at)) => self.record_newest_signed_change(at.0),
+            Ok(None) => {}
+            Err(_) => self.adoption_failed(),
         }
 
         // The catalog's real age. Without it the staleness clock restarts with

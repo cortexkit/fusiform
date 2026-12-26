@@ -219,6 +219,45 @@ fn catalog_stale_uses_last_applied_release() {
 }
 
 #[test]
+fn catalog_clock_behind_the_newest_signed_change() {
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    write_descriptor(&dir);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let execute = |sql: &str, at: i64| {
+        let connection = Connection::open(dir.join("store.db")).unwrap();
+        connection.execute(sql, [at]).unwrap();
+    };
+    execute(
+        "INSERT INTO store_release (release, state_hash, curation_hash, applied_at_ms)
+         VALUES (1, printf('%064d', 0), printf('%064d', 0), ?1)",
+        now,
+    );
+    let observe = |at: i64| {
+        execute(
+            "INSERT INTO observation (source, observed_at_ms, outcome)
+             VALUES ('models.dev', ?1, 'changed')",
+            at,
+        );
+    };
+    observe(now + 5 * 60_000);
+    assert!(homes.check(Mode::Quick).findings().is_empty());
+    let ahead = now + 48 * 60 * 60_000;
+    observe(ahead);
+    let output = homes.check(Mode::Quick);
+    let behind = finding(&output, "catalog.clock_behind", Severity::Warning);
+    assert!(behind.summary().contains("Set the clock"));
+    assert_eq!(
+        behind.evidence()[0].value(),
+        &EvidenceValue::TimestampMs(ahead as u64)
+    );
+}
+
+#[test]
 fn backup_descriptor_missing_or_unreadable() {
     use fusiform_module::enrollment::CATALOG_FILE_NAME;
     let homes = Homes::new();

@@ -683,6 +683,7 @@ impl CatalogStore {
             }
         }
 
+        let is_correction = matches!(poll, Some(PollWrite::Correction { .. }));
         let written = self.inner.with_conn_fenced(|tx| {
             // Validate explicit observed eras before making any changes. Read
             // each distinct window here so it shares the writer transaction.
@@ -748,6 +749,20 @@ impl CatalogStore {
             let mut count = 0usize;
             for era in eras {
                 let (kind, correction) = boundary_columns(&era.boundary_kind);
+                // With a clock that is behind, a correction is made at the instant of
+                // the newest signed change, where the fact can have a row already.
+                let boundary_at = if is_correction {
+                    let fact = [
+                        era.source.as_str(),
+                        &era.provider_id,
+                        &era.model_id,
+                        era.fact_key.as_str(),
+                    ]
+                    .map(|part| rusqlite::types::Value::Text(part.to_owned()));
+                    store_consumer::free_instant(tx, fact.each_ref(), era.boundary_at.0)?
+                } else {
+                    era.boundary_at.0
+                };
                 let prior_ms = match era.boundary_kind {
                     BoundaryKind::Observed => prior_by_key
                         .get(&(era.source, era.boundary_at.0))
@@ -767,7 +782,7 @@ impl CatalogStore {
                         era.model_id,
                         era.fact_key.as_str(),
                         era.value_json,
-                        era.boundary_at.0,
+                        boundary_at,
                         kind,
                         prior_ms,
                         era.observation_id,

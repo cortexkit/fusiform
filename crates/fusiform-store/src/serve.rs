@@ -156,7 +156,8 @@ impl FactFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogQuery {
     pub source: SourceId,
-    /// The instant to resolve against. `None` means now.
+    /// The instant to resolve against. `None` means now, see
+    /// [`CatalogStore::read_instant`].
     ///
     /// Explicitly an `Option` rather than defaulting to the current wall clock,
     /// because "the current catalog" and "the catalog at the instant this
@@ -415,7 +416,7 @@ impl CatalogStore {
                 // Seed and other bare era writes need not advance the version.
                 era_id: self.latest_era_id()?,
             };
-            let at = now_ms();
+            let at = self.read_instant(now_ms())?.0;
             // Hold the cache lock only while copying or replacing the entry.
             // A status request should not wait on a background count's scan.
             let cached = self
@@ -451,8 +452,10 @@ impl CatalogStore {
                 failure_history: self.failure_history(source)?,
             };
             // The clock alone can cross an asserted era or a correction window.
-            // Do not cache a count taken before all stored boundaries are past.
-            let stable_after = newest.max(corrected_until);
+            // Do not cache a count taken before all stored boundaries are past. An
+            // era counts from its own instant on, which is the read's own instant
+            // when the clock is behind. A correction covers its last instant.
+            let stable_after = newest.map(|at| at - 1).max(corrected_until);
             if stable_after.is_none_or(|bound| at > bound) {
                 *self.aggregates.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(CachedCatalogAggregates {
@@ -508,7 +511,7 @@ impl CatalogStore {
         source: SourceId,
         at: Option<Timestamp>,
     ) -> Result<(usize, usize), CatalogError> {
-        let at = at.unwrap_or_else(|| Timestamp(now_ms()));
+        let at = self.instant_or_now(at)?;
         let visible = |alias: &str| {
             format!(
                 "{alias}.boundary_at_ms <= ?2 AND {alias}.boundary_at_ms = ( \
@@ -700,10 +703,7 @@ impl CatalogStore {
         // Resolve "now" to a concrete instant ONCE, before the read. Two rows
         // resolved against two different instants would be a snapshot that
         // never existed.
-        let resolved_at = match query.at {
-            Some(at) => at,
-            None => Timestamp(now_ms()),
-        };
+        let resolved_at = self.instant_or_now(query.at)?;
 
         // Corrections covering this instant, fetched once for the whole read.
         //
@@ -946,7 +946,7 @@ impl CatalogStore {
     ) -> Result<(Option<ModelFacts>, Vec<WithheldFact>), CatalogError> {
         #[cfg(feature = "test-support")]
         crate::test_support::count_read("model");
-        let resolved_at = at.unwrap_or_else(|| Timestamp(now_ms()));
+        let resolved_at = self.instant_or_now(at)?;
         let rows = self.point_in_time_rows_for_model(source, provider_id, model_id, resolved_at)?;
         if rows.is_empty() {
             return Ok((None, Vec::new()));
@@ -1388,6 +1388,74 @@ impl CatalogStore {
             )
         })?;
         Ok(n)
+    }
+}
+
+/// The newest instant that a signed release gave to something it put in force, or
+/// NULL in a store without releases.
+///
+/// The store doesn't keep when a release was published, but every release dates what
+/// it changes: upstream facts by its observation, curation by its publication. No
+/// release is published before an earlier one, so the last row of each table has the
+/// newest date, and no table is scanned.
+///
+/// Only rows that releases wrote count. Grades, marks and corrections made on this
+/// computer have its clock's time, so they would hold "now" in the future after a
+/// clock that once ran ahead. Grades and marks have tables of their own, and
+/// corrections are among the eras, which are left out: the observation has the same
+/// date. Of the observations, a release writes `changed` ones. The query repeats the
+/// condition of the partial index `observation_confirming` as well, so that SQLite can
+/// use it and never visits failed polls.
+///
+/// `plan_price_era` is left out too. Its rows have the vendor's dates, some of them
+/// in the future, and a price must not start early.
+pub const NEWEST_SIGNED_CHANGE_SQL: &str = "SELECT MAX(at_ms) FROM ( \
+     SELECT (SELECT observed_at_ms FROM observation WHERE source = 'models.dev' \
+             AND outcome IN ('changed', 'unchanged', 'not_modified', 'seeded') \
+             AND outcome = 'changed' ORDER BY observed_at_ms DESC LIMIT 1) AS at_ms \
+     UNION ALL SELECT recorded_at_ms FROM store_document_era \
+         WHERE id = (SELECT MAX(id) FROM store_document_era) \
+     UNION ALL SELECT boundary_at_ms FROM curated_model_era \
+         WHERE id = (SELECT MAX(id) FROM curated_model_era) \
+     UNION ALL SELECT boundary_at_ms FROM fact_override_era \
+         WHERE id = (SELECT MAX(id) FROM fact_override_era) \
+     UNION ALL SELECT recorded_at_ms FROM cache_lifetime_era \
+         WHERE id = (SELECT MAX(id) FROM cache_lifetime_era) \
+     UNION ALL SELECT recorded_at_ms FROM quality_grade_era \
+         WHERE id = (SELECT MAX(id) FROM quality_grade_era) \
+     UNION ALL SELECT recorded_at_ms FROM model_mark_era \
+         WHERE id = (SELECT MAX(id) FROM model_mark_era) \
+     UNION ALL SELECT recorded_at_ms FROM effort_grade_era \
+         WHERE id = (SELECT MAX(id) FROM effort_grade_era) \
+     UNION ALL SELECT recorded_at_ms FROM workload_effort_era \
+         WHERE id = (SELECT MAX(id) FROM workload_effort_era)) \
+     WHERE EXISTS (SELECT 1 FROM store_release)";
+
+impl CatalogStore {
+    /// See [`NEWEST_SIGNED_CHANGE_SQL`].
+    pub fn newest_signed_change(&self) -> Result<Option<Timestamp>, CatalogError> {
+        self.raw_conn(|conn| {
+            conn.prepare_cached(NEWEST_SIGNED_CHANGE_SQL)?
+                .query_row([], |row| row.get::<_, Option<i64>>(0))
+        })
+        .map(|at| at.map(Timestamp))
+    }
+
+    /// What a read without a date takes as now: the clock, or the newest signed
+    /// change if the clock is behind it.
+    ///
+    /// A new computer has nothing from before the signed snapshot, so a read by a
+    /// clock that is a day behind would find no models at all. An older computer
+    /// would serve the prices of a day ago while it holds the newest ones.
+    pub fn read_instant(&self, clock_ms: i64) -> Result<Timestamp, CatalogError> {
+        let clock = Timestamp(clock_ms);
+        Ok(self
+            .newest_signed_change()?
+            .map_or(clock, |at| at.max(clock)))
+    }
+
+    fn instant_or_now(&self, at: Option<Timestamp>) -> Result<Timestamp, CatalogError> {
+        at.map_or_else(|| self.read_instant(now_ms()), Ok)
     }
 }
 

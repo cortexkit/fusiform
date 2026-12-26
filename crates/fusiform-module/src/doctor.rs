@@ -17,10 +17,12 @@ use cortexkit_doctor::{
     Evidence, EvidenceValue, Finding, FindingId, Fix, Mode, PathCategory, Severity,
 };
 use cortexkit_store_types::resolve_data_home;
-use fusiform_store::{is_legacy_archive_name, schema};
+use fusiform_store::{is_legacy_archive_name, schema, serve::NEWEST_SIGNED_CHANGE_SQL};
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 
-use crate::{enrollment::CATALOG_FILE_NAME, route::now_ms, MODULE_ID};
+use crate::{
+    enrollment::CATALOG_FILE_NAME, health::CLOCK_BEHIND_AFTER_MS, route::now_ms, MODULE_ID,
+};
 
 // Model Catalog's own lines are cortexkit-log/v1 segments under logs/ in its
 // data directory. Only the templates listed in this file may be published.
@@ -376,6 +378,20 @@ fn check_release(findings: &mut Vec<Finding>, conn: &Connection) -> rusqlite::Re
             ));
         }
         Some(_) => (),
+    }
+    if applied_at.is_some() {
+        let signed: Option<i64> = conn.query_row(NEWEST_SIGNED_CHANGE_SQL, [], |row| row.get(0))?;
+        let ahead = signed.filter(|at| at.saturating_sub(now_ms()) > CLOCK_BEHIND_AFTER_MS);
+        if let Some(at) = ahead {
+            let evidence = u64::try_from(at).ok().and_then(|at| {
+                Evidence::new("newest_signed_change_ms", EvidenceValue::TimestampMs(at)).ok()
+            });
+            findings.push(finding(
+                "catalog.clock_behind", Severity::Warning,
+                "This computer's clock is more than an hour behind the newest signed release. Set the clock, or a price that starts later starts too late here.",
+                evidence.into_iter().collect(),
+            ));
+        }
     }
     Ok(())
 }
