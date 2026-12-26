@@ -445,7 +445,7 @@ struct StoreStartup {
     vault: Option<Arc<dyn fusiform_module::store_poll::VaultRoute>>,
 }
 
-/// A store that is open and at its version for this start.
+/// An open store whose catalog version was already raised for this start.
 struct OpenedStore {
     store: Arc<CatalogStore>,
     poller: Result<StorePoller, String>,

@@ -160,7 +160,7 @@ fn sign_snapshot(out: &Path, base: &[u8]) -> Snapshot {
 }
 
 fn assert_catalog_bytes(source: &CatalogStore, destination: &CatalogStore, at: [i64; 3], now: i64) {
-    // A current read stays one. The clock makes both stores serve the same time.
+    // The clock makes the current reads of both stores serve the same instant.
     TEST_CLOCK.set(Some(Timestamp(now)));
     for request in at
         .map(|t| wire(json!({"at_ms": t})))
