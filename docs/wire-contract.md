@@ -717,7 +717,10 @@ A rate is a JSON object tagged by `state` (`RateValue` in
 - A unit-billed price states `per`, the positive quantity of the key's unit
   bought by the amount. `openai/gpt-transcribe` serves 4,500,000 × 10^-9 USD
   per 60 seconds, with no token rates. No `per_` key segment means the
-  existing per-million-token meaning; token-rate bytes are unchanged.
+  existing per-million-token meaning; token-rate bytes are unchanged. A
+  `stated_zero` on a unit-billed key states `per` too, but only in the raw
+  JSON: `RateValue::StatedZero` has no field for it and drops it when it
+  decodes. The price is zero for any quantity, so no cost depends on it.
 - Since protocol 0.52.0, `increment.kind` is `unknown`, `none` or `quantum`
   (with `quantity`); it describes rounding billed usage up to a multiple.
   `minimum_quantity.kind` is `unknown`, `none` or `minimum` (with `quantity`);

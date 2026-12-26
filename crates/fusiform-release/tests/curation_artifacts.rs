@@ -538,6 +538,47 @@ fn a_release_cannot_add_a_provider_with_a_slash_but_can_drop_one() {
     build(json!({"op":"remove", "provider":"p/a", "model":"b", "fact":"model.name"})).unwrap();
 }
 
+/// A named read would serve the alias, a read of the provider the curated model.
+#[test]
+fn one_id_cannot_be_an_alias_and_a_curated_model_in_a_new_document() {
+    let mut docs = curated_model(json!({"model.name":"M"}));
+    docs.insert(
+        "model-aliases".into(),
+        json!({"aliases":[{
+            "provider_id":"p", "model_id":"m",
+            "target":{"provider_id":"p", "model_id":"target"},
+            "basis":"Synthetic route", "source_ref":"https://example.test/route",
+            "established_at_ms":1, "review_by_ms":1 + 60 * 86_400_000_i64,
+        }]}),
+    );
+    docs.insert("canonical-links".into(), json!({"links":[]}));
+    let upstream = Upstream::from([(
+        "p".into(),
+        ProviderFacts {
+            provider: Default::default(),
+            models: [("target".into(), Default::default())].into(),
+        },
+    )]);
+    const BOTH: &str = "p/m is both an alias in model-aliases and a model in curated-models";
+    for changed in ["model-aliases", "curated-models"] {
+        assert_eq!(validate_draft(&docs, changed, &upstream).unwrap_err(), BOTH);
+    }
+    assert_eq!(
+        validate_draft(&docs, "canonical-links", &upstream).unwrap(),
+        [BOTH]
+    );
+    check_refused_only_in_a_draft(&docs, BOTH);
+
+    // A held model isn't served, so the id can be an alias.
+    docs.get_mut("curated-models").unwrap()["held"] = json!([{
+        "provider_id":"p", "model_id":"m", "held_since_ms":1, "reason":"held by a test",
+    }]);
+    for changed in docs.keys() {
+        let warnings = validate_draft(&docs, changed, &upstream).unwrap();
+        assert!(warnings.is_empty(), "{changed}: {warnings:?}");
+    }
+}
+
 /// A withdrawn model can stand in several documents, and a draft repairs one.
 #[test]
 fn a_draft_is_refused_for_outdated_names_in_its_own_document_only() {
