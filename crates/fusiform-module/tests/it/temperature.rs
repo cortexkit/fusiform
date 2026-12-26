@@ -133,7 +133,7 @@ fn facts_that_upstream_withdrew_are_served_like_those_it_never_stated() {
         "capabilities":{"reasoning":{"supported":true, "effort":["low"]}, "tools":{"supported":true},
             "structured_output":true, "temperature":true}
     }}}});
-    // One provider for each, because the label is the provider's.
+    // In a provider of its own: all rows of a provider share its `provider.name`.
     let nothing = || json!({"models":{"m":model(None)}});
     first["quiet"] = nothing();
     let (store, _dir) = store(first.clone());
