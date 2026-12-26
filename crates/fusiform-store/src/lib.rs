@@ -1552,11 +1552,13 @@ impl CatalogStore {
     ///   system clock backwards, and a version derived only from the clock would
     ///   then repeat or regress.
     ///
-    /// Each term covers one of the two events, so the version can fall only when
-    /// they come together: a restore of a copy from before the newest version,
-    /// and a clock that then reads earlier than that version. Consumers then
-    /// refuse new versions until one exceeds the old maximum. That is accepted: a
-    /// second counter outside the database would guard only against this pair.
+    /// Each term covers one of the two events, so a version issued here is too
+    /// low only when they come together: a restore of a copy from before the
+    /// newest version, and a clock that then reads earlier than that version.
+    /// Consumers then refuse new versions until one exceeds the old maximum. That
+    /// is accepted: a second counter outside the database would guard only against
+    /// this pair. A restored version is also served if this write fails at start,
+    /// for example on a full disk, because reads open all the same.
     ///
     /// Why this matters more than it looks: a rewound version is silent at the
     /// producer and total at the consumer. Fusiform keeps issuing versions that

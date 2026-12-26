@@ -269,8 +269,10 @@ is at least the wall clock, restoring an older copy of the database does not mak
 the version go backwards (`history::a_restore_cannot_rewind_the_catalog_version`,
 `store_durability::a_restore_rewinds_the_row_counts_but_not_the_catalog_version`),
 and a clock that steps backwards still yields a larger value
-(`history::the_catalog_version_survives_a_backwards_clock`). It can only fall
-when a restore and a clock set back come together. A failed poll does not advance
+(`history::the_catalog_version_survives_a_backwards_clock`). After a
+restore it can still fall in two cases: the clock was set back too, or the write
+at start fails, for example on a full disk. Reads open all the same and serve the
+restored version until a later write advances it. A failed poll does not advance
 it (`tick::a_failure_does_not_advance_the_version`).
 
 The version answers "has anything changed since I last looked". It does not

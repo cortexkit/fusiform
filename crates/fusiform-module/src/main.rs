@@ -717,6 +717,9 @@ async fn check_store_after_start(
     signals.record_store_quick_check(result, checked_at_ms, duration_ms);
 }
 
+/// A failed write here doesn't stop the reads: a computer with a full disk still
+/// needs its models. After a restore the catalog version is then lower than the
+/// last one served, until a later write goes through.
 fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
     if let Err(e) = store.advance_catalog_version_at_start(fusiform_core::Timestamp(at_ms)) {
         tracing::warn!(

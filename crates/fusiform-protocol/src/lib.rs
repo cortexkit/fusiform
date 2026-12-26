@@ -806,7 +806,9 @@ pub struct CatalogGetResponse {
     /// value is derived as `max(now_ms, current + 1)`, so a whole-database
     /// restore that rewinds the stored counter cannot rewind the next value
     /// issued — wall-clock time does not go backwards when a file is replaced.
-    /// The one exception is a restore together with a clock that was set back.
+    /// There are two exceptions after a restore: the clock was set back too, or
+    /// the write that advances the version at start failed. Reads then carry the
+    /// restored version until a later write advances it.
     /// Measured, not asserted: a restore rewound this from 9000 to 1000 and the
     /// next version issued was a current millisecond timestamp.
     ///
