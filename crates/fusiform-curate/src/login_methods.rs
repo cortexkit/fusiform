@@ -19,16 +19,6 @@ pub struct LoginMethods {
 
 pub type Rows = BTreeMap<(String, String), LoginMethods>;
 
-pub fn load_with(
-    doc: &str,
-    seed: &serde_json::Value,
-    curated: &crate::curated_models::CuratedModels,
-) -> (Rows, Vec<String>) {
-    load_where(doc, curated, |provider, model| {
-        seed[provider]["models"][model].is_object()
-    })
-}
-
 /// Validate rows using the caller's catalog identity check.
 pub fn load_where(
     doc: &str,

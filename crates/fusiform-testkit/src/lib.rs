@@ -168,14 +168,6 @@ fn nearest_hint(text: &str, from: &str) -> String {
     )
 }
 
-/// Replace text in a fixture that is bytes rather than a string.
-///
-/// The same guarantee as [`mutate`], for the captured-document fixtures.
-pub fn mutate_bytes(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
-    let text = String::from_utf8(bytes.to_vec()).expect("fixture is UTF-8");
-    mutate(&text, from, to).into_bytes()
-}
-
 #[cfg(test)]
 mod tests {
     use super::exec_scratch_base_from;
