@@ -235,6 +235,7 @@ pub fn render_row<'a>(
                     return None;
                 }
                 npm.and_then(|npm| crate::wire_families::lookup(current.wire_families, npm, shape))
+                    .filter(|family| !needs_its_own_protocol(&facts, family))
             }) {
                 facts.insert("wire.family".to_string(), serde_json::json!(family));
             }
@@ -273,6 +274,24 @@ pub(crate) fn speaks_only_a_live_protocol(facts: &Facts) -> bool {
     }
     claim("wire.shape").is_none()
         && facts.get("model.type").and_then(|value| value.as_str()) == Some("realtime")
+}
+
+/// Whether the route takes another kind of request than the chat protocol `family`. An
+/// SDK package or a login names the protocol of its chat models, and the same package
+/// also sends embedding, speech or transcription requests, which differ. A shape is
+/// upstream's own word about the protocol, so it decides alone.
+pub(crate) fn needs_its_own_protocol(facts: &Facts, family: &str) -> bool {
+    if facts.contains_key("wire.shape") {
+        return false;
+    }
+    match facts.get("model.type").and_then(|value| value.as_str()) {
+        Some("embedding" | "rerank") => true,
+        // Gemini takes sound, speech and transcription in generateContent.
+        Some("transcription" | "speech" | "video" | "audio" | "realtime") => {
+            family != "google.generate_content"
+        }
+        _ => false,
+    }
 }
 
 /// The exact creator row needed to price an otherwise unpriced open-weight row.

@@ -383,6 +383,13 @@ protocol and the SDK package doesn't show that the route is one:
   its token stays: `google/genie-4` is `realtime` and has the shape `interactions`, which
   is `POST /v1beta/interactions`. Google's live protocols are separate entries upstream.
 
+A package or a billing plane names the protocol of its chat models. The same package also
+sends embedding, speech and transcription requests, which are other protocols. So without
+a `wire.shape` the fact is absent for `model.type` `embedding`, `rerank`, `transcription`,
+`speech`, `video`, `audio` and `realtime`. The one exception is `google.generate_content`,
+which Gemini also uses for sound, speech and transcription, but not for embeddings
+(`wire_families::a_package_names_no_protocol_for_a_model_that_takes_other_requests`).
+
 Present Code Assist aliases use their own curated `wire_family` in
 `model-aliases.json`, verified from the pinned plugin source, never the target's
 protocol. Retired aliases get none. A billing-plane read may replace the row's

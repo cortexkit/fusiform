@@ -202,6 +202,49 @@ fn live_call_routes_have_no_request_protocol() {
     }
 }
 
+/// One SDK package sends chat, embedding, speech and transcription requests, so it can't
+/// tell the protocol of a model that isn't a chat model.
+#[test]
+fn a_package_names_no_protocol_for_a_model_that_takes_other_requests() {
+    let expected = [
+        ("openai", "gpt-6.2-sol", Some("openai.responses")),
+        ("openai", "text-embedding-3-large", None),
+        ("openai", "gpt-4o-mini-transcribe", None),
+        ("openai", "gpt-4o-mini-tts", None),
+        ("openrouter", "runway/aleph-2", None),
+        ("google", "gemini-embedding-001", None),
+        // Gemini speaks and transcribes in generateContent.
+        (
+            "google",
+            "gemini-3.8-flash-tts",
+            Some("google.generate_content"),
+        ),
+    ];
+    let ids = expected.map(|(provider, model, _)| (provider, model));
+    let seed = super::curated_wire::seed_cut(&ids);
+    let (store, _dir) = build_store(&serde_json::to_vec(&seed).unwrap());
+    let bulk = get(&store, json!({}));
+    let family_only = get(&store, json!({"fact_prefixes":["wire.family"]}));
+    let plane = get(
+        &store,
+        json!({"provider_id":"openai", "auth_method":"chatgpt"}),
+    );
+    for (provider, model, family) in expected {
+        let id = format!("{provider}/{model}");
+        let family = family.map(Value::from);
+        let named = get(&store, json!({"provider_id":provider, "model_id":model}));
+        for response in [&bulk, &family_only, &named] {
+            let row = response.models.get(&id);
+            let served = row.and_then(|row| row.get("wire.family"));
+            assert_eq!(served, family.as_ref(), "{id}");
+        }
+        if let Some(row) = plane.models.get(&id) {
+            assert_eq!(row.contains_key("wire.family"), family.is_some(), "{id}");
+        }
+    }
+    assert!(plane.models["openai/gpt-6.2-sol"].contains_key("wire.family"));
+}
+
 #[test]
 fn opencode_go_serves_saved_v2_protocols_on_plain_and_apikey_reads() {
     let snapshot = super::curated_wire::seed_providers();

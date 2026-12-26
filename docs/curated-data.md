@@ -1585,7 +1585,8 @@ protocol tokens too.
 Current upstream reads use `wire.npm` and `wire.shape` after endpoint corrections
 for package table rules. Withheld endpoints get no protocol, and neither do routes that
 only take live calls: `ws://` and `wss://` addresses, and `realtime` models without a
-`wire.shape`, on billing planes too. Present alias
+`wire.shape`, on billing planes too. Embedding, speech, transcription and other models
+that aren't chat models get none from a package either (wire contract §4). Present alias
 rows use their own curated `wire_family` (§3); retired aliases get none.
 `billing-planes.json` may set an optional per-plane `wire_family` in place of the
 row's value; unspecified planes inherit it. Only these planes override today:

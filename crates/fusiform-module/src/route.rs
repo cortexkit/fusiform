@@ -1374,7 +1374,7 @@ fn serve_catalog_get_snapshot(
         }
         if prefixes.iter().any(|p| "wire.family".starts_with(p)) {
             // The recorded protocol also identifies the family on dated reads. The
-            // type tells which models have none, because they only take live calls.
+            // type tells which models have none, for example embedding models.
             wide.push("wire.".to_string());
             wide.push("model.type".to_string());
             wide.push("existence".to_string());
