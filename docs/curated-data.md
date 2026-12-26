@@ -1486,7 +1486,7 @@ Gates cover populated-v7 migration exactness and constraints, reopen/import
 idempotence, atomic grade/version writes, read-pool isolation, preview/commit,
 validation and withdrawal. `route/quality_score_tests.rs` covers canonical and
 own-key joins, aliases, billing planes, filters, page cache invalidation and
-current-only catalog reads. Golden cases pin both the served facts and the
+current and dated catalog reads. Golden cases pin both the served facts and the
 three operator tools. The former CSV importer and its CI test are removed;
 there is no compiled-in serving loader.
 

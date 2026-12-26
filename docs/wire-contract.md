@@ -224,8 +224,8 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `workload.quick.effort_default` | advisory | curated default effort for quick, if the row lists it; current and dated |
 | `workload.quick.effort_minimum` | advisory | routing threshold for quick, on every row reached by the judgment; current and dated (§5.9) |
 | `workload.<name>.excluded` | advisory | `true` means never select the model for this workload; otherwise absent; current and dated |
-| `quality.elo` | advisory | operator-assigned general quality score as an exact JSON number; routing selection, not request bytes; current reads only (§5.9) |
-| `quality.eq` | advisory | operator-assigned writing and judgment score as an exact JSON number; routing selection, not request bytes; current reads only (§5.9) |
+| `quality.elo` | advisory | operator-assigned general quality score as an exact JSON number; routing selection, not request bytes; current and dated reads (§5.9) |
+| `quality.eq` | advisory | operator-assigned writing and judgment score as an exact JSON number; routing selection, not request bytes; current and dated reads (§5.9) |
 | `quality.grade.transcription` | advisory | operator-assigned transcription score, comparable only among transcription engines; current and dated reads (§5.9) |
 | `quality.grade.speech` | advisory | operator-assigned speech score, comparable only among speech engines; current and dated reads (§5.9) |
 | `quality.grade.image` | advisory | operator-assigned image score, comparable only among image engines; current and dated reads (§5.9) |
