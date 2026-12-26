@@ -1642,7 +1642,9 @@ catalog version, so duplicate retries collapse. The event contains no catalog
 facts: readers wake and re-read `catalog.status` or `catalog.get`.
 
 One task publishes after startup and after committed version advances listed in
-§3. Multiple advances awaiting publication coalesce into the newest version read
+§3. After a restart with a signing-key list, it waits with the first event until the
+stored catalog is proven and reads open, so a woken reader is not refused. A
+withdrawal and `catalog_trust` events do not wait. Multiple advances awaiting publication coalesce into the newest version read
 from the store; the task never publishes an older or equal version after an
 acknowledged one. Publication is outside every write transaction and never
 delays a tool reply. Failures retry with capped exponential backoff (1–60 s),

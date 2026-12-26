@@ -4,6 +4,7 @@ use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use cortexkit_bus_client::{BusClient, BusClientOptions, ConnectionState, Error as BusError};
+use fusiform_protocol::{CatalogTrustState, CatalogTrustStatus};
 use fusiform_store::CatalogStore;
 use subc_client_rs::{ConsumerOptions, SubcConsumer};
 use subc_protocol::error_codes::TARGET_UNAVAILABLE;
@@ -192,7 +193,7 @@ async fn publish_updates(
                 continue;
             }
         };
-        if published.is_none_or(|last| version > last) {
+        if !waits_for_reads(signals) && published.is_none_or(|last| version > last) {
             let body = serde_json::json!({"catalog_version": version})
                 .to_string()
                 .into_bytes();
@@ -218,10 +219,19 @@ async fn publish_updates(
         *backoff = Backoff::INITIAL;
         tokio::select! {
             () = store.catalog_changed() => {},
+            () = signals.start_proven() => {},
             () = signals.catalog_trust.changed() => {},
             () = tokio::time::sleep(RECHECK) => {},
         }
     }
+}
+
+/// Whether a start has yet to check its stored catalog. A reader woken before that is
+/// refused, and nothing wakes it again when reads open, because a proof alone changes
+/// no version. A withdrawal is news without a proof.
+fn waits_for_reads(signals: &Signals) -> bool {
+    let withdrawn = |status: CatalogTrustStatus| status.trust.state == CatalogTrustState::Withdrawn;
+    signals.start_is_unproven() && !signals.catalog_trust.snapshot().is_some_and(withdrawn)
 }
 
 struct Backoff {
