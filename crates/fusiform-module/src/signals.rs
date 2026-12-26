@@ -169,6 +169,8 @@ pub struct Signals {
     /// Whether the store has been opened. Read as a dispatch-capability signal:
     /// a module that never opened its store cannot answer a read.
     store_open: AtomicU64,
+    /// Zero, or what [`Signals::store_start_failed`] said last.
+    store_start: AtomicU64,
     /// Set when a startup adoption read FAILED, as distinct from finding
     /// nothing.
     ///
@@ -215,6 +217,9 @@ const NEVER: i64 = i64::MIN;
 // No outage to count while the publisher is connected or hasn't started yet.
 const BUS_NOT_DOWN: u64 = u64::MAX;
 
+const START_RETRIED: u64 = 1;
+const START_GIVEN_UP: u64 = 2;
+
 impl Default for Signals {
     fn default() -> Self {
         Self::new()
@@ -260,6 +265,7 @@ impl Signals {
             models_priced: AtomicI64::new(UNKNOWN_COUNT),
             counting: Mutex::new(()),
             store_open: AtomicU64::new(0),
+            store_start: AtomicU64::new(0),
             adoption_failed: AtomicU64::new(0),
             catalog_write_failed: AtomicU64::new(0),
             store_quick_check: arc_swap::ArcSwapOption::empty(),
@@ -316,6 +322,25 @@ impl Signals {
         }
         let streak = self.store_poll_failures().saturating_add(1);
         self.set_store_poll_failure(error, streak, trust_blocked);
+    }
+
+    /// The store or its poller did not start. `tries_again` says whether the module
+    /// goes on trying by itself.
+    pub fn store_start_failed(&self, tries_again: bool) {
+        let state = if tries_again {
+            START_RETRIED
+        } else {
+            START_GIVEN_UP
+        };
+        self.store_start.store(state, Ordering::Relaxed);
+    }
+
+    pub(crate) fn store_start_is_retried(&self) -> bool {
+        self.store_start.load(Ordering::Relaxed) == START_RETRIED
+    }
+
+    pub(crate) fn store_start_was_given_up(&self) -> bool {
+        self.store_start.load(Ordering::Relaxed) == START_GIVEN_UP
     }
 
     pub fn store_startup_status(&self, detail: String) {

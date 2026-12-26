@@ -36,8 +36,9 @@ Read, in order:
 
 The supervisor's health report for the module (see
 [`module-surface.md`](module-surface.md) §6) answers whether it is running and
-fresh. Health reports this process's signed-store poll failures, while `status`
-shows stored `observation` rows (publisher history imported with the base plus
+fresh. `ck health fusiform` shows a sentence for people (`summary`), and the technical
+reason (`detail`) and the metrics only with `--verbose`. Health reports this process's
+signed-store poll failures, while `status` shows stored `observation` rows (publisher history imported with the base plus
 release-derived `changed` rows), not local head-check failures.
 
 The `ck models status` bus line shows publication progress and past errors, not
@@ -56,8 +57,8 @@ latest error; a successful check clears it.
 With a signing-key list, the module replaces a damaged database by itself
 ([`backup-and-restore.md`](backup-and-restore.md) §5). It can't do that if the disk
 has a block that stays unreadable, because SQLite reads an old page before it
-overwrites it. If `ck health` keeps saying `could not install the published catalog`
-with a disk error, stop Model Catalog, move `store.db` with its `-wal` and `-shm` files
+overwrites it. If `ck health fusiform --verbose` keeps saying
+`could not install the published catalog` with a disk error, stop Model Catalog, move `store.db` with its `-wal` and `-shm` files
 aside, and start it again. The new database has the whole catalog, but none of the
 grades, marks and corrections made on this computer. Keep the moved files, and
 `store.before-rebuild.db` if there is one, until you have entered those again.
@@ -67,9 +68,9 @@ grades, marks and corrections made on this computer. Keep the moved files, and
 A new computer serves the current models and prices after a few seconds. The price
 history needs a minute or more, and longer on a slow computer. Until it is there:
 
-- `ck models status` says that the history is still loading, and so does `ck health`,
-  which stays `ok`. After four failed attempts it is `degraded` and names the reason,
-  with a signing-key list after the first one.
+- `ck models status` says that the history is still loading, and so does
+  `ck health fusiform --verbose`. Health stays `ok`. After four failed attempts it is
+  `degraded` and says what to do, with a signing-key list after the first one.
 - Reads with `--at`, histories, the past grades and marks of one model, and all writes
   answer `unavailable`. After four failed attempts in a row the message says that
   `ck models status` has the reason. So does a model or
@@ -89,7 +90,8 @@ active. Otherwise nothing is served until the whole history is installed. After 
 quick start begins again and needs the network, and attempts that failed are repeated
 after 1, 2, 5, 10 and then every 30 minutes
 ([`backup-and-restore.md`](backup-and-restore.md) §5). While a catalog is withdrawn,
-`ck health` is `degraded` and gives the reason.
+health is `degraded`. `ck health` says so, and the reason stands in the detail
+(`--verbose`).
 
 With less than 1 GB of free disk space, nothing is served until the whole history is
 installed.
@@ -101,7 +103,7 @@ database files in place. The next start finishes the same archive and removes
 the intent after the new store has advanced beyond the archived catalog version.
 A version before the one that writes the intent in one step could leave a part of it
 there. The next start then writes it again if nothing was renamed yet. Otherwise it
-stops, and `ck health` names the file and what to do.
+stops, and `ck health fusiform --verbose` names the file and what to do.
 `ck models status` names the archive for the life of that process.
 Re-enter any local grades, efforts or marks you still want using the judgment
 tools; the archive remains available for reference.

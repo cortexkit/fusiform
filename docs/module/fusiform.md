@@ -152,19 +152,47 @@ To check, type `ck models grades` and `ck models marks`. Your own entries say `u
 
 ## Troubleshooting
 
-`ck health fusiform` gives its live status. It reports **degraded** when it can still answer but something needs a look:
+`ck health fusiform` shows how Model Catalog is doing. If something is wrong, it says in one or two sentences what that means for you and what to do. The desktop app shows the same sentences. If several things are wrong, you see the one to look at first. The technical reason, for a problem report for example, is in `ck health fusiform --verbose`.
 
-- **"published head was last verified N minutes ago" or "N consecutive published store poll failures".** It can't reach the online catalog. Check the network. The last good catalog keeps serving.
-- **"waiting for verified store head".** It has just started, or has not reached the online catalog yet.
-- **"the price history is still loading".** This is normal in the first minutes on a new computer. Current models and prices already work. If it stays for longer, the same line names the reason.
-- **"the catalog is being brought up to date after an update of the program".** This can take a few minutes after an update, and nothing is wrong: the status stays **ok**, and models and prices stay available. If it fails or stops, the status becomes **degraded** and the same line names the reason.
-- **"the published store poll loop has had no activity".** Restart the module.
-- **"this computer's clock is about … behind the newest signed release".** Set the clock. Until then, models and prices are served as of that release, and a price that starts later starts too late. The status stays **ok** if nothing else is wrong.
-- **The message bus has been unreachable for a minute.** Other modules then refresh on their own schedule instead of at once.
-- **The backup descriptor could not be written.** Backups may miss the catalog database until this is fixed.
-- **"store quick_check returned: …".** The background database check found a problem. Model Catalog starts serving before the check and keeps serving if it fails. If the damage is confirmed, [put a backup back](#put-a-backup-back).
+**Failing** means that Model Catalog offers no models at the moment:
 
-It reports **failing** only when its database could not be opened, and then it answers no reads. If the disk is full, make room: Model Catalog tries again at least once a minute and needs no restart. The same line says whether it is trying again. If it isn't, repair what the line names and restart the module.
+- **"The disk is full, so Model Catalog can't start and offers no models. Please make some room. It then starts by itself within a minute."** You don't need to restart anything.
+- **"Model Catalog can't open its data and offers no models. It keeps trying by itself. If this lasts, please check that the disk has free space, or restart the computer."**
+- **"Model Catalog is older than the data on this computer, so it can't start and offers no models. To install the newest version, run `ck upgrade`"**
+- **"Model Catalog can't open its data and offers no models. Please check that your account may open and change its files. Then run `ck module restart fusiform`"** Where the files are stands under [Put a backup back](#put-a-backup-back).
+- **"Model Catalog's data is damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup."** Models and prices come back by themselves from the internet. If you made grades, marks or corrections of your own, [put a backup back](#put-a-backup-back) instead, which tells you where the files are. Keep the old files until everything works.
+- **"Model Catalog is starting. Its models are there in a moment."**
+
+**Degraded** means that something needs a look. Most of the time, the models that you have stay available:
+
+- **"The disk is too full for new models and prices. Please make some room. Model Catalog then goes on by itself."**
+- **"Model Catalog can't connect because the date or time of this computer may be wrong. Please set the clock. It then connects by itself."**
+- **"Model Catalog can't connect securely. If this network has a sign-in page, please open it in your browser. On a company network, your IT department can help."** Hotels, trains and cafés often have such a page. A company can inspect connections; its own certificate then has to be installed on this computer.
+- **"Model Catalog can't get through this network's proxy. Please check the proxy address in the settings of CortexKit. On a company network, your IT department can help."** See [Security](#security) for where the address comes from.
+- **"Model Catalog can't reach its server. Please check your internet connection. If other websites work, just wait: it keeps trying by itself."**
+- **"Model Catalog gets no usable answer from its server. If this network has a sign-in page, please open it in your browser. Otherwise just wait: it keeps trying by itself."**
+- **"This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there. To look for a newer version, run `ck upgrade`"**
+- **"Model Catalog's data may be damaged. …"** The rest is the same as under failing. A check of the database found a fault. Model Catalog goes on serving until you do something.
+- **"Model Catalog has stopped looking for new models and prices. The ones you have stay available. To start it again, run `ck module restart fusiform`"**
+- **"An update of the catalog takes longer than usual. Your models stay available. If this lasts for more than 15 minutes, run `ck module restart fusiform`"**
+- **"Model Catalog can't save one of its files. Please check that your account may change the files in its data folder. It keeps trying by itself."**
+- **"Your own grades, marks and corrections aren't backed up at the moment. Please check that the disk has free space. Then run `ck module restart fusiform`"**
+- **"Model Catalog found a fault in its data and loaded the catalog again. Please check that your own grades are complete: run `ck models grades`"** This stays until the next restart.
+- **"Model Catalog is checking and loading its catalog. Until that is done, no models are offered. If this lasts for more than 15 minutes, run `ck module restart fusiform`"**
+- **"Model Catalog couldn't use the newest update of the catalog. It keeps trying by itself. If this lasts for more than a day, run `ck upgrade`"**
+- **"Model Catalog is loading its first catalog. The models are usually there within a minute."** This is normal on a new computer.
+- **"Model Catalog is looking for new models and prices. The ones you have stay available, and you don't need to do anything."** This is normal for up to a minute after a start, or after the computer slept.
+- **"News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything."**
+
+**Ok** usually has no sentence. There is one exception:
+
+- **"The clock of this computer is behind, so new prices can start too late here. Please set the clock."**
+
+Two things that take a few minutes are no problem, so only `--verbose` shows them: a new computer still loads its price history, and an update of the program brings the catalog up to date. Models and prices are there meanwhile.
+
+On a new computer, programs that ask for models get "Model Catalog is downloading its first catalog; try again shortly" at first. After four failed tries they get "Model Catalog can't download its first catalog. Run `ck models status` to see why." The same goes for the price history.
+
+`ck module logs fusiform` says when checks for new releases begin to fail, why, and when they work again.
 
 ### Why isn't my new model offered?
 

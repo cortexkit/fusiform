@@ -22,13 +22,18 @@
 //! Fusiform is unusual among modules in that stale data is its main failure
 //! mode and is *not* an outage — a catalog nobody can read is far worse than
 //! one that is six hours old.
+//!
+//! # Who reads what
+//!
+//! `status` is for programs and `detail` for engineers. A person sees only `summary`,
+//! so each report that isn't `Ok` has one, chosen by its [`Reason`].
 
 use std::{sync::Arc, time::Duration};
 
 use fusiform_protocol::CatalogTrustState;
 use subc_protocol::session::{HealthReport, HealthStatus};
 
-use crate::signals::Signals;
+use crate::{signals::Signals, store_poll::PollFailure};
 
 // A short failure streak is tolerated while the last verified head is fresh.
 pub(crate) const FAILURE_STREAK_DEGRADED: u64 = 4;
@@ -57,21 +62,141 @@ const CURATION_REPLAY_DETAIL: &str =
 pub const CATALOG_WRITE_FAILED_DETAIL: &str =
     "the backup enrollment descriptor (engram-catalog.json) could not be \
      written beside the store, so engram is not backing up this module's \
-     store. Serving is unaffected; check the module's stderr for the path and \
-     error, and restart once it is fixed";
+     store. Serving is unaffected; `ck module logs fusiform` has the path and \
+     the error. Restart once it is fixed";
+
+/// Lists each reason with its sentence, so that there is none without one.
+macro_rules! reasons {
+    ($($(#[$note:meta])* $reason:ident => $summary:literal,)+) => {
+        /// Why a report isn't `Ok`, or why it is and still has something to say.
+        ///
+        /// If several apply, a person sees the first one in this order: what makes the
+        /// others moot, then what a person can do something about, then the rest.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+        enum Reason {
+            $($(#[$note])* $reason,)+
+        }
+
+        impl Reason {
+            #[cfg(test)]
+            const ALL: &[Self] = &[$(Self::$reason,)+];
+
+            /// The rules for it are those of [`HealthReport::summary`]. The daemon
+            /// drops a sentence that breaks one.
+            fn summary(self) -> &'static str {
+                match self {
+                    $(Self::$reason => $summary,)+
+                }
+            }
+        }
+    };
+}
+
+reasons! {
+    /// The store didn't open for want of room.
+    ClosedDiskFull => "The disk is full, so Model Catalog can't start and offers no models. Please make some room. It then starts by itself within a minute.",
+    ClosedNewerStore => "Model Catalog is older than the data on this computer, so it can't start and offers no models. To install the newest version, run `ck upgrade`",
+    /// The store didn't open, and the module goes on trying.
+    ClosedRetrying => "Model Catalog can't open its data and offers no models. It keeps trying by itself. If this lasts, please check that the disk has free space, or restart the computer.",
+    /// The store is damaged, whether it still opens or not.
+    ClosedDamaged => "Model Catalog's data is damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
+    ClosedForGood => "Model Catalog can't open its data and offers no models. Please check that your account may open and change its files. Then run `ck module restart fusiform`",
+    Opening => "Model Catalog is starting. Its models are there in a moment.",
+    DiskFull => "The disk is too full for new models and prices. Please make some room. Model Catalog then goes on by itself.",
+    CertificateDate => "Model Catalog can't connect because the date or time of this computer may be wrong. Please set the clock. It then connects by itself.",
+    Certificate => "Model Catalog can't connect securely. If this network has a sign-in page, please open it in your browser. On a company network, your IT department can help.",
+    Proxy => "Model Catalog can't get through this network's proxy. Please check the proxy address in the settings of CortexKit. On a company network, your IT department can help.",
+    NoConnection => "Model Catalog can't reach its server. Please check your internet connection. If other websites work, just wait: it keeps trying by itself.",
+    /// The server, or something in between, sent something else.
+    WrongAnswer => "Model Catalog gets no usable answer from its server. If this network has a sign-in page, please open it in your browser. Otherwise just wait: it keeps trying by itself.",
+    Withdrawn => "This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there. To look for a newer version, run `ck upgrade`",
+    /// A rebuild needs the internet, so it comes after everything about the network.
+    Damaged => "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
+    LoopStopped => "Model Catalog has stopped looking for new models and prices. The ones you have stay available. To start it again, run `ck module restart fusiform`",
+    ReplayStopped => "An update of the catalog takes longer than usual. Your models stay available. If this lasts for more than 15 minutes, run `ck module restart fusiform`",
+    /// A trust file can't be read or written.
+    TrustFile => "Model Catalog can't save one of its files. Please check that your account may change the files in its data folder. It keeps trying by itself.",
+    NoBackup => "Your own grades, marks and corrections aren't backed up at the moment. Please check that the disk has free space. Then run `ck module restart fusiform`",
+    Reinstalled => "Model Catalog found a fault in its data and loaded the catalog again. Please check that your own grades are complete: run `ck models grades`",
+    ClockBehind => "The clock of this computer is behind, so new prices can start too late here. Please set the clock.",
+    /// Nothing may be read until the catalog is proven or installed again.
+    Installing => "Model Catalog is checking and loading its catalog. Until that is done, no models are offered. If this lasts for more than 15 minutes, run `ck module restart fusiform`",
+    /// The newest release isn't what was signed, or can't be used for another reason.
+    UpdateRefused => "Model Catalog couldn't use the newest update of the catalog. It keeps trying by itself. If this lasts for more than a day, run `ck upgrade`",
+    FirstCatalog => "Model Catalog is loading its first catalog. The models are usually there within a minute.",
+    /// The published head wasn't checked for a while, and nothing failed.
+    Checking => "Model Catalog is looking for new models and prices. The ones you have stay available, and you don't need to do anything.",
+    BusUnreachable => "News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything.",
+}
+
+/// Which sentence fits a failed poll.
+fn poll_reason(kind: PollFailure) -> Reason {
+    match kind {
+        PollFailure::DiskFull => Reason::DiskFull,
+        PollFailure::Certificate => Reason::Certificate,
+        PollFailure::CertificateDate => Reason::CertificateDate,
+        PollFailure::Proxy => Reason::Proxy,
+        PollFailure::Timeout | PollFailure::Connection => Reason::NoConnection,
+        PollFailure::HttpStatus | PollFailure::Unreadable => Reason::WrongAnswer,
+        PollFailure::Signature | PollFailure::KeyList | PollFailure::Other => Reason::UpdateRefused,
+    }
+}
+
+/// Why no store is open.
+fn closed_reason(signals: &Signals) -> Reason {
+    let error = signals.store_poll_error();
+    let error = error.as_deref().map_or("", String::as_str);
+    let says = |parts: &[&str]| parts.iter().any(|part| error.contains(part));
+    if fusiform_store::names_full_disk(error) {
+        Reason::ClosedDiskFull
+    } else if signals.store_start_is_retried() {
+        Reason::ClosedRetrying
+    } else if !signals.store_start_was_given_up() {
+        Reason::Opening
+    } else if says(&["newer version"]) {
+        Reason::ClosedNewerStore
+    } else if says(&["malformed", "not a database"]) {
+        Reason::ClosedDamaged
+    } else {
+        Reason::ClosedForGood
+    }
+}
+
+/// Why the published head was not verified lately.
+fn unchecked_reason(signals: &Signals) -> Reason {
+    let failure = signals.store_poll_failure_kind();
+    match failure.filter(|_| signals.store_poll_failures() > 0) {
+        Some(kind) => poll_reason(kind),
+        None if signals.store_start_was_given_up() => Reason::LoopStopped,
+        None if signals.catalog_read_refusal().is_some() => Reason::Installing,
+        None if signals.store_applied_release().is_none() => Reason::FirstCatalog,
+        None => Reason::Checking,
+    }
+}
+
+/// The only way in which a report stops being `Ok`, so that it always has a reason.
+fn degrade(report: &mut HealthReport, reasons: &mut Vec<Reason>, reason: Reason) {
+    reasons.push(reason);
+    if report.status == HealthStatus::Ok {
+        report.status = HealthStatus::Degraded;
+    }
+}
 
 /// Build a health report from mechanical signals alone.
 ///
 /// `now_ms` is the wall time for catalog history. Bus outage age uses the
 /// monotonic clock so wall time corrections cannot advance or postpone it.
 pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
-    let mut report = serving_report(signals, now_ms);
+    let (mut report, trouble) = serving_report(signals, now_ms);
+    let mut reasons = Vec::from_iter(trouble);
     if let Some((error, trust_blocked)) = signals.store_poll_issue() {
         report.detail = Some(format!("published store: {error}"));
         // A key-list refusal defers new releases, even when the last head
         // check is recent enough to tolerate an ordinary transient failure.
-        if trust_blocked && report.status == HealthStatus::Ok {
-            report.status = HealthStatus::Degraded;
+        if trust_blocked {
+            let kind = signals.store_poll_failure_kind();
+            let reason = poll_reason(kind.unwrap_or(PollFailure::KeyList));
+            degrade(&mut report, &mut reasons, reason);
         }
     }
     for (applies, note) in [
@@ -93,21 +218,31 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
     let withdrawn = trust.filter(|trust| trust.state == CatalogTrustState::Withdrawn);
     let withdrawn =
         withdrawn.map(|trust| Arc::new(format!("the catalog is withdrawn: {}", trust.reason)));
-    for error in [
-        withdrawn,
-        signals.catalog_fault(),
-        signals.catalog_trust.error(),
-    ]
-    .into_iter()
-    .flatten()
-    {
+    // While reads are refused, a fault is about to be repaired. Otherwise it was, unless
+    // the last poll failed and says why not.
+    let fault_reason = if signals.catalog_read_refusal().is_some() {
+        Reason::Installing
+    } else if signals.store_poll_failures() > 0 {
+        unchecked_reason(signals)
+    } else {
+        Reason::Reinstalled
+    };
+    let trust_reason = match signals.catalog_trust.file_error() {
+        Some(error) if fusiform_store::names_full_disk(&error) => Reason::DiskFull,
+        Some(_) => Reason::TrustFile,
+        None => Reason::Installing,
+    };
+    for (error, reason) in [
+        (withdrawn, Reason::Withdrawn),
+        (signals.catalog_fault(), fault_reason),
+        (signals.catalog_trust.error(), trust_reason),
+    ] {
+        let Some(error) = error else { continue };
         report.detail = Some(match report.detail.take() {
             Some(detail) => format!("{detail}; also, {error}"),
             None => error.to_string(),
         });
-        if report.status == HealthStatus::Ok {
-            report.status = HealthStatus::Degraded;
-        }
+        degrade(&mut report, &mut reasons, reason);
     }
 
     // A failed enrollment write is checked AFTER everything about serving, and
@@ -127,9 +262,7 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             }
             _ => CATALOG_WRITE_FAILED_DETAIL.to_string(),
         });
-        if report.status == HealthStatus::Ok {
-            report.status = HealthStatus::Degraded;
-        }
+        degrade(&mut report, &mut reasons, Reason::NoBackup);
     }
     // A page check cannot establish that dispatch is impaired. Keep serving
     // problems first, but do not hide a failed check behind one of them.
@@ -137,16 +270,15 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
         let detail = format!(
             "store quick_check returned: {}. Serving and polling continue; \
              investigate the reported check result and, if store damage is confirmed, \
-             restore from backup per docs/backup-and-restore.md",
+             stop the module, move store.db and the files beside it that begin with \
+             store.db- aside, and start it again or put a backup in their place",
             check.result
         );
         report.detail = Some(match report.detail.take() {
             Some(d) if report.status != HealthStatus::Ok => format!("{d}; also, {detail}"),
             _ => detail,
         });
-        if report.status == HealthStatus::Ok {
-            report.status = HealthStatus::Degraded;
-        }
+        degrade(&mut report, &mut reasons, Reason::Damaged);
     }
     let bus_age = signals.bus_unreachable_age(tokio::time::Instant::now());
     if let Some(metrics) = &mut report.metrics {
@@ -160,9 +292,7 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             }
             _ => BUS_UNREACHABLE_DETAIL.to_string(),
         });
-        if report.status == HealthStatus::Ok {
-            report.status = HealthStatus::Degraded;
-        }
+        degrade(&mut report, &mut reasons, Reason::BusUnreachable);
     }
     // Reads are answered as of the newest signed change then, so nothing is missing.
     // But a price that starts later starts late here, and only a person can set the
@@ -180,7 +310,9 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
             Some(d) if report.status != HealthStatus::Ok => format!("{d}; also, {detail}"),
             _ => detail,
         });
+        reasons.push(Reason::ClockBehind);
     }
+    report.summary = reasons.iter().min().map(|reason| reason.summary().into());
     report
 }
 
@@ -201,19 +333,26 @@ fn replays_curation(signals: &Signals) -> bool {
     signals.curation_is_replaying() && signals.catalog_read_refusal().is_none()
 }
 
-/// Health as far as serving catalog reads is concerned.
-fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
+/// Health as far as serving catalog reads is concerned, and why it isn't `Ok`.
+fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reason>) {
+    let report = |status, detail, reason| {
+        let report = HealthReport {
+            status,
+            detail: Some(detail),
+            metrics: Some(metrics(signals, now_ms)),
+            summary: None,
+        };
+        (report, reason)
+    };
+    let ok = |detail| report(HealthStatus::Ok, detail, None);
+    let degraded = |reason, detail| report(HealthStatus::Degraded, detail, Some(reason));
     // Dispatch impairment first: without a store, nothing else is meaningful.
     // A module reporting "degraded, catalog is stale" while unable to answer
     // any read at all would be describing the less important of its two
     // problems.
     if !signals.store_is_open() {
-        return HealthReport {
-            status: HealthStatus::Failing,
-            detail: Some("store is not open; no read can be answered".to_string()),
-            metrics: Some(metrics(signals, now_ms)),
-            summary: None,
-        };
+        let detail = "store is not open; no read can be answered".to_string();
+        return report(HealthStatus::Failing, detail, Some(closed_reason(signals)));
     }
 
     // The published head counts as checked only after the replay, which can take
@@ -221,22 +360,13 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
     // failed before is judged like every other failure, also while it is tried again.
     if replays_curation(signals) && signals.store_poll_failures() == 0 {
         let age = signals.store_replay_progress_age_ms(now_ms).unwrap_or(0);
-        let (status, detail) = if age > STORE_HEAD_STALE_AFTER_MS {
-            (
-                HealthStatus::Degraded,
-                format!(
-                    "the update of the catalog has made no progress in {} minutes",
-                    age / 60_000
-                ),
-            )
+        return if age > STORE_HEAD_STALE_AFTER_MS {
+            let minutes = age / 60_000;
+            let detail =
+                format!("the update of the catalog has made no progress in {minutes} minutes");
+            degraded(Reason::ReplayStopped, detail)
         } else {
-            (HealthStatus::Ok, CURATION_REPLAY_DETAIL.to_string())
-        };
-        return HealthReport {
-            status,
-            detail: Some(detail),
-            metrics: Some(metrics(signals, now_ms)),
-            summary: None,
+            ok(CURATION_REPLAY_DETAIL.to_string())
         };
     }
 
@@ -256,9 +386,9 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
         .chain(checked_age)
         .chain(signals.store_replay_progress_age_ms(now_ms))
         .min();
-    let (status, detail) = match activity_age {
-        Some(age) if age > STORE_LOOP_SILENT_AFTER_MS => (
-            HealthStatus::Degraded,
+    match activity_age {
+        Some(age) if age > STORE_LOOP_SILENT_AFTER_MS => degraded(
+            Reason::LoopStopped,
             format!(
                 "the published store poll loop has had no activity in {} minutes \
                  (cadence is {} minute); check for a stuck catch-up or restart the module",
@@ -267,32 +397,26 @@ fn serving_report(signals: &Signals, now_ms: i64) -> HealthReport {
             ),
         ),
         _ => match checked_age {
-            Some(age) if age > STORE_HEAD_STALE_AFTER_MS => (
-                HealthStatus::Degraded,
+            Some(age) if age > STORE_HEAD_STALE_AFTER_MS => degraded(
+                unchecked_reason(signals),
                 format!(
                     "published head was last verified {} minutes ago",
                     age / 60_000
                 ),
             ),
-            Some(_) if failures >= FAILURE_STREAK_DEGRADED => (
-                HealthStatus::Degraded,
+            Some(_) if failures >= FAILURE_STREAK_DEGRADED => degraded(
+                unchecked_reason(signals),
                 format!("{failures} consecutive published store poll failures"),
             ),
-            Some(age) => (
-                HealthStatus::Ok,
-                format!("published head verified {} minutes ago", age / 60_000),
-            ),
-            None => (
-                HealthStatus::Degraded,
+            Some(age) => ok(format!(
+                "published head verified {} minutes ago",
+                age / 60_000
+            )),
+            None => degraded(
+                unchecked_reason(signals),
                 "waiting for verified store head".to_string(),
             ),
         },
-    };
-    HealthReport {
-        status,
-        detail: Some(detail),
-        metrics: Some(metrics(signals, now_ms)),
-        summary: None,
     }
 }
 
@@ -393,6 +517,179 @@ mod tests {
         s.store_opened();
         s.store_head_checked(0);
         s
+    }
+
+    fn failing(error: &str, times: u64) -> Signals {
+        let signals = open_store();
+        for _ in 0..times {
+            signals.store_poll_result(Some(error.into()));
+        }
+        signals
+    }
+
+    fn closed(error: &str, tries_again: bool) -> Signals {
+        let signals = Signals::new();
+        signals.store_startup_status(format!("store did not open: {error}"));
+        signals.store_start_failed(tries_again);
+        signals
+    }
+
+    /// A state in which nothing else is wrong. Without a wildcard, so that a new reason
+    /// needs one too.
+    fn only(reason: Reason) -> (Signals, i64) {
+        const FAILED: &str = "v1/head: download failed after 0 decoded bytes: ";
+        const HOUR: i64 = 60 * 60_000;
+        let signals = match reason {
+            Reason::ClosedDiskFull => closed("database or disk is full", true),
+            Reason::ClosedNewerStore => closed("A newer version wrote rows", false),
+            Reason::ClosedRetrying => closed("disk I/O error", true),
+            Reason::ClosedDamaged => closed("file is not a database", false),
+            Reason::ClosedForGood => closed("Permission denied", false),
+            Reason::Opening => Signals::new(),
+            Reason::DiskFull => failing("commit: database or disk is full", 4),
+            Reason::CertificateDate => failing(
+                "The certificate of a.b has expired or isn't valid yet; check this computer's clock.",
+                4,
+            ),
+            Reason::Certificate => {
+                failing("The certificate of a.b isn't trusted by this computer.", 4)
+            }
+            Reason::Proxy => failing("The proxy couldn't be reached.", 4),
+            Reason::NoConnection => failing(FAILED, 4),
+            Reason::WrongAnswer => failing(
+                &format!("{FAILED}HTTP status server error (503 Service Unavailable)"),
+                4,
+            ),
+            Reason::Withdrawn => {
+                let signals = open_store();
+                signals.catalog_trust.withdrawn_for_tests();
+                signals
+            }
+            Reason::Damaged => {
+                let signals = open_store();
+                signals.record_store_quick_check("Page 17: free space corruption".into(), 0, 3);
+                signals
+            }
+            Reason::LoopStopped => return (open_store(), STORE_LOOP_SILENT_AFTER_MS + 1),
+            Reason::ReplayStopped => {
+                let signals = open_store();
+                signals.store_replay_progress(0);
+                signals.curation_replay_began();
+                return (signals, STORE_HEAD_STALE_AFTER_MS + 1);
+            }
+            Reason::TrustFile => {
+                let signals = open_store();
+                let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+                signals.catalog_trust.record_result(Err(denied));
+                signals
+            }
+            Reason::NoBackup => {
+                let signals = open_store();
+                signals.catalog_write_failed();
+                signals
+            }
+            Reason::Reinstalled => {
+                let signals = open_store();
+                signals.set_catalog_fault(Some("the catalog was installed again".into()));
+                signals
+            }
+            Reason::ClockBehind => {
+                let signals = open_store();
+                signals.record_newest_signed_change(2 * HOUR);
+                signals
+            }
+            Reason::Installing => {
+                let signals = Signals::new();
+                signals.store_opened();
+                signals.record_store_applied_release(7);
+                signals.set_catalog_read_refusal(Some("waiting for proof".into()));
+                signals
+            }
+            Reason::UpdateRefused => failing("v1/head signature: wrong", 4),
+            Reason::FirstCatalog => {
+                let signals = Signals::new();
+                signals.store_opened();
+                signals
+            }
+            Reason::Checking => {
+                let signals = open_store();
+                signals.record_store_applied_release(7);
+                signals.store_replay_progress(STORE_HEAD_STALE_AFTER_MS + 1);
+                return (signals, STORE_HEAD_STALE_AFTER_MS + 1);
+            }
+            Reason::BusUnreachable => {
+                // No outage counts from before the start of the process.
+                let started = tokio::time::Instant::now().checked_sub(BUS_UNREACHABLE_AFTER);
+                let signals = open_store().with_process_start(started.expect("a clock that runs"));
+                signals.bus_reconnecting(BUS_UNREACHABLE_AFTER);
+                signals
+            }
+        };
+        (signals, 0)
+    }
+
+    #[test]
+    fn each_reason_tells_a_person_what_to_do() {
+        for reason in Reason::ALL {
+            let (signals, now) = only(*reason);
+            let report = report(&signals, now);
+            assert_eq!(
+                report.status,
+                match reason {
+                    Reason::ClosedDiskFull
+                    | Reason::ClosedNewerStore
+                    | Reason::ClosedRetrying
+                    | Reason::ClosedDamaged
+                    | Reason::ClosedForGood
+                    | Reason::Opening => HealthStatus::Failing,
+                    Reason::ClockBehind => HealthStatus::Ok,
+                    _ => HealthStatus::Degraded,
+                },
+                "{reason:?}: {report:?}"
+            );
+            let summary = report
+                .summary
+                .expect("a report that isn't ok has a sentence");
+            assert_eq!(summary, reason.summary(), "{reason:?}");
+
+            // What the daemon demands, or it drops the sentence.
+            let max = subc_protocol::session::HEALTH_SUMMARY_MAX_CHARS;
+            assert!(summary.chars().count() <= max, "{reason:?} is too long");
+            assert!(!summary.contains(|c: char| c.is_control() || "{[".contains(c)));
+            if let Some((_, command)) = summary.split_once('`') {
+                let command = command.strip_suffix('`').expect("the command comes last");
+                assert!(command.starts_with("ck "), "{summary}");
+                assert!(!command.contains('`'), "{summary}");
+            }
+            // Files of this repository, which nobody has who only uses the program.
+            assert!(!summary.contains("docs/") && !summary.contains(".md"));
+        }
+        assert_eq!(report(&open_store(), 0).summary, None);
+        assert_eq!(report(&failing("no answer", 1), 0).summary, None);
+    }
+
+    #[test]
+    fn of_several_reasons_a_person_sees_the_one_to_act_on_first() {
+        let (signals, _) = only(Reason::BusUnreachable);
+        signals.store_trust_poll_failure("v1/head: download failed after 0 decoded bytes".into());
+        let sentence = |signals: &Signals| report(signals, 0).summary.unwrap();
+        signals.catalog_write_failed();
+        signals.record_newest_signed_change(2 * 60 * 60_000);
+        // Without the internet, nothing would take the place of the damaged data.
+        signals.record_store_quick_check("Page 17".into(), 0, 3);
+        assert_eq!(sentence(&signals), Reason::NoConnection.summary());
+        signals.store_poll_result(None);
+        assert_eq!(sentence(&signals), Reason::Damaged.summary());
+        signals.replace_store_quick_check("ok".into(), 0, 3);
+        assert_eq!(sentence(&signals), Reason::NoBackup.summary());
+        let (bus, _) = only(Reason::BusUnreachable);
+        bus.record_newest_signed_change(2 * 60 * 60_000);
+        assert_eq!(sentence(&bus), Reason::ClockBehind.summary());
+
+        // The first failure of a new computer is named at once.
+        let (new, _) = only(Reason::FirstCatalog);
+        new.store_poll_result(Some("The proxy couldn't be reached.".into()));
+        assert_eq!(sentence(&new), Reason::Proxy.summary());
     }
 
     #[test]
@@ -576,7 +873,8 @@ mod tests {
         );
         assert!(detail.contains("Serving and polling continue"), "{detail}");
         assert!(detail.contains("if store damage is confirmed"), "{detail}");
-        assert!(detail.contains("docs/backup-and-restore.md"), "{detail}");
+        assert!(detail.contains("put a backup in their place"), "{detail}");
+        assert!(!detail.contains("docs/"), "{detail}");
     }
 
     #[test]

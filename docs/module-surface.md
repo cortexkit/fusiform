@@ -233,6 +233,13 @@ consumer that compiles it in sees its own build, not fusiform's.
 
 The health report is computed from in-memory signals only: no lock, no disk.
 
+`status` is for programs. `summary` is one or two plain sentences for a person: what the
+state means and what to do. It is what `ck health` and the desktop app show. `detail` is
+for engineers; `ck health fusiform --verbose` shows it. Each report that isn't `ok` has a
+summary, and so has a clock that is behind. If several things are wrong, the summary is
+about the one to act on first, and the detail names them all (`health.rs`:
+`each_reason_tells_a_person_what_to_do`).
+
 | Status | When |
 | --- | --- |
 | `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`). The detail names the reason, and says so if the module is trying again (§3) |
