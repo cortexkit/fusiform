@@ -35,6 +35,7 @@
 
 use std::collections::BTreeMap;
 
+use fusiform_core::upstream_facts::price_correction_field;
 use fusiform_core::{BoundaryKind, Correction, FieldId, SourceId, Timestamp};
 use rusqlite::{params, OptionalExtension};
 
@@ -77,7 +78,7 @@ pub struct PlannedCorrection {
 /// this file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CorrectionRefusal {
-    /// A named field has no single fact key.
+    /// A named field has no single fact key, or that key has another field.
     NotAddressable { field: FieldId },
     /// The fact has no history at all, so there is nothing to correct.
     ///
@@ -140,10 +141,20 @@ pub enum CorrectionRefusal {
 impl std::fmt::Display for CorrectionRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NotAddressable {
+                field: FieldId::RateKey { key },
+            } => match price_correction_field(key) {
+                Some(older) => write!(
+                    f,
+                    "{key} already has the correction field {}; use that one",
+                    serde_json::to_string(&older).map_err(|_| std::fmt::Error)?
+                ),
+                None => write!(f, "{key:?} is not a price key of the upstream catalog"),
+            },
             Self::NotAddressable { field } => write!(
                 f,
-                "{field:?} names no single fact; tier and charge-unit corrections \
-                 carry a threshold this command cannot address"
+                "{field:?} names no single fact; name a wrong price by its fact key, \
+                 for example {{\"field\":\"rate_key\",\"key\":\"rate.input.above_context.200000\"}}"
             ),
             Self::NoSuchFact {
                 provider_id,

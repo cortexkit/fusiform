@@ -1733,6 +1733,18 @@ Request: `provider_id`, `model_id`, `fields`, `affected_from_ms`,
 example `{"field":"rate","class":"input"}`, `{"field":"limit","limit":"context"}`,
 `{"field":"existence"}`.
 
+A price is named in one way only. `rate` names the text and audio token prices, and
+`mode_rate` the same prices in a mode
+(`{"field":"mode_rate","class":"input","mode":"fast"}`). Every other upstream price is
+named by its exact key, for example
+`{"field":"rate_key","key":"rate.input_video.per_second"}`: image and video prices, the
+cached audio price, prices per character or per second, and all prices above a context
+tier. A `rate_key` that one of the other two can name, or that the upstream can't have, is
+`refused`
+(`correction_extent::a_rate_key_field_names_only_prices_without_an_older_field`,
+`correct_route::a_media_price_is_corrected_by_its_key_alone`). Prices that fusiform
+derives, such as inherited ones, have no record of their own to correct.
+
 Response: `written`, `facts` (each `fact_key`, the `value` that stays in force,
 `current_since_ms`), `affected_from_ms`, `affected_until_ms`, `reason`.
 

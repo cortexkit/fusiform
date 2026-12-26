@@ -432,6 +432,17 @@ pub const SERVED_FACT_NAMESPACE: &[&str] = &[
     // pricing documentation establishes per-token audio billing.
     "rate.input_audio",
     "rate.output_audio",
+    "rate.cached_input_audio",
+    "rate.input_image",
+    "rate.cached_input_image",
+    "rate.output_image",
+    "rate.input_video",
+    "rate.cached_input_video",
+    "rate.output_video",
+    // Prices that the upstream states per character or per minute.
+    "rate.input.per_character",
+    "rate.input_audio.per_second",
+    "rate.input_video.per_second",
 ];
 
 /// The facts a model contributes, as `(key, JSON value)` pairs.

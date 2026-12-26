@@ -3328,7 +3328,9 @@ pub struct CorrectRequest {
     pub model_id: String,
     /// The `FieldId` values this correction names, as the served vocabulary
     /// spells them: `{"field":"rate","class":"input"}`, `{"field":"limit",
-    /// "limit":"context"}`, `{"field":"existence"}`.
+    /// "limit":"context"}`, `{"field":"existence"}`. A price that `rate` and
+    /// `mode_rate` can't name is named by its fact key:
+    /// `{"field":"rate_key","key":"rate.input_video"}`.
     pub fields: Vec<serde_json::Value>,
     /// Start of the bad window. A LOWER BOUND: when the true start is not known
     /// precisely it goes to the earliest plausible instant, never the best

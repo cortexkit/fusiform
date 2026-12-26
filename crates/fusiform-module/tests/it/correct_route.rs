@@ -240,6 +240,79 @@ fn an_unrecognised_field_is_refused_rather_than_dropped() {
     );
 }
 
+/// A media price is corrected by its exact key, and only that key is withheld.
+#[test]
+fn a_media_price_is_corrected_by_its_key_alone() {
+    let f = fixture();
+    let era = |key: &str, units: i64, at: i64, boundary_kind: BoundaryKind| NewEra {
+        source: SourceId::ModelsDev,
+        provider_id: "anthropic".into(),
+        model_id: "claude-sonnet-4-5".into(),
+        fact_key: FactKey::from_stored(key.into()),
+        value_json: format!(
+            r#"{{"state":"priced","units":{units},"exponent":9,"currency":"USD"}}"#
+        ),
+        boundary_at: Timestamp(at),
+        boundary_kind,
+        observation_id: None,
+    };
+    let (video, cached) = ("rate.input_video", "rate.cached_input_video");
+    f.store
+        .append_eras(&[
+            era(video, 9, 1_000, BoundaryKind::Seed),
+            era(cached, 8, 1_000, BoundaryKind::Seed),
+            era(video, 2, FIXED_AT, BoundaryKind::Observed),
+            era(cached, 1, FIXED_AT, BoundaryKind::Observed),
+        ])
+        .unwrap();
+    let args = |field: &str| {
+        let args = mutate(ARGS, r#"{"field":"rate","class":"input"}"#, field);
+        mutate(&args, r#""reason""#, r#""dry_run":false,"reason""#)
+    };
+    let response = correct(
+        &f,
+        &args(r#"{"field":"rate_key","key":"rate.input_video"}"#),
+    )
+    .unwrap_or_else(|e| panic!("{}: {}", e.code, e.message));
+    assert_eq!(response.facts.len(), 1);
+    assert_eq!(response.facts[0].fact_key, video);
+
+    let inside = |key: &str| {
+        let key = FactKey::from_stored(key.into());
+        let at = Timestamp(5_000);
+        f.store
+            .value_at(
+                SourceId::ModelsDev,
+                "anthropic",
+                "claude-sonnet-4-5",
+                &key,
+                at,
+            )
+            .unwrap()
+    };
+    assert!(matches!(inside(video), PointInTime::Corrected { .. }));
+    for other in [cached, "rate.input"] {
+        assert!(
+            !matches!(inside(other), PointInTime::Corrected { .. }),
+            "{other}"
+        );
+    }
+
+    // A second spelling and a key the upstream can't have are refused.
+    for (key, expected) in [
+        ("rate.input", r#"{"field":"rate","class":"input"}"#),
+        ("rate.input_vidoe", "not a price key"),
+    ] {
+        let err = correct(
+            &f,
+            &args(&format!(r#"{{"field":"rate_key","key":"{key}"}}"#)),
+        )
+        .expect_err("this key must be refused");
+        assert_eq!(err.code, "refused");
+        assert!(err.message.contains(expected), "{}", err.message);
+    }
+}
+
 /// An empty field list is refused.
 #[test]
 fn an_empty_field_list_is_refused() {
