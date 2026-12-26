@@ -127,9 +127,8 @@ unpaged (`paging_tests::whole_catalog_requests_page_but_provider_reads_do_not`,
 Direct tool consumers should use `paged: true` and forward `next_page_token`
 as `page_token`, retaining all filters, until it is absent. See the
 [wire paging contract](wire-contract.md#whole-catalog-paging) for snapshot
-consistency and 3 MiB page sizing. Unpaged reads are still served unchanged at
-any size during migration, so clients must opt in before the supervisor starts
-enforcing its 4 MiB module-reply frame limit.
+consistency and 3 MiB page sizing. An unpaged read whose reply
+is larger than 4 MiB is refused with a sentence that names the paged form.
 
 ## See how one fact changed
 
