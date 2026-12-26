@@ -484,8 +484,9 @@ fn measure(
         .as_ref()
         .filter(|_| !response.overrides.is_empty())
     {
-        // A local restoration can remove the only fact the read asked for. The
-        // provider still needs a page, for the entry that explains the removal.
+        // A person who restores a decommissioned model on this computer removes
+        // its `quality.decommissioned`, which can be the only fact the read asked
+        // for. The provider still needs a page, for the override entry about it.
         providers.entry(provider.clone()).or_default();
     }
     let mut rows = Vec::new();

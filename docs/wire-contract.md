@@ -904,7 +904,7 @@ a provider exceeding 4 MiB would require model-level paging.
 
 All model-scoped disclosures (`withheld`, `uncertain`, `curated`, `login_methods`, `aliased`,
 `retired`, `billing_rules`, `wire_corrections`, `fact_overrides`, `time_windows`) are scoped to that page's providers. Providers with
-only withheld facts still have a page. Bulk reads do not populate `retired`,
+only withheld facts or only local `overrides` entries still have a page. Bulk reads do not populate `retired`,
 and paging cannot select a billing plane, so `plane`/`billing_rules` are absent.
 `source`, `catalog_version`, and **page one's `resolved_at_ms`** repeat on every
 page. Merge the model maps and concatenate disclosures to reconstruct the read.
