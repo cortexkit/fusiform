@@ -66,6 +66,8 @@ struct MeasuredProvider {
 
 struct PlannedPage {
     range: ProviderRange,
+    /// The measured providers of the page, in page order.
+    providers: Vec<String>,
     has_more: bool,
 }
 
@@ -180,7 +182,7 @@ impl PagePlan {
             bytes: self.envelope_bytes,
             ..Default::default()
         };
-        let mut through = None;
+        let mut providers = Vec::new();
         let mut has_more = false;
         let mut next = next_row()?;
         while let Some((provider, contribution)) = next {
@@ -200,11 +202,11 @@ impl PagePlan {
                 0
             };
             let size = candidate.bytes + token_bytes;
-            if size > self.budget && through.is_some() {
+            if size > self.budget && !providers.is_empty() {
                 has_more = true;
                 break;
             }
-            through = Some(provider);
+            providers.push(provider);
             has_more = next.is_some();
             estimate = candidate;
             if size > self.budget {
@@ -214,8 +216,9 @@ impl PagePlan {
         Ok(PlannedPage {
             range: ProviderRange {
                 after: after.map(str::to_string),
-                through,
+                through: providers.last().cloned(),
             },
+            providers,
             has_more,
         })
     }
@@ -256,8 +259,11 @@ pub(super) fn serve_planned_page(
         current_twins,
     };
     let after = cursor.map(|c| c.provider.as_str());
-    let PlannedPage { range, has_more } =
-        cache.page(store, &request, key, budget, oversized, &inputs, after)?;
+    let PlannedPage {
+        range,
+        mut providers,
+        has_more,
+    } = cache.page(store, &request, key, budget, oversized, &inputs, after)?;
     // The enclosing snapshot already validated the cursor. Nested range reads
     // reuse it and need no token of their own.
     let mut request = request;
@@ -286,18 +292,13 @@ pub(super) fn serve_planned_page(
     } else {
         None
     };
-    while compact_size(&response)? > budget {
-        let mut providers = partition_providers(&mut response);
-        if providers.len() <= 1 {
-            for rows in providers.into_values() {
-                rows.append_to(&mut response);
-            }
-            break;
-        }
+    while compact_size(&response)? > budget && providers.len() > 1 {
         // Keep a bounded fallback if size accounting ever drifts:
         // discard only the last whole provider and resume before it next time.
-        providers.pop_last();
-        let last = providers.last_key_value().map(|(p, _)| p.clone()).unwrap();
+        // The plan's list also names a provider that only has local overrides,
+        // which the reply lists by canonical key and not by provider.
+        providers.pop();
+        let last = providers.last().unwrap().clone();
         // Re-render the reduced range so grade attribution uses only the rows
         // actually served, including when the removed provider had the newest grade.
         response = serve_catalog_get_request(
@@ -477,8 +478,19 @@ fn measure(
     )?;
     retain_range(&mut response, &range);
     let quality = QualityContribution::measure(response.quality_scores.as_ref())?;
+    let mut providers = partition_providers(&mut response);
+    if let Some(provider) = range
+        .through
+        .as_ref()
+        .filter(|_| !response.overrides.is_empty())
+    {
+        // A person who restores a decommissioned model on this computer removes
+        // its `quality.decommissioned`, which can be the only fact the read asked
+        // for. The provider still needs a page, for the override entry about it.
+        providers.entry(provider.clone()).or_default();
+    }
     let mut rows = Vec::new();
-    for (provider, provider_rows) in partition_providers(&mut response) {
+    for (provider, provider_rows) in providers {
         let mut contribution = provider_rows.contribution(quality)?;
         for row in std::mem::take(&mut response.overrides) {
             let bytes = compact_size(&row)?;

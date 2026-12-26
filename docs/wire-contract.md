@@ -772,6 +772,8 @@ Open-weight inheritance rules, each with its test in `crates/fusiform-module/src
    (`inheritance_tests::a_point_in_time_read_does_not_inherit`).
 6. A family with no curated creator inherits nothing
    (`inheritance_tests::an_uncurated_family_inherits_nothing`).
+7. A model that its creator has withdrawn lends no price
+   (`inheritance_tests::a_withdrawn_creator_model_lends_no_price`).
 
 The marker survives decoding in every rate state that carries it
 (`wire_types_decode_the_wire::a_borrowed_marker_survives_the_published_type_in_every_state`).
@@ -904,7 +906,7 @@ a provider exceeding 4 MiB would require model-level paging.
 
 All model-scoped disclosures (`withheld`, `uncertain`, `curated`, `login_methods`, `aliased`,
 `retired`, `billing_rules`, `wire_corrections`, `fact_overrides`, `time_windows`) are scoped to that page's providers. Providers with
-only withheld facts still have a page. Bulk reads do not populate `retired`,
+only withheld facts or only local `overrides` entries still have a page. Bulk reads do not populate `retired`,
 and paging cannot select a billing plane, so `plane`/`billing_rules` are absent.
 `source`, `catalog_version`, and **page one's `resolved_at_ms`** repeat on every
 page. Merge the model maps and concatenate disclosures to reconstruct the read.
@@ -1131,14 +1133,19 @@ optional `notes`, `established_by`, `established_at_ms` and `review_by_ms`.
 An entry is either a REPLACEMENT, whose `replaces` is the upstream value it
 corrects, or an ADDITION, whose `replaces` is always present and `null`: a
 fact models.dev publishes no value for, sourced from the vendor's own
-documentation. The added facts are `capability.server_side_fallback`,
-`capability.mid_conversation_system`, `capability.allowed_fallback_models`,
-`route.refusal_fallback.bio`, `route.refusal_fallback.cyber`,
-`capability.effort_change_cache`, `capability.preserved_reasoning`,
-`capability.persistent_reasoning`, `capability.reasoning_default`,
-`limit.audio_tokens_per_second`,
-`rate.input_image`, `rate.output_image`, `rate.cached_input_audio` and
-`rate.standby.per_second`.
+documentation. The added facts are `limit.audio_tokens_per_second`,
+`capability.server_side_fallback`, `capability.mid_conversation_system`,
+`capability.allowed_fallback_models`, `route.refusal_fallback.bio`,
+`route.refusal_fallback.cyber`, `capability.effort_change_cache`,
+`capability.preserved_reasoning`, `capability.persistent_reasoning`,
+`capability.reasoning_default`, `rate.input_image`, `rate.output_image`,
+`rate.cached_input_audio`, `rate.standby.per_second`, `rate.reasoning`,
+`capability.aspect_ratios`, `capability.output_audio`,
+`limit.output_duration_ms`, `limit.output_audio_tokens_per_second`,
+`limit.output_video_tokens_per_second.resolution.360p`,
+`limit.output_video_tokens_per_second.resolution.720p`,
+`limit.output_video_tokens_per_second.resolution.1080p` and
+`limit.output_video_tokens_per_second.resolution.4k`.
 
 For example, a current `google/gemini-4-argon` read serves
 `limit.output: 65536` where models.dev publishes 32,768, Google's cap for a
@@ -1222,7 +1229,9 @@ Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
    an alias route reaching the model another way never carries them
    (`fact_overrides::the_antigravity_route_to_opus_does_not_carry_server_side_fallback`).
    A curated row (§5.6) is fusiform's own data and replaces no upstream value,
-   so no override applies to it.
+   so no override for its model applies to it. The provider-wide
+   `rate.reasoning` addition does, and is disclosed, if the row has a priced
+   `rate.output` and no `rate.reasoning` of its own.
 5. **Filters apply.** A fact-prefix filter that excludes the fact excludes the
    disclosure too
    (`fact_overrides::a_filter_excluding_the_fact_serves_and_discloses_nothing`).

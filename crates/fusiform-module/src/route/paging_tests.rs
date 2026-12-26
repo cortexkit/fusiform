@@ -526,6 +526,68 @@ fn disclosure_only_providers_survive_and_oversized_providers_are_not_split() {
 }
 
 #[test]
+fn pages_explain_a_local_restoration_that_leaves_its_provider_without_facts() {
+    let (store, dir) = empty_store_in_mode(true);
+    for provider in ["a", "z"] {
+        store
+            .append_eras(&[NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: provider.into(),
+                model_id: "m".into(),
+                fact_key: FactKey::existence(),
+                value_json: json!("present").to_string(),
+                boundary_at: Timestamp(1000),
+                boundary_kind: BoundaryKind::Asserted,
+                observation_id: None,
+            }])
+            .unwrap();
+    }
+    let obs = observation(&store, 1000);
+    store.advance_catalog_version(obs, Timestamp(1000)).unwrap();
+    rusqlite::Connection::open(dir.path().join("paging.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO model_mark_era (model, decommissioned, marked_by, reason, recorded_at_ms)
+             VALUES ('a/m', 1, 'operator', 'retired', 1000), ('z/m', 1, 'operator', 'retired', 1000)",
+            [],
+        )
+        .unwrap();
+    store
+        .append_override_mark("z/m", Some(false), "still running here", 2000)
+        .unwrap();
+
+    let prefixes = json!(["quality.decommissioned"]);
+    let plain = get(&store, json!({"fact_prefixes": prefixes}), usize::MAX);
+    assert_eq!(plain.models.keys().collect::<Vec<_>>(), ["a/m"]);
+    assert_eq!(plain.overrides.len(), 1);
+    assert_eq!(plain.overrides[0].key, "z/m");
+
+    // One page for everything, then a budget that puts each provider on its own page.
+    for (budget, expected_pages) in [(usize::MAX, 1), (1, 2)] {
+        let mut args = json!({"paged": true, "fact_prefixes": prefixes});
+        let mut models = BTreeMap::new();
+        let mut overrides = Vec::new();
+        let mut pages = 0;
+        loop {
+            let page = get(&store, args.clone(), budget);
+            models.extend(page.models);
+            overrides.extend(page.overrides);
+            pages += 1;
+            match page.next_page_token {
+                Some(token) => args["page_token"] = token.into(),
+                None => break,
+            }
+        }
+        assert_eq!(models, plain.models);
+        assert_eq!(
+            serde_json::to_value(overrides).unwrap(),
+            serde_json::to_value(&plain.overrides).unwrap()
+        );
+        assert_eq!(pages, expected_pages);
+    }
+}
+
+#[test]
 fn named_uncertainty_is_only_read_for_a_requested_instant() {
     let (store, dir) = fixture();
     let future = now_ms() + 86_400_000;

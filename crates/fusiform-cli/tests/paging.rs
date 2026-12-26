@@ -3,7 +3,9 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fusiform_protocol::{CODE_CATALOG_CHANGED, MODULE_ID, TOOL_GET};
+use fusiform_protocol::{
+    CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, MODULE_ID, TOOL_CORRECT, TOOL_GET,
+};
 use serde_json::{json, Value};
 use subc_protocol::{Flags, Frame, FrameType, Priority, PROTOCOL_VERSION};
 use subc_transport::{
@@ -17,8 +19,10 @@ use tokio::time::timeout;
 
 const BUDGET: Duration = Duration::from_secs(10);
 type Step = (Option<&'static str>, FrameType, Value);
+/// What the module answers to one tool call.
+type Reply = dyn Fn(Value) -> (FrameType, Value) + Send + Sync;
 
-async fn serve(mut wire: TcpStream, info: Arc<ConnectionInfo>, steps: Arc<Mutex<VecDeque<Step>>>) {
+async fn serve(mut wire: TcpStream, info: Arc<ConnectionInfo>, reply: Arc<Reply>) {
     authenticate_server(
         &mut wire,
         &info.key,
@@ -50,14 +54,7 @@ async fn serve(mut wire: TcpStream, info: Arc<ConnectionInfo>, steps: Arc<Mutex<
                     (FrameType::Response, reply)
                 } else {
                     assert_eq!((header.channel, header.epoch), (7, 1));
-                    assert_eq!(request["name"], TOOL_GET);
-                    assert_eq!(request["arguments"]["paged"], true);
-                    let (token, kind, body) = steps.lock().unwrap().pop_front().unwrap();
-                    assert_eq!(
-                        request["arguments"].get("page_token"),
-                        token.map(Value::from).as_ref()
-                    );
-                    (kind, body)
+                    reply(request)
                 };
                 (kind, serde_json::to_vec(&body).unwrap())
             }
@@ -87,8 +84,9 @@ fn page(version: i64, model: &str, facts: Value, next: Option<&str>) -> Value {
     reply
 }
 
-#[tokio::test]
-async fn paged_cli_reuses_one_connection_and_prints_only_the_restarted_read() {
+/// Run the CLI against a daemon whose module answers with `reply`. Returns what
+/// it printed and how many connections it opened.
+async fn run_cli(args: &[&str], reply: Arc<Reply>) -> (std::process::Output, usize) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connection.json");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -106,6 +104,114 @@ async fn paged_cli_reuses_one_connection_and_prints_only_the_restarted_read() {
     });
     write_atomic(&path, &info).unwrap();
 
+    let mut accepts = 0;
+    let mut connections = JoinSet::new();
+    let output = timeout(BUDGET, async {
+        let output = Command::new(env!("CARGO_BIN_EXE_ck-models"))
+            .args(args)
+            .arg("--subc")
+            .arg(path)
+            .env_remove(subc_protocol::SUBC_MODULE_ID_ENV)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap()
+            .wait_with_output();
+        tokio::pin!(output);
+        loop {
+            tokio::select! {
+                result = &mut output => break result.unwrap(),
+                accepted = listener.accept() => {
+                    accepts += 1;
+                    connections.spawn(serve(accepted.unwrap().0, info.clone(), reply.clone()));
+                }
+                Some(result) = connections.join_next() => result.unwrap(),
+            }
+        }
+    })
+    .await
+    .expect("the CLI finishes its command");
+    (output, accepts)
+}
+
+/// `--model` can start with the provider's name because the id does, or because
+/// the provider was written twice. The id as given is tried first.
+#[tokio::test]
+async fn a_model_id_that_starts_with_its_providers_name_is_tried_as_given_first() {
+    let correct = [
+        "--field",
+        "existence",
+        "--from",
+        "1",
+        "--until",
+        "2",
+        "--reason",
+        "source",
+    ];
+    for (verb, extra, provider, model, expected, known) in [
+        (
+            "get",
+            &[][..],
+            "openrouter",
+            "openrouter/pareto-code",
+            "openrouter/pareto-code",
+            true,
+        ),
+        ("get", &[][..], "openai", "openai/gpt-5.5", "gpt-5.5", true),
+        (
+            "correct",
+            &correct[..],
+            "openai",
+            "openai/gpt-5.5",
+            "gpt-5.5",
+            true,
+        ),
+        // Neither form exists, so the refusal names what was typed.
+        (
+            "get",
+            &[][..],
+            "openai",
+            "openai/gpt-0",
+            "openai/gpt-0",
+            false,
+        ),
+    ] {
+        let last = Arc::new(Mutex::new(Value::Null));
+        let seen = last.clone();
+        let reply = move |request: Value| {
+            let arguments = &request["arguments"];
+            let model = arguments["model_id"].as_str().unwrap();
+            let id = format!("{}/{model}", arguments["provider_id"].as_str().unwrap());
+            let answer = if !["openrouter/openrouter/pareto-code", "openai/gpt-5.5"]
+                .contains(&id.as_str())
+            {
+                let refusal = json!({"code":CODE_NO_COVERAGE, "message":format!("unknown {id}")});
+                (FrameType::Error, refusal)
+            } else if request["name"] == TOOL_CORRECT {
+                (FrameType::Response, json!({"written":false}))
+            } else {
+                assert_eq!(request["name"], TOOL_GET);
+                (FrameType::Response, page(1, &id, json!({}), None))
+            };
+            *seen.lock().unwrap() = request;
+            answer
+        };
+        let mut args = vec![verb, "--json", "--provider", provider, "--model", model];
+        args.extend(extra);
+        let (output, _) = run_cli(&args, Arc::new(reply)).await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), known, "{args:?}: {stderr}");
+        assert_eq!(
+            last.lock().unwrap()["arguments"]["model_id"],
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn paged_cli_reuses_one_connection_and_prints_only_the_restarted_read() {
     let number: Value = serde_json::from_str("0.123456789012345678901").unwrap();
     let curated = json!([{
         "model":"a/fresh", "auth_methods":["oauth"], "source_ref":"synthetic", "review_by_ms":2000
@@ -122,7 +228,7 @@ async fn paged_cli_reuses_one_connection_and_prints_only_the_restarted_read() {
     last["wire_corrections"] = wire_corrections.clone();
     last["withheld"] = withheld.clone();
     let step = |token, reply| (token, FrameType::Response, reply);
-    let steps = Arc::new(Mutex::new(VecDeque::from([
+    let steps: Arc<Mutex<VecDeque<Step>>> = Arc::new(Mutex::new(VecDeque::from([
         step(None, page(1, "old/first", json!({}), Some("old-2"))),
         step(
             Some("old-2"),
@@ -141,33 +247,18 @@ async fn paged_cli_reuses_one_connection_and_prints_only_the_restarted_read() {
         step(Some("new-3"), last),
     ])));
 
-    let mut accepts = 0;
-    let mut connections = JoinSet::new();
-    let output = timeout(BUDGET, async {
-        let output = Command::new(env!("CARGO_BIN_EXE_ck-models"))
-            .args(["get", "--json", "--subc"])
-            .arg(path)
-            .env_remove(subc_protocol::SUBC_MODULE_ID_ENV)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap()
-            .wait_with_output();
-        tokio::pin!(output);
-        loop {
-            tokio::select! {
-                result = &mut output => break result.unwrap(),
-                accepted = listener.accept() => {
-                    accepts += 1;
-                    connections.spawn(serve(accepted.unwrap().0, info.clone(), steps.clone()));
-                }
-                Some(result) = connections.join_next() => result.unwrap(),
-            }
-        }
-    })
-    .await
-    .expect("the CLI finishes the paged read");
+    let remaining = steps.clone();
+    let reply = move |request: Value| {
+        assert_eq!(request["name"], TOOL_GET);
+        assert_eq!(request["arguments"]["paged"], true);
+        let (token, kind, body) = steps.lock().unwrap().pop_front().unwrap();
+        assert_eq!(
+            request["arguments"].get("page_token"),
+            token.map(Value::from).as_ref()
+        );
+        (kind, body)
+    };
+    let (output, accepts) = run_cli(&["get", "--json"], Arc::new(reply)).await;
 
     assert!(
         output.status.success(),
@@ -175,7 +266,7 @@ async fn paged_cli_reuses_one_connection_and_prints_only_the_restarted_read() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(accepts, 1, "pages and restarts should reuse the connection");
-    assert!(steps.lock().unwrap().is_empty());
+    assert!(remaining.lock().unwrap().is_empty());
 
     let expected = json!({
         "source":"models.dev", "catalog_version":2, "resolved_at_ms":1000,

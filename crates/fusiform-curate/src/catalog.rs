@@ -53,7 +53,7 @@ pub fn curate(
     quality: &Quality,
 ) -> ServedState {
     let origins = inheritance_cards(&upstream, curation);
-    let aliases = projected_aliases(&upstream, curation);
+    let aliases = projected_aliases(&upstream, &origins, curation);
     let curated = curation
         .curated_models
         .models
@@ -187,7 +187,11 @@ fn speed_variants(
     (pairs, resolution.variants)
 }
 
-fn projected_aliases(upstream: &UpstreamState, curation: &CurationSet<'_>) -> Vec<ServedState> {
+fn projected_aliases(
+    upstream: &UpstreamState,
+    origins: &RawCatalog,
+    curation: &CurationSet<'_>,
+) -> Vec<ServedState> {
     curation
         .aliases
         .iter()
@@ -216,7 +220,7 @@ fn projected_aliases(upstream: &UpstreamState, curation: &CurationSet<'_>) -> Ve
                     .cloned()
                     .collect(),
             );
-            render_current(&upstream.models, curation, &mut target, p, m, raw);
+            render_current(origins, curation, &mut target, p, m, raw);
             project_alias(
                 target,
                 provider,
@@ -258,7 +262,9 @@ fn inheritance_cards(upstream: &UpstreamState, curation: &CurationSet<'_>) -> Ra
             let Some((creator, _)) = inheritance_source(curation.creators, &facts, added) else {
                 continue;
             };
-            if let Some(origin) = upstream.model(creator, model) {
+            // A withdrawn row keeps its stored prices, but its creator no longer
+            // publishes them, so there is nothing left to lend.
+            if let Some(origin) = upstream.model(creator, model).filter(|row| is_present(row)) {
                 cards
                     .entry(creator.to_owned())
                     .or_default()

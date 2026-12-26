@@ -3452,8 +3452,15 @@ thread_local! {
 
 /// Serve the curated subscription prices.
 fn serve_plan_prices(store: &CatalogStore, args: &[u8]) -> Result<PlanPricesResponse, RouteError> {
-    let request: PlanPricesRequest = serde_json::from_slice(args)
-        .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?;
+    let request: PlanPricesRequest = if args.is_empty() {
+        PlanPricesRequest {
+            provider_id: None,
+            at_ms: None,
+        }
+    } else {
+        serde_json::from_slice(args)
+            .map_err(|e| RouteError::bad_request(format!("malformed plan.prices request: {e}")))?
+    };
 
     let now = request.at_ms.unwrap_or_else(now_ms);
     let rows = store
@@ -3945,6 +3952,11 @@ fn inherit_rate_for(
     let Ok((Some(origin), _)) = store.read_model(source, creator, model_id, Some(now)) else {
         return;
     };
+    // A withdrawn row keeps its stored prices, but its creator no longer
+    // publishes them, so there is nothing left to lend.
+    if !origin.is_present() {
+        return;
+    }
     curate::inherit_rates(
         facts,
         creator,

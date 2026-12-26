@@ -778,3 +778,32 @@ fn an_uncurated_family_inherits_nothing() {
         "no curated creator means no inheritance"
     );
 }
+
+/// A withdrawn row keeps its last prices in the store. They are no longer
+/// published, so a reseller must not go on showing one as the creator's price.
+#[test]
+fn a_withdrawn_creator_model_lends_no_price() {
+    let (store, _d) = store();
+    seed(&store, "zai", "glm-x", Some(75_000_000), true);
+    seed(&store, "ollama-cloud", "glm-x", None, true);
+    let inherits = || {
+        [
+            br#"{"provider_id":"ollama-cloud","model_id":"glm-x"}"#.as_slice(),
+            br#"{"provider_id":"ollama-cloud"}"#.as_slice(),
+        ]
+        .map(|request| {
+            serve_catalog_get(&store, request).unwrap().models["ollama-cloud/glm-x"]
+                .contains_key("rate.input")
+        })
+    };
+    assert_eq!(inherits(), [true, true], "control: the named and bulk read");
+
+    store
+        .append_eras(&[NewEra {
+            boundary_at: Timestamp(2_000),
+            boundary_kind: BoundaryKind::Observed,
+            ..era("zai", "glm-x", "existence", r#""absent""#)
+        }])
+        .unwrap();
+    assert_eq!(inherits(), [false, false]);
+}

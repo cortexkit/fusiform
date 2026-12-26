@@ -191,6 +191,19 @@ fn cohere_embed_image_input_additions_yield_to_upstream() {
     }
 }
 
+/// A reader written from the contract may refuse an addition it doesn't list.
+#[test]
+fn the_wire_contract_lists_every_added_fact() {
+    const DOC: &str = include_str!("../../../../docs/wire-contract.md");
+    let (_, list) = DOC.split_once("The added facts are").unwrap();
+    let listed: Vec<_> = list
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .flat_map(|line| line.split('`').skip(1).step_by(2))
+        .collect();
+    assert_eq!(listed, fusiform_module::fact_overrides::ADDED_FACTS);
+}
+
 /// GPT-Live-1.2's standby price is a sourced addition: models.dev publishes
 /// only the model's active audio and video minute prices. It serves on current
 /// reads and on dated reads from its established instant, and not before.
@@ -238,6 +251,29 @@ fn gpt_live_standby_rate_serves_from_its_established_instant() {
     );
     assert!(!response.models[MODEL].contains_key(KEY));
     assert!(disclosed_fact(&response, MODEL, KEY).is_empty());
+}
+
+/// The ChatGPT plane marks each price as OpenAI's own. A hand-kept price must
+/// still say that it is hand-kept, with the marked value that the plane serves.
+#[test]
+fn a_quota_plane_discloses_a_sourced_rate_with_its_marker() {
+    const MODEL: &str = "openai/gpt-live-1.2";
+    const KEY: &str = "rate.standby.per_second";
+    let document = seed_subset(&[("openai", &["gpt-live-1.2"])]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&document).unwrap());
+    for args in [
+        json!({"provider_id":"openai", "auth_method":"chatgpt"}),
+        json!({"provider_id":"openai", "auth_method":"chatgpt", "model_id":"gpt-live-1.2"}),
+    ] {
+        let response = get(&store, args);
+        let served = &response.models[MODEL][KEY];
+        assert_eq!(served["units"], 20_000_000);
+        assert_eq!(served["inherited_from"]["basis"], "quota_proxy");
+        let disclosed = disclosed_fact(&response, MODEL, KEY);
+        assert_eq!(disclosed.len(), 1);
+        assert_eq!(&disclosed[0].value, served);
+        assert!(disclosed[0].replaces.is_null());
+    }
 }
 
 fn assert_no_added_reasoning_rate(reasoning: Option<bool>) {
