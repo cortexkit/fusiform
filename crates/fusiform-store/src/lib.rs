@@ -1874,6 +1874,17 @@ struct RawEraRow {
     correction_reason: Option<String>,
 }
 
+/// Decode a JSON column, naming the column when it does not parse.
+fn decode_json_column<T: serde::de::DeserializeOwned>(
+    column: &'static str,
+    raw: &str,
+) -> Result<T, CatalogError> {
+    serde_json::from_str(raw).map_err(|_| CatalogError::Decode {
+        column,
+        value: raw.to_string(),
+    })
+}
+
 fn decode_era_row(raw: RawEraRow) -> Result<EraRow, CatalogError> {
     let kind = match raw.boundary_kind.as_str() {
         "observed" => BoundaryKind::Observed,
@@ -1887,11 +1898,7 @@ fn decode_era_row(raw: RawEraRow) -> Result<EraRow, CatalogError> {
             let fields_json = raw.corrected_fields_json.ok_or_else(|| {
                 CatalogError::Invariant("corrected era has no field list".to_string())
             })?;
-            let fields: Vec<FieldId> =
-                serde_json::from_str(&fields_json).map_err(|_| CatalogError::Decode {
-                    column: "corrected_fields_json",
-                    value: fields_json.clone(),
-                })?;
+            let fields: Vec<FieldId> = decode_json_column("corrected_fields_json", &fields_json)?;
             BoundaryKind::Corrected(Correction {
                 fields,
                 affected_from: Timestamp(raw.affected_from_ms.ok_or_else(|| {

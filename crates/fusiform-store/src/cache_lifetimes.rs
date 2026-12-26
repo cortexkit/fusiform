@@ -7,7 +7,7 @@ use rusqlite::params;
 #[cfg(feature = "test-support")]
 use rusqlite::OptionalExtension;
 
-use crate::{CatalogError, CatalogStore};
+use crate::{decode_json_column, CatalogError, CatalogStore};
 
 /// A loaded lifetime rule for one provider/model pair.
 #[derive(Clone, Debug, PartialEq)]
@@ -193,12 +193,7 @@ fn decode_era(
     (provider_id, model_id, boundary_at_ms, rule): RawEra,
 ) -> Result<CacheLifetimeEra, CatalogError> {
     let rule = rule
-        .map(|value| {
-            serde_json::from_str(&value).map_err(|_| CatalogError::Decode {
-                column: "cache_lifetime_era.rule_json",
-                value,
-            })
-        })
+        .map(|value| decode_json_column("cache_lifetime_era.rule_json", &value))
         .transpose()?;
     Ok(CacheLifetimeEra {
         provider_id,

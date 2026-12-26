@@ -12,7 +12,7 @@ use rusqlite::params;
 #[cfg(feature = "test-support")]
 use rusqlite::OptionalExtension;
 
-use crate::{CatalogError, CatalogStore};
+use crate::{decode_json_column, CatalogError, CatalogStore};
 
 /// One curated model row, as the store records it.
 ///
@@ -79,17 +79,6 @@ fn claim_of(row: &NewCuratedModel) -> Claim {
 #[cfg(feature = "test-support")]
 type Newest = (i64, Option<Claim>);
 
-/// Decode a JSON column, naming the column when it does not parse.
-fn decode<T: serde::de::DeserializeOwned>(
-    column: &'static str,
-    raw: &str,
-) -> Result<T, CatalogError> {
-    serde_json::from_str(raw).map_err(|_| CatalogError::Decode {
-        column,
-        value: raw.to_string(),
-    })
-}
-
 /// A stored row before its JSON columns are decoded.
 struct RawEra {
     provider_id: String,
@@ -128,8 +117,11 @@ impl RawEra {
             (Some(facts), Some(auth_methods), Some(review_by_ms)) => Some(NewCuratedModel {
                 provider_id: self.provider_id.clone(),
                 model_id: self.model_id.clone(),
-                facts: decode("curated_model_era.facts_json", &facts)?,
-                auth_methods: decode("curated_model_era.auth_methods_json", &auth_methods)?,
+                facts: decode_json_column("curated_model_era.facts_json", &facts)?,
+                auth_methods: decode_json_column(
+                    "curated_model_era.auth_methods_json",
+                    &auth_methods,
+                )?,
                 source_ref: self.source_ref,
                 established_by: self.established_by,
                 established_at_ms: self.established_at_ms,

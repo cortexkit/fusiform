@@ -7,7 +7,7 @@ use rusqlite::params;
 #[cfg(feature = "test-support")]
 use rusqlite::OptionalExtension;
 
-use crate::{CatalogError, CatalogStore};
+use crate::{decode_json_column, CatalogError, CatalogStore};
 
 /// A loaded override as the store records it, separate from loader metadata.
 #[derive(Debug, Clone, PartialEq)]
@@ -260,21 +260,15 @@ fn raw_era(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawEra> {
 
 impl RawEra {
     fn decode(self) -> Result<FactOverrideEra, CatalogError> {
-        let decode = |column, raw: &str| {
-            serde_json::from_str(raw).map_err(|_| CatalogError::Decode {
-                column,
-                value: raw.to_string(),
-            })
-        };
         let claim = match (self.value, self.reason, self.quote, self.review_by) {
             (Some(value), Some(reason), Some(quote), Some(review_by_ms)) => Some(NewFactOverride {
                 provider_id: self.provider.clone(),
                 model_id: self.model.clone(),
                 fact_key: self.key.clone(),
-                value: decode("fact_override_era.value_json", &value)?,
+                value: decode_json_column("fact_override_era.value_json", &value)?,
                 replaces: self
                     .replaces
-                    .map(|v| decode("fact_override_era.replaces_json", &v))
+                    .map(|v| decode_json_column("fact_override_era.replaces_json", &v))
                     .transpose()?
                     .unwrap_or(serde_json::Value::Null),
                 reason,
