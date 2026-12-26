@@ -17,6 +17,7 @@ fusiform-protocol = { path = "../fusiform-protocol" }
 subc-client-rs = { workspace = true }
 subc-protocol = { workspace = true }
 
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 
@@ -27,6 +28,8 @@ fusiform-store = { path = "../fusiform-store" }
 tempfile = "3"
 # Chooses where that scratch directory goes (`exec_scratch_base`).
 fusiform-testkit = { workspace = true }
+subc-transport = { workspace = true }
+tokio = { workspace = true, features = ["net", "process", "time"] }
 
 [build-dependencies]
 cortexkit-windows-program-info = "0.1"
