@@ -23,7 +23,7 @@ Response:
 | Field | Meaning |
 | --- | --- |
 | `prices` | selected rows in force at `resolved_at_ms`, refusals included |
-| `resolved_at_ms` | the requested `at_ms`, or the current time if omitted |
+| `resolved_at_ms` | the requested `at_ms`, or "now" if omitted ([`data-model.md`](data-model.md) §3.5) |
 | `tier_vocabulary` | a statement of what the `tier` strings name (§3) |
 | `unit_policy` | a statement of what the prices are quoted on (§4) |
 | `quota_pools` | optional list of established quota pool memberships (§5.3) |

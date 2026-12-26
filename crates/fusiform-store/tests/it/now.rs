@@ -110,15 +110,22 @@ fn a_clock_that_is_behind_reads_as_of_the_newest_signed_change() {
     assert_eq!(store.read_instant(at + 1).unwrap(), Timestamp(at + 1));
 }
 
-/// Curation has its publication's date, and a release can bring nothing else.
+/// Curation has its publication's date, and a release can bring nothing else. A plan
+/// price has the vendor's date, which can be later.
 #[test]
 fn a_release_of_curation_alone_moves_now() {
     let dir = tempfile::tempdir().unwrap();
     let (store, at) = ahead(&dir);
     let mark = json!({"model":"p/m","decommissioned":1,"marked_by":"operator","reason":"r",
         "recorded_at_ms":at + 5});
+    let price = json!({"provider_id":"p","tier":"t","minor_units":2000,"exponent":2,
+        "currency":"USD","period":"month","boundary_kind":"asserted",
+        "boundary_at_ms":at + DAY,"established_by":"e","established_at_ms":at,
+        "review_by_ms":at + DAY,"source_ref":"https://example.test"});
+    let curation: [(&str, &[Value]); 2] =
+        [("model_mark_era", &[mark]), ("plan_price_era", &[price])];
     store
-        .apply_store_releases(None, &[arrival(2, at + 5, &[("model_mark_era", &[mark])])])
+        .apply_store_releases(None, &[arrival(2, at + 5, &curation)])
         .unwrap();
     assert_eq!(store.read_instant(0).unwrap(), Timestamp(at + 5));
 }

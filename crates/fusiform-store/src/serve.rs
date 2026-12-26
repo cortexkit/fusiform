@@ -1403,8 +1403,9 @@ impl CatalogStore {
 /// computer have its clock's time, so they would hold "now" in the future after a
 /// clock that once ran ahead. Grades and marks have tables of their own, and
 /// corrections are among the eras, which are left out: the observation has the same
-/// date. Of the observations, a release writes `changed` ones; the longer list of
-/// outcomes is that of the index, which skips failed polls.
+/// date. Of the observations, a release writes `changed` ones. The query repeats the
+/// condition of the partial index `observation_confirming` as well, so that SQLite can
+/// use it and never visits failed polls.
 ///
 /// `plan_price_era` is left out too. Its rows have the vendor's dates, some of them
 /// in the future, and a price must not start early.

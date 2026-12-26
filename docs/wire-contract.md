@@ -126,9 +126,12 @@ different questions (`catalog.status` carries only the second).
 | `resolved_at_ms` | which instant this response describes | telling a past read from a current one, and repeating a dated read |
 | `catalog_version` | whether the store has changed since you last looked | a high-water mark that only moves forward |
 
-1. `resolved_at_ms` is always concrete. A read without `at_ms` takes "now" from
-   the clock once, and uses it for everything in the reply and for every page
+1. `resolved_at_ms` is always concrete. A read without `at_ms` takes "now"
+   once, and uses it for everything in the reply and for every page
    (`paging_tests::every_page_of_a_current_read_describes_the_instant_of_page_one`).
+   "Now" is this computer's clock, or the newest signed change if the clock is
+   behind it, so such a computer still serves the newest models and prices
+   ([`data-model.md`](data-model.md) §3.5).
    Only a dated read can be repeated exactly: while the stored history is
    unchanged, the same `at_ms` returns the same values
    (`served_corrections::a_read_can_be_replayed_by_the_instant_it_resolved`).
@@ -843,7 +846,7 @@ Every field is optional; `{}` reads the current catalog.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `source` | string | `models.dev` | the upstream |
-| `at_ms` | integer | now | resolve at this instant (epoch milliseconds) |
+| `at_ms` | integer | now (§3) | resolve at this instant (epoch milliseconds) |
 | `fact_prefixes` | array of strings | every fact | return only facts whose key starts with one of these |
 | `include_retired` | boolean | `false` | include models whose `existence` is `absent` |
 | `provider_id` | string | none | only this provider |
@@ -1557,7 +1560,7 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | `bus_published_version` | last catalog version acknowledged by the bus in this process; null before the first acknowledgement |
 | `bus_publish_failures` | failed publication attempts during this process lifetime; starts at 0 |
 | `bus_last_error` | text from the last observed publication error, null before any error; retained after recovery |
-| `model_count` | stored upstream models present now; curated rows and aliases are not counted |
+| `model_count` | stored upstream models present now (§3); curated rows and aliases are not counted |
 | `models_priced` | how many of those carry at least one rate (`route::status_reports_how_many_models_can_be_priced`) |
 | `served_facts` | the served vocabulary, whether or not any model carries a key; context-tier and mode rates are discovered on models under the listed base keys (§4.1) (`route::status_names_served_keys_no_model_in_this_store_carries`) |
 | `history_begins_at_ms` | the earliest instant a point-in-time read accepts; absent on an empty store and while `history_loading` is true |

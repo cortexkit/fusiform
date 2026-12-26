@@ -845,7 +845,8 @@ mod tests {
             let windows = page.time_windows.len();
             (CATALOG_RENDER_COUNT.with(|count| count.get()), windows)
         };
-        assert_eq!(read_at(4000), (3, 0), "two providers and the page");
+        // The rows are from 1000. That is where a read is while the clock is behind.
+        assert_eq!(read_at(1000), (3, 0), "two providers and the page");
         assert_eq!(read_at(4500), (1, 0), "only the page");
         assert_eq!(read_at(6000), (3, 1), "the window changed the sizes");
     }

@@ -134,8 +134,8 @@ impl Published {
         self.next_day();
         let release = release_with(&mut self.snapshot, &self.key, edit);
         self.latest_snapshot = release.envelope.release;
-        let since = release.envelope.published_at_ms - 1_795_046_400_000;
-        let day = format!("2026-11-{}", 19 + since / 86_400_000);
+        let at = fusiform_store::utc_minute(release.envelope.published_at_ms);
+        let day = at[..10].to_owned();
         self.today.push(release);
         attest_day(
             &mut self.files.lock().unwrap(),
@@ -529,6 +529,71 @@ async fn first_start_reports_a_model_that_the_snapshot_holds() {
     assert!(computer.history().await, "{:?}", computer.error());
     assert!(computer.complete());
     check_lone_model(&computer.store, true);
+}
+
+/// The clock can't be set here, so the last release comes from its future.
+#[tokio::test]
+async fn first_start_reads_as_of_the_newest_release_when_the_clock_is_behind() {
+    let price = |units: i64| {
+        move |upstream: &mut Upstream| {
+            let price = json!({"state":"priced","currency":"USD","exponent":9,"units":units,
+                "unit_provenance":{"kind":"assumed_by_policy","policy":"models-dev-usd-v1"}});
+            let mini = upstream.get_mut("zeta").unwrap().models.get_mut("mini");
+            mini.unwrap().insert("rate.input".into(), price);
+        }
+    };
+    let mut published = Published::new();
+    published.day(price(1));
+    let earlier = published.snapshot.envelope.upstream_observed_at_ms;
+    let clock = crate::route::now_ms();
+    let envelope = &mut published.snapshot.envelope;
+    let shift = clock - envelope.published_at_ms;
+    envelope.published_at_ms += shift;
+    envelope.upstream_observed_at_ms += shift;
+    // Two days later.
+    published.day(price(2));
+    let last = published.snapshot.envelope.clone();
+
+    let mut computer = Computer::start(&published, super::folder());
+    assert!(computer.current().await, "{:?}", computer.error());
+    let named = json!({"provider_id":"zeta","model_id":"mini"});
+    for arguments in [json!({}), json!({"paged":true}), named.clone()] {
+        let reply = computer.call("catalog.get", arguments).await.unwrap();
+        assert_eq!(reply["models"]["zeta/mini"]["rate.input"]["units"], 2);
+        assert_eq!(reply["resolved_at_ms"], last.published_at_ms);
+    }
+    let plans = computer.call("plan.prices", json!({})).await.unwrap();
+    assert_eq!(plans["resolved_at_ms"], last.published_at_ms);
+    assert_eq!(computer.status().await["model_count"], 2);
+    let (status, detail) = computer.health();
+    assert_eq!(status, HealthStatus::Degraded);
+    assert!(detail.contains("about 2 days behind"), "{detail}");
+
+    // A computer that had the earlier price. The last release brought it no curation, so
+    // the observation is its newest date.
+    assert!(computer.history().await, "{:?}", computer.error());
+    let now = last.upstream_observed_at_ms;
+    let reply = computer.call("catalog.get", named.clone()).await.unwrap();
+    assert_eq!(reply["models"]["zeta/mini"]["rate.input"]["units"], 2);
+    assert_eq!(reply["resolved_at_ms"], now);
+    let mut dated = named.clone();
+    dated["at_ms"] = json!(clock);
+    let reply = computer.call("catalog.get", dated).await.unwrap();
+    assert_eq!(reply["models"]["zeta/mini"]["rate.input"]["units"], 1);
+    assert_eq!(reply["resolved_at_ms"], clock);
+
+    let mut correction = named.clone();
+    correction["fields"] = json!([{"field":"rate","class":"input"}]);
+    correction["affected_from_ms"] = json!(earlier);
+    correction["affected_until_ms"] = json!(now - 1);
+    correction["reason"] = json!("r");
+    correction["dry_run"] = json!(false);
+    let reply = computer.call("catalog.correct", correction).await.unwrap();
+    assert_eq!(reply["written"], true);
+    assert_eq!(reply["facts"][0]["value"]["units"], 2);
+    let reply = computer.call("catalog.get", named).await.unwrap();
+    assert_eq!(reply["models"]["zeta/mini"]["rate.input"]["units"], 2);
+    assert_eq!(reply["resolved_at_ms"], now);
 }
 
 /// The current catalog and the history number their rows differently. What was

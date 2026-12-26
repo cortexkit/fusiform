@@ -257,6 +257,32 @@ certain instants
 and the current value is never uncertain
 (`uncertain_reads::the_current_value_is_never_stale`).
 
+### 3.5 What "now" is
+
+A read without an instant is resolved at the later of this computer's clock and
+the newest signed change in the store. With a clock that is behind, a new
+computer would otherwise serve no models, because all its facts begin with the
+signed snapshot, and an older one would serve earlier prices
+(`now::a_clock_that_is_behind_reads_as_of_the_newest_signed_change`,
+`first_start_reads_as_of_the_newest_release_when_the_clock_is_behind`). A read
+with an instant is never moved.
+
+The newest signed change is the last date that signed releases gave to what they
+put in force: `observed_at_ms` of an observation, or the publication time of
+curation. What a person recorded on this computer doesn't count, because a clock
+that once ran ahead would hold "now" in the future
+(`now::rows_of_this_computer_do_not_move_now`). Vendor dates of plan prices don't
+count either, because a price can be published before it starts
+(`now::a_release_of_curation_alone_moves_now`). So a release that changes nothing
+but plan prices, dated at its publication, is only served by a computer whose
+clock is behind once its clock reaches that time or a later release changes
+something else.
+
+`plan.prices`, the counts of `catalog.status` and the check and boundary of a
+correction use the same "now". Records of when something happened on this
+computer keep its clock: `applied_at_ms`, artifact marks, and local grades, marks
+and workload settings, which replace the published ones whatever their time.
+
 ## 4. The catalog version
 
 `catalog_version` is a single row. Each advance sets it to
@@ -315,6 +341,9 @@ The rules:
 4. A correction cannot reach past the instant it is recorded, so it can never
    refuse a read of the present
    (`correction_never_denies_now::a_correction_cannot_refuse_a_read_at_now`).
+   That instant is "now" (§3.5), or the first one after it at which nothing is
+   recorded for the fact
+   (`now::a_correction_by_a_clock_that_is_behind_follows_the_value_in_force`).
 5. The planner refuses, collecting every reason at once
    (`correct::all_refusals_are_collected`): a fact with no history
    (`correct::correcting_a_fact_with_no_history_is_refused`), a window that
