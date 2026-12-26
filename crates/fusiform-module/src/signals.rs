@@ -27,6 +27,8 @@ use fusiform_core::FailureClass;
 use fusiform_store::CatalogStore;
 use tokio::time::Instant;
 
+use crate::store_poll::PollFailure;
+
 /// No known failure class.
 const CLASS_NONE: u64 = 0;
 
@@ -222,6 +224,7 @@ impl Default for Signals {
 #[derive(Debug)]
 struct StorePollFailure {
     error: std::sync::Arc<String>,
+    kind: PollFailure,
     streak: u64,
     trust_blocked: bool,
 }
@@ -322,6 +325,7 @@ impl Signals {
     fn set_store_poll_failure(&self, error: Option<String>, streak: u64, trust_blocked: bool) {
         self.store_poll_failure.store(error.map(|error| {
             std::sync::Arc::new(StorePollFailure {
+                kind: PollFailure::of(&error, trust_blocked),
                 error: std::sync::Arc::new(error),
                 streak,
                 trust_blocked,
@@ -373,6 +377,11 @@ impl Signals {
             .load()
             .as_ref()
             .map(|f| (f.error.clone(), f.trust_blocked))
+    }
+
+    /// What the text of [`Self::store_poll_error`] is about.
+    pub(crate) fn store_poll_failure_kind(&self) -> Option<PollFailure> {
+        self.store_poll_failure.load().as_ref().map(|f| f.kind)
     }
 
     pub(crate) fn store_poll_failures(&self) -> u64 {

@@ -1123,6 +1123,61 @@ fn a_snapshot_arrives_the_same_whether_whole_or_by_provider() {
 }
 
 #[tokio::test]
+async fn first_start_says_where_the_reason_is_after_some_failures() {
+    let published = Published::new();
+    let head = published.take("/v1/head");
+    let mut computer = Computer::start(&published, super::folder());
+    let get = json!({});
+    for _ in 0..3 {
+        assert!(!computer.history().await);
+        assert_eq!(
+            computer.call("catalog.get", get.clone()).await,
+            unavailable("Model Catalog is downloading its first catalog; try again shortly")
+        );
+    }
+    assert!(!computer.history().await);
+    assert_eq!(
+        computer.call("catalog.get", get.clone()).await,
+        unavailable(
+            "Model Catalog can't download its first catalog. Run `ck models status` to see why."
+        )
+    );
+    let error = computer.status().await["store"]["last_error"].clone();
+    assert!(error.as_str().unwrap().contains("404"), "{error}");
+    let untrusted = "The certificate of a.b isn't trusted by this computer. v1/head: failed";
+    computer.signals.store_poll_result(Some(untrusted.into()));
+    assert_eq!(
+        computer.call("catalog.get", get.clone()).await,
+        unavailable(
+            "Model Catalog can't download its first catalog. If this network has a sign-in page, \
+             open it in your browser first. Run `ck models status` to see why."
+        )
+    );
+
+    // The current catalog arrives, and then its history doesn't.
+    published.put("/v1/head", head);
+    assert!(computer.current().await, "{:?}", computer.error());
+    let first = published.take("/v1/releases/1");
+    computer.signals.store_poll_result(None);
+    let history = json!({"provider_id":"zeta","model_id":"mini","fact_prefix":"model."});
+    for failures in 1..=5 {
+        assert!(!computer.history().await);
+        let reply = computer.call("catalog.history", history.clone()).await;
+        let expected = if failures < 4 {
+            "Model Catalog is still loading its price history; try again shortly"
+        } else {
+            "Model Catalog can't load its price history. Run `ck models status` to see why."
+        };
+        assert_eq!(reply, unavailable(expected), "{failures}");
+        assert_eq!(computer.name().await, "Mini 5");
+    }
+    published.put("/v1/releases/1", first);
+    assert!(computer.history().await);
+    let reply = computer.call("catalog.history", history).await;
+    assert!(reply.is_ok(), "{reply:?}");
+}
+
+#[tokio::test]
 async fn the_log_names_an_outage_once_and_its_end() {
     use cortexkit_doctor::{EvidenceKind, Manifest};
     use tracing_subscriber::layer::SubscriberExt;

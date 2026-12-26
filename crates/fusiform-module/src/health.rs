@@ -31,7 +31,7 @@ use subc_protocol::session::{HealthReport, HealthStatus};
 use crate::signals::Signals;
 
 // A short failure streak is tolerated while the last verified head is fresh.
-const FAILURE_STREAK_DEGRADED: u64 = 4;
+pub(crate) const FAILURE_STREAK_DEGRADED: u64 = 4;
 
 // A signed-store poll can verify many releases in one attempt, so allow ten
 // minutes of catch-up work in addition to two regular polling intervals.

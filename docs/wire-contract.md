@@ -1570,7 +1570,8 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | `recent_polls` | newest stored `observation` rows, newest first: publisher observations imported with the base (which can include 304s and failures) plus `changed` observations written by release replay. Local head checks never write rows here (`route::status_reports_quiet_polls_and_failures`) |
 
 **While `history_loading` is true**, these calls answer `unavailable` with the message
-`Model Catalog is still loading its price history; try again shortly`: any call with
+`Model Catalog is still loading its price history; try again shortly` (after four failed
+attempts in a row, a message that names `ck models status` for the reason): any call with
 `at_ms`, `catalog.history`, `quality.grades` and `quality.marks` with a `model`, every
 write including its preview, and a `catalog.get` that names a model or provider the
 current catalog doesn't have. `recent_polls` has no `observation_id`, because the
