@@ -59,7 +59,7 @@ Model Catalog gets no usable answer from its server. If this network has a sign-
 published store: v1/head: download failed after 0 decoded bytes: HTTP status server error (503 Service Unavailable)
 
 Withdrawn Degraded
-This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there. To look for a newer version, run `ck upgrade`
+This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there.
 published head verified 0 minutes ago; also, the catalog is withdrawn: a test
 
 Damaged Degraded

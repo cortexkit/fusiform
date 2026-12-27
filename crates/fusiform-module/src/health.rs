@@ -145,7 +145,7 @@ reasons! {
     /// The server, or something in between, sent something else.
     WrongAnswer => "Model Catalog gets no usable answer from its server. If this network has a sign-in page, please open it in your browser. Otherwise just wait: it keeps trying by itself.",
         Cause::new("server_answer_unusable", Group::CONNECTION);
-    Withdrawn => "This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there. To look for a newer version, run `ck upgrade`",
+    Withdrawn => "This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there.",
         Cause::new("catalog_withdrawn", Group::OTHER);
     /// A rebuild needs the internet, so it comes after everything about the network.
     Damaged => "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
