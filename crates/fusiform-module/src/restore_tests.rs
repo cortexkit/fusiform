@@ -401,6 +401,19 @@ fn sql_i64(db: &Path, sql: &str) -> i64 {
         .unwrap_or_else(|error| panic!("query {sql}: {error}"))
 }
 
+/// Open the store of a module that has just stopped. Its release worker is a
+/// thread of its own, so it can hold the store a moment longer than the runtime.
+fn open_released(dir: &Path) -> CatalogStore {
+    let give_up = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        match CatalogStore::open_for_store(&descriptor(dir)) {
+            Ok(store) => return store,
+            Err(error) => assert!(std::time::Instant::now() < give_up, "{error}"),
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
 fn checkpoint(db: &Path) {
     let conn = rusqlite::Connection::open(db).unwrap();
     conn.busy_timeout(Duration::from_secs(10)).unwrap();
@@ -428,7 +441,7 @@ fn make_backup() -> Backup {
     let (version, fence_epoch) = phase(&old_dir, || {
         let dir = old_dir.clone();
         async move {
-            let store = CatalogStore::open_for_store(&descriptor(&dir)).unwrap();
+            let store = open_released(&dir);
             let base: Value = serde_json::from_slice(BASE).unwrap();
             let tables: ImportedTables = serde_json::from_value(base["tables"].clone()).unwrap();
             let r1: Value = serde_json::from_slice(RELEASE_1).unwrap();
@@ -865,7 +878,7 @@ async fn assert_fenced_writes_work(daemon: &mut FakeDaemon, dir: &Path, backup: 
 }
 
 fn add_own_rows_here(dir: &Path) {
-    let store = CatalogStore::open_for_store(&descriptor(dir)).unwrap();
+    let store = open_released(dir);
     let grade = QualityGrade::NonChat { grade: 4.into() };
     store
         .append_quality_grade(
@@ -1437,7 +1450,7 @@ fn signing_key_list_restore_older_than_vault_record_ends_verified() {
         ),
         2
     );
-    let store = CatalogStore::open_for_store(&descriptor(&proven_dir)).unwrap();
+    let store = open_released(&proven_dir);
     let grade = QualityGrade::NonChat { grade: 4.into() };
     store
         .append_quality_grade(
