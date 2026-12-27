@@ -82,6 +82,8 @@ pub struct Signals {
     store_url: OnceLock<String>,
     store_poll_failure: arc_swap::ArcSwapOption<StorePollFailure>,
     catalog_read_refusal: arc_swap::ArcSwapOption<String>,
+    /// Whether the vault said so when it was last asked for the catalog's record.
+    vault_locked: AtomicBool,
     catalog_reads_opened: tokio::sync::Notify,
     daemon_reconnect: tokio::sync::Notify,
     /// The stored catalog disagreed with this module's own record of it.
@@ -259,6 +261,7 @@ impl Signals {
             store_url: OnceLock::new(),
             store_poll_failure: arc_swap::ArcSwapOption::empty(),
             catalog_read_refusal: arc_swap::ArcSwapOption::empty(),
+            vault_locked: AtomicBool::new(false),
             catalog_reads_opened: tokio::sync::Notify::new(),
             daemon_reconnect: tokio::sync::Notify::new(),
             catalog_fault: arc_swap::ArcSwapOption::empty(),
@@ -474,6 +477,14 @@ impl Signals {
         if opens && before.is_some() {
             self.catalog_reads_opened.notify_one();
         }
+    }
+
+    pub(crate) fn set_vault_locked(&self, locked: bool) {
+        self.vault_locked.store(locked, Ordering::Relaxed);
+    }
+
+    pub(crate) fn vault_is_locked(&self) -> bool {
+        self.vault_locked.load(Ordering::Relaxed)
     }
 
     pub(crate) async fn catalog_reads_opened(&self) {

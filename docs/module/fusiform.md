@@ -172,6 +172,7 @@ To check, type `ck models grades` and `ck models marks`. Your own entries say `u
 - **"Model Catalog can't reach its server. Please check your internet connection. If other websites work, just wait: it keeps trying by itself."**
 - **"Model Catalog gets no usable answer from its server. If this network has a sign-in page, please open it in your browser. Otherwise just wait: it keeps trying by itself."**
 - **"This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there."**
+- **"The Credential Vault is locked, so Model Catalog can't check its catalog and offers no models. Please sign in at this computer or unlock the vault. The models then come back by themselves."** This happens after the computer restarted and nobody has signed in yet, for example if you connect over SSH.
 - **"Model Catalog's data may be damaged. …"** The rest is the same as under failing. A check of the database found a fault. Model Catalog goes on serving until you do something.
 - **"Model Catalog has stopped looking for new models and prices. The ones you have stay available. To start it again, run `ck module restart fusiform`"**
 - **"An update of the catalog takes longer than usual. Your models stay available. If this lasts for more than 15 minutes, run `ck module restart fusiform`"**

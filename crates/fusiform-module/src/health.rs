@@ -147,6 +147,8 @@ reasons! {
         Cause::new("server_answer_unusable", Group::CONNECTION);
     Withdrawn => "This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there.",
         Cause::new("catalog_withdrawn", Group::OTHER);
+    VaultLocked => "The Credential Vault is locked, so Model Catalog can't check its catalog and offers no models. Please sign in at this computer or unlock the vault. The models then come back by themselves.",
+        Cause::new("vault_locked", Group::VAULT_LOCKED);
     /// A rebuild needs the internet, so it comes after everything about the network.
     Damaged => "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
         Cause::new("data_damaged", Group::DISK);
@@ -466,6 +468,16 @@ fn evaluate(signals: &Signals, now_ms: i64) -> (HealthReport, Vec<Reason>, Cause
             None => note.into(),
         });
         degrade(&mut report, &mut reasons, reason);
+    }
+    if reads_refused && signals.vault_is_locked() {
+        // These only follow from it, and what they advise wouldn't help.
+        reasons.retain(|reason| {
+            !matches!(
+                reason,
+                Reason::Installing | Reason::FirstCatalog | Reason::UpdateRefused
+            )
+        });
+        degrade(&mut report, &mut reasons, Reason::VaultLocked);
     }
     report.summary = reasons.iter().min().map(|reason| reason.summary().into());
     // A verified, recent head can keep the English report quiet even while
@@ -816,6 +828,15 @@ mod tests {
                 signals.store_opened();
                 signals.record_store_applied_release(7);
                 signals.set_catalog_read_refusal(Some("waiting for proof".into()));
+                signals
+            }
+            Reason::VaultLocked => {
+                let signals = Signals::new();
+                signals.store_opened();
+                signals.record_store_applied_release(7);
+                signals.set_catalog_read_refusal(Some("waiting for the vault".into()));
+                signals.store_trust_poll_failure("no vault: vault_locked".into());
+                signals.set_vault_locked(true);
                 signals
             }
             Reason::UpdateRefused => failing("v1/head signature: wrong", 4),

@@ -62,6 +62,10 @@ Withdrawn Degraded
 This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there.
 published head verified 0 minutes ago; also, the catalog is withdrawn: a test
 
+VaultLocked Degraded
+The Credential Vault is locked, so Model Catalog can't check its catalog and offers no models. Please sign in at this computer or unlock the vault. The models then come back by themselves.
+published store: no vault: vault_locked
+
 Damaged Degraded
 Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.
 store quick_check returned: Page 17: free space corruption. Serving and polling continue; investigate the reported check result and, if store damage is confirmed, stop the module, move store.db and the files beside it that begin with store.db- aside, and start it again or put a backup in their place

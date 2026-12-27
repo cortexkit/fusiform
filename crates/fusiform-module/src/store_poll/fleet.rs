@@ -923,6 +923,7 @@ impl StorePoller {
 
     /// A running module goes on while the vault restarts. Only a start needs it.
     async fn read_vault(&mut self) -> Result<(), PollError> {
+        let signals = self.signals();
         let fleet = self.fleet();
         let Some(vault) = fleet.vault.clone() else {
             return Err(PollError::Trust("there is no vault to ask".into()));
@@ -931,7 +932,9 @@ impl StorePoller {
         if vault.is_read() {
             return Ok(());
         }
-        match vault.load().await {
+        let loaded = vault.load().await;
+        signals.set_vault_locked(matches!(&loaded, Err(why) if why == "vault_locked"));
+        match loaded {
             Ok(record) => {
                 if let Some(record) = &record {
                     fleet.learn(&record.root_id, &record.refuted);

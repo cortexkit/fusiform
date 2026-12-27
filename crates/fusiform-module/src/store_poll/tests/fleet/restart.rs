@@ -56,6 +56,7 @@ async fn fleet_restart_waits_for_the_vault_and_changes_nothing_meanwhile() {
     ] {
         let module = module().await;
         let file = std::fs::read(module.trust_file()).unwrap();
+        let locked = matches!(outage, Outage::Code(..));
         module.vault.outage(Some(outage));
         let mut module = module.restart(|_| {});
         for _ in 0..2 {
@@ -64,11 +65,13 @@ async fn fleet_restart_waits_for_the_vault_and_changes_nothing_meanwhile() {
             module.assert_unavailable("waiting for the vault").await;
             assert_eq!(std::fs::read(module.trust_file()).unwrap(), file);
             assert!(module.requested().is_empty());
+            assert_eq!(module.signals.vault_is_locked(), locked);
         }
         module.vault.outage(None);
         module.go_offline();
         assert!(!module.tick().await);
         module.assert_served(2).await;
+        assert!(!module.signals.vault_is_locked());
     }
 }
 
