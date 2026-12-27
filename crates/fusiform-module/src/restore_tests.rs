@@ -1462,6 +1462,7 @@ fn signing_key_list_restore_older_than_vault_record_ends_verified() {
                 "catalog-state.json",
                 "catalog-trust-record.json",
                 "engram-catalog.json",
+                fusiform_module::rates_checkpoint::FILE_NAME,
             ] {
                 let from = proven_dir.join(name);
                 if from.is_file() {

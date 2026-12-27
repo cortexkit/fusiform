@@ -448,6 +448,7 @@ impl CatalogStore {
         options: &ReplaceOptions<'_>,
         confirm: &mut dyn FnMut(&SignedFingerprint) -> Result<(), String>,
     ) -> Result<(Replaced, SignedFingerprint), CatalogError> {
+        let _publishing = self.publishing_rates();
         let mut result = Replaced::default();
         let failed = |error: CatalogError| invalid(error.to_string());
         let mut short = None;
@@ -539,7 +540,7 @@ impl CatalogStore {
         let (version, digest) = replaced?;
         *self.aggregates.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.record_rates_version(version);
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(version);
         Ok((result, digest))
     }
 

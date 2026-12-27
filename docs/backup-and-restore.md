@@ -41,6 +41,8 @@ Not declared, deliberately:
   it, although it can hold the only copy of grades or marks made on this computer.
 - With a signing-key list configured, `catalog-state.json` and `catalog-trust.json`.
   A restored store must be checked again, so neither may come back with it.
+- `rates-version.json`. This computer's restart checkpoint is valid only for
+  the same build over unchanged data. A restore makes readers fetch rates again.
 
 Engram reads the descriptor from the module's data directory, not from the
 repository. A data directory without one is not captured.

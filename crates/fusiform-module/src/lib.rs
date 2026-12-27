@@ -40,6 +40,8 @@ mod normalization;
 pub mod output_audio;
 pub mod plan_prices;
 pub mod quota_pools;
+#[doc(hidden)]
+pub mod rates_checkpoint;
 mod request_log;
 pub mod restore;
 pub mod route;

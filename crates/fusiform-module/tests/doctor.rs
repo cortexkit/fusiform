@@ -487,6 +487,31 @@ fn backup_descriptor_missing_or_unreadable() {
 }
 
 #[test]
+fn rates_checkpoint_is_optional_but_invalid_contents_are_reported() {
+    use fusiform_module::rates_checkpoint::FILE_NAME;
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let path = store_dir(&homes.data).join(FILE_NAME);
+    let id = "rates.checkpoint_unreadable";
+    absent(&homes.check(Mode::Quick), id);
+    fs::write(&path, "{").unwrap();
+    let output = homes.check(Mode::Quick);
+    let warning = finding(&output, id, Severity::Warning);
+    assert!(warning.evidence().iter().any(|e| matches!(
+        e.value(), EvidenceValue::Path { path: reported, .. } if Path::new(reported) == path
+    )));
+    fs::write(
+        &path,
+        serde_json::json!({
+            "build_revision":"a".repeat(40), "catalog_version": 2000, "rates_version": 1000,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    absent(&homes.check(Mode::Quick), id);
+}
+
+#[test]
 fn store_legacy_moved_names_the_archive() {
     let homes = Homes::new();
     drop(create_store(&homes.data));

@@ -53,7 +53,7 @@ pub use store_consumer::{
 mod read_connections;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 
 use cortexkit_store::{open_sqlite, SqliteStore, StorageBackend, StorageDescriptor, StoreError};
 use fusiform_core::{
@@ -89,6 +89,9 @@ pub struct CatalogStore {
     owner: (String, String),
     instance_id: u64,
     catalog_changes: tokio::sync::Notify,
+    checkpoint_changes: tokio::sync::Notify,
+    checkpoint_catalog: AtomicI64,
+    pending_rates_writes: AtomicUsize,
     rates_version: AtomicU64,
     aggregates: std::sync::Mutex<Option<serve::CachedCatalogAggregates>>,
     priced_providers: std::sync::Mutex<Option<priced_providers::CachedPricedProviders>>,
@@ -96,6 +99,16 @@ pub struct CatalogStore {
 }
 
 static NEXT_STORE_INSTANCE: AtomicU64 = AtomicU64::new(1);
+
+struct RatePublication<'a>(&'a CatalogStore);
+
+impl Drop for RatePublication<'_> {
+    fn drop(&mut self) {
+        if self.0.pending_rates_writes.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.0.checkpoint_changes.notify_one();
+        }
+    }
+}
 
 fn legacy_media_grade_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
     let needs_kind: bool = conn.query_row(
@@ -460,6 +473,9 @@ impl CatalogStore {
             ),
             instance_id: NEXT_STORE_INSTANCE.fetch_add(1, Ordering::Relaxed),
             catalog_changes: tokio::sync::Notify::new(),
+            checkpoint_changes: tokio::sync::Notify::new(),
+            checkpoint_catalog: AtomicI64::new(0),
+            pending_rates_writes: AtomicUsize::new(0),
             rates_version: AtomicU64::new(0),
             aggregates: std::sync::Mutex::new(None),
             priced_providers: std::sync::Mutex::new(None),
@@ -614,6 +630,7 @@ impl CatalogStore {
         observation_id: i64,
         now: Timestamp,
     ) -> Result<(usize, i64), CatalogError> {
+        let _publishing = self.publishing_rates();
         let written = self.append_eras_inner(
             eras,
             Some(PollWrite::Existing {
@@ -635,7 +652,7 @@ impl CatalogStore {
         {
             self.record_rates_version(issued);
         }
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
     }
 
     /// Corrections change what dated reads serve, even when current rates stay
@@ -658,7 +675,11 @@ impl CatalogStore {
                 now,
             }),
         )?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(
+            written
+                .version
+                .expect("corrections issue a catalog version"),
+        );
         Ok(written.count)
     }
 
@@ -1449,13 +1470,38 @@ impl CatalogStore {
             .fetch_max(issued as u64, Ordering::Release);
     }
 
+    /// Cover the gap between a rate-relevant commit and its in-memory publication.
+    fn publishing_rates(&self) -> RatePublication<'_> {
+        self.pending_rates_writes.fetch_add(1, Ordering::AcqRel);
+        RatePublication(self)
+    }
+
+    /// The latest committed pair safe to keep for a restart. The catalog half
+    /// comes from a write by this handle, not a read that could see a commit
+    /// whose rates have not been published yet (or a different writer's commit).
+    pub fn checkpoint_versions(&self) -> Option<(i64, u64)> {
+        let catalog = self.checkpoint_catalog.load(Ordering::Acquire);
+        if self.pending_rates_writes.load(Ordering::Acquire) != 0 {
+            return None;
+        }
+        let rates = self.rates_version();
+        (rates != 0 && rates <= catalog as u64).then_some((catalog, rates))
+    }
+
+    /// Wake the local checkpoint writer after a commit or publication completes.
+    pub async fn checkpoint_changed(&self) {
+        self.checkpoint_changes.notified().await;
+    }
+
     /// A coalesced wake after a committed version advance, not a version payload.
     pub async fn catalog_changed(&self) {
         self.catalog_changes.notified().await;
     }
 
-    pub(crate) fn signal_catalog_changed(&self) {
+    pub(crate) fn signal_catalog_changed(&self, issued: i64) {
+        self.checkpoint_catalog.fetch_max(issued, Ordering::Release);
         self.catalog_changes.notify_one();
+        self.checkpoint_changes.notify_one();
     }
 
     /// Append-only era watermark for invalidating derived reads. Corrections
@@ -1605,22 +1651,40 @@ impl CatalogStore {
         let issued = self
             .inner
             .with_conn_fenced(|tx| advance_catalog_version_in(tx, Some(observation_id), now))?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
         Ok(issued)
     }
 
-    /// Advance both versions once when a process starts serving.
-    ///
-    /// An update of the program can derive other facts from the same stored data,
-    /// and readers refetch only when the version moves. Advancing at every start
-    /// means that such a change reaches them, at the cost of one refetch per
-    /// restart. Records no observation: nothing was polled.
+    /// Advance both versions, without recording an observation.
     pub fn advance_catalog_version_at_start(&self, now: Timestamp) -> Result<i64, CatalogError> {
+        let _publishing = self.publishing_rates();
         let issued = self
             .inner
             .with_conn_fenced(|tx| advance_catalog_version_in(tx, None, now))?;
         self.record_rates_version(issued);
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
+        Ok(issued)
+    }
+
+    /// Before sharing this store with readers, advance the catalog and reuse
+    /// the previous rates cursor only if the checkpoint still names this store.
+    pub fn start_with_checkpoint(
+        &mut self,
+        now: Timestamp,
+        checkpoint: Option<(i64, u64)>,
+    ) -> Result<i64, CatalogError> {
+        let keep = match checkpoint {
+            Some((catalog, rates))
+                if rates != 0 && i64::try_from(rates).is_ok_and(|rates| rates <= catalog) =>
+            {
+                (self.catalog_version()? == catalog).then_some(rates)
+            }
+            _ => None,
+        };
+        let issued = self.advance_catalog_version_at_start(now)?;
+        if let Some(rates) = keep {
+            *self.rates_version.get_mut() = rates;
+        }
         Ok(issued)
     }
 
@@ -1630,7 +1694,7 @@ impl CatalogStore {
         let issued = self
             .inner
             .with_conn_fenced(|tx| advance_catalog_version_in(tx, None, now))?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
         Ok(issued)
     }
 }

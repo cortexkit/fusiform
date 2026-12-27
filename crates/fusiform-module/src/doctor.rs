@@ -22,7 +22,8 @@ use fusiform_store::{is_legacy_archive_name, schema, serve::NEWEST_SIGNED_CHANGE
 use rusqlite::{config::DbConfig, Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 
 use crate::{
-    enrollment::CATALOG_FILE_NAME, health::CLOCK_BEHIND_AFTER_MS, route::now_ms, MODULE_ID,
+    enrollment::CATALOG_FILE_NAME, health::CLOCK_BEHIND_AFTER_MS, rates_checkpoint, route::now_ms,
+    MODULE_ID,
 };
 
 // Model Catalog's own lines are cortexkit-log/v1 segments under logs/ in its
@@ -75,6 +76,7 @@ fn check_files(mode: Mode) -> Result<Vec<Finding>, CheckError> {
             check_store(&mut findings, mode, &db)?;
             if db.symlink_metadata().is_ok_and(|entry| entry.is_file()) {
                 check_backup(&mut findings, dir);
+                check_rates_checkpoint(&mut findings, dir);
             }
             check_legacy(&mut findings, dir).map_err(|_| CheckError)?;
         }
@@ -112,6 +114,20 @@ fn check_backup(findings: &mut Vec<Finding>, dir: &Path) {
             "Model Catalog's backup description file is missing or unreadable, so its data isn't backed up. Run `ck module restart fusiform` to write it again.",
             path_evidence("descriptor_path", PathCategory::Data, &path),
         ));
+    }
+}
+
+fn check_rates_checkpoint(findings: &mut Vec<Finding>, dir: &Path) {
+    let path = dir.join(rates_checkpoint::FILE_NAME);
+    match rates_checkpoint::check(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => findings.push(finding(
+            "rates.checkpoint_unreadable",
+            Severity::Warning,
+            "Model Catalog cannot reuse its saved rates version on restart. The catalog is still usable, but readers may fetch rates again.",
+            path_evidence("checkpoint_path", PathCategory::Data, &path),
+        )),
     }
 }
 

@@ -1674,15 +1674,19 @@ from an older module's response still decode
 (`deps::a_status_response_without_the_newest_fields_still_parses`).
 
 `rates_version` takes the newly issued `catalog_version` (`max(now_ms, current + 1)`)
-at each process start, so readers refetch rates after a restart, and when a
-signed release writes or withdraws an era for `rate.*`, `existence`,
+at process start unless the same build can reuse a local checkpoint whose
+catalog version matches the database before startup advances it. A different
+or unstamped build, a restore, and a missing, unreadable, or stale checkpoint
+all make readers refetch. `catalog_version` advances at every start regardless.
+During operation, `rates_version` advances when a signed release writes or
+withdraws an era for `rate.*`, `existence`,
 `model.canonical_id`, `model.family`, `model.open_weights`, or
 `capability.reasoning` (which decides whether `rate.reasoning` is served as a
 billing rule). A signed release also advances it when it changes the published
 curation hash or replaces releases in an upgrade replay. A batch leaves it at the version of the last
-such release. It is kept in memory per store handle (not stored in a separate
-table), starts at zero on open until set at start or by a release, and never
-exceeds `catalog_version`. A status reply read while a release commits can still
+such release. The cursor is kept in memory per store handle, with a private
+restart checkpoint outside the database. It never exceeds `catalog_version`.
+A status reply read while a release commits can still
 carry the value from before it; the next reply has the new one.
 Local writes of grades, effort grades, workload, decommission, overrides,
 corrections, and artifact marks or retractions do not advance it. Use
