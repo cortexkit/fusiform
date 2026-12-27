@@ -55,7 +55,8 @@ const OLD_COMPUTER_NAME: &str = "Old-Study-Computer-Name-4411";
 const OLD_MACHINE_ID: &str = "old-machine-id-9f8e7d6c5522";
 const RESTORE_RUN: &str = "restore-run-id-secret-7733";
 
-const PATIENCE: Duration = Duration::from_secs(45);
+/// Longer than two polls, so that one missed answer doesn't fail a test.
+const PATIENCE: Duration = Duration::from_secs(150);
 
 /// Serializes these whole-start tests because restore log lines are collected
 /// in one process-global sink without a path field. Poison-tolerant so one
@@ -329,6 +330,8 @@ fn serve_one(
     routes: &HashMap<String, Vec<u8>>,
     requests: &Mutex<Vec<String>>,
 ) {
+    // On macOS and Windows a connection inherits this from its listener.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let Ok(reader_stream) = stream.try_clone() else {
