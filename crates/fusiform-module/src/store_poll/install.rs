@@ -114,12 +114,15 @@ impl Commit {
         self,
         commit: impl FnOnce(
             &CatalogStore,
-            &mut dyn FnMut(&SignedFingerprint) -> Result<(), String>,
+            &mut dyn FnMut(&SignedFingerprint, Option<String>) -> Result<(), String>,
         ) -> Result<(SignedFingerprint, T), CatalogError>,
     ) -> Committed<T> {
         let mut record = None;
-        let result = commit(&self.store, &mut |fingerprint| {
+        let result = commit(&self.store, &mut |fingerprint, replacement_id| {
             let mut new = self.record.clone();
+            if let Some(id) = replacement_id {
+                new.trust_id = id;
+            }
             new.next = Some(Entry::new(self.chain.clone(), fingerprint));
             // The caller waits for this thread, so the runtime goes on meanwhile.
             let saved = self
@@ -143,7 +146,7 @@ impl Commit {
         self.write(|store, confirm| {
             let proven = ProvenRows {
                 fingerprint: proven,
-                confirm,
+                confirm: &mut |fingerprint| confirm(fingerprint, None),
             };
             let fingerprint = store.append_to_proven_releases(spool, head, proven)?;
             Ok((fingerprint, ()))
@@ -159,14 +162,36 @@ impl Commit {
         machine: &Machine,
         keep_old: bool,
         progress: &Progress,
-    ) -> Committed<Replaced> {
+        compare_through: Option<(usize, u64)>,
+    ) -> Committed<(Replaced, Vec<fusiform_store::AnswerDifference>)> {
         let head = self.chain.release();
         self.write(|store, confirm| {
             let scratch = Scratch::beside(store.path())?;
-            let rows = scratch
-                .store
-                .apply_spooled_store_releases(Some(base), spool, head, None)?
-                .ok_or_else(|| CatalogError::Invariant("the history base is missing".into()))?;
+            let (rows, differences) = match compare_through {
+                Some((count, at)) => scratch.store.inspect_spooled_store_releases(
+                    base,
+                    spool,
+                    (count, at, head),
+                    || store.replay_answer_differences(&scratch.store),
+                )?,
+                None => (
+                    scratch
+                        .store
+                        .apply_spooled_store_releases(Some(base), spool, head, None)?
+                        .ok_or_else(|| {
+                            CatalogError::Invariant("the history base is missing".into())
+                        })?,
+                    Vec::new(),
+                ),
+            };
+            let replacement_id = if differences.is_empty() {
+                None
+            } else {
+                Some(
+                    crate::catalog_trust::random_id()
+                        .map_err(|why| CatalogError::Invariant(why.to_string()))?,
+                )
+            };
             progress(ProgressEvent::Verified);
             let options = ReplaceOptions {
                 keep_old,
@@ -174,8 +199,10 @@ impl Commit {
                 progress: &|_| progress(ProgressEvent::Verified),
             };
             let (replaced, fingerprint) =
-                store.replace_with(&scratch.store, rows, &options, confirm)?;
-            Ok((fingerprint, replaced))
+                store.replace_with(&scratch.store, rows, &options, &mut |fingerprint| {
+                    confirm(fingerprint, replacement_id.clone())
+                })?;
+            Ok((fingerprint, (replaced, differences)))
         })
     }
 }

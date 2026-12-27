@@ -27,6 +27,7 @@ mod early;
 mod interrupted;
 mod jump;
 mod module;
+mod pinned_start;
 mod recovery;
 mod restart;
 mod trust;
@@ -105,6 +106,7 @@ struct Fixture {
     root: (&'static str, u8),
     bundled: Option<Vec<u8>>,
     vaults: Vaults,
+    pinned_start_key: Option<&'static str>,
 }
 
 impl Drop for Fixture {
@@ -127,6 +129,7 @@ impl Fixture {
             root: (ROOT, 25),
             bundled: None,
             vaults: Vaults::default(),
+            pinned_start_key: None,
         };
         fixture.object("/v1/history/base.json", BASE.to_vec());
         fixture.object("/v1/releases/1", FIRST.to_vec());
@@ -352,6 +355,9 @@ impl Fixture {
         )
         .into_poller()
         .unwrap();
+        if let Some(kid) = self.pinned_start_key {
+            poller.use_pinned_start_key(signer(kid).verifying_key());
+        }
         poller.use_vault(self.vault(store));
         poller
     }

@@ -13,6 +13,7 @@ mod history_day;
 mod install;
 mod key_list;
 mod model_keys;
+mod pinned_start;
 mod retained;
 mod spool;
 mod state;
@@ -232,6 +233,8 @@ struct Replay {
     cursor: Option<StoreRelease>,
     /// Collects the replayed documents under a key list.
     chain: Option<Chain>,
+    /// The signers of a snapshot used to resume a fixed-key catalog before proof.
+    early_snapshot_signers: Option<[String; 2]>,
     rebuild_from: Option<u64>,
     cache_from: Option<u64>,
     current: Current,
@@ -270,6 +273,7 @@ impl Replay {
         let mut replay = Self {
             cursor,
             chain,
+            early_snapshot_signers: None,
             rebuild_from,
             cache_from,
             current,
@@ -1020,7 +1024,7 @@ impl StorePoller {
             let policy = policy.clone();
             let progress = Arc::clone(progress);
             let history_path = path.clone();
-            let is_early = self.early_catalog().is_some();
+            let is_early = self.has_early_catalog();
             replay = self
                 .worker
                 .run(&path, move || {
@@ -1179,10 +1183,8 @@ impl StorePoller {
         if cursor.release < head.latest_snapshot {
             return Ok(None);
         }
-        let snapshot = self
-            .snapshot(head.latest_snapshot, progress)
-            .await?
-            .snapshot;
+        let file = self.snapshot(head.latest_snapshot, progress).await?;
+        let pinned = self.serving_pinned();
         let store = Arc::clone(&stored.store);
         let stamp = Arc::clone(progress);
         // Releases through the cursor rebuild the state and check
@@ -1190,11 +1192,22 @@ impl StorePoller {
         let replay = self
             .worker
             .run("start snapshot replay", move || {
+                let early_snapshot_signers = if pinned {
+                    let kid = &file.snapshot.signatures.kid;
+                    let attester = verify_attestation(&file, &policy, "snapshot")?;
+                    let active = policy.fleet().expect("a pinned upgrade uses a list");
+                    active.active(kid)?;
+                    active.active(&attester)?;
+                    Some([kid.clone(), attester])
+                } else {
+                    None
+                };
+                let snapshot = file.snapshot;
                 let kid = &snapshot.signatures.kid;
                 let keys = policy.release(kid, snapshot.envelope.release)?.into_owned();
                 let current = Current::from_snapshot(snapshot, &keys, &rules)?;
                 let recorded = Recorded::read(&store, false)?;
-                let replay = Replay::new(
+                let mut replay = Replay::new(
                     Some(cursor),
                     current,
                     recorded,
@@ -1203,6 +1216,7 @@ impl StorePoller {
                     None,
                     chain,
                 )?;
+                replay.early_snapshot_signers = early_snapshot_signers;
                 stamp(ProgressEvent::Verified);
                 Ok::<_, ReplayError>(replay)
             })

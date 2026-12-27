@@ -25,6 +25,7 @@ pub struct Source {
     pub url: String,
     pub keys: Vec<PinnedKey>,
     trust_root: Option<(TrustRoot, Option<Vec<u8>>)>,
+    pinned_start: Option<PinnedKey>,
 }
 
 impl Default for Source {
@@ -45,6 +46,7 @@ impl Source {
             url,
             keys,
             trust_root: None,
+            pinned_start: None,
         }
     }
 
@@ -56,6 +58,7 @@ impl Source {
             url,
             keys: Vec::new(),
             trust_root: Some((root, bundled_list)),
+            pinned_start: None,
         }
     }
 
@@ -67,7 +70,13 @@ impl Source {
     pub fn into_poller(self) -> Result<StorePoller, String> {
         if let Some((root, bundled_list)) = self.trust_root {
             let url = validate_store_url(&self.url)?;
-            StorePoller::with_trust_root(url, root, bundled_list)
+            let mut poller = StorePoller::with_trust_root(url, root, bundled_list)?;
+            if let Some(key) = self.pinned_start {
+                let public = decode_release_public_key(&key.public_key)
+                    .map_err(|why| format!("pinned store public key: {why}"))?;
+                poller.use_pinned_start_key(public);
+            }
+            Ok(poller)
         } else {
             let (url, keys) = validate_store(&self.url, &self.keys)?;
             StorePoller::new(url, keys).map_err(|error| error.to_string())
@@ -81,11 +90,16 @@ impl Source {
             public_key: VerifyingKey::from_bytes(&PRODUCTION_ROOT_PUBLIC_KEY)
                 .expect("the built-in root is a valid public key"),
         };
-        Self::with_trust_root(
+        let mut source = Self::with_trust_root(
             PRODUCTION_STORE_URL.into(),
             root,
             Some(PRODUCTION_KEY_LIST.to_vec()),
-        )
+        );
+        source.pinned_start = Some(PinnedKey::new(
+            PRODUCTION_KEY_ID.into(),
+            PRODUCTION_PUBLIC_KEY.into(),
+        ));
+        source
     }
 
     pub fn for_module(config_home: &Path) -> Self {

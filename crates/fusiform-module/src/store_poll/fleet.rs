@@ -8,13 +8,13 @@
 //! Two questions are kept apart: whether the stored catalog may be read now
 //! ([`Fleet::reads`]), and whether an installation is due ([`Fleet::install_due`]).
 //!
-//! Only a new computer can serve something before there is such a record: see
-//! `early.rs`.
+//! A new computer or a first start under a key list can serve before there is such
+//! a record: see `early.rs`.
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use cortexkit_trust::{TrustRoot, VerifiedKeyList};
-use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures};
+use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures, VerifyingKey};
 use fusiform_store::{
     utc_minute, CatalogError, CatalogStore, SignedFingerprint, REPLACED_STORE_FILE, STORAGE_VERSION,
 };
@@ -27,10 +27,11 @@ use super::{
     },
     check_head,
     daemon_list::{DaemonLists, KeyListRoute},
-    early::{Conditions, Early, MISUSED},
+    early::{Conditions, Early, PinnedStart, MISUSED},
     install::{needed_room, Commit, Schedule, Scratch},
     key_list::{Lists, Reader, Taken},
     model_keys::ModelKeys,
+    pinned_start::{self, Document},
     spool::Spool,
     step,
     vault::{Record, Vault, VaultRoute},
@@ -65,6 +66,7 @@ struct Misfit {
 }
 
 const NO_HISTORY: &str = "only the current catalog is here, without its history";
+const PINNED_PROOF: &str = "the stored catalog is serving while its signed history is checked";
 
 impl Misfit {
     fn ordinary(reason: &str) -> Self {
@@ -95,8 +97,16 @@ pub(super) struct Fleet {
     keys: Result<Arc<ModelKeys>, String>,
     proof: Option<Proof>,
     misfit: Option<Misfit>,
-    /// The catalog of a new computer, until there is a proof.
+    /// What may be served until there is a proof.
     early: Option<Early>,
+    pinned_key: Option<VerifyingKey>,
+    /// The stored state hash or fixed-key signature failed its first-start check.
+    pinned_ineligible: bool,
+    /// A list with a suspect key normally withdraws unproven rows. First check
+    /// whether the fixed key accounts for the rows instead.
+    checking_pinned: bool,
+    /// The vault record's id for the rows just swapped in, not yet published.
+    pinned_replacement_id: Option<String>,
     /// The last try to read the store failed.
     unreadable: bool,
     /// Releases that this computer must never use again, from the state file and the
@@ -141,6 +151,10 @@ impl Fleet {
             proof: None,
             misfit: None,
             early: None,
+            pinned_key: None,
+            pinned_ineligible: false,
+            checking_pinned: false,
+            pinned_replacement_id: None,
             unreadable: false,
             refuted: Vec::new(),
             verdict: Verdict::Permitted,
@@ -210,7 +224,7 @@ impl Fleet {
             if let Some(early) = early {
                 return early;
             }
-            if used && keys.suspects {
+            if used && keys.suspects && !self.checking_pinned {
                 return Verdict::Suspect(format!(
                     "key-list sequence {} names a suspect key, and there is no record of who signed the stored catalog",
                     keys.sequence()
@@ -345,6 +359,10 @@ impl From<ReplayError> for Failure {
 }
 
 impl StorePoller {
+    pub(crate) fn use_pinned_start_key(&mut self, key: VerifyingKey) {
+        self.fleet().pinned_key = Some(key);
+    }
+
     /// Who signs the key lists, if this source uses them.
     pub fn trust_root(&self) -> Option<String> {
         let fleet = self.fleet.as_ref()?;
@@ -477,8 +495,9 @@ impl StorePoller {
         let reads = fleet.reads();
         let conflict = fleet.conflict.as_ref().map(|found| found.reason.clone());
         let misfit = fleet.misfit.as_ref().filter(|misfit| misfit.fault);
+        let pinned_reads = self.serving_pinned() && reads.is_ok();
         let pending = conflict
-            .or_else(|| fleet.waiting.clone())
+            .or_else(|| fleet.waiting.clone().filter(|_| !pinned_reads))
             .or_else(|| fleet.keys.as_ref().err().cloned())
             .or_else(|| misfit.map(|misfit| misfit.reason.clone()));
         let reloaded = pending.is_none() && fleet.repaired.is_some();
@@ -541,14 +560,34 @@ impl StorePoller {
         if fleet.proof.is_none() && (fleet.misfit.is_none() || fleet.unreadable) {
             self.prove(store).await;
         }
+        if self.checks_pinned_start() {
+            let fleet = self.fleet_ref();
+            if let Some(vault) = &fleet.vault {
+                let check = !fleet.pinned_ineligible && vault.lock().await.has_no_record();
+                self.fleet().checking_pinned = check;
+            }
+        }
         // What is on this computer decides first. It must not wait for anybody.
         self.enforce(store).await;
         // The daemon's list comes next: a withdrawal must stop reads even if the
         // model store does not answer, or still serves the older list.
         let vouched = self.ask_daemon(store, false).await;
-        let fetched = self.fetch_list(store, progress).await.map_err(|error| {
+        let fetched = self.fetch_list(store, progress).await;
+        if self.fleet_ref().lists.contradiction().is_none()
+            && !matches!(&fetched, Ok(Taken::Contradicts(_)))
+        {
+            self.check_pinned_start(store, progress).await;
+        }
+        if std::mem::take(&mut self.fleet().checking_pinned) && !self.serving_pinned() {
+            self.enforce(store).await;
+        }
+        let fetched = fetched.map_err(|error| {
             self.fleet().answered = false;
-            PollError::Trust(error)
+            if self.serving_pinned() && self.fleet_ref().reads().is_ok() {
+                PollError::Store(error)
+            } else {
+                PollError::Trust(error)
+            }
         })?;
         // Without the newest list from the model store, nothing new is taken on. It
         // may lag behind the daemon.
@@ -577,6 +616,9 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         progress: &Progress,
     ) -> Option<bool> {
+        if let Some(refreshed) = &self.fleet_ref().refreshed {
+            return refreshed.as_ref().ok().copied();
+        }
         self.start_trust(store).await.ok()?;
         let refreshed = self.refresh_keys(store, progress).await;
         let is_fresh = refreshed.as_ref().ok().copied();
@@ -606,11 +648,18 @@ impl StorePoller {
             snapshot = snapshot.min(early.snapshot);
         }
         let chain = chain.and_then(Chain::summary);
-        signers.extend(chain.iter().flat_map(|chain| chain.signers().cloned()));
+        let pinned = fleet.early.as_ref().and_then(|early| early.pinned.as_ref());
+        if let Some(chain) = chain {
+            signers.extend(
+                chain
+                    .signers_after(pinned.map_or(0, |pinned| pinned.release))
+                    .cloned(),
+            );
+        }
         let signals = self.signals();
         Conditions {
             // Without release 1, these are the rows of an earlier quick start.
-            store_is_new: stored.cursor.is_none() || !stored.complete,
+            store_is_new: pinned.is_some() || stored.cursor.is_none() || !stored.complete,
             vault_has_no_record,
             never_withdrawn: signals.catalog_trust.never_withdrawn(),
             keys: fleet.keys.as_deref().map_err(String::as_str),
@@ -630,7 +679,150 @@ impl StorePoller {
     /// The last release that is served early.
     pub(super) fn early_catalog(&self) -> Option<&Summary> {
         let early = self.fleet.as_ref()?.early.as_ref()?;
-        Some(&early.chain)
+        early.chain.as_ref()
+    }
+
+    pub(super) fn serving_pinned(&self) -> bool {
+        self.fleet
+            .as_ref()
+            .and_then(|fleet| fleet.early.as_ref())
+            .is_some_and(|early| early.pinned.is_some())
+    }
+
+    pub(super) fn has_early_catalog(&self) -> bool {
+        self.fleet
+            .as_ref()
+            .is_some_and(|fleet| fleet.early.is_some())
+    }
+
+    pub(super) fn can_extend_pinned(&self) -> bool {
+        self.fleet_ref()
+            .early
+            .as_ref()
+            .and_then(|early| early.pinned.as_ref())
+            .is_some_and(|pinned| pinned.signature_checked)
+            && self.fleet_ref().reads().is_ok()
+    }
+
+    pub(super) fn checks_pinned_start(&self) -> bool {
+        self.fleet
+            .as_ref()
+            .is_some_and(|fleet| fleet.pinned_key.is_some())
+            && self.signals().catalog_trust.pinned_start()
+    }
+
+    async fn check_pinned_start(&mut self, store: &Arc<CatalogStore>, progress: &Progress) {
+        let fleet = self.fleet_ref();
+        let pending = fleet.early.as_ref().and_then(|early| early.pinned.as_ref());
+        if pending.is_some_and(|pinned| pinned.signature_checked)
+            || fleet.pinned_ineligible
+            || !self.checks_pinned_start()
+            || fleet.conflict.is_some()
+            || !fleet.refuted.is_empty()
+        {
+            return;
+        }
+        let Some(public) = fleet.pinned_key else {
+            return;
+        };
+        let Ok(keys) = fleet.keys_in_force() else {
+            return;
+        };
+        if !keys.includes_pinned(&public) {
+            return;
+        }
+        let (release, state_hash) = if let Some(pinned) = pending {
+            (pinned.release, pinned.state_hash)
+        } else {
+            let empty = match &fleet.vault {
+                Some(vault) => fleet.record().is_none() && vault.lock().await.has_no_record(),
+                None => false,
+            };
+            if !empty || !self.signals().catalog_trust.never_withdrawn() {
+                return;
+            }
+            let old = Arc::clone(store);
+            let started = std::time::Instant::now();
+            let checked = self
+                .worker
+                .run("check the pinned catalog state", move || {
+                    pinned_start::stored_state(&old)
+                })
+                .await;
+            tracing::info!(
+                matched = matches!(&checked, Ok(Some((_, _, true)))),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "checked the stored pinned catalog state hash"
+            );
+            match checked {
+                Ok(Some((release, state_hash, true))) => (release, state_hash),
+                Ok(Some((_, _, false))) => {
+                    let fleet = self.fleet();
+                    fleet.pinned_ineligible = true;
+                    fleet.misfit = Some(Misfit {
+                        reason:
+                            "the stored upstream rows do not give the pinned release's state hash"
+                                .into(),
+                        fault: true,
+                    });
+                    return;
+                }
+                _ => return,
+            }
+        };
+        if keys.closed_from(release).next().is_some() {
+            return;
+        }
+        let was_served = pending.is_some();
+        let doc = self
+            .pinned_document(release, state_hash, public, progress)
+            .await;
+        let fleet = self.fleet();
+        match doc {
+            Document::Refused(why) => {
+                fleet.pinned_ineligible = true;
+                if let Some(early) = &mut fleet.early {
+                    early.contradiction = Some(why);
+                    self.enforce(store).await;
+                }
+            }
+            Document::Signed(chain) => {
+                if let Some(early) = &mut fleet.early {
+                    early
+                        .pinned
+                        .as_mut()
+                        .expect("checking the pinned signature")
+                        .signature_checked = true;
+                    early.chain = chain.map(|chain| *chain);
+                } else {
+                    fleet.early = Some(Early::pinned(
+                        PinnedStart {
+                            release,
+                            state_hash,
+                            public_key: public,
+                            signature_checked: true,
+                        },
+                        chain.map(|chain| *chain),
+                    ));
+                }
+                fleet.misfit = Some(Misfit::ordinary(PINNED_PROOF));
+                self.serve_early(store).await;
+            }
+            Document::Unanswered if !was_served => {
+                fleet.early = Some(Early::pinned(
+                    PinnedStart {
+                        release,
+                        state_hash,
+                        public_key: public,
+                        signature_checked: false,
+                    },
+                    None,
+                ));
+                fleet.misfit = Some(Misfit::ordinary(PINNED_PROOF));
+                self.serve_early(store).await;
+            }
+            Document::Unanswered => {}
+        }
     }
 
     /// The stored rows are now those of `chain`, which the quick way allowed.
@@ -646,6 +838,15 @@ impl StorePoller {
             // Nobody knows any more what an earlier start had served.
             self.change_trust(store, |trust, store| trust.renew(store))
                 .await;
+        }
+        let mut signers = signers;
+        if let Some(pinned) = earlier.as_ref().and_then(|early| early.pinned.as_ref()) {
+            signers.extend(
+                chain
+                    .summary()
+                    .into_iter()
+                    .flat_map(|chain| chain.signers_after(pinned.release).cloned()),
+            );
         }
         let early = Early::new(earlier, chain, continues, signers)?;
         let fleet = self.fleet();
@@ -784,7 +985,8 @@ impl StorePoller {
         let fleet = self.fleet.as_mut().expect("a poll under a key list");
         let fetched = fleet.reader.fetch(&mut fleet.lists, &self.worker, progress);
         let fetched = fetched.await;
-        self.took(store, fetched == Ok(Taken::Newest)).await;
+        self.took(store, matches!(&fetched, Ok(Taken::Newest)))
+            .await;
         fetched
     }
 
@@ -877,12 +1079,24 @@ impl StorePoller {
         if self.fleet_ref().reads().is_ok() {
             let unchecked = matches!(verdict, Verdict::Unchecked(_));
             let seq = list.seq();
-            self.change_trust(store, move |trust, store| {
-                trust.verified(store, seq, unchecked)
-            })
-            .await;
+            if self.serving_pinned() {
+                self.change_trust(store, |trust, store| trust.pinned_proof_pending(store))
+                    .await;
+            } else {
+                let id = self.fleet().pinned_replacement_id.take();
+                self.change_trust(store, move |trust, store| {
+                    if id.is_some() {
+                        trust.verified_with_id(store, seq, unchecked, id)
+                    } else {
+                        trust.verified(store, seq, unchecked)
+                    }
+                })
+                .await;
+            }
         }
-        self.record(&list).await;
+        if !self.serving_pinned() {
+            self.record(&list).await;
+        }
         self.report();
     }
 
@@ -1017,7 +1231,7 @@ impl StorePoller {
         let fleet = self.fleet_ref();
         let settled = fleet.conflict.is_none() && fleet.verdict.withdrawal().is_none();
         let proven = fleet.proof.as_ref().map(|proof| &proof.entry.chain);
-        let early = fleet.early.as_ref().map(|early| &early.chain);
+        let early = fleet.early.as_ref().and_then(|early| early.chain.as_ref());
         let Some(chain) = proven.or(early).filter(|_| settled) else {
             return Ok(());
         };
@@ -1197,7 +1411,11 @@ impl StorePoller {
         }
         if !fleet.schedule.ready(about, now) {
             let waiting = fleet.waiting.clone();
-            return Err(PollError::Trust(waiting.unwrap_or_else(|| why.into())));
+            return Err(PollError::for_store(
+                waiting.unwrap_or_else(|| why.into()),
+                None,
+                !self.serving_pinned() || self.fleet_ref().reads().is_err(),
+            ));
         }
         #[cfg(test)]
         {
@@ -1217,6 +1435,7 @@ impl StorePoller {
                 failure
             }
         };
+        let missing_history = matches!(&failure, Failure::Other(_));
         let mut cause = None;
         let reason = match failure {
             Failure::List => {
@@ -1259,7 +1478,12 @@ impl StorePoller {
         fleet.waiting = Some(waiting.clone());
         // What failed can have changed what is stored.
         self.enforce(store).await;
-        Err(PollError::for_store(waiting, cause, true))
+        let still_serves = self.serving_pinned() && self.fleet_ref().reads().is_ok();
+        Err(PollError::for_store(
+            waiting,
+            cause,
+            !(missing_history && still_serves),
+        ))
     }
 
     /// Replay everything that is published, up to the head.
@@ -1324,7 +1548,7 @@ impl StorePoller {
             if !early.gives_way_to(&chain, &found, keys) {
                 return Err(Failure::Contradicts(found.reason));
             }
-            refuted.push(found.version);
+            refuted.extend(found.version);
             if is_surprise {
                 let early = self.fleet().early.as_mut();
                 early.expect("compared above").contradiction = Some(found.reason);
@@ -1348,12 +1572,22 @@ impl StorePoller {
         let fault = self.fleet_ref().misfit.as_ref();
         let fault = fault.filter(|misfit| misfit.fault);
         let fault = fault.map(|misfit| misfit.reason.clone());
+        let compare_through = early
+            .filter(|early| early.pinned.is_some() && early.contradiction.is_none())
+            .filter(|_| self.fleet_ref().verdict == Verdict::Permitted)
+            .and_then(|early| {
+                chain
+                    .envelopes()
+                    .position(|envelope| envelope.release == early.release())
+                    .map(|index| (index + 1, early.release()))
+            });
         let commit = self.commit(store, chain, keys)?;
         let base = base.ok_or_else(|| "the history base is missing".to_owned())?;
         let (spool, keep_old, stamp): (Spool, _, _) =
             (done.spool, fault.is_some(), Arc::clone(progress));
         let committed = self.worker.run("install the catalog", move || {
-            let committed = commit.install(base, spool, &machine, keep_old, &stamp);
+            let committed =
+                commit.install(base, spool, &machine, keep_old, &stamp, compare_through);
             crate::allocator::trim();
             Ok::<_, String>(committed)
         });
@@ -1361,7 +1595,17 @@ impl StorePoller {
         self.replaced = true;
         let written = committed.result.as_ref().ok();
         self.committed(store, committed.record, written).await;
-        let (_, replaced) = committed.result.map_err(Failure::Store)?;
+        if compare_through.is_some() {
+            let fleet = self.fleet();
+            // Even an error reported after the swap can leave the new rows in place.
+            if fleet.proof.is_some() {
+                fleet.pinned_replacement_id = fleet.record().map(|record| record.trust_id.clone());
+            }
+        }
+        let (_, (replaced, differences)) = committed.result.map_err(Failure::Store)?;
+        for difference in differences {
+            tracing::warn!(table = difference.table, rows = difference.rows, examples = ?difference.examples, "the pinned catalog and signed replay answered differently");
+        }
         self.adopt_replay(done.retained, done.skip_warnings, done.last_skips, None);
         for row in &replaced.dropped {
             tracing::warn!(row = %row, "dropped a local row during the installation");

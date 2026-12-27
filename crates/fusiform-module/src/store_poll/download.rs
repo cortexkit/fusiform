@@ -189,7 +189,7 @@ impl<'a> Download<'a> {
             Ok(Ok(response)) => response,
             Ok(Err(error)) => return Err(request_failure(path, 0, &url, error).await),
             Err(error) => {
-                return Err(with_proxy_hint(total_timeout(path, 0, total, error), &url).await)
+                return Err(with_proxy_hint(total_timeout(path, 0, total, error), &url).await);
             }
         };
         Ok(Self {

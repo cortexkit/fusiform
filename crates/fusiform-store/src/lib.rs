@@ -33,10 +33,12 @@ pub use priced_providers::{PricedProviders, PricedSpan, PROVIDER_PRICES_SQL};
 mod quality;
 mod quality_efforts;
 mod rebuild;
+mod replay_answers;
 pub use quality_efforts::{EffortGradeEra, WorkloadEffortEra};
 pub use rebuild::{
     utc_minute, ReplaceOptions, ReplaceStep, Replaced, Takeover, REPLACED_STORE_FILE,
 };
+pub use replay_answers::AnswerDifference;
 mod readers;
 pub mod schema;
 pub mod serve;

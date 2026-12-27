@@ -756,6 +756,41 @@ impl CatalogStore {
         Ok(base)
     }
 
+    /// Build a scratch store through `at`, inspect what it would answer there,
+    /// then finish applying the already verified spool through `head`.
+    pub fn inspect_spooled_store_releases<T>(
+        &self,
+        base: impl Read + Seek,
+        spool: impl Read,
+        (arrivals_through_at, at, head): (usize, u64, u64),
+        inspect: impl FnOnce() -> Result<T, CatalogError>,
+    ) -> Result<(SignedRows, T), CatalogError> {
+        let mut arrivals = spooled_arrivals(spool);
+        let (base, _) = self.apply_releases(
+            Some(move |writer: &mut RowWriter<'_>| write_streamed_base(base, writer)),
+            arrivals.by_ref().take(arrivals_through_at),
+            Some(at),
+            None,
+            None,
+            None,
+        )?;
+        let answer = inspect()?;
+        if at != head {
+            self.apply_releases(
+                None::<fn(&mut RowWriter<'_>) -> rusqlite::Result<()>>,
+                arrivals,
+                Some(head),
+                None,
+                None,
+                None,
+            )?;
+        }
+        Ok((
+            base.ok_or_else(|| CatalogError::Invariant("the history base is missing".into()))?,
+            answer,
+        ))
+    }
+
     /// Fill an empty store with the state of a verified snapshot, which is the first
     /// arrival in the spool, and the releases after it. The store has no history
     /// then. It needs one more installation, which [`Self::replace_with`] puts in

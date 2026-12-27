@@ -243,9 +243,9 @@ state and an open conflict. Both also hold which release versions were refuted.
 
 At a start the module compares the rows with that record, and the releases with the
 newest key list it knows. If all of it fits, the catalog is served, without a network
-and in under a second. **In every other case the module installs the published catalog
-again, like a new computer.** It repairs nothing from local files, so data reads answer
-`unavailable` until there is a network. Installing takes about a minute with the
+and in under a second. Otherwise, the module installs the published catalog again, like
+a new computer. Reads usually answer `unavailable` until then; the two exceptions are
+below. Installing takes about a minute with the
 catalog of December 2026. The data folder needs up to 790 MB more meanwhile, about five
 times the size of `store.db`. The module first deletes what an interrupted installation
 left behind (`catalog-install-*`). Then it looks for six times the size of `store.db`, or
@@ -254,7 +254,7 @@ for 900 MB when no catalog is stored, before it downloads anything.
 | What the module finds at a start | Data reads until the installation ends |
 | --- | --- |
 | a record of another storage version (an update of the module) | `unavailable` |
-| no record, for example on the first start with a key list | `unavailable`, except on a new computer (see below). If the list names a compromised model key, or one closed without a cutoff, `catalog_withdrawn` |
+| no record | `unavailable`, except on a new computer or a qualifying first start with a key list (see below). If the list names a compromised model key, or one closed without a cutoff, the module may report `catalog_withdrawn` |
 | rows that are not the recorded ones (changed, damaged, from a backup) | `unavailable`, and health reports it until the next restart |
 | the vault does not answer | `unavailable` until it does; nothing is installed for that |
 | a key list older than the recorded one | `unavailable` until that list or a newer one arrives |
@@ -302,9 +302,43 @@ What is served early ends in two ways:
   file that doesn't have its signed hash, or holds something that this version of the
   module can't read, only counts as not loaded.
 
+**The first start with a key list** can keep serving a catalog installed by the older
+module under its fixed signing key. The vault must say it has no record, and the public
+trust file must agree with `catalog-trust-record.json`: `verified`, with `key_list_seq: 0`
+and no withdrawal. A restored database without those files does not qualify.
+
+The module asks for the latest list first, and checks that the fixed public key is
+still active and that the stored release is past every model release cutoff. It hashes
+the stored upstream facts again and checks the signed release against the stored state
+hash. The older module stored only a digest of the original curation document, so the
+module checks the curation rows when it rebuilds the catalog from signed history. If the
+publisher doesn't send a usable list or a signed document for the stored release, reads
+stay open with the newest verified list available and the module tries again at the next
+poll. A document for that release with a different state hash or a bad fixed-key signature
+withdraws the catalog if it was already serving.
+
+The public file and its id stay the same during replay. Reads that the older module
+could answer, including dated reads and histories, still work. New releases need a
+fresh list, active signers and a parent that follows the catalog in use. If replay
+cannot load the history, it tries again without closing reads. A list that closes a
+signer or a signed history that contradicts the stored release withdraws the catalog.
+
+Replay compares the old answers with the verified ones, including older prices and
+the dates of changes. Filling in answers that were missing, such as history on a
+computer that was still loading it, does not change the id. If an answer differs, the
+module logs the affected tables and changes the id, without a withdrawal. The module
+writes the vault record for the replacement, swaps the rows in one step, then updates
+the public file. A stop before the vault write can repeat the fast start. A stop after
+that write checks the stored rows against the vault record as usual.
+
+To rehearse the upgrade, run `store-rehearsal --pinned-start <copy-directory>` with a
+disposable copy of `store.db` and its two trust files. It uses the production store and
+key list but writes the vault record to the copy directory, not to the real vault.
+
 - After an installation without a record to compare with, the catalog gets a new trust
   id, because nobody can say whether the copies of other programs are good. What a new
-  computer served early is compared, and keeps its id.
+  computer served early is compared and keeps its id, as does a fixed-key catalog whose
+  answers agree with the replay.
 - If the signed history or the key list approves other releases than the ones used here,
   the version used here is refuted. Both places have to hold that before anything is
   replaced, and one of them is enough later. A refuted version is never served or

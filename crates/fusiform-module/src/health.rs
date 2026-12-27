@@ -547,6 +547,12 @@ fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reaso
     }
 
     let mut checked_age = signals.store_head_check_age_ms(now_ms);
+    let serving_pinned = signals.catalog_read_refusal().is_none()
+        && signals.catalog_trust.snapshot().is_some_and(|status| {
+            status.trust.state == CatalogTrustState::Verified
+                && status.trust.key_list_seq == 0
+                && status.proof_pending
+        });
     if signals.history_is_loading() {
         // The head is not checked again while the history is replayed, which can take
         // minutes. Each release that was verified meanwhile shows that it goes on.
@@ -589,6 +595,9 @@ fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reaso
                 "published head verified {} minutes ago",
                 age / 60_000
             )),
+            None if serving_pinned && failures < FAILURE_STREAK_DEGRADED => {
+                ok("the stored catalog is serving while its signed history is checked".into())
+            }
             None => degraded(
                 unchecked_reason(signals),
                 "waiting for verified store head".to_string(),

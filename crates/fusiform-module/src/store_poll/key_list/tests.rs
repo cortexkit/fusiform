@@ -74,10 +74,24 @@ pub(in crate::store_poll) fn http() -> (Url, Replies, Requests) {
                     headers: String::new(),
                     body: Vec::new(),
                 });
+            // End the connection without a reply, or let a test advertise
+            // more bytes than the connection will deliver.
+            if reply.status == 0 {
+                continue;
+            }
+            let length = if reply
+                .headers
+                .lines()
+                .any(|line| line.starts_with("Content-Length:"))
+            {
+                String::new()
+            } else {
+                format!("Content-Length: {}\r\n", reply.body.len())
+            };
             let _ = write!(
                 connection,
-                "HTTP/1.1 {} test\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n",
-                reply.status, reply.body.len(), reply.headers
+                "HTTP/1.1 {} test\r\nContent-Type: application/json\r\n{length}{}Connection: close\r\n\r\n",
+                reply.status, reply.headers
             );
             let _ = connection.write_all(&reply.body);
         }

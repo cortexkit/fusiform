@@ -31,6 +31,8 @@ mod memory;
 mod theft;
 #[path = "store-rehearsal/trial.rs"]
 mod trial;
+#[path = "store-rehearsal/upgrade.rs"]
+mod upgrade;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -70,6 +72,14 @@ async fn main() -> Result<ExitCode> {
         }
     }
     if let [mode, data_dir] = args.as_slice() {
+        if mode == "--pinned-start" {
+            upgrade::run(Path::new(data_dir)).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        if mode == "--seed-pinned" {
+            upgrade::seed(Path::new(data_dir)).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
         if mode == "--start" {
             rehearse_start(Path::new(data_dir)).await?;
             return Ok(ExitCode::SUCCESS);
@@ -118,6 +128,8 @@ async fn main() -> Result<ExitCode> {
          store-rehearsal --memory <ck-fusiform> <empty-data-dir> <seconds> <readers>\n       \
          store-rehearsal --write-key-list <file>\n       \
          store-rehearsal --key-list <base-url> <data-dir> <polls>\n       \
+         store-rehearsal --pinned-start <disposable-data-dir>\n       \
+         store-rehearsal --seed-pinned <empty-data-dir>\n       \
          store-rehearsal --write-theft <base-url> <folder>\n       \
          store-rehearsal --theft <folder> <data-dir> <cutoff|thief|after>\n       \
          store-rehearsal --compare <data-dir> <data-dir>\n       \

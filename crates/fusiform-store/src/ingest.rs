@@ -542,6 +542,119 @@ const PRODUCER_ANNOTATIONS: &[&str] = &["unit_provenance"];
 /// to change when it moves.
 pub type CurrentValues = BTreeMap<(String, String), BTreeMap<FactKey, String>>;
 
+/// Visit the upstream projection used when importing an earlier catalog for
+/// publication, before applying curation.
+pub fn visit_upstream_claims(
+    conn: &rusqlite::Connection,
+    source: SourceId,
+    at: Timestamp,
+    claim: impl FnMut(&str, Option<&str>, &str, serde_json::Value),
+) -> rusqlite::Result<()> {
+    visit_claims(conn, source, at, true, claim)
+}
+
+/// Buffer one model at a time in release-hash order: its existence and the
+/// ingest tombstones determine which facts belong to the projection.
+fn visit_claims(
+    conn: &rusqlite::Connection,
+    source: SourceId,
+    at: Timestamp,
+    include_corrections: bool,
+    mut claim: impl FnMut(&str, Option<&str>, &str, serde_json::Value),
+) -> rusqlite::Result<()> {
+    use serde_json::Value;
+
+    let probe = fusiform_core::normalize_models_dev(
+        br#"{"p":{"models":{"m":{"type":"chat","capabilities":{},"api":{}}}}}"#,
+    )
+    .map_err(|why| rusqlite::Error::ToSqlConversionFailure(Box::new(why)))?;
+    let model = probe
+        .catalog
+        .models()
+        .next()
+        .expect("one model in the probe");
+    let nullable: std::collections::BTreeSet<_> = fusiform_core::upstream_facts::facts_of(model)
+        .values
+        .into_iter()
+        .filter(|(_, value)| value == "null")
+        .map(|(key, _)| key)
+        .collect();
+    let mut emit = |provider: &str, model: &str, facts: &mut BTreeMap<String, Value>| {
+        if model.is_empty() || facts.get("existence").and_then(Value::as_str) == Some("present") {
+            for (key, value) in std::mem::take(facts) {
+                // Ingest records sparse withdrawals as null (or a missing rate),
+                // but the upstream projection omits those keys altogether.
+                if value.is_null()
+                    && (model.is_empty() || !nullable.contains(&FactKey::from_stored(key.clone())))
+                    || key.starts_with("rate.")
+                        && value.get("reason").and_then(Value::as_str) == Some("missing_rate")
+                {
+                    continue;
+                }
+                claim(provider, (!model.is_empty()).then_some(model), &key, value);
+            }
+        } else {
+            facts.clear();
+        }
+    };
+    let rows = crate::serve::CATALOG_SCAN_SQL;
+    let signed = if include_corrections {
+        ""
+    } else {
+        " AND e.boundary_kind <> 'corrected'"
+    };
+    let order = crate::serve::CATALOG_SCAN_ORDER;
+    let sql = format!("{rows}{signed}{order}");
+    let mut query = conn.prepare(&sql)?;
+    let mut rows = query.query(rusqlite::params![source.as_str(), at.0])?;
+    let (mut provider, mut model) = (String::new(), String::new());
+    let mut facts = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let next_provider = crate::serve::row_text(row, 0)?;
+        let next_model = crate::serve::row_text(row, 1)?;
+        if provider != next_provider || model != next_model {
+            emit(&provider, &model, &mut facts);
+            provider.clear();
+            provider.push_str(next_provider);
+            model.clear();
+            model.push_str(next_model);
+        }
+        let key = crate::serve::row_text(row, 2)?;
+        if !facts.contains_key(key) {
+            let raw = crate::serve::row_text(row, 3)?;
+            let value = serde_json::from_str(raw).map_err(|why| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    3,
+                    rusqlite::types::Type::Text,
+                    Box::new(why),
+                )
+            })?;
+            facts.insert(key.to_owned(), upstream_claim_of(value));
+        }
+    }
+    emit(&provider, &model, &mut facts);
+    Ok(())
+}
+
+impl CatalogStore {
+    /// Visit the upstream projection for the latest stored release. The cursor
+    /// and the claims come from one database snapshot.
+    pub fn visit_stored_upstream(
+        &self,
+        claim: impl FnMut(&str, Option<&str>, &str, serde_json::Value),
+    ) -> Result<Option<crate::StoreRelease>, CatalogError> {
+        self.with_read_snapshot(|| {
+            let Some(cursor) = self.latest_store_release()? else {
+                return Ok(None);
+            };
+            self.raw_conn(|conn| {
+                visit_claims(conn, SourceId::ModelsDev, Timestamp(i64::MAX), false, claim)
+            })?;
+            Ok(Some(cursor))
+        })?
+    }
+}
+
 /// The read behind [`CatalogStore::current_values`], run on every poll.
 ///
 /// Public so a test can assert on the query the store actually prepares. A test

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fusiform_release::ReleaseEnvelope;
+use fusiform_release::{Hash, ReleaseEnvelope, VerifyingKey};
 
 use super::{
     bound::{judge, Chain, Summary, Verdict, Version},
@@ -114,9 +114,18 @@ impl Served {
 pub(super) struct Contradiction {
     pub(super) reason: String,
     /// What was served in the place of that history's release.
-    pub(super) version: Version,
+    pub(super) version: Option<Version>,
     /// The last release that differs.
     last: u64,
+}
+
+/// A state that was already served by the fixed-key reader. Unlike a newly
+/// downloaded snapshot, the old reader also answered from any history it had.
+pub(super) struct PinnedStart {
+    pub(super) release: u64,
+    pub(super) state_hash: Hash,
+    pub(super) public_key: VerifyingKey,
+    pub(super) signature_checked: bool,
 }
 
 /// What this computer serves until the full proof. A stop forgets it, and the next
@@ -127,7 +136,8 @@ pub(super) struct Early {
     /// Everybody who signed something that was served, or the head that named it.
     pub(super) signers: BTreeSet<String>,
     /// The releases since the newest snapshot that was served.
-    pub(super) chain: Summary,
+    pub(super) chain: Option<Summary>,
+    pub(super) pinned: Option<PinnedStart>,
     /// Everything that was served, since the first snapshot.
     served: BTreeMap<u64, Served>,
     /// How a history contradicted it.
@@ -144,12 +154,20 @@ impl Early {
     ) -> Result<Self, String> {
         let mut served = BTreeMap::new();
         let mut snapshot = None;
+        let mut pinned = None;
         if let Some(earlier) = earlier {
             snapshot = Some(earlier.snapshot);
             signers.extend(earlier.signers);
             served = earlier.served;
+            pinned = earlier.pinned;
         }
         for (index, envelope) in chain.envelopes().enumerate() {
+            if pinned
+                .as_ref()
+                .is_some_and(|pinned| envelope.release <= pinned.release)
+            {
+                continue;
+            }
             let is_first = index == 0;
             let served_as = if is_first && !continues {
                 Served::State
@@ -165,14 +183,26 @@ impl Early {
         Ok(Self {
             snapshot: snapshot.or(first).ok_or("no release was replayed")?,
             signers,
-            chain: chain.into_summary()?,
+            chain: Some(chain.into_summary()?),
+            pinned,
             served,
             contradiction: None,
         })
     }
 
+    pub(super) fn pinned(pinned: PinnedStart, chain: Option<Summary>) -> Self {
+        Self {
+            snapshot: pinned.release,
+            signers: BTreeSet::new(),
+            chain,
+            pinned: Some(pinned),
+            served: BTreeMap::new(),
+            contradiction: None,
+        }
+    }
+
     pub(super) fn release(&self) -> u64 {
-        self.chain.release()
+        self.chain.as_ref().map_or(self.snapshot, Summary::release)
     }
 
     /// What the key list says about it. Anything but [`Verdict::Permitted`] ends reads,
@@ -204,8 +234,36 @@ impl Early {
             );
             closed(kid, what)
         });
-        let chain = judge(&self.chain, keys, &[]);
-        Verdict::worst([chain].into_iter().chain(outdated).chain(signers))
+        let chain = self
+            .chain
+            .as_ref()
+            .filter(|_| self.pinned.is_none())
+            .map(|chain| judge(chain, keys, &[]));
+        let pinned = self.pinned.as_ref().and_then(|pinned| {
+            if !keys.includes_pinned(&pinned.public_key) {
+                Some(Verdict::Suspect(format!(
+                    "applied release {}: its fixed signing key is not active in key-list sequence {seq}", pinned.release
+                )))
+            } else if let Some((kid, cutoff)) = keys.closed_from(pinned.release).next() {
+                Some(Verdict::Refused(format!(
+                    "applied release {}: {kid:?} has a cutoff at release {cutoff} in key-list sequence {seq}", pinned.release
+                )))
+            } else {
+                None
+            }
+        });
+        // A retired signer with a cutoff still cannot authorize early reads.
+        let signers = signers.map(|verdict| match verdict {
+            Verdict::Unchecked(why) if self.pinned.is_some() => Verdict::Suspect(why),
+            verdict => verdict,
+        });
+        Verdict::worst(
+            pinned
+                .into_iter()
+                .chain(chain)
+                .chain(outdated)
+                .chain(signers),
+        )
     }
 
     pub(super) fn judge(&self, keys: &ModelKeys) -> Verdict {
@@ -219,6 +277,22 @@ impl Early {
             .envelopes()
             .map(|envelope| (envelope.release, envelope))
             .collect();
+        if let Some(pinned) = self.pinned.as_ref().filter(|pinned| pinned.release <= end) {
+            let other = releases.get(&pinned.release);
+            if other.is_none_or(|other| other.state_hash != pinned.state_hash) {
+                let what = if other.is_none() {
+                    "leaves it out"
+                } else {
+                    "leads to another state there"
+                };
+                let release = pinned.release;
+                return Some(Contradiction {
+                    reason: format!("release {release} was served under the fixed key, and the published history {what}; {MISUSED}"),
+                    version: None,
+                    last: self.release().min(end),
+                });
+            }
+        }
         let mut differing = self.served.range(..=end).filter(|(release, served)| {
             let other = releases.get(release);
             other.is_none_or(|other| !served.is_repeated_by(other))
@@ -234,7 +308,7 @@ impl Early {
             reason: format!(
                 "release {release} was served before its history was here, and the published history {what}; {MISUSED}"
             ),
-            version: history.with_instead(served.envelope()),
+            version: Some(history.with_instead(served.envelope())),
             last,
         })
     }

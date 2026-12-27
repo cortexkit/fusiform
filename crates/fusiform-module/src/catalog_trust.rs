@@ -133,6 +133,8 @@ struct Active {
     public: Option<CatalogTrust>,
     /// At the start, a trust file named a withdrawal, or could not be understood.
     found_withdrawal: bool,
+    /// The public file agrees with the pinned reader's own record.
+    pinned_start: bool,
 }
 
 impl TrustManager {
@@ -273,6 +275,7 @@ impl TrustManager {
             needs_fetch: false,
             proven: true,
             found_withdrawal: false,
+            pinned_start: false,
         });
         // A computed trust state can be served even when disk space or permissions
         // prevent the projection from being written. Status is the fallback.
@@ -301,6 +304,24 @@ impl TrustManager {
             .into_iter()
             .any(|(present, state)| present && state.is_none_or(|state| state == Withdrawn));
         let known = saved.is_some();
+        let pinned = beside(&file, RECORD_NAME)?;
+        let pinned = read_json::<CatalogTrustStatus>(&pinned)
+            .ok()
+            .filter(|_| verify_private(&pinned).is_ok());
+        let pinned_start = !found_withdrawal
+            && public.value.as_ref().is_some_and(|trust| {
+                trust.state == Verified
+                    && trust.key_list_seq == 0
+                    && pinned.as_ref().is_some_and(|pinned| &pinned.trust == trust)
+            })
+            && saved.as_ref().is_none_or(|saved| {
+                saved.status.trust.key_list_seq == 0
+                    && saved.conflict.is_none()
+                    && saved
+                        .keys
+                        .as_ref()
+                        .is_none_or(|keys| keys.refuted.is_empty())
+            });
         let mut unknown = None;
         let mut needs_fetch = false;
         let mut record = match (saved, &public.value) {
@@ -334,6 +355,7 @@ impl TrustManager {
         let same_root = saved_seq > 0 || !known;
         let same_id = public.value.as_ref().map(|public| &public.id) == Some(&trust.id);
         match &public.value {
+            Some(public) if pinned_start => record.status = status_of(public),
             // The public file is written before the record. What it says about a
             // newer list, or about a withdrawal, was not finished.
             Some(public) if public.key_list_seq > saved_seq && same_root => {
@@ -391,6 +413,7 @@ impl TrustManager {
             needs_fetch,
             proven: false,
             found_withdrawal,
+            pinned_start,
         });
         self.publish_status(active);
         self.synchronize(active, store)
@@ -652,6 +675,23 @@ impl TrustManager {
         }) == Some(true)
     }
 
+    pub(crate) fn pinned_start(&self) -> bool {
+        self.read(|active| {
+            active.pinned_start
+                && active.unknown.is_none()
+                && active.record.status.trust.state == Verified
+                && active.record.status.trust.key_list_seq == 0
+        }) == Some(true)
+    }
+
+    /// Publish that replay is pending without changing the public pinned trust file.
+    pub(crate) fn pinned_proof_pending(&self, store: &CatalogStore) -> io::Result<()> {
+        self.change(store, |active| {
+            active.record.status.proof_pending = true;
+            Ok(())
+        })
+    }
+
     /// Whether other programs may have copies of a catalog from here.
     pub(crate) fn is_used(&self) -> bool {
         let state = |active: &Active| (active.unknown.is_none(), active.record.status.trust.state);
@@ -710,6 +750,16 @@ impl TrustManager {
         seq: u64,
         proof_pending: bool,
     ) -> io::Result<()> {
+        self.verified_with_id(store, seq, proof_pending, None)
+    }
+
+    pub(crate) fn verified_with_id(
+        &self,
+        store: &CatalogStore,
+        seq: u64,
+        proof_pending: bool,
+        replacement_id: Option<String>,
+    ) -> io::Result<()> {
         self.change(store, |active| {
             active.unknown = None;
             active.proven = true;
@@ -717,6 +767,10 @@ impl TrustManager {
             let status = &mut active.record.status;
             if status.trust.state != Verified {
                 *status = next_status(Verified, crate::route::now_ms(), seq, "")?;
+            }
+            if let Some(id) = replacement_id.filter(|id| *id != status.trust.id) {
+                status.trust.id = id;
+                status.trust.since_ms = crate::route::now_ms().max(1);
             }
             status.trust.key_list_seq = seq;
             status.proof_pending = proof_pending;
@@ -841,7 +895,7 @@ fn next_status(
     })
 }
 
-fn random_id() -> io::Result<String> {
+pub(crate) fn random_id() -> io::Result<String> {
     let mut bytes = [0; 16];
     rustls::crypto::aws_lc_rs::default_provider()
         .secure_random

@@ -1,12 +1,12 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     error::Error,
     fs::{self, File},
     io::{BufWriter, Write},
     path::Path,
 };
 
-use fusiform_core::{normalize_models_dev, upstream_facts::facts_of};
+use fusiform_core::{SourceId, Timestamp};
 use fusiform_publish::FactIndex;
 use fusiform_release as release;
 use fusiform_release::{
@@ -14,8 +14,6 @@ use fusiform_release::{
     VendorDocument, WorkloadEffort,
 };
 use fusiform_store::STORE_HISTORY_TABLES;
-use fusiform_store::{ingest::upstream_claim_of, serve::POINT_IN_TIME_SQL};
-use rusqlite::params;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
@@ -132,69 +130,30 @@ pub fn read_state(conn: &Connection, data: &Path) -> ImportResult<(i64, State)> 
 }
 
 fn upstream_at(conn: &Connection, at: i64) -> ImportResult<Upstream> {
-    // Use the store's point-in-time query, without served corrections and
-    // curation layers. A later id wins a tie at the same recorded boundary.
-    let mut stmt = conn.prepare(&format!("{POINT_IN_TIME_SQL} ORDER BY e.id"))?;
-    let mut rows = stmt.query(params![SOURCE, at])?;
-    let nullable = nullable_projection_keys()?;
     let mut upstream: Upstream = BTreeMap::new();
-    while let Some(row) = rows.next()? {
-        let provider: String = row.get(0)?;
-        let model: String = row.get(1)?;
-        let key: String = row.get(2)?;
-        let raw: String = row.get(3)?;
-        let value = upstream_claim_of(serde_json::from_str(&raw)?);
-        upstream
-            .entry(provider)
-            .or_insert_with(|| ProviderFacts {
-                provider: BTreeMap::new(),
-                models: BTreeMap::new(),
-            })
-            .models
-            .entry(model)
-            .or_default()
-            .insert(key, value);
-    }
-    upstream.retain(|_, provider| {
-        provider.models.retain(|_, facts| {
-            if facts.get("existence").and_then(Value::as_str) != Some("present") {
-                return false;
-            }
-            facts.retain(|key, value| {
-                if value.is_null() {
-                    nullable.contains(key)
-                } else {
-                    // `MissingRate` is an ingest tombstone, not a rate that
-                    // the models.dev parser puts in the publisher projection.
-                    !(key.starts_with("rate.")
-                        && value.get("reason").and_then(Value::as_str) == Some("missing_rate"))
-                }
-            });
-            true
-        });
-        !provider.models.is_empty()
-    });
+    fusiform_store::ingest::visit_upstream_claims(
+        conn,
+        SourceId::ModelsDev,
+        Timestamp(at),
+        |provider, model, key, value| {
+            // The imported projection contains only model state.
+            let Some(model) = model else { return };
+            upstream
+                .entry(provider.to_owned())
+                .or_insert_with(|| ProviderFacts {
+                    provider: BTreeMap::new(),
+                    models: BTreeMap::new(),
+                })
+                .models
+                .entry(model.to_owned())
+                .or_default()
+                .insert(key.to_owned(), value);
+        },
+    )?;
     if upstream.is_empty() {
         return Err("latest observation has no models in force".into());
     }
     Ok(upstream)
-}
-
-fn nullable_projection_keys() -> ImportResult<BTreeSet<String>> {
-    // A null era for a sparse fact is a withdrawal. The presence of a null
-    // in the projection of an otherwise empty model identifies the base
-    // facts that publish null instead. Use the projection, not a copied list.
-    let catalog = normalize_models_dev(
-        br#"{"p":{"models":{"m":{"type":"chat","capabilities":{},"api":{}}}}}"#,
-    )?
-    .catalog;
-    let model = catalog.models().next().ok_or("empty projection probe")?;
-    Ok(facts_of(model)
-        .values
-        .into_iter()
-        .filter(|(_, value)| value == "null")
-        .map(|(key, _)| key.as_str().to_owned())
-        .collect())
 }
 
 fn curation(conn: &Connection, data: &Path) -> ImportResult<CurationSet> {
@@ -430,6 +389,7 @@ fn contains_home_path(text: &str) -> bool {
 #[cfg(test)]
 mod vendor_document_tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn published_vendor_document_inventory_is_exhaustive() {

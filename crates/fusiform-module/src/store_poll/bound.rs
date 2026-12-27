@@ -105,8 +105,11 @@ impl Summary {
         self.last.envelope.release
     }
 
-    pub(super) fn signers(&self) -> impl Iterator<Item = &String> {
-        self.signers.keys()
+    pub(super) fn signers_after(&self, release: u64) -> impl Iterator<Item = &String> {
+        self.signers
+            .iter()
+            .filter(move |(_, last)| last.release > release)
+            .map(|(kid, _)| kid)
     }
 
     pub(super) fn has_jumps(&self) -> bool {

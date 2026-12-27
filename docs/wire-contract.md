@@ -1798,12 +1798,21 @@ in health ([`backup-and-restore.md`](backup-and-restore.md) §5). The trust id s
 because no trust was withdrawn. Without a record, nobody knows whether the copies of
 other programs are good, so the installed catalog gets a new id.
 
-A new computer is the exception: with a key list too it can be `verified` and serve the
+A new computer is one exception: with a key list too it can be `verified` and serve the
 current catalog before the history has proven it, while `history_loading` is set in
 `catalog.status`. Dated reads, histories and writes then answer `unavailable`. The
 complete installation keeps the id. If it contradicts what was served, or a newer key list
 closes one of the signers, the catalog is `withdrawn` at once
 ([`backup-and-restore.md`](backup-and-restore.md) §5 has the conditions).
+
+On the first start under a key list, a catalog from the fixed-key reader can also
+keep serving while its history is checked. The public file stays `verified` with its
+old id and `key_list_seq: 0`. `catalog.status` can show `proof_pending: true` even
+though reads remain open, including the dated reads and histories the old reader
+answered. After replay, the file names the list's sequence. The id stays if all old
+answers agree; it changes without `withdrawn` if an answer had to be corrected. If
+the signed history contradicts the release or a newer list closes a signer, the
+file says `withdrawn` right away.
 
 `catalog-trust.json` says the following while data reads answer `unavailable`:
 

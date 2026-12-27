@@ -44,6 +44,7 @@ impl Checkpoint {
 pub(super) struct ModelKeys {
     list: VerifiedKeyList,
     cutoffs: BTreeMap<String, Checkpoint>,
+    active_public: ReleaseKeys,
     pub(super) jumps: Arc<Jumps>,
     /// Some model key is compromised, or closed without a cutoff.
     pub(super) suspects: bool,
@@ -74,6 +75,7 @@ impl ModelKeys {
             serde_json::from_slice(list.document_bytes()),
         )?;
         let mut cutoffs = BTreeMap::<String, Checkpoint>::new();
+        let mut active_public = ReleaseKeys::new();
         let mut suspects = false;
         for entry in entries.keys {
             if entry.purpose == PURPOSE.as_str() {
@@ -84,6 +86,11 @@ impl ModelKeys {
                 suspects |= list.for_new(&PURPOSE, &entry.key_id).is_err_and(|why| {
                     entry.cutoff.is_none() || why.kind == RefusalKind::Compromised
                 });
+                if entry.cutoff.is_none() {
+                    if let Ok(key) = list.for_new(&PURPOSE, &entry.key_id) {
+                        active_public.insert(entry.key_id.clone(), key);
+                    }
+                }
                 if let Some(raw) = entry.cutoff {
                     cutoffs.insert(
                         entry.key_id,
@@ -111,6 +118,7 @@ impl ModelKeys {
             suspects,
             list,
             cutoffs,
+            active_public,
             unknown_signer: AtomicBool::new(false),
         })
     }
@@ -162,6 +170,12 @@ impl ModelKeys {
 
     pub(super) fn is_active(&self, kid: &str) -> bool {
         self.list.for_new(&PURPOSE, kid).is_ok()
+    }
+
+    pub(super) fn includes_pinned(&self, pinned: &VerifyingKey) -> bool {
+        self.active_public
+            .values()
+            .any(|key| key.as_bytes() == pinned.as_bytes())
     }
 
     /// Whether numbers may be missing between these two releases, because every

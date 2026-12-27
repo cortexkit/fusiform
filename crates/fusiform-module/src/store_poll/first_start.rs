@@ -35,6 +35,20 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         signals: &Arc<Signals>,
     ) -> bool {
+        let pinned = self.checks_pinned_start();
+        if pinned {
+            let first = !self.serving_pinned();
+            let stamps = Arc::clone(signals);
+            let progress: Progress =
+                Arc::new(move |_| stamps.store_replay_progress(crate::route::now_ms()));
+            self.keys_for_quick_way(store, &progress).await;
+            if !self.serving_pinned() {
+                return false;
+            }
+            if first {
+                return self.serve_early(store).await;
+            }
+        }
         match self.update_current(store, signals).await {
             Ok(Some((release, is_new))) => {
                 self.current_failures.clear();
@@ -42,7 +56,9 @@ impl StorePoller {
                 if adopts {
                     signals.set_curation_skipped(self.last_skips.clone());
                     // Whoever sees the release must also see that its history is missing.
-                    signals.set_history_loading(true);
+                    if !pinned {
+                        signals.set_history_loading(true);
+                    }
                     adopt_applied(store, signals, release, Signals::adopt_records).await;
                 }
                 let serves = self.fleet.is_none() || self.serve_early(store).await;
@@ -60,12 +76,12 @@ impl StorePoller {
                 signals.store_head_checked(crate::route::now_ms());
                 true
             }
-            Ok(None) => false,
+            Ok(None) => pinned && self.serve_early(store).await,
             Err(error) => {
                 if self.current_failures.is_new(PollFailure::of(&error, false)) {
                     tracing::warn!(error = %error, "no current catalog before its history");
                 }
-                false
+                pinned && self.serve_early(store).await
             }
         }
     }
@@ -79,7 +95,8 @@ impl StorePoller {
         let mut stored = self.read_stored(store).await?;
         let empty = stored.cursor.is_none();
         let room = || (self.machine.free_space)(store.path()).is_none_or(|free| free >= ROOM);
-        if (stored.complete && !empty) || (empty && !room()) {
+        let pinned = self.serving_pinned();
+        if (stored.complete && !empty && !pinned) || (empty && !room()) {
             return Ok(None);
         }
         // This poll commits on its own, so it also counts on its own.
@@ -96,9 +113,12 @@ impl StorePoller {
                 None => return Ok(None),
             }
         }
+        if pinned && (!list_is_fresh || !self.can_extend_pinned()) {
+            return Ok(None);
+        }
         let (head, head_signer) = self.signed_head(progress).await?;
         // A store with release 1 is complete, so there is nothing to serve first.
-        if head.latest_snapshot <= 1 {
+        if !pinned && head.latest_snapshot <= 1 {
             return Ok(None);
         }
         let (applied, release) = (stored.applied(), head.release.get());
@@ -115,19 +135,25 @@ impl StorePoller {
         match &early {
             Some(early) if applied == release => check_head(&early.last.envelope, &head)?,
             // Nobody knows any more who signed what an earlier start left here.
-            None if has_key_list => stored.cursor = None,
+            None if has_key_list && !pinned => stored.cursor = None,
             _ => {}
         }
         if stored.applied() == release {
             return Ok(Some((release, false)));
         }
-        let chain = early.as_ref().map(Chain::after);
+        let chain = early
+            .as_ref()
+            .map(Chain::after)
+            .or_else(|| pinned.then(|| Chain::new(0)));
         let continued = self
             .resume(&stored, &head, chain, usize::MAX, progress)
             .await?;
         let appends = continued.is_some();
         let replay = match continued {
             Some(replay) => replay,
+            // A snapshot would discard the answers of the older reader. If
+            // releases cannot extend those rows, the full proof takes over.
+            None if pinned => return Ok(None),
             None if early.is_some_and(|early| head.latest_snapshot <= early.release()) => {
                 return Err("the published releases do not continue the ones in use".into());
             }
@@ -137,6 +163,7 @@ impl StorePoller {
                 replay
             }
         };
+        signers.extend(replay.early_snapshot_signers.iter().flatten().cloned());
         let chain = replay.chain.clone();
         if has_key_list {
             let snapshot = head.latest_snapshot;
@@ -218,6 +245,7 @@ impl StorePoller {
                 let mut replay = Replay {
                     cursor: None,
                     chain: policy.fleet().map(|_| Chain::new(0)),
+                    early_snapshot_signers: None,
                     rebuild_from: None,
                     cache_from,
                     current,
