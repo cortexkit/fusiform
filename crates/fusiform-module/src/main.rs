@@ -488,7 +488,7 @@ struct OpenedStore {
 }
 
 enum StartupFailure {
-    Restore(fusiform_module::restore::Refusal),
+    Restore(fusiform_module::restore::Failure),
     Store(String),
 }
 
@@ -542,10 +542,15 @@ impl StoreStartup {
                     return;
                 }
             };
-            let reason = match opened {
+            use fusiform_module::restore::Failure;
+            let (reason, can_pass) = match opened {
                 Ok(opened) => break opened,
-                Err(StartupFailure::Store(reason)) => reason,
-                Err(StartupFailure::Restore(refusal)) => {
+                Err(StartupFailure::Store(reason)) => {
+                    let can_pass = fusiform_store::open_failure_can_pass(&inputs.0, &reason);
+                    (reason, can_pass)
+                }
+                Err(StartupFailure::Restore(Failure::Later(reason))) => (reason, true),
+                Err(StartupFailure::Restore(Failure::Refused(refusal))) => {
                     signals.record_restore_refusal(refusal);
                     return;
                 }
@@ -554,7 +559,7 @@ impl StoreStartup {
             if failed.as_ref() != Some(&reason) {
                 tracing::error!(error = %reason, "store did not open");
             }
-            if !fusiform_store::open_failure_can_pass(&inputs.0, &reason) {
+            if !can_pass {
                 signals.store_startup_status(reason);
                 signals.store_start_failed(false);
                 return;
@@ -580,7 +585,7 @@ impl StoreStartup {
         descriptor: &cortexkit_store_types::StorageDescriptor,
         source: &Source,
     ) -> Result<OpenedStore, StartupFailure> {
-        use fusiform_module::restore::{Refusal, Restore};
+        use fusiform_module::restore::Restore;
         let restore = match &descriptor.backend {
             cortexkit_store_types::StorageBackend::Sqlite { path } => {
                 Restore::prepare(std::path::Path::new(path)).map_err(StartupFailure::Restore)?
@@ -597,22 +602,23 @@ impl StoreStartup {
         } else {
             None
         };
-        let store = CatalogStore::open_for_store(descriptor).map_err(|error| {
-            if let (Some(_), cortexkit_store_types::StorageBackend::Sqlite { path }) =
-                (&restore, &descriptor.backend)
-            {
-                return StartupFailure::Restore(
-                    Refusal::from_store_error(&error).record(std::path::Path::new(path)),
-                );
+        let store = match (CatalogStore::open_for_store(descriptor), &restore) {
+            (Ok(store), _) => store,
+            (Err(error), Some(restore)) => {
+                return Err(StartupFailure::Restore(restore.open_failed(error)));
             }
-            self.signals
-                .record_store_open_denied(error.open_permission_was_denied(descriptor));
-            StartupFailure::Store(format!("store did not open: {error}"))
-        })?;
+            (Err(error), None) => {
+                self.signals
+                    .record_store_open_denied(error.open_permission_was_denied(descriptor));
+                return Err(StartupFailure::Store(format!(
+                    "store did not open: {error}"
+                )));
+            }
+        };
         if let Some(restore) = &restore {
             restore
                 .take_over(&store, descriptor)
-                .map_err(|refusal| StartupFailure::Restore(refusal.record(store.path())))?;
+                .map_err(StartupFailure::Restore)?;
         } else {
             fusiform_module::restore::clear_stale_copies(store.path(), None);
         }
