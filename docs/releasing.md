@@ -22,9 +22,7 @@ driven by `.github/workflows/release.yml`. Signed catalog releases served from
    heading on the first line is dropped because the release text supplies its
    own `## What's new` heading. The file must be non-empty. `0.1.0` is the first
    public version and needs no change file; leave `first-version` at `0.1.0` in
-   the workflow. Because `.gitignore` ignores `.cortexkit/*` for agent working
-   files, stage this file with `git add -f`; `scripts/check-cortexkit-layout.sh`
-   explicitly allows `.cortexkit/release-notes/` paths.
+   the workflow.
 4. Land the commit on `master` and wait for a green push run of `ci.yml` on that
    exact commit (including `Test (ubuntu)`).
 
