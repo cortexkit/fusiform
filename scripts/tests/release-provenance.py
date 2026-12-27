@@ -213,7 +213,7 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((output / app_zip.name).read_bytes(), app_zip.read_bytes())
         causes = output / "causes-fusiform.json"
-        self.assertEqual(causes.read_bytes(), (ROOT / "crates/fusiform-module/data" / causes.name).read_bytes())
+        self.assertEqual(causes.read_bytes(), (ROOT / "crates/fusiform-module" / causes.name).read_bytes())
         checksum = (output / "causes-fusiform.json.sha256").read_text(encoding="ascii")
         self.assertEqual(checksum, f"{hashlib.sha256(causes.read_bytes()).hexdigest()}  {causes.name}\n")
         manifest = json.loads((output / "release-manifest.json").read_bytes())
