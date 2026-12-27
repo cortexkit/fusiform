@@ -146,7 +146,8 @@ If Model Catalog cannot read the restored data, needs a newer version to open
 it, or runs out of disk space during startup, it records a refusal in
 `restored-refused.json` instead of starting with an empty store. If the restored
 database is still held, Model Catalog waits and tries again instead of refusing.
-CortexKit puts the previous folder back on refusal. Update
+CortexKit puts the previous folder back on refusal. Until then a refusal
+stays: Model Catalog doesn't try the same data again, also after a restart. Update
 Model Catalog or make room on the disk if prompted, then try the restore again.
 
 Model Catalog confirms that it has finished taking over your data by removing

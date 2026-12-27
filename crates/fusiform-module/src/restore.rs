@@ -58,16 +58,20 @@ impl Refusal {
         }
     }
 
-    fn record(self, store_path: &Path, notice: Option<&Restored>) -> Self {
-        let path = store_path.with_file_name(REFUSED_NAME);
-        let result = if let Some(notice) = notice {
-            files::point(&path, "replace")
-                .and_then(|()| notice.refuse(self.code()).map_err(io::Error::other))
-        } else {
-            // A malformed notice still needs a refusal, but the crate's writer
-            // requires a successfully parsed notice.
-            files::replace_json(&path, &serde_json::json!({"code": self.code()}))
-        };
+    /// The reason an earlier start wrote down. A code that this version doesn't
+    /// know is still a refusal.
+    fn from_code(code: &str) -> Self {
+        [Self::UpdateRequired, Self::OtherModule, Self::NoRoom]
+            .into_iter()
+            .find(|refusal| refusal.code() == code)
+            .unwrap_or(Self::FolderUnreadable)
+    }
+
+    fn record(self, store_path: &Path) -> Self {
+        let result =
+            files::point(&store_path.with_file_name(REFUSED_NAME), "replace").and_then(|()| {
+                Restored::refuse_in(data_folder(store_path), self.code()).map_err(io::Error::other)
+            });
         if let Err(error) = result {
             tracing::warn!(error = %error, "could not write restored-refused.json");
         }
@@ -166,9 +170,9 @@ impl Failure {
 }
 
 impl Error {
-    fn record(self, store_path: &Path, notice: Option<&Restored>) -> Self {
+    fn record(self, store_path: &Path) -> Self {
         if let Failure::Refused(refusal) = self.failure {
-            refusal.record(store_path, notice);
+            refusal.record(store_path);
         }
         self
     }
@@ -187,8 +191,11 @@ impl Restore {
         if fs::symlink_metadata(&path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
             return Ok(None);
         }
+        // CortexKit puts the old data back once a refusal is written, and may start
+        // the module once more before that. Such a start must not try again.
+        let refused_before = !fs::symlink_metadata(store_path.with_file_name(REFUSED_NAME))
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
         let read = || -> Result<_, Error> {
-            files::remove(&store_path.with_file_name(REFUSED_NAME))?;
             files::point(&path, "read").map_err(|_| Refusal::FolderUnreadable)?;
             Restored::take(data_folder(store_path)).map_err(|error| {
                 match error {
@@ -198,9 +205,20 @@ impl Restore {
                 .into()
             })
         };
-        let Some(notice) = read().map_err(|failure| failure.record(store_path, None))? else {
-            return Ok(None);
+        let notice = match read() {
+            Ok(Some(notice)) => notice,
+            Ok(None) => return Ok(None),
+            Err(failure) if refused_before => return Err(failure),
+            Err(failure) => return Err(failure.record(store_path)),
         };
+        match notice.already_refused() {
+            Ok(None) => {}
+            Ok(Some(code)) => return Err(Refusal::from_code(&code).into()),
+            Err(error) => {
+                tracing::warn!(error = %error, "could not read restored-refused.json");
+                return Err(Refusal::FolderUnreadable.into());
+            }
+        }
         let prepare = || -> Result<(), Error> {
             if notice.handoff.module != crate::MODULE_ID {
                 return Err(Refusal::OtherModule.into());
@@ -219,13 +237,13 @@ impl Restore {
             }
             Ok(())
         };
-        prepare().map_err(|failure| failure.record(store_path, Some(&notice)))?;
+        prepare().map_err(|failure| failure.record(store_path))?;
         Ok(Some(Self { path, notice }))
     }
 
     /// The restored database is beside the note, and it didn't open.
     pub fn open_failed(&self, error: CatalogError) -> Error {
-        Error::from(error).record(&self.path, Some(&self.notice))
+        Error::from(error).record(&self.path)
     }
 
     pub fn take_over(
@@ -234,7 +252,7 @@ impl Restore {
         descriptor: &StorageDescriptor,
     ) -> Result<(), Error> {
         self.merge_previous(store, descriptor)
-            .map_err(|failure| failure.record(store.path(), Some(&self.notice)))
+            .map_err(|failure| failure.record(store.path()))
     }
 
     fn merge_previous(
@@ -687,7 +705,7 @@ mod tests {
         let dir = crate::test_tempdir();
         let marker = dir.path().join(RESTORED_FILE_NAME);
         fs::write(&marker, sample_notice(false).to_string()).unwrap();
-        let watch = files::faults::Watch::new(dir.path(), Some((1, files::faults::Fault::Once)));
+        let watch = files::faults::Watch::new(dir.path(), Some((0, files::faults::Fault::Once)));
         assert_refusal(dir.path(), Refusal::FolderUnreadable);
         assert!(watch.seen().contains(&"read restored.json".to_owned()));
     }
@@ -777,7 +795,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_refuses_missing_invalid_and_newer_databases_and_clears_stale_refusal() {
+    fn restore_refuses_missing_invalid_and_newer_databases() {
         let dir = crate::test_tempdir();
         let store = store_in(dir.path());
         let marker = dir.path().join(RESTORED_FILE_NAME);
@@ -787,9 +805,13 @@ mod tests {
         fs::write(&marker, notice).unwrap();
         assert_refusal(dir.path(), Refusal::FolderUnreadable);
         assert!(!store.exists());
+        // CortexKit clears the refusal before it places data again.
+        let next_attempt = || fs::remove_file(dir.path().join(REFUSED_NAME)).unwrap();
+        next_attempt();
         fs::write(&store, b"bad database").unwrap();
         assert_refusal(dir.path(), Refusal::FolderUnreadable);
         assert_eq!(fs::read(&store).unwrap(), b"bad database");
+        next_attempt();
         fs::remove_file(&store).unwrap();
         create_store(dir.path());
         assert!(Restore::prepare(&store).unwrap().is_some());
@@ -799,6 +821,29 @@ mod tests {
         conn.execute("UPDATE cortexkit_schema_version SET version = 10000 WHERE namespace = ?1 AND version = ?2",
             rusqlite::params![fusiform_store::schema::NAMESPACE, fusiform_store::schema::MIGRATIONS.last().unwrap().version]).unwrap();
         assert_refusal(dir.path(), Refusal::UpdateRequired);
+    }
+
+    #[test]
+    fn a_refusal_stays_even_if_the_data_could_be_used_now() {
+        for (written, expected) in [
+            (r#"{"code":"no_room"}"#, Refusal::NoRoom),
+            (r#"{"code":"update_required"}"#, Refusal::UpdateRequired),
+            (r#"{"code":"a_later_code"}"#, Refusal::FolderUnreadable),
+            ("{", Refusal::FolderUnreadable),
+        ] {
+            let dir = crate::test_tempdir();
+            drop(create_store(dir.path()));
+            fs::write(
+                dir.path().join(RESTORED_FILE_NAME),
+                sample_notice(true).to_string(),
+            )
+            .unwrap();
+            fs::write(dir.path().join(REFUSED_NAME), written).unwrap();
+            let before = snapshot(dir.path());
+            let failure = Restore::prepare(&store_in(dir.path())).err().unwrap();
+            assert_eq!(failure.failure, Failure::Refused(expected), "{written}");
+            assert_eq!(snapshot(dir.path()), before, "{written}");
+        }
     }
 
     fn notice_with_undo(dir: &Path, undo: &Path) -> PathBuf {
@@ -963,7 +1008,7 @@ mod tests {
         );
         // The full disk had no room for the refusal either.
         drop(fault);
-        Refusal::NoRoom.record(store.path(), Some(&restore.notice));
+        Refusal::NoRoom.record(store.path());
         assert_eq!(
             serde_json::from_slice::<Value>(&fs::read(dir.path().join(REFUSED_NAME)).unwrap())
                 .unwrap(),
