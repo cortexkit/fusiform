@@ -19,7 +19,9 @@ usually for less than ten seconds, catalog reads and writes return `unavailable`
 `ck models status` shows that no release is applied, and `ck health` says that the
 first catalog is loading. The current models and prices are served first. The price history follows a minute or more
 later, and dated reads, histories and writes return `unavailable` until it is
-there. Once a release is installed, the module can serve it offline.
+there. Once a release is installed, the module can serve it offline. When it is
+fully up to date and online, new published models and prices arrive within about
+ten minutes.
 
 The module enrolls its own store with the CortexKit backup module, engram: at
 every start it writes its backup descriptor, `engram-catalog.json`, beside

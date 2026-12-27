@@ -100,11 +100,26 @@ impl DaemonLists {
 
     /// The daemon's signed list, if it has one and answers in time.
     pub(super) async fn ask(&mut self, refresh: bool) -> Option<String> {
+        let envelope = self.request(refresh).await;
+        let problem = envelope.as_ref().err();
+        if let Some(why) = problem.filter(|_| self.logged.as_ref() != problem) {
+            tracing::warn!(why = %why, "no signing key list from the daemon");
+        }
+        self.logged = problem.cloned();
+        envelope.ok().flatten()
+    }
+
+    /// Look only at the daemon's cache. The online poll reports daemon failures.
+    pub(super) async fn cached(&self) -> Option<String> {
+        self.request(false).await.ok().flatten()
+    }
+
+    async fn request(&self, refresh: bool) -> Result<Option<String>, String> {
         let patience = if refresh { REFRESH_PATIENCE } else { PATIENCE };
         let answer = tokio::time::timeout(patience, self.route.get(refresh))
             .await
             .unwrap_or_else(|_| Err(KeyListError("no answer in time".into())));
-        let envelope = match answer {
+        match answer {
             Err(error) if error == KeyListError::not_available() => Ok(None),
             Err(KeyListError(code)) => Err(code),
             Ok(reply) if reply.refresh.is_some() != refresh => {
@@ -114,13 +129,7 @@ impl DaemonLists {
                 Err("could not refresh the list".into())
             }
             Ok(reply) => Ok(reply.envelope),
-        };
-        let problem = envelope.as_ref().err();
-        if let Some(why) = problem.filter(|_| self.logged.as_ref() != problem) {
-            tracing::warn!(why = %why, "no signing key list from the daemon");
         }
-        self.logged = problem.cloned();
-        envelope.ok().flatten()
     }
 }
 

@@ -89,6 +89,8 @@ pub(super) struct Fleet {
     /// follows it at once takes this and does not ask everybody again.
     refreshed: Option<Result<bool, PollError>>,
     daemon: Option<DaemonLists>,
+    /// The last daemon reply checked between online polls, including old lists.
+    cached_list: Option<String>,
     vault: Option<Arc<Mutex<Vault>>>,
     /// `None` until the vault answered.
     record: Option<Option<Record>>,
@@ -144,6 +146,7 @@ impl Fleet {
             fetched: None,
             refreshed: None,
             daemon: None,
+            cached_list: None,
             vault: None,
             record: None,
             signals: None,
@@ -173,6 +176,14 @@ impl Fleet {
 
     pub(super) fn keys_in_force(&self) -> Result<Arc<ModelKeys>, String> {
         self.keys.clone()
+    }
+
+    fn take_daemon_list(&mut self, envelope: &str) -> Result<Taken, String> {
+        let taken = self.lists.take(envelope.as_bytes());
+        if let Err(why) = &taken {
+            tracing::warn!(why = %why, "the daemon's signing key list");
+        }
+        taken
     }
 
     fn record(&self) -> Option<&Record> {
@@ -408,6 +419,22 @@ impl StorePoller {
             Some(fleet) if fleet.daemon.is_some() => signals.daemon_reconnected().await,
             _ => std::future::pending().await,
         }
+    }
+
+    pub(super) async fn fleet_is_current(&self) -> bool {
+        let Some(fleet) = &self.fleet else {
+            return true;
+        };
+        fleet.record.is_some()
+            && fleet.keys.is_ok()
+            && fleet.early.is_none()
+            && fleet.install_due().is_none()
+            && fleet.waiting.is_none()
+            && fleet.lists.contradiction().is_none()
+            && !fleet.unreadable
+            && !fleet.again
+            && self.signals().catalog_trust.file_error().is_none()
+            && self.is_saved().await
     }
 
     fn fleet(&mut self) -> &mut Fleet {
@@ -999,13 +1026,38 @@ impl StorePoller {
         let Some(envelope) = daemon.ask(refresh).await else {
             return false;
         };
-        let taken = fleet.lists.take(envelope.as_bytes());
-        if let Err(why) = &taken {
-            tracing::warn!(why = %why, "the daemon's signing key list");
-        }
+        let taken = fleet.take_daemon_list(&envelope);
         let newest = taken == Ok(Taken::Newest);
         self.took(store, newest && refresh).await;
         newest
+    }
+
+    /// A locally cached list is not proof that the publisher serves it now.
+    pub(super) async fn check_cached_keys(&mut self, store: &Arc<CatalogStore>) -> bool {
+        let Some(fleet) = &mut self.fleet else {
+            return false;
+        };
+        let Some(daemon) = &fleet.daemon else {
+            return false;
+        };
+        let Some(envelope) = daemon.cached().await else {
+            return false;
+        };
+        if fleet.cached_list.as_ref() == Some(&envelope) {
+            return false;
+        }
+        let current = fleet.lists.newest();
+        let unchanged = current.is_some_and(|list| list.envelope_bytes() == envelope.as_bytes());
+        let changed = !unchanged
+            && matches!(
+                fleet.take_daemon_list(&envelope),
+                Ok(Taken::Newest | Taken::Contradicts(_))
+            );
+        fleet.cached_list = Some(envelope);
+        if changed {
+            self.enforce(store).await;
+        }
+        changed
     }
 
     /// Enforce the newest list. `fresh` says that its source had it from the publisher now.

@@ -1643,7 +1643,9 @@ been applied. `applied_at_ms` is this consumer's application time in Unix
 milliseconds. It stays when the same release is installed again; another version
 under the same number gets its own. The release's publication time is not stored and
 is not reported. `last_error`, when present, is the same store poll error text health
-reports. A successful store poll clears it. Health also reports
+reports. A successful store poll clears it. A module serving the complete
+catalog and history normally checks the signed head about every ten minutes;
+failed checks and pending catalog work are checked again every minute. Health also reports
 `store_applied_release`, null until the release is known and
 restored from the local store on startup.
 
@@ -1840,8 +1842,8 @@ id. A withdrawn file ahead of a not-yet-withdrawn record wins there too, with it
 and reason. An undecodable or non-private record is repaired from a readable public
 file. A write failure degrades health without suppressing a trust state the producer
 could determine. If an I/O error prevents determining trust, status itself is
-unavailable rather than omitting the trust object. A minute-by-minute check retries
-unfinished writes with the same id.
+unavailable rather than omitting the trust object. A local check retries unfinished
+file writes every minute with the same id without asking the online store.
 
 Rust readers can call `fusiform_protocol::read_catalog_trust` to read the file.
 It retries Windows sharing errors for about 100 ms and distinguishes `NotFound`,

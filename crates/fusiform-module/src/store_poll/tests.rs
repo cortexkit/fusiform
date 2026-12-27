@@ -20,6 +20,35 @@ mod first_start;
 mod fleet;
 mod tls;
 
+#[test]
+fn poll_deadline_uses_wall_time_after_sleep() {
+    let start = Instant::now();
+    let wall = 10_000_000;
+    let mut next = PollDeadline::after(start, wall, 600_000);
+    let first_minute = start + Duration::from_secs(60);
+    assert!(!next.due(first_minute, wall + 60_000));
+    assert!(next.due(first_minute, wall + 3_600_000));
+}
+
+#[test]
+fn poll_deadline_survives_a_clock_set_back() {
+    let start = Instant::now();
+    let wall = 10_000_000;
+    let earlier = wall - 3_600_000;
+    let mut next = PollDeadline::after(start, wall, 600_000);
+    let first_minute = start + Duration::from_secs(60);
+    assert!(!next.due(first_minute, earlier));
+    assert!(!next.due(start + Duration::from_millis(599_999), earlier + 539_999));
+    assert!(next.due(start + Duration::from_secs(600), earlier + 540_000));
+
+    let mut next = PollDeadline::after(start, wall, 600_000);
+    assert!(!next.due(first_minute, earlier));
+    assert!(
+        next.due(first_minute, earlier + 540_000),
+        "slept after the reset"
+    );
+}
+
 const FIRST: &[u8] =
     include_bytes!("../../../fusiform-release/fixtures/release-format-v1/chain/release-1.json");
 const BASE: &[u8] =

@@ -21,6 +21,7 @@ use super::{
 };
 
 mod approved;
+mod cadence;
 mod daemon;
 mod damaged;
 mod early;

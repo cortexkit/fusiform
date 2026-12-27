@@ -63,7 +63,7 @@ Your own grades and marks apply only on this computer. Replies label them as you
 
 ## Features
 
-- **Signed online catalog.** Model Catalog reads `https://models.cortexkit.io`, checks every release against the catalog's built-in signing key, and applies only releases that pass. It checks for new releases every minute.
+- **Signed online catalog.** Model Catalog reads `https://models.cortexkit.io`, checks every release against the catalog's built-in signing key, and applies only releases that pass. New published models and prices arrive within about ten minutes when everything is working. If a check fails or the catalog isn't complete, Model Catalog checks every minute.
 - **Keeps working offline after the first download.** On a fresh install, current models and prices are there after a few seconds. The price history follows in the background, which can take a few minutes. Until then, prices for a past date, histories, your own grades and marks, and models that aren't in the current list answer `unavailable`. `ck models status` says that the history is still loading. After the first download, Model Catalog keeps serving the last verified release if the network goes away.
 - **Full price history.** Every change is kept, and nothing is overwritten. History reaches back to 12 August 2026.
 - **Forward compatible.** When a newer release holds an entry this version does not understand, it skips that whole entry and keeps updating. It never serves part of an entry. `ck models status` reports skips in the curation in use. A later version rebuilds what it skipped, including historical curation.
@@ -198,7 +198,7 @@ On a new computer, programs that ask for models get "Model Catalog is downloadin
 
 Go through these reasons in this order. The examples use `openai`; type your own provider and model.
 
-1. **The catalog doesn't have it yet.** Type `ck models get --provider openai --include-retired`. You see one line for each model. If yours isn't there, wait: new models arrive by themselves. If its line says `absent`, the provider has withdrawn it.
+1. **The catalog doesn't have it yet.** Type `ck models get --provider openai --include-retired`. You see one line for each model. If yours isn't there, wait: new models arrive within about ten minutes of publication in the online catalog. If its line says `absent`, the provider has withdrawn it.
 2. **Nobody has graded it yet.** Look at the same line. A graded chat model has `quality.elo=` and `quality.eq=` there. Without them, AI Model Routing doesn't choose the model by itself. This is normal for a new model, because grades are set by hand. You can wait, or give it a grade of your own:
    - Type `ck models get --model openai/gpt-6.2-sol`. If you see a line `model.canonical_id`, use its value, without the quotation marks, as the name in the next command. If not, use the provider and model as you typed them.
    - Type `ck models grade openai/gpt-6.2-sol --elo 2000 --eq 1700 --reason "my own ranking" --commit`.

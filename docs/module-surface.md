@@ -4,7 +4,7 @@ Fusiform ships two binaries:
 
 - `ck-fusiform` (crate `fusiform-module`): the module. It runs under the
   CortexKit supervisor (subc), checks signed releases from
-  `https://models.cortexkit.io` every minute, keeps their history in the store,
+  `https://models.cortexkit.io`, keeps their history in the store,
   and answers tool calls and the `plan.prices` management query. It never polls
   models.dev.
 - `ck-models` (crate `fusiform-cli`): the operator CLI, run as `ck models
@@ -60,8 +60,11 @@ once the new catalog version is committed above the archived one.
 The archive stays on disk and `catalog.status` and `ck models status` name it
 for that process. A failed rename prevents startup rather than discarding data.
 
-It checks `{base}/v1/head` every minute
-(the edge caches it for 30 seconds). Immutable objects are at
+It checks `{base}/v1/head` about every ten minutes when the last check succeeded
+and the complete catalog and its history are served. It checks every minute
+after a failure or while proof, installation, or a trust or vault update is
+pending. The intervals vary slightly so computers do not all ask at once. The
+online store's cache serves the head for up to 30 seconds. Immutable objects are at
 `{base}/v1/releases/{n}`, `{base}/v1/snapshots/{n}` and
 `{base}/v1/history/base.json`. A file at `{base}/v1/history/days/{YYYY-MM-DD}.json`
 can change as releases are added to its day. The history files a snapshot's attestation lists must
@@ -152,7 +155,7 @@ advertise no tools. See [tool discovery and flow calls](wire-contract.md#tool-di
 | concurrency | module-managed | |
 | `emits_push` | `false` | fusiform is pull-only |
 | `sub_supervises` | `true` | |
-| self signal | `catalog_poll`: a poller with effect `observe`, anchored to a fixed interval, literal cadence of one minute, domain `published-store` | the poller reads signed releases without changing the store |
+| self signal | `catalog_poll`: a poller with effect `observe`, anchored to a fixed interval, literal ordinary cadence of ten minutes, domain `published-store` | the poller checks about every ten minutes in steady state and every minute while recovering |
 | provenance | the build's git commit when stamped, otherwise "never derived" | see §5 |
 | capabilities | provides `subc_protocol::scope::BIND_NO_PROJECT_CAPABILITY`, `flow-scopes/v1` and `tool-provider/v1` | no project field is read from `route.bind`; flow-stamped binds can read the catalog, and the tool provider serves discovery |
 | `hosts_third_party_code` | `false` | no third-party code runs inside the module |
@@ -189,7 +192,11 @@ revision and the protocol crate version, also without a daemon.
    configured, reads still wait for proof against the vault.
 3. The module opens the store for reads without waiting for the durable
    history metrics. It loads those metrics in the background before starting
-   the poller, which checks the signed head at once and then once a minute.
+   the poller, which checks the signed head at once, and checks when the computer
+   wakes if a check was due. Local restore acknowledgments and reads of the
+   daemon's cached signing key list still run every minute without asking the
+   online store for those checks. If a changed key list makes work due, the
+   poller checks online at once.
    With a signing-key list configured, the poller also proves the stored
    catalog, so it starts before the model counts and the last write are known.
 4. One minute after opening the store for reads, a read-only pooled
@@ -243,8 +250,8 @@ about the one to act on first, and the detail names them all (`health.rs`:
 | Status | When |
 | --- | --- |
 | `failing` | no store is open, so no read can be answered (`health.rs`: `no_store_is_failing_regardless_of_everything_else`). The detail names the reason, and says so if the module is trying again (§3) |
-| `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
-| `degraded` | more than 12 minutes since the last attempt, verified release during replay, or verified head, whichever was most recent (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`). The time counts from now if health wasn't asked for 2 minutes or the clock jumped, because the loop sleeps together with the computer (`health.rs`: `a_computer_that_slept_does_not_make_the_loop_look_stuck`) |
+| `degraded` | no head has been verified yet, the last verified head is more than 4 minutes old while retrying or 13 minutes old at the ordinary pace, or 4 or more consecutive polls failed (`health.rs`: `store_health_degrades_for_bootstrap_staleness_and_failure_streaks`) |
+| `degraded` | more than 12 minutes during a check or while retrying, or 21 minutes between checks at the ordinary pace, since the latest attempt, release verified during replay, or verified head (`health.rs`: `a_store_catchup_verifying_releases_is_not_a_silent_loop`). The time counts from now if health wasn't asked for 2 minutes or the clock jumped, because the loop sleeps together with the computer (`health.rs`: `a_computer_that_slept_does_not_make_the_loop_look_stuck`) |
 | `degraded` | the startup page check returned anything other than `ok`, including an error running the check (`health.rs`: `store_quick_check_failure_is_degraded_with_the_sqlite_result`) |
 | `degraded` | `bus_unreachable`: the catalog publisher has had no usable ck-bus connection for at least 60 seconds, counted from publisher startup if it has never connected |
 | `ok` | a recently verified head with no sustained fetch, storage or bus problem. While the history of a new computer is loading, the detail says so, and a release verified in the last 4 minutes counts like a head (`health.rs`: `a_history_that_takes_longer_than_a_head_stays_fresh_is_ok`) |

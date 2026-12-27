@@ -88,6 +88,8 @@ pub struct Signals {
     catalog_fault: arc_swap::ArcSwapOption<(std::sync::Arc<String>, bool)>,
     /// When the poller last verified the published head, even if it wrote nothing.
     last_store_head_check_ms: AtomicI64,
+    /// The online cadence selected after the last poll.
+    store_poll_interval_ms: AtomicI64,
     last_store_replay_progress_ms: AtomicI64,
     /// Zero until a release is known. Adopted from the store at startup, so
     /// the metric describes the catalog rather than resetting per process.
@@ -261,6 +263,7 @@ impl Signals {
             daemon_reconnect: tokio::sync::Notify::new(),
             catalog_fault: arc_swap::ArcSwapOption::empty(),
             last_store_head_check_ms: AtomicI64::new(NEVER),
+            store_poll_interval_ms: AtomicI64::new(crate::store_poll::RETRY_INTERVAL_MS),
             last_store_replay_progress_ms: AtomicI64::new(NEVER),
             store_applied_release: AtomicU64::new(0),
             newest_signed_change_ms: AtomicI64::new(NEVER),
@@ -525,6 +528,15 @@ impl Signals {
     pub(crate) fn store_head_checked(&self, at_ms: i64) {
         self.last_store_head_check_ms
             .store(at_ms, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set_store_poll_interval_ms(&self, interval_ms: i64) {
+        self.store_poll_interval_ms
+            .store(interval_ms, Ordering::Relaxed);
+    }
+
+    pub(crate) fn store_poll_interval_ms(&self) -> i64 {
+        self.store_poll_interval_ms.load(Ordering::Relaxed)
     }
 
     pub(crate) fn store_head_check_age_ms(&self, now_ms: i64) -> Option<i64> {

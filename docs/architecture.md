@@ -64,7 +64,8 @@ backup descriptor `engram-catalog.json` and two explanatory texts from
 
 ```text
 models.dev + curation → cloud publisher → signed catalog store
-        │  the module checks the signed head every minute
+        │  the module checks the signed head about every ten minutes when current
+        │  and every minute while something needs to be put right
         ▼
   verify and replay (fusiform-module, fusiform-release)
         │  one transaction

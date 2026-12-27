@@ -42,6 +42,7 @@ use fusiform_store::{
 use reqwest::Url;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::time::Instant;
 
 use crate::{signals::Signals, source::ReleaseKeys};
 use apply_worker::ApplyWorker;
@@ -86,8 +87,40 @@ pub fn verify_chain_for_tests(
 
 const HEAD_PATH: &str = "v1/head";
 const HISTORY_BASE_PATH: &str = "v1/history/base.json";
-pub(crate) const POLL_INTERVAL_MS: i64 = 60_000;
-const INTERVAL: Duration = Duration::from_millis(POLL_INTERVAL_MS as u64);
+pub(crate) const RETRY_INTERVAL_MS: i64 = 60_000;
+pub(crate) const POLL_INTERVAL_MS: i64 = 10 * RETRY_INTERVAL_MS;
+const LOCAL_INTERVAL: Duration = Duration::from_millis(RETRY_INTERVAL_MS as u64);
+
+struct PollDeadline {
+    monotonic: Instant,
+    wall_ms: i64,
+}
+
+impl PollDeadline {
+    fn after(started: Instant, wall_ms: i64, delay_ms: i64) -> Self {
+        Self {
+            monotonic: started + Duration::from_millis(delay_ms as u64),
+            wall_ms: wall_ms.saturating_add(delay_ms),
+        }
+    }
+
+    fn due(&mut self, now: Instant, wall_ms: i64) -> bool {
+        // The monotonic clock can stop during sleep. Use the wall clock too,
+        // but rebase it if it moves back so a later sleep still counts.
+        let remaining_ms = self.monotonic.saturating_duration_since(now).as_millis() as i64;
+        self.wall_ms = self.wall_ms.min(wall_ms.saturating_add(remaining_ms));
+        now >= self.monotonic || wall_ms >= self.wall_ms
+    }
+}
+
+fn spread_out(interval_ms: i64) -> i64 {
+    let mut bytes = [0; 2];
+    let _ = rustls::crypto::aws_lc_rs::default_provider()
+        .secure_random
+        .fill(&mut bytes);
+    // Take time off rather than adding it: the next retry is still within a minute.
+    interval_ms - i64::from(u16::from_be_bytes(bytes)) * (interval_ms / 10) / i64::from(u16::MAX)
+}
 
 enum ReplayError {
     Verification(String),
@@ -1376,39 +1409,95 @@ impl StorePoller {
         signals: Arc<Signals>,
         installed: impl FnOnce(),
     ) {
-        let mut ticks = tokio::time::interval(INTERVAL);
         let mut installed = Some(installed);
         let mut serves = move || {
             if let Some(installed) = installed.take() {
                 installed();
             }
         };
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.use_signals(&signals);
         // A stopped installation can leave a whole database behind.
         let leftovers = Arc::clone(&store);
         let _ =
             tokio::task::spawn_blocking(move || Scratch::remove_leftovers(leftovers.path())).await;
+        Self::acknowledge_restore(&store, &signals).await;
+
+        let now = Instant::now();
+        let mut local = tokio::time::interval_at(now + LOCAL_INTERVAL, LOCAL_INTERVAL);
+        local.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut deadline = PollDeadline::after(now, crate::route::now_ms(), 0);
+        let mut interval_ms = RETRY_INTERVAL_MS;
         loop {
-            tokio::select! {
-                _ = ticks.tick() => (),
-                () = self.wakes_early(&signals) => (),
-            }
-            if signals.restore_ack_pending() {
-                let path = store
-                    .path()
-                    .with_file_name(crate::restore::RESTORED_FILE_NAME);
-                let deleted =
-                    tokio::task::spawn_blocking(move || crate::restore::acknowledge(&path)).await;
-                if matches!(deleted, Ok(true)) {
-                    signals.set_restore_ack_pending(false);
+            let local_tick = tokio::select! {
+                _ = local.tick() => true,
+                _ = tokio::time::sleep_until(deadline.monotonic) => false,
+                () = self.wakes_early(&signals) => false,
+            };
+            if local_tick {
+                Self::acknowledge_restore(&store, &signals).await;
+                if !deadline.due(Instant::now(), crate::route::now_ms()) {
+                    if interval_ms == RETRY_INTERVAL_MS {
+                        continue;
+                    }
+                    // The daemon may already know a signing key was withdrawn.
+                    if !self.cached_keys_need_poll(&store, &signals).await {
+                        continue;
+                    }
+                    signals.set_store_poll_interval_ms(RETRY_INTERVAL_MS);
                 }
             }
+            let started = Instant::now();
+            let wall_ms = crate::route::now_ms();
             if self.serve_current_first(&store, &signals).await {
                 serves();
             }
-            if self.poll_tick(&store, &signals).await {
+            let succeeded = self.poll_tick(&store, &signals).await;
+            interval_ms = self.poll_interval(succeeded, &signals).await;
+            signals.set_store_poll_interval_ms(interval_ms);
+            if succeeded {
                 serves();
+            }
+            deadline = PollDeadline::after(started, wall_ms, spread_out(interval_ms));
+        }
+    }
+
+    async fn poll_interval(&self, succeeded: bool, signals: &Signals) -> i64 {
+        use fusiform_protocol::CatalogTrustState::Verified;
+
+        if succeeded
+            && signals.store_applied_release().is_some()
+            && !signals.history_is_loading()
+            && signals.catalog_read_refusal().is_none()
+            && signals
+                .catalog_trust
+                .snapshot()
+                .is_some_and(|status| status.trust.state == Verified && !status.proof_pending)
+            && self.fleet_is_current().await
+        {
+            POLL_INTERVAL_MS
+        } else {
+            RETRY_INTERVAL_MS
+        }
+    }
+
+    async fn cached_keys_need_poll(
+        &mut self,
+        store: &Arc<CatalogStore>,
+        signals: &Signals,
+    ) -> bool {
+        self.check_cached_keys(store).await
+            && self.poll_interval(true, signals).await == RETRY_INTERVAL_MS
+    }
+
+    async fn acknowledge_restore(store: &CatalogStore, signals: &Signals) {
+        if signals.restore_ack_pending() {
+            let path = store
+                .path()
+                .with_file_name(crate::restore::RESTORED_FILE_NAME);
+            let deleted =
+                tokio::task::spawn_blocking(move || crate::restore::acknowledge(&path)).await;
+            if matches!(deleted, Ok(true)) {
+                signals.set_restore_ack_pending(false);
             }
         }
     }

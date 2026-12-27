@@ -317,7 +317,7 @@ impl Module {
             states.push(event.state);
             self.signals.catalog_trust.event_published();
         }
-        // The check that runs each minute saves what was announced.
+        // The separate trust file check saves what was announced.
         self.signals.catalog_trust.recheck_for_tests(&self.store);
         states
     }

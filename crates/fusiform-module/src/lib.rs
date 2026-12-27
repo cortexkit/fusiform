@@ -410,7 +410,7 @@ pub fn manifest() -> ModuleManifest {
     // reasoning above it stays attached to the value it explains. The compiler
     // accepts a wrong value as well as a right one, so only the comment says why.
 
-    // The daemon observes the signed release head at a fixed cadence.
+    // Advertise the ordinary cadence; faster checks are only for recovery.
     let self_signals = Some(vec![subc_protocol::manifest::SelfSignalDeclaration {
         name: "catalog_poll".to_string(),
         kind: subc_protocol::manifest::SelfSignalKind::Poller,
@@ -420,7 +420,10 @@ pub fn manifest() -> ModuleManifest {
             interval_ms: crate::store_poll::POLL_INTERVAL_MS as u64,
         }),
         domain: Some("published-store".to_string()),
-        note: Some("Checks the signed store head and applies newer verified releases.".to_string()),
+        note: Some(
+            "Checks the signed store head and applies newer verified releases. Checks about every ten minutes in steady state, and every minute while recovering."
+                .to_string(),
+        ),
     }]);
 
     // Populated only from a value the packaging path injected, never from

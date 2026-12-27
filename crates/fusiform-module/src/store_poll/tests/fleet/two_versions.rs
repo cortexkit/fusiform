@@ -104,6 +104,10 @@ async fn conflicting() -> (Module, Version, Version) {
 #[tokio::test]
 async fn fleet_two_versions_wait_for_a_history_that_covers_the_release() {
     let (mut module, _, other) = conflicting().await;
+    assert_eq!(
+        module.poller.poll_interval(true, &module.signals).await,
+        60_000
+    );
     let both = module.state()["conflict"].clone();
     assert_ne!(both["applied"]["envelope"], both["published"]["envelope"]);
     assert_eq!(module.names().last().unwrap(), "\"Applied\"");

@@ -283,7 +283,7 @@ async fn fleet_daemon_is_asked_at_once_after_a_reconnect() {
     let asked = || tokio::time::timeout(Duration::from_secs(20), daemon.called.notified());
     asked().await.expect("the first poll");
     daemon.offer(&list);
-    // The next ordinary poll is a minute away.
+    // Reconnect does not wait for the next scheduled check.
     signals.record_daemon_reconnect();
     asked().await.expect("a poll after the reconnect");
     tokio::time::timeout(Duration::from_secs(20), async {

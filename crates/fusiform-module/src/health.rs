@@ -42,8 +42,8 @@ pub(crate) const FAILURE_STREAK_DEGRADED: u64 = 4;
 
 // A signed-store poll can verify many releases in one attempt, so allow ten
 // minutes of catch-up work in addition to two regular polling intervals.
-const STORE_LOOP_SILENT_AFTER_MS: i64 = 2 * crate::store_poll::POLL_INTERVAL_MS + 10 * 60_000;
-const STORE_HEAD_STALE_AFTER_MS: i64 = 4 * crate::store_poll::POLL_INTERVAL_MS;
+const STORE_LOOP_SILENT_AFTER_MS: i64 = 2 * crate::store_poll::RETRY_INTERVAL_MS + 10 * 60_000;
+const STORE_HEAD_STALE_AFTER_MS: i64 = 4 * crate::store_poll::RETRY_INTERVAL_MS;
 
 // Allow a ck-bus restart to finish without briefly degrading the module.
 const BUS_UNREACHABLE_AFTER: Duration = Duration::from_secs(60);
@@ -560,27 +560,44 @@ fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reaso
         checked_age = checked_age.map(|age| progress.map_or(age, |progress| progress.min(age)));
     }
     let failures = signals.store_poll_failures();
+    let cadence = if failures == 0 {
+        signals.store_poll_interval_ms()
+    } else {
+        crate::store_poll::RETRY_INTERVAL_MS
+    };
+    // Allow the extra wait for the next scheduled check, not extra time for
+    // a check to fail or for a replay to make progress.
+    let extra_wait = cadence - crate::store_poll::RETRY_INTERVAL_MS;
+    let attempt_age = signals.attempt_age_ms(now_ms);
+    let checking = attempt_age
+        .zip(checked_age)
+        .is_some_and(|(attempt, head)| attempt < head);
+    let silence_limit = STORE_LOOP_SILENT_AFTER_MS + if checking { 0 } else { extra_wait };
     // A long catch-up can be active before the head is verified. Measure
     // silence since the most recent attempt, verified release or head.
-    let activity_age = signals
-        .attempt_age_ms(now_ms)
+    let activity_age = attempt_age
         .into_iter()
         .chain(checked_age)
         .chain(signals.store_replay_progress_age_ms(now_ms))
         .min()
         .map(|age| signals.watched_silence_ms(age, now_ms));
     match activity_age {
-        Some(age) if age > STORE_LOOP_SILENT_AFTER_MS => degraded(
+        Some(age) if age > silence_limit => degraded(
             Reason::LoopStopped,
             format!(
                 "the published store poll loop has had no activity in {} minutes \
-                 (cadence is {} minute); check for a stuck catch-up or restart the module",
+                 (cadence is {} {}); check for a stuck catch-up or restart the module",
                 age / 60_000,
-                crate::store_poll::POLL_INTERVAL_MS / 60_000,
+                cadence / 60_000,
+                if cadence == 60_000 {
+                    "minute"
+                } else {
+                    "minutes"
+                },
             ),
         ),
         _ => match checked_age {
-            Some(age) if age > STORE_HEAD_STALE_AFTER_MS => degraded(
+            Some(age) if age > STORE_HEAD_STALE_AFTER_MS + extra_wait => degraded(
                 unchecked_reason(signals),
                 format!(
                     "published head was last verified {} minutes ago",
@@ -1358,6 +1375,25 @@ mod tests {
         let report = report(&store, stale);
         assert_eq!(report.status, HealthStatus::Degraded);
         assert!(report.detail.unwrap().contains("last verified 4 minutes"));
+    }
+
+    #[test]
+    fn a_healthy_ten_minute_wait_does_not_hide_a_failed_check() {
+        let signals = open_store();
+        signals.record_store_applied_release(1);
+        signals.set_store_poll_interval_ms(crate::store_poll::POLL_INTERVAL_MS);
+        let now = 600_000;
+        assert_eq!(report(&signals, now).status, HealthStatus::Ok);
+        let silent = report(&signals, 21 * 60_000 + 1);
+        assert!(silent.detail.unwrap().contains("cadence is 10 minutes"));
+
+        signals.attempted(now);
+        let stuck = report(&signals, now + 12 * 60_000 + 1);
+        assert!(stuck.detail.unwrap().contains("no activity in 12 minutes"));
+        signals.store_poll_result(Some("v1/head: HTTP 503".into()));
+        let failed = report(&signals, now);
+        assert_eq!(failed.status, HealthStatus::Degraded);
+        assert!(failed.detail.unwrap().contains("HTTP 503"));
     }
 
     #[test]

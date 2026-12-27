@@ -133,6 +133,17 @@ fn manifest_is_printed(link: &std::path::Path) {
     assert_eq!(manifest.module_id, fusiform_module::MODULE_ID);
     assert_eq!(manifest.module_name.as_deref(), Some("Fusiform"));
     assert_eq!(manifest.protocol_ver, PROTOCOL_VERSION);
+    let poller = manifest
+        .self_signals
+        .as_ref()
+        .and_then(|signals| signals.iter().find(|signal| signal.name == "catalog_poll"))
+        .expect("the signed catalog poller is advertised");
+    assert!(matches!(
+        poller.cadence,
+        Some(subc_protocol::manifest::SignalCadence::Literal {
+            interval_ms: 600_000
+        })
+    ));
 }
 
 /// `--version` and `-V` answer on the bare binary with no daemon context, the

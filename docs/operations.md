@@ -12,6 +12,11 @@ The fields each command prints are defined in
 
 ## Is fusiform healthy and current?
 
+New published models and prices usually arrive within about ten minutes. Model
+Catalog checks at startup, checks again when it wakes if a check was due, and
+checks every minute after a failed check or while the catalog still needs
+work.
+
 ```sh
 ck models status
 ck models status --polls 50

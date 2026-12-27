@@ -115,7 +115,7 @@ impl Wakes {
     }
 
     async fn next(&mut self) -> Wake {
-        // Well before the check that runs each minute.
+        // Well before the next scheduled check.
         let wake = tokio::time::timeout(Duration::from_secs(20), self.0.recv()).await;
         wake.expect("a wake").expect("the publisher runs")
     }
