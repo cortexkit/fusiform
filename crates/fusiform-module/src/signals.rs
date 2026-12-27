@@ -198,6 +198,8 @@ pub struct Signals {
     /// needed and there is nothing to restore. Serving is unaffected, so health
     /// reports Degraded rather than Failing.
     catalog_write_failed: AtomicU64,
+    restore_ack_pending: AtomicBool,
+    restore_refusal: std::sync::OnceLock<crate::restore::Refusal>,
     /// Published once after the startup page check; health never waits for it.
     store_quick_check: arc_swap::ArcSwapOption<StoreQuickCheck>,
     legacy_store_moved_to: OnceLock<String>,
@@ -285,6 +287,8 @@ impl Signals {
             silence_from_ms: AtomicI64::new(NEVER),
             adoption_failed: AtomicU64::new(0),
             catalog_write_failed: AtomicU64::new(0),
+            restore_ack_pending: AtomicBool::new(false),
+            restore_refusal: std::sync::OnceLock::new(),
             store_quick_check: arc_swap::ArcSwapOption::empty(),
             legacy_store_moved_to: OnceLock::new(),
             bus_published_version: AtomicI64::new(NEVER),
@@ -370,6 +374,24 @@ impl Signals {
 
     pub(crate) fn store_open_was_denied(&self) -> bool {
         self.store_open_denied.load(Ordering::Relaxed)
+    }
+
+    pub fn record_restore_refusal(&self, refusal: crate::restore::Refusal) {
+        let _ = self.restore_refusal.set(refusal);
+        self.store_startup_status(refusal.detail().into());
+        self.store_start_failed(false);
+    }
+
+    pub(crate) fn restore_refusal(&self) -> Option<crate::restore::Refusal> {
+        self.restore_refusal.get().copied()
+    }
+
+    pub fn set_restore_ack_pending(&self, pending: bool) {
+        self.restore_ack_pending.store(pending, Ordering::Relaxed);
+    }
+
+    pub(crate) fn restore_ack_pending(&self) -> bool {
+        self.restore_ack_pending.load(Ordering::Relaxed)
     }
 
     fn set_store_poll_failure(&self, error: Option<String>, streak: u64, trust_blocked: bool) {

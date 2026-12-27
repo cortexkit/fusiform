@@ -94,7 +94,7 @@ async fn daemon_key_list_stops_reads_while_the_model_store_is_down() {
     .await
     .expect("the withdrawal is named");
     // Reads are refused before the file that tells other programs is replaced.
-    let file = daemon.dir.path().join("catalog-trust.json");
+    let file = daemon.dir.join("catalog-trust.json");
     let trust = timeout(Duration::from_secs(20), async {
         loop {
             match read_catalog_trust(&file) {

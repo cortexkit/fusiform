@@ -41,6 +41,7 @@ pub mod output_audio;
 pub mod plan_prices;
 pub mod quota_pools;
 mod request_log;
+pub mod restore;
 pub mod route;
 #[cfg(feature = "test-support")]
 pub mod seed;

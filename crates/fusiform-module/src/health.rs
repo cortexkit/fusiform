@@ -34,7 +34,7 @@ use cortexkit_causes::{Cause, Causes, Group, Value, MAX_CAUSES, MAX_SAFE_INTEGER
 use fusiform_protocol::CatalogTrustState;
 use subc_protocol::session::{HealthReport, HealthStatus};
 
-use crate::{signals::Signals, store_poll::PollFailure};
+use crate::{restore::Refusal, signals::Signals, store_poll::PollFailure};
 
 // A short failure streak is tolerated while the last verified head is fresh.
 pub(crate) const FAILURE_STREAK_DEGRADED: u64 = 4;
@@ -68,31 +68,32 @@ pub const CATALOG_WRITE_FAILED_DETAIL: &str =
 
 /// Keeps the English sentence and structured cause together for each reason.
 macro_rules! reasons {
-    ($facts:ident; $($(#[$note:meta])* $reason:ident => $summary:literal, $cause:expr;)+) => {
+    ($facts:ident; $($(#[$note:meta])* $reason:ident
+        $(($kind:ty, $binding:ident = $first:expr $(, $next:expr)*))? => $summary:expr, $cause:expr;)+) => {
         /// Why a report isn't `Ok`, or why it is and still has something to say.
         ///
         /// If several apply, a person sees the first one in this order: what makes the
         /// others moot, then what a person can do something about, then the rest.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
         enum Reason {
-            $($(#[$note])* $reason,)+
+            $($(#[$note])* $reason $(($kind))?,)+
         }
 
         impl Reason {
             #[cfg(test)]
-            const ALL: &[Self] = &[$(Self::$reason,)+];
+            const ALL: &[Self] = &[$(Self::$reason $(($first))?, $($(Self::$reason($next),)*)?)+];
 
             /// The rules for it are those of [`HealthReport::summary`]. The daemon
             /// drops a sentence that breaks one.
             fn summary(self) -> &'static str {
                 match self {
-                    $(Self::$reason => $summary,)+
+                    $(Self::$reason $(($binding))? => $summary,)+
                 }
             }
 
             fn cause(self, $facts: &CauseFacts) -> Cause {
                 match self {
-                    $(Self::$reason => $cause,)+
+                    $(Self::$reason $(($binding))? => $cause,)+
                 }
             }
         }
@@ -104,6 +105,12 @@ reasons! {
     /// The store didn't open for want of room.
     ClosedDiskFull => "The disk is full, so Model Catalog can't start and offers no models. Please make some room. It then starts by itself within a minute.",
         Cause::new("disk_full_closed", Group::DISK);
+    RestoreRefused(Refusal, refusal = Refusal::UpdateRequired, Refusal::OtherModule, Refusal::FolderUnreadable) =>
+        refusal.detail(), match refusal {
+            Refusal::UpdateRequired => Cause::new("restore_needs_update", Group::UPDATE),
+            Refusal::NoRoom => Cause::new("disk_full_closed", Group::DISK),
+            Refusal::OtherModule | Refusal::FolderUnreadable => Cause::new("restore_unreadable", Group::DISK),
+        };
     ClosedNewerStore => "Model Catalog is older than the data on this computer, so it can't start and offers no models. To install the newest version, run `ck upgrade`",
         Cause::new("data_from_newer_version", Group::UPDATE);
     /// The store didn't open, and the module goes on trying.
@@ -153,6 +160,8 @@ reasons! {
         } else {
             Cause::new("catalog_trust_problem", Group::OTHER)
         };
+    RestoreNotConfirmed => "Model Catalog has taken over the data from the backup but can't delete the note restored.json. Please check that your account may change the files in its data folder. It keeps trying by itself.",
+        Cause::new("restore_not_confirmed", Group::DISK);
     NoBackup => "Your own grades, marks and corrections aren't backed up at the moment. Please check that the disk has free space. Then run `ck module restart fusiform`",
         Cause::new("own_entries_not_backed_up", Group::DISK);
     Reinstalled => "Model Catalog found a fault in its data and loaded the catalog again. Please check that your own grades are complete: run `ck models grades`",
@@ -206,6 +215,12 @@ fn poll_reason(kind: PollFailure) -> Reason {
 
 /// Why no store is open.
 fn closed_reason(signals: &Signals) -> Reason {
+    if let Some(refusal) = signals.restore_refusal() {
+        return match refusal {
+            Refusal::NoRoom => Reason::ClosedDiskFull,
+            refusal => Reason::RestoreRefused(refusal),
+        };
+    }
     let error = signals.store_poll_error();
     let error = error.as_deref().map_or("", String::as_str);
     let says = |parts: &[&str]| parts.iter().any(|part| error.contains(part));
@@ -417,6 +432,15 @@ fn evaluate(signals: &Signals, now_ms: i64) -> (HealthReport, Vec<Reason>, Cause
             _ => detail,
         });
         reasons.push(Reason::ClockBehind);
+    }
+    if signals.restore_ack_pending() {
+        let reason = Reason::RestoreNotConfirmed;
+        let note = reason.summary();
+        report.detail = Some(match report.detail.take() {
+            Some(detail) => format!("{detail}; {note}"),
+            None => note.into(),
+        });
+        degrade(&mut report, &mut reasons, reason);
     }
     report.summary = reasons.iter().min().map(|reason| reason.summary().into());
     // A verified, recent head can keep the English report quiet even while
@@ -669,6 +693,11 @@ mod tests {
         const HOUR: i64 = 60 * 60_000;
         let signals = match reason {
             Reason::ClosedDiskFull => closed("database or disk is full", true),
+            Reason::RestoreRefused(refusal) => {
+                let signals = Signals::new();
+                signals.record_restore_refusal(refusal);
+                signals
+            }
             Reason::ClosedNewerStore => closed("A newer version wrote rows", false),
             Reason::ClosedRetrying => closed("disk I/O error", true),
             Reason::ClosedDamaged => closed("file is not a database", false),
@@ -714,6 +743,11 @@ mod tests {
             Reason::NoBackup => {
                 let signals = open_store();
                 signals.catalog_write_failed();
+                signals
+            }
+            Reason::RestoreNotConfirmed => {
+                let signals = open_store();
+                signals.set_restore_ack_pending(true);
                 signals
             }
             Reason::Reinstalled => {
@@ -776,6 +810,22 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_with_no_room_uses_the_closed_full_disk_reason() {
+        let signals = Signals::new();
+        signals.record_restore_refusal(Refusal::NoRoom);
+        let report = report(&signals, 0);
+        assert_eq!(report.status, HealthStatus::Failing);
+        assert_eq!(
+            report.summary.as_deref(),
+            Some(Reason::ClosedDiskFull.summary())
+        );
+        assert_eq!(
+            causes(&signals, 0).unwrap().first().code,
+            "disk_full_closed"
+        );
+    }
+
+    #[test]
     fn each_reason_tells_a_person_what_to_do() {
         for reason in Reason::ALL {
             let (signals, now) = only(*reason);
@@ -784,6 +834,7 @@ mod tests {
                 report.status,
                 match reason {
                     Reason::ClosedDiskFull
+                    | Reason::RestoreRefused(_)
                     | Reason::ClosedNewerStore
                     | Reason::ClosedRetrying
                     | Reason::ClosedDamaged

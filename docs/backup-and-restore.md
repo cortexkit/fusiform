@@ -94,30 +94,61 @@ without its history. After a restore of that copy, the module loads the history 
 
 ## 3. What a restore does
 
-### Putting a backup back
+### Putting a backup back by hand
 
-Engram never writes over the live database. It puts the restored copy into a folder that
-the person chooses, as `fusiform_store/store.db`, and the module goes on with the data it
-has. The person puts the copy in place, in the same way on macOS, Linux and Windows:
+When you restore into a folder of your choice, Engram writes `fusiform_store/store.db`
+without changing the live database. Put the copy in place as follows on macOS, Linux
+and Windows. A manual copy does not merge your recent judgments into the backup.
 
 1. In Backup and Restore, restore `fusiform/store` into an empty folder.
 2. Run `ck module stop fusiform`. `ck module list` then shows the module as `stopped`.
-3. In the module's data folder, move `store.db`, `store.db-wal`, `store.db-shm` and
-   `store.db-journal` aside together, all that are there. The folder is
+3. In the module's data folder, move `store.db`, `store.db-wal`, `store.db-shm`,
+   `store.db-journal`, `store.db.archive-pending` and `.store.db.archive-pending.tmp`
+   aside together, all that are there. The folder is
    `~/.local/share/cortexkit/fusiform` on macOS and Linux and
    `%LOCALAPPDATA%\cortexkit\fusiform` on Windows. If `XDG_DATA_HOME` is set, it is
    `cortexkit/fusiform` in that folder.
 4. Copy the restored `store.db` there.
 5. Run `ck module start fusiform`.
 
-The three other files belong to the old database and must not stay. SQLite doesn't notice
-that they belong to another file. It reads the pages of a leftover `-wal` into the restored
+SQLite's three side files belong to the old database and must not stay. SQLite doesn't
+notice that they belong to another file. It reads the pages of a leftover `-wal` into the restored
 database, which leaves a mix of both, and `PRAGMA quick_check` can still say `ok`. It rolls
 a leftover `-journal` back into the restored database, which can empty the file. They can
-be there after a clean stop too.
+be there after a clean stop too. A leftover archive intent can cause Model Catalog to
+move the restored database aside on the next start.
 
 A new computer needs this only for the grades, marks and corrections that a person made on
 the old one. Everything else comes with the published catalog.
+
+### Restore with CortexKit
+
+Model Catalog's release manifest tells CortexKit that it can put this backup
+back by copying the database. CortexKit stops Model Catalog, puts the previous
+data folder aside, installs the backup's `store.db` in a new folder, and starts
+the module. It does not carry over the old SQLite side files, lease, or trust
+files. Model Catalog writes a fresh backup description when it opens the store.
+
+Before answering reads, Model Catalog opens the restored database and brings
+over your own grades, decommission marks, withdrawals, and corrections from the
+previous folder. For each grade or mark, the latest judgment wins, including a
+withdrawal. The module does not change the previous folder. The published
+catalog comes back from the backup and catches up with newer releases. With a
+signing-key list, reads wait until the catalog has been checked or reinstalled.
+
+If the previous store cannot be read, Model Catalog keeps what is in the backup
+and logs a warning. A correction cannot be carried if the fact it corrects does
+not yet exist in the backup; the module logs how many rows it could not keep.
+
+If Model Catalog cannot read the restored data, needs a newer version to open
+it, or runs out of disk space during startup, it refuses the restore instead of
+starting with an empty store. CortexKit puts the previous folder back. Update
+Model Catalog or make room on the disk if prompted, then try the restore again.
+
+Model Catalog confirms that it has finished taking over your data by removing
+`restored.json`. If the file cannot be deleted, the module uses the restored
+data and tries again by itself. Health reports the problem so you can check
+your account's rights to change files in the data folder.
 
 ### What the module does with the older copy
 

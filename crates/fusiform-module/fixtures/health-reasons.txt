@@ -2,6 +2,18 @@ ClosedDiskFull Failing
 The disk is full, so Model Catalog can't start and offers no models. Please make some room. It then starts by itself within a minute.
 published store: store did not open: database or disk is full
 
+RestoreRefused(UpdateRequired) Failing
+The data from the backup comes from a newer Model Catalog, so this one can't use it. CortexKit puts your previous data back. To install the newest version, run `ck upgrade`
+published store: The data from the backup comes from a newer Model Catalog, so this one can't use it. CortexKit puts your previous data back. To install the newest version, run `ck upgrade`
+
+RestoreRefused(OtherModule) Failing
+The data from the backup doesn't belong to Model Catalog. CortexKit puts your previous data back.
+published store: The data from the backup doesn't belong to Model Catalog. CortexKit puts your previous data back.
+
+RestoreRefused(FolderUnreadable) Failing
+Model Catalog can't read the data from the backup. CortexKit puts your previous data back.
+published store: Model Catalog can't read the data from the backup. CortexKit puts your previous data back.
+
 ClosedNewerStore Failing
 Model Catalog is older than the data on this computer, so it can't start and offers no models. To install the newest version, run `ck upgrade`
 published store: store did not open: A newer version wrote rows
@@ -65,6 +77,10 @@ the update of the catalog has made no progress in 4 minutes; the catalog is bein
 TrustFile Degraded
 Model Catalog can't save one of its files. Please check that your account may change the files in its data folder. It keeps trying by itself.
 published head verified 0 minutes ago; also, catalog trust file: permission denied
+
+RestoreNotConfirmed Degraded
+Model Catalog has taken over the data from the backup but can't delete the note restored.json. Please check that your account may change the files in its data folder. It keeps trying by itself.
+published head verified 0 minutes ago; Model Catalog has taken over the data from the backup but can't delete the note restored.json. Please check that your account may change the files in its data folder. It keeps trying by itself.
 
 NoBackup Degraded
 Your own grades, marks and corrections aren't backed up at the moment. Please check that the disk has free space. Then run `ck module restart fusiform`

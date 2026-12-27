@@ -92,7 +92,7 @@ fn confined_parent(root: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
-fn open_regular(path: &Path) -> io::Result<File> {
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     // Do not open a FIFO, device, directory or symlink as a data file.
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
@@ -180,7 +180,7 @@ fn store_in_use(findings: &mut Vec<Finding>) {
     ));
 }
 
-fn has_sidecars(db: &Path) -> io::Result<bool> {
+pub(crate) fn has_sidecars(db: &Path) -> io::Result<bool> {
     // A rollback journal may also contain changes that immutable mode ignores.
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut path = db.as_os_str().to_os_string();
@@ -194,7 +194,7 @@ fn has_sidecars(db: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
-fn header_version(db: &Path) -> io::Result<Option<u32>> {
+pub(crate) fn header_version(db: &Path) -> io::Result<Option<u32>> {
     let mut header = [0; 64];
     match open_regular(db)?.read_exact(&mut header) {
         Ok(()) if header.starts_with(b"SQLite format 3\0") => {
@@ -299,7 +299,7 @@ fn has_table(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
     )
 }
 
-fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
     let mut uri = String::from("file:");
     // Escape the filesystem path, not the URI parameters. A data-home directory
     // can contain characters SQLite would otherwise interpret as URI syntax.

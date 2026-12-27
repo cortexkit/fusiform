@@ -34,7 +34,9 @@ mod quality;
 mod quality_efforts;
 mod rebuild;
 pub use quality_efforts::{EffortGradeEra, WorkloadEffortEra};
-pub use rebuild::{utc_minute, ReplaceOptions, ReplaceStep, Replaced, REPLACED_STORE_FILE};
+pub use rebuild::{
+    utc_minute, ReplaceOptions, ReplaceStep, Replaced, Takeover, REPLACED_STORE_FILE,
+};
 mod readers;
 pub mod schema;
 pub mod serve;

@@ -98,6 +98,12 @@ The release title and text are written by the shared
   and the first sentence of its opening paragraph says what the module does.
 - `requires_core` in `release-assets/release-manifest.json` gives the minimum
   CortexKit version.
+- `restore` in `release-manifest.json` sits beside `stores` and is always written:
+  `{"how": "copy"}` tells CortexKit's Backup and Restore that `store.db` can be put
+  back by copying the backed-up file over the module's database (with the module
+  stopped and its old SQLite sidecar files removed). Released readers pass over
+  manifest members they do not know; putting backups back this way takes effect
+  when the service reads the member.
 - The text links to `https://docs.cortexkit.io/fusiform/`. A tag run fails unless
   that address answers HTTP 200 then. The docs site takes
   `module-fusiform.md` from the module's newest release.

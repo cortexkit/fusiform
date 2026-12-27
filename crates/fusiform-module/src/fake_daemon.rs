@@ -1,12 +1,14 @@
 //! A daemon at the other end of a real connection, and a signed catalog store.
 
 use super::{health, now_ms, serve, store_boot_tests::store_descriptor, Fusiform, Signals, Source};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use ed25519_dalek::Signer as _;
 use fusiform_module::{source::PinnedKey, store_poll::VaultRoute};
 use fusiform_release::{sha256, sign_head, Head, HeadBody, SigningKey, Snapshot};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -64,13 +66,67 @@ pub(super) struct FakeDaemon {
     wire: TcpStream,
     pub(super) signals: Arc<Signals>,
     serve: JoinHandle<Result<(), SubcModuleError>>,
-    pub(super) dir: tempfile::TempDir,
+    pub(super) dir: PathBuf,
+    _owned_dir: Option<tempfile::TempDir>,
+    /// Holds the daemon connection file away from the module's data folder.
+    _connection_dir: tempfile::TempDir,
+}
+
+impl Vault {
+    /// Release of the catalog entry in the record stored in this vault, if any.
+    /// The entry is the next one once written, else the applied one, matching
+    /// what a start compares the stored rows against.
+    pub(super) fn bound_release(&self) -> Option<u64> {
+        let stored = self.0.lock().unwrap();
+        let (_, encoded) = stored.as_ref()?;
+        let bytes = STANDARD.decode(encoded.as_str()?).ok()?;
+        let record: Value = serde_json::from_slice(&bytes).ok()?;
+        let entry = if record["next"].is_null() {
+            &record["applied"]
+        } else {
+            &record["next"]
+        };
+        entry["chain"]["last"]["envelope"]["release"].as_u64()
+    }
 }
 
 impl FakeDaemon {
     /// Start the module as its binary does, and accept it.
     pub(super) async fn start(ops: &[&str], capabilities: &[&str], source: Source) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let owned = tempfile::tempdir().unwrap();
+        let path = owned.path().to_path_buf();
+        Self::start_on(
+            &path,
+            Some(owned),
+            ops,
+            capabilities,
+            source,
+            Arc::new(Vault::default()),
+        )
+        .await
+    }
+
+    /// Start the module on a data folder that may already hold files, sharing a
+    /// vault that survives across starts. The folder stays when the module stops.
+    pub(super) async fn start_in(
+        dir: &Path,
+        ops: &[&str],
+        capabilities: &[&str],
+        source: Source,
+        vault: Arc<Vault>,
+    ) -> Self {
+        Self::start_on(dir, None, ops, capabilities, source, vault).await
+    }
+
+    async fn start_on(
+        dir: &Path,
+        owned_dir: Option<tempfile::TempDir>,
+        ops: &[&str],
+        capabilities: &[&str],
+        source: Source,
+        vault: Arc<Vault>,
+    ) -> Self {
+        let connection_dir = tempfile::tempdir().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let info = ConnectionInfo {
             schema: SCHEMA_VERSION,
@@ -84,10 +140,10 @@ impl FakeDaemon {
             pid: std::process::id(),
             daemon_ver: "1".into(),
         };
-        let file = dir.path().join("connection.json");
+        let file = connection_dir.path().join("connection.json");
         write_atomic(&file, &info).unwrap();
         let mut module = Fusiform::new(source, Instant::now());
-        module.vault = Some(Arc::new(Vault::default()));
+        module.vault = Some(vault);
         let signals = Arc::clone(&module.signals);
         let serve = tokio::spawn(async move { serve(module, Some(&file)).await });
         let (mut wire, _) = timeout(BUDGET, listener.accept()).await.unwrap().unwrap();
@@ -104,7 +160,9 @@ impl FakeDaemon {
             wire,
             signals,
             serve,
-            dir,
+            dir: dir.to_path_buf(),
+            _owned_dir: owned_dir,
+            _connection_dir: connection_dir,
         };
         let hello = daemon.recv(FrameType::Hello).await;
         let owned = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
@@ -112,7 +170,7 @@ impl FakeDaemon {
             negotiated_ver: PROTOCOL_VERSION,
             subc_ops: owned(ops),
             subc_capabilities: owned(capabilities),
-            storage: Some(json!(store_descriptor(daemon.dir.path()))),
+            storage: Some(json!(store_descriptor(&daemon.dir))),
             machine_id: None,
             resume_token: None,
         };
@@ -220,7 +278,7 @@ impl FakeDaemon {
     }
 }
 
-fn fixture_key() -> SigningKey {
+pub(super) fn fixture_key() -> SigningKey {
     SigningKey::from_bytes(&[42; 32])
 }
 

@@ -139,6 +139,21 @@
       "about": "The proxy that is set for this computer can't be reached or refuses. The person checks its address in the settings of CortexKit."
     },
     {
+      "code": "restore_needs_update",
+      "group": "update",
+      "about": "The restored data comes from a newer version of Model Catalog. No models are offered. CortexKit puts the previous data back, and the person updates Model Catalog before trying again."
+    },
+    {
+      "code": "restore_not_confirmed",
+      "group": "disk",
+      "about": "Model Catalog uses the restored data but can't delete restored.json to confirm the restore. It tries again by itself. The person checks that their account can change files in the data folder."
+    },
+    {
+      "code": "restore_unreadable",
+      "group": "disk",
+      "about": "The restored data or the note beside it can't be used, for example because the note is for another module. No models are offered. CortexKit puts the previous data back."
+    },
+    {
       "code": "server_answer_unusable",
       "group": "connection",
       "about": "The catalog's server, or something between, sent something else than a catalog, often the sign-in page of a network. It keeps trying by itself."

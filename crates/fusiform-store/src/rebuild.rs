@@ -23,7 +23,7 @@ use rusqlite::{
 };
 
 use crate::fingerprint::checked_fingerprint;
-use crate::store_consumer::{free_instant, invalid, LOCAL_TABLES};
+use crate::store_consumer::{first_release_applied_at, free_instant, invalid, LOCAL_TABLES};
 use crate::{
     advance_catalog_version_in, CatalogError, CatalogStore, SignedFingerprint, SignedRows,
 };
@@ -70,15 +70,42 @@ pub struct Replaced {
 
 type Row = Vec<Value>;
 
-/// The rows only this computer has. Everything else comes from the releases.
-struct LocalRows {
-    tables: Vec<(&'static str, Vec<String>, Vec<Row>)>,
+struct LocalTable {
+    name: &'static str,
+    columns: Vec<String>,
+    rows: Vec<Row>,
+}
+
+/// A person's judgments and corrections, without any catalog history.
+struct PersonalRows {
+    tables: Vec<LocalTable>,
     corrections: Vec<Row>,
+    unowned_corrections: u64,
+}
+
+/// Local material a rebuild can carry, including this installation's position.
+struct LocalRows {
+    personal: PersonalRows,
     observation_columns: Vec<String>,
     observations: Vec<Row>,
     artifact_events: Vec<Row>,
     applied_at: Vec<Row>,
     catalog_version: Option<i64>,
+}
+
+enum Adoption<'a> {
+    Rebuild {
+        local: &'a LocalRows,
+        owner: &'a (String, String),
+        epoch: u64,
+    },
+    Restore(&'a PersonalRows),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Takeover {
+    PreviousUnreadable,
+    Complete { skipped: u64 },
 }
 
 const CORRECTION_COLUMNS: &str = "source, provider_id, model_id, fact_key, boundary_at_ms, \
@@ -88,6 +115,10 @@ const VALUE_IN_FORCE: &str = "SELECT value_json FROM era p WHERE p.source = ?1 \
     AND p.provider_id = ?2 AND p.model_id = ?3 AND p.fact_key = ?4 \
     AND p.boundary_kind <> 'corrected' AND p.boundary_at_ms < ?5 \
     ORDER BY p.boundary_at_ms DESC LIMIT 1";
+const SAME_CORRECTION: &str = "SELECT 1 FROM era WHERE source = ?1 AND provider_id = ?2 \
+    AND model_id = ?3 AND fact_key = ?4 AND boundary_kind = 'corrected' \
+    AND corrected_fields_json = ?5 AND affected_from_ms = ?6 AND affected_until_ms = ?7 \
+    AND correction_reason = ?8";
 
 /// Column names without the row id, which the new database assigns itself.
 fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
@@ -151,32 +182,121 @@ fn read_rows(
     Ok(found)
 }
 
-impl LocalRows {
+enum CorrectionFloor {
+    SignedBase(i64),
+    FirstRelease(i64),
+    NoRelease,
+}
+
+impl PersonalRows {
     /// `new` gives the column names. The old database's own definitions are not
     /// trusted.
+    fn read(
+        old: &Connection,
+        new: &Connection,
+        floor: CorrectionFloor,
+        lost: &mut Vec<String>,
+    ) -> rusqlite::Result<Self> {
+        let mut tables = Vec::new();
+        for &name in LOCAL_TABLES {
+            let columns = columns(new, name)?;
+            let sql = format!("SELECT {} FROM {name} ORDER BY id", columns.join(","));
+            let rows = read_rows(old, name, &sql, lost)?;
+            tables.push(LocalTable {
+                name,
+                columns,
+                rows,
+            });
+        }
+        let condition = match floor {
+            CorrectionFloor::SignedBase(id) => format!("id > {id}"),
+            CorrectionFloor::FirstRelease(at) => format!("boundary_at_ms >= {at}"),
+            CorrectionFloor::NoRelease => {
+                let count: i64 = old.query_row(
+                    "SELECT count(*) FROM era WHERE boundary_kind = 'corrected'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                return Ok(Self {
+                    tables,
+                    corrections: Vec::new(),
+                    unowned_corrections: count as u64,
+                });
+            }
+        };
+        let sql = format!(
+            "SELECT {CORRECTION_COLUMNS} FROM era WHERE boundary_kind = 'corrected' \
+                           AND {condition} ORDER BY id"
+        );
+        let corrections = read_rows(old, "era corrections", &sql, lost)?;
+        Ok(Self {
+            tables,
+            corrections,
+            unowned_corrections: 0,
+        })
+    }
+}
+
+impl LocalTable {
+    /// Judgment reads use insertion order. Put both histories in time order,
+    /// keeping the destination rows first at equal timestamps. A row already
+    /// present is not inserted again if startup was interrupted.
+    fn merged(&self, tx: &Connection) -> rusqlite::Result<Option<Vec<(bool, Row)>>> {
+        if self.rows.is_empty() {
+            return Ok(None);
+        }
+        let Self {
+            name,
+            columns,
+            rows,
+        } = self;
+        let at = columns
+            .iter()
+            .position(|name| name == "recorded_at_ms")
+            .expect("local judgments have a time");
+        let timestamp = |row: &Row| match row[at] {
+            Value::Integer(time) => time,
+            _ => i64::MIN,
+        };
+        let sql = format!("SELECT {} FROM {name} ORDER BY id", columns.join(","));
+        let mut lost = Vec::new();
+        let before = read_rows(tx, name, &sql, &mut lost)?;
+        if !lost.is_empty() {
+            return Err(invalid(lost.join("; ")));
+        }
+        let mut merged: Vec<_> = before
+            .into_iter()
+            .map(|row| (false, row))
+            .chain(rows.iter().cloned().map(|row| (true, row)))
+            .collect();
+        merged.sort_by_key(|(_, row)| timestamp(row));
+        let mut result: Vec<(bool, Row)> = Vec::with_capacity(merged.len());
+        let mut at_start = 0;
+        let mut time = None;
+        let mut changed = false;
+        for (incoming, row) in merged {
+            if time != Some(timestamp(&row)) {
+                time = Some(timestamp(&row));
+                at_start = result.len();
+            }
+            if incoming && result[at_start..].iter().any(|(_, known)| *known == row) {
+                continue;
+            }
+            changed |= incoming;
+            result.push((incoming, row));
+        }
+        Ok(changed.then_some(result))
+    }
+}
+
+impl LocalRows {
     fn read(
         old: &Connection,
         new: &Connection,
         base: &SignedRows,
         lost: &mut Vec<String>,
     ) -> rusqlite::Result<Self> {
-        let mut tables = Vec::new();
-        for &table in LOCAL_TABLES {
-            let columns = columns(new, table)?;
-            let sql = format!("SELECT {} FROM {table} ORDER BY id", columns.join(","));
-            let rows = read_rows(old, table, &sql, lost)?;
-            tables.push((table, columns, rows));
-        }
-        let corrections = read_rows(
-            old,
-            "era corrections",
-            &format!(
-                "SELECT {CORRECTION_COLUMNS} FROM era WHERE boundary_kind = 'corrected' \
-                 AND id > {} ORDER BY id",
-                base.era
-            ),
-            lost,
-        )?;
+        let personal = PersonalRows::read(old, new, CorrectionFloor::SignedBase(base.era), lost)?;
         let observation_columns = columns(new, "observation")?;
         let observations = read_rows(
             old,
@@ -219,8 +339,7 @@ impl LocalRows {
             _ => None,
         };
         Ok(Self {
-            tables,
-            corrections,
+            personal,
             observation_columns,
             observations,
             artifact_events,
@@ -341,8 +460,9 @@ impl CatalogStore {
                 .raw_conn(|new| LocalRows::read(live, new, &base, &mut result.lost))
                 .map_err(failed)?;
             let version = rebuilt
-                .adopt(&local, live, (&self.owner, epoch), &mut result.dropped)
-                .map_err(failed)?;
+                .adopt(Adoption::Rebuild { local: &local, owner: &self.owner, epoch }, live, &mut result.dropped)
+                .map_err(failed)?
+                .expect("a rebuild advances the catalog version");
             (options.progress)(ReplaceStep::LocalRowsCarried);
             require_wal(live)?;
             let (old_page, old_pages) = layout(live)?;
@@ -423,157 +543,281 @@ impl CatalogStore {
         Ok((result, digest))
     }
 
-    /// Make this scratch store the one that `owner` holds the lease of, with its
-    /// local rows. One that breaks a rule of the schema, or repeats a value that
-    /// never held, is dropped.
-    fn adopt(
-        &self,
-        local: &LocalRows,
+    /// Take only personal rows from a migrated private copy of the previous
+    /// store. A failed read of that copy is not a failure of the restored store.
+    pub fn take_over(&self, previous: &Self) -> Result<Takeover, CatalogError> {
+        let result = previous.raw_conn(|old| {
+            let floor = first_release_applied_at(old)?
+                .map_or(CorrectionFloor::NoRelease, CorrectionFloor::FirstRelease);
+            let mut lost = Vec::new();
+            let local = self
+                .raw_conn(|new| PersonalRows::read(old, new, floor, &mut lost))
+                .map_err(|error| invalid(error.to_string()))?;
+            if !lost.is_empty() {
+                return Ok(Ok(Takeover::PreviousUnreadable));
+            }
+            let mut dropped = Vec::new();
+            Ok(self
+                .adopt(Adoption::Restore(&local), old, &mut dropped)
+                .map(|_| Takeover::Complete {
+                    skipped: local.unowned_corrections + dropped.len() as u64,
+                }))
+        });
+        match result {
+            Ok(outcome) => outcome,
+            Err(error) if error.is_disk_full() => Err(error),
+            Err(_) => Ok(Takeover::PreviousUnreadable),
+        }
+    }
+}
+
+enum AdoptionWrite<'a> {
+    Insert(&'a str, &'a str, &'a [&'a Value]),
+    ClearPersonalTable(&'a str),
+    CopyReleaseTime(&'a Row),
+    TakeLease(&'a (String, String), u64),
+}
+
+/// Row handling shares the writes checked against the current writer's lease.
+struct Writer<'a, F> {
+    tx: &'a Connection,
+    dropped: &'a mut Vec<String>,
+    write: F,
+}
+
+impl<F: Fn(AdoptionWrite<'_>) -> rusqlite::Result<Option<i64>>> Writer<'_, F> {
+    fn insert(
+        &mut self,
+        table: &str,
+        columns: &str,
+        row: &[&Value],
+    ) -> rusqlite::Result<Option<i64>> {
+        match (self.write)(AdoptionWrite::Insert(table, columns, row)) {
+            Ok(id) => Ok(id),
+            Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
+                self.dropped.push(format!("{table}: {error}"));
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn carry_personal(
+        &mut self,
+        personal: &PersonalRows,
         old: &Connection,
-        (owner, epoch): (&(String, String), u64),
-        dropped: &mut Vec<String>,
-    ) -> Result<i64, CatalogError> {
-        Ok(self.inner.with_conn_fenced(|tx| {
-            let mut insert = |table: &str, columns: &str, row: &[&Value]| {
-                let marks = vec!["?"; row.len()].join(",");
-                let sql = format!("INSERT INTO {table} ({columns}) VALUES ({marks})");
-                match tx.prepare_cached(&sql)?.execute(params_from_iter(row)) {
-                    Ok(_) => Ok(Some(tx.last_insert_rowid())),
-                    Err(error)
-                        if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) =>
-                    {
-                        dropped.push(format!("{table}: {error}"));
-                        Ok(None)
+        merge: bool,
+    ) -> rusqlite::Result<()> {
+        let tx = self.tx;
+        for table in &personal.tables {
+            let columns = table.columns.join(",");
+            if !merge {
+                for row in &table.rows {
+                    self.insert(table.name, &columns, &row.iter().collect::<Vec<_>>())?;
+                }
+            } else if let Some(merged) = table.merged(tx)? {
+                (self.write)(AdoptionWrite::ClearPersonalTable(table.name))?;
+                for (incoming, row) in merged {
+                    let added =
+                        self.insert(table.name, &columns, &row.iter().collect::<Vec<_>>())?;
+                    if added.is_none() && !incoming {
+                        return Err(invalid(
+                            "could not keep a judgment already in the restored store",
+                        ));
                     }
-                    Err(error) => Err(error),
+                }
+            }
+        }
+        for row in &personal.corrections {
+            // A correction describes a window, even if a collision moved
+            // its timestamp or a newer release rewrote the carried value.
+            if merge
+                && tx
+                    .prepare_cached(SAME_CORRECTION)?
+                    .exists(params_from_iter(row[..4].iter().chain(&row[6..])))?
+            {
+                continue;
+            }
+            // The releases can hold a change at the very instant of the correction.
+            let at = match &row[4] {
+                Value::Integer(at) => {
+                    let fact = [&row[0], &row[1], &row[2], &row[3]];
+                    Value::Integer(free_instant(tx, fact, *at)?)
+                }
+                other => other.clone(),
+            };
+            let in_force = |conn: &Connection, at: &Value| {
+                conn.prepare_cached(VALUE_IN_FORCE)?
+                    .query_row(params_from_iter(row[..4].iter().chain([at])), |found| {
+                        found.get::<_, Value>(0)
+                    })
+                    .optional()
+            };
+            // A build that stores releases differently may write the same value
+            // in another form. The old rows show that the correction was honest.
+            let is_honest = |now: &Value| {
+                if *now == row[5] {
+                    return Ok(true);
+                }
+                let then = twice(|| {
+                    #[cfg(feature = "test-support")]
+                    crate::test_support::check_read("value in force")?;
+                    in_force(old, &row[4])
+                });
+                match then {
+                    Err(error) if is_damage(&error) => Ok(false),
+                    then => then.map(|then| then.as_ref() == Some(&row[5])),
                 }
             };
-            for (table, columns, rows) in &local.tables {
-                for row in rows {
-                    insert(table, &columns.join(","), &row.iter().collect::<Vec<_>>())?;
-                }
-            }
-            let mut renumbered = BTreeMap::new();
-            for row in &local.observations {
-                let values: Vec<_> = row[1..].iter().collect();
-                let id = insert("observation", &local.observation_columns.join(","), &values)?;
-                if let (Value::Integer(before), Some(now)) = (&row[0], id) {
-                    renumbered.insert(*before, now);
-                }
-            }
-            let mut refused = Vec::new();
-            for row in &local.artifact_events {
-                let known = match &row[3] {
-                    Value::Integer(before) => renumbered.get(before).copied(),
-                    _ => None,
-                };
-                let observation = match known {
-                    Some(id) => Some(id),
-                    // Two versions of a release can name the same instant, and only
-                    // the hash tells their observations apart.
-                    None => tx
-                        .prepare_cached(
-                            "SELECT id FROM observation WHERE source = ?1 AND observed_at_ms = ?2 \
-                         AND outcome = ?3 AND (?4 IS NULL OR normalized_hash = ?4) \
-                         ORDER BY id LIMIT 1",
-                        )?
-                        .query_row(params_from_iter(&row[4..8]), |found| found.get(0))
-                        .optional()?,
-                };
-                let Some(observation) = observation else {
-                    refused.push(format!(
-                        "observation_artifact_event: observation {:?} no longer exists",
-                        row[3]
+            let now = match in_force(tx, &at)? {
+                Some(now) if is_honest(&now)? => now,
+                _ => {
+                    self.dropped.push(format!(
+                        "era: the correction of {:?} at {:?} does not repeat the value in force",
+                        &row[..4],
+                        row[4]
                     ));
                     continue;
-                };
-                insert(
-                    "observation_artifact_event",
-                    "observation_id, action, reason, recorded_at_ms",
-                    &[&Value::Integer(observation), &row[0], &row[1], &row[2]],
-                )?;
+                }
+            };
+            let mut values: Vec<_> = row.iter().collect();
+            values[4] = &at;
+            values[5] = &now;
+            let kind = Value::Text("corrected".into());
+            values.push(&kind);
+            self.insert(
+                "era",
+                &format!("{CORRECTION_COLUMNS}, boundary_kind"),
+                &values,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn carry_rebuild(
+        &mut self,
+        local: &LocalRows,
+        owner: &(String, String),
+        epoch: u64,
+    ) -> rusqlite::Result<Timestamp> {
+        let tx = self.tx;
+        let mut renumbered = BTreeMap::new();
+        let observation_columns = local.observation_columns.join(",");
+        for row in &local.observations {
+            let values: Vec<_> = row[1..].iter().collect();
+            let id = self.insert("observation", &observation_columns, &values)?;
+            if let (Value::Integer(before), Some(now)) = (&row[0], id) {
+                renumbered.insert(*before, now);
             }
-            for row in &local.corrections {
-                // The releases can hold a change at the very instant of the correction.
-                let at = match &row[4] {
-                    Value::Integer(at) => {
-                        let fact = [&row[0], &row[1], &row[2], &row[3]];
-                        Value::Integer(free_instant(tx, fact, *at)?)
-                    }
-                    other => other.clone(),
-                };
-                let in_force = |conn: &Connection, at: &Value| {
-                    conn.prepare_cached(VALUE_IN_FORCE)?
-                        .query_row(params_from_iter(row[..4].iter().chain([at])), |found| {
-                            found.get::<_, Value>(0)
-                        })
-                        .optional()
-                };
-                // A build that stores releases differently may write the same value
-                // in another form. The old rows show that the correction was honest.
-                let is_honest = |now: &Value| {
-                    if *now == row[5] {
-                        return Ok(true);
-                    }
-                    let then = twice(|| {
-                        #[cfg(feature = "test-support")]
-                        crate::test_support::check_read("value in force")?;
-                        in_force(old, &row[4])
-                    });
-                    match then {
-                        Err(error) if is_damage(&error) => Ok(false),
-                        then => then.map(|then| then.as_ref() == Some(&row[5])),
-                    }
-                };
-                let now = match in_force(tx, &at)? {
-                    Some(now) if is_honest(&now)? => now,
-                    _ => {
-                        refused.push(format!(
-                            "era: the correction of {:?} at {:?} does not repeat the value in force",
-                            &row[..4],
-                            row[4]
-                        ));
-                        continue;
-                    }
-                };
-                let mut values: Vec<_> = row.iter().collect();
-                values[4] = &at;
-                values[5] = &now;
-                let kind = Value::Text("corrected".into());
-                values.push(&kind);
-                insert(
-                    "era",
-                    &format!("{CORRECTION_COLUMNS}, boundary_kind"),
-                    &values,
-                )?;
-            }
-            for row in &local.applied_at {
-                if matches!(row[..2], [Value::Integer(_), Value::Integer(_)]) {
-                    // Another version of the same number was applied just now.
-                    tx.prepare_cached(
-                        "UPDATE store_release SET applied_at_ms = ?1 WHERE release = ?2 \
-                         AND state_hash = ?3 AND curation_hash = ?4",
+        }
+        for row in &local.artifact_events {
+            let known = match &row[3] {
+                Value::Integer(before) => renumbered.get(before).copied(),
+                _ => None,
+            };
+            let observation = match known {
+                Some(id) => Some(id),
+                // Two versions of a release can name the same instant, and only
+                // the hash tells their observations apart.
+                None => tx
+                    .prepare_cached(
+                        "SELECT id FROM observation WHERE source = ?1 AND observed_at_ms = ?2 \
+                         AND outcome = ?3 AND (?4 IS NULL OR normalized_hash = ?4) \
+                         ORDER BY id LIMIT 1",
                     )?
-                    .execute(params_from_iter(row))?;
+                    .query_row(params_from_iter(&row[4..8]), |found| found.get(0))
+                    .optional()?,
+            };
+            let Some(observation) = observation else {
+                self.dropped.push(format!(
+                    "observation_artifact_event: observation {:?} no longer exists",
+                    row[3]
+                ));
+                continue;
+            };
+            self.insert(
+                "observation_artifact_event",
+                "observation_id, action, reason, recorded_at_ms",
+                &[&Value::Integer(observation), &row[0], &row[1], &row[2]],
+            )?;
+        }
+        for row in &local.applied_at {
+            if matches!(row[..2], [Value::Integer(_), Value::Integer(_)]) {
+                // Another version of the same release may have just been applied.
+                (self.write)(AdoptionWrite::CopyReleaseTime(row))?;
+            }
+        }
+        (self.write)(AdoptionWrite::TakeLease(owner, epoch))?;
+        // Readers refresh on a higher catalog version. If the old one is
+        // unreadable, the clock is ahead of every honest version.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_millis() as i64);
+        let next = local.catalog_version.and_then(|old| old.checked_add(1));
+        Ok(Timestamp(now.max(next.unwrap_or(0))))
+    }
+}
+
+impl CatalogStore {
+    /// Write local rows under the writer fence. A rebuild also takes the lease
+    /// and catalog position; a restore imports no such state from the other store.
+    fn adopt(
+        &self,
+        adoption: Adoption<'_>,
+        old: &Connection,
+        dropped: &mut Vec<String>,
+    ) -> Result<Option<i64>, CatalogError> {
+        let version = self.inner.with_conn_fenced(|tx| {
+            let write = |operation: AdoptionWrite<'_>| -> rusqlite::Result<Option<i64>> {
+                match operation {
+                    AdoptionWrite::Insert(table, columns, row) => {
+                        let marks = vec!["?"; row.len()].join(",");
+                        let sql = format!("INSERT INTO {table} ({columns}) VALUES ({marks})");
+                        tx.prepare_cached(&sql)?.execute(params_from_iter(row))?;
+                        return Ok(Some(tx.last_insert_rowid()));
+                    }
+                    AdoptionWrite::ClearPersonalTable(table) => {
+                        tx.execute(&format!("DELETE FROM {table}"), [])?;
+                    }
+                    AdoptionWrite::CopyReleaseTime(row) => {
+                        tx.prepare_cached(
+                            "UPDATE store_release SET applied_at_ms = ?1 WHERE release = ?2 \
+                             AND state_hash = ?3 AND curation_hash = ?4",
+                        )?
+                        .execute(params_from_iter(row))?;
+                    }
+                    AdoptionWrite::TakeLease(owner, epoch) => {
+                        tx.execute(
+                            "UPDATE cortexkit_owner SET module_id = ?1, storage_namespace = ?2 \
+                             WHERE id = 1",
+                            params![owner.0, owner.1],
+                        )?;
+                        tx.execute(
+                            "UPDATE cortexkit_fence SET epoch = ?1 WHERE id = 0",
+                            [epoch as i64],
+                        )?;
+                    }
+                }
+                Ok(None)
+            };
+            let mut writer = Writer { tx, dropped, write };
+            match adoption {
+                Adoption::Rebuild {
+                    local,
+                    owner,
+                    epoch,
+                } => {
+                    writer.carry_personal(&local.personal, old, false)?;
+                    let next = writer.carry_rebuild(local, owner, epoch)?;
+                    advance_catalog_version_in(tx, None, next).map(Some)
+                }
+                Adoption::Restore(personal) => {
+                    writer.carry_personal(personal, old, true)?;
+                    Ok(None)
                 }
             }
-            dropped.append(&mut refused);
-            tx.execute(
-                "UPDATE cortexkit_owner SET module_id = ?1, storage_namespace = ?2 WHERE id = 1",
-                params![owner.0, owner.1],
-            )?;
-            tx.execute(
-                "UPDATE cortexkit_fence SET epoch = ?1 WHERE id = 0",
-                [epoch as i64],
-            )?;
-            // Readers refresh on a higher catalog version. If the old one is
-            // unreadable, the clock is ahead of every honest version.
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_millis() as i64);
-            let next = local.catalog_version.and_then(|old| old.checked_add(1));
-            advance_catalog_version_in(tx, None, Timestamp(now.max(next.unwrap_or(0))))
-        })?)
+        })?;
+        Ok(version)
     }
 }
 

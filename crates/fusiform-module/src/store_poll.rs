@@ -1332,6 +1332,16 @@ impl StorePoller {
                 _ = ticks.tick() => (),
                 () = self.wakes_early(&signals) => (),
             }
+            if signals.restore_ack_pending() {
+                let path = store
+                    .path()
+                    .with_file_name(crate::restore::RESTORED_FILE_NAME);
+                let deleted =
+                    tokio::task::spawn_blocking(move || crate::restore::acknowledge(&path)).await;
+                if matches!(deleted, Ok(true)) {
+                    signals.set_restore_ack_pending(false);
+                }
+            }
             if self.serve_current_first(&store, &signals).await {
                 serves();
             }

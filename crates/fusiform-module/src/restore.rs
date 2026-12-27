@@ -1,0 +1,945 @@
+//! Complete a CortexKit restore before exposing the database to readers.
+
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+use cortexkit_store_types::{resolve_data_home, StorageBackend, StorageDescriptor};
+use fusiform_store::{schema, CatalogError, CatalogStore, Takeover};
+use rusqlite::{Connection, OpenFlags};
+use serde::{Deserialize, Serialize};
+
+use crate::{doctor, files};
+
+/// Name of the notice file at the top of the data folder.
+pub const RESTORED_FILE_NAME: &str = "restored.json";
+const REFUSAL_FILE: &str = "restored-refused.json";
+const UNDO_COPY_PREFIX: &str = ".restore-undo-";
+
+/// Format tag written by the backup owner for this module's restore notice.
+const FORMAT: &str = "engram-restore/v1";
+
+/// The notice is a small JSON object naming one store entry. Anything much
+/// bigger is not read into memory in full.
+const MAX_RESTORE_BYTES: u64 = 1024 * 1024;
+
+/// Files left beside `store.db` by an interrupted attempt to move an older
+/// `models.dev` database aside: `store.db.archive-pending` records the rename
+/// that was about to happen, and `.store.db.archive-pending.tmp` is the temporary
+/// name it was written under. A restored `store.db` has already replaced that
+/// database, so acting on the old intent would rename the restored file aside
+/// before it opens.
+const LEGACY_ARCHIVE_INTENTS: [&str; 2] =
+    ["store.db.archive-pending", ".store.db.archive-pending.tmp"];
+
+#[derive(Deserialize)]
+struct Header {
+    format: String,
+    module: String,
+}
+
+/// Computer identity and run identifiers are deliberately not read.
+#[derive(Deserialize)]
+struct RestoreNotice {
+    made_at_ms: u64,
+    this_computer: bool,
+    undo: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    UpdateRequired,
+    OtherModule,
+    FolderUnreadable,
+    NoRoom,
+}
+
+impl Refusal {
+    pub fn detail(self) -> &'static str {
+        match self {
+            Self::UpdateRequired => "The data from the backup comes from a newer Model Catalog, so this one can't use it. CortexKit puts your previous data back. To install the newest version, run `ck upgrade`",
+            Self::OtherModule => "The data from the backup doesn't belong to Model Catalog. CortexKit puts your previous data back.",
+            Self::FolderUnreadable => "Model Catalog can't read the data from the backup. CortexKit puts your previous data back.",
+            Self::NoRoom => "The disk is full, so Model Catalog can't take over the data from the backup.",
+        }
+    }
+
+    pub fn from_store_error(error: &CatalogError) -> Self {
+        Self::storage_failure(error.is_disk_full())
+    }
+
+    fn from_io_error(error: io::Error) -> Self {
+        Self::storage_failure(
+            error.kind() == io::ErrorKind::StorageFull
+                || fusiform_store::names_full_disk(&error.to_string()),
+        )
+    }
+
+    fn storage_failure(full: bool) -> Self {
+        if full {
+            Self::NoRoom
+        } else {
+            Self::FolderUnreadable
+        }
+    }
+
+    pub fn record(self, store_path: &Path) -> Self {
+        #[derive(Serialize)]
+        struct Record {
+            code: Refusal,
+        }
+        if let Err(error) = files::replace_json(
+            &store_path.with_file_name(REFUSAL_FILE),
+            &Record { code: self },
+        ) {
+            tracing::warn!(error = %error, "could not write restored-refused.json");
+        }
+        self
+    }
+}
+
+pub struct Restore {
+    path: PathBuf,
+    notice: RestoreNotice,
+}
+
+impl Restore {
+    /// Validate the restore before the ordinary open can create a database or
+    /// archive a predecessor. Without a marker the usual startup is unchanged.
+    pub fn prepare(store_path: &Path) -> Result<Option<Self>, Refusal> {
+        let path = store_path.with_file_name(RESTORED_FILE_NAME);
+        let metadata = fs::symlink_metadata(&path);
+        if metadata
+            .as_ref()
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            return Ok(None);
+        }
+        let prepare = || {
+            files::remove(&store_path.with_file_name(REFUSAL_FILE))
+                .map_err(Refusal::from_io_error)?;
+            let metadata = metadata.map_err(|_| Refusal::FolderUnreadable)?;
+            if !metadata.is_file() || metadata.len() > MAX_RESTORE_BYTES {
+                return Err(Refusal::FolderUnreadable);
+            }
+            let bytes = read_bounded(&path).map_err(|_| Refusal::FolderUnreadable)?;
+            let notice = parse_notice(&bytes)?;
+            validate_database(store_path)?;
+            for name in LEGACY_ARCHIVE_INTENTS {
+                let intent = store_path.with_file_name(name);
+                if let Err(error) = files::remove(&intent) {
+                    tracing::warn!(
+                        target = %intent.display(),
+                        error = %error,
+                        "could not remove a leftover archive intent after the store was put back"
+                    );
+                    return Err(Refusal::from_io_error(error));
+                }
+            }
+            Ok(Some(Self { path, notice }))
+        };
+        prepare().map_err(|refusal| refusal.record(store_path))
+    }
+
+    pub fn take_over(
+        &self,
+        store: &CatalogStore,
+        descriptor: &StorageDescriptor,
+    ) -> Result<(), Refusal> {
+        clear_stale_copies(store.path(), self.notice.undo.as_deref());
+        let Some(undo) = self.notice.undo.as_deref() else {
+            return Ok(());
+        };
+        let previous = (|| {
+            let copy = private_copy(store.path(), undo).map_err(Refusal::from_io_error)?;
+            let path = copy.path().join("store.db");
+            validate_database(&path)?;
+            let path = path.to_str().ok_or(Refusal::FolderUnreadable)?.to_owned();
+            let mut descriptor = descriptor.clone();
+            descriptor.backend = StorageBackend::Sqlite { path };
+            let previous = CatalogStore::open(&descriptor)
+                .map_err(|error| Refusal::from_store_error(&error))?;
+            Ok((previous, copy))
+        })();
+        // The SQLite handles must be dropped before deleting their private copy.
+        let outcome = match previous {
+            Ok((previous, copy)) => {
+                let outcome = store.take_over(&previous);
+                drop(previous);
+                if let Err(error) = copy.close() {
+                    tracing::warn!(error = %error, "could not delete the private copy of the previous store");
+                }
+                outcome.map_err(|error| Refusal::from_store_error(&error))?
+            }
+            Err(Refusal::NoRoom) => return Err(Refusal::NoRoom),
+            Err(_) => Takeover::PreviousUnreadable,
+        };
+        match outcome {
+            Takeover::PreviousUnreadable => tracing::warn!(
+                "could not read the previous store; keeping the restored data without it"
+            ),
+            Takeover::Complete { skipped } if skipped != 0 => {
+                tracing::warn!(
+                    count = skipped,
+                    "some personal rows from the previous store could not be kept"
+                );
+            }
+            Takeover::Complete { .. } => (),
+        }
+        Ok(())
+    }
+
+    /// Acknowledge only after the open and takeover have finished. The returned
+    /// path needs another removal attempt when the catalog poller wakes.
+    pub fn finish(self) -> Option<PathBuf> {
+        tracing::info!(
+            made_at_ms = self.notice.made_at_ms,
+            is_this_computer = self.notice.this_computer,
+            "the store database was put back from a backup"
+        );
+        (!acknowledge(&self.path)).then_some(self.path)
+    }
+}
+
+fn parse_notice(bytes: &[u8]) -> Result<RestoreNotice, Refusal> {
+    let header: Header = serde_json::from_slice(bytes).map_err(|_| Refusal::FolderUnreadable)?;
+    if header.format != FORMAT {
+        return Err(Refusal::UpdateRequired);
+    }
+    if header.module != crate::MODULE_ID {
+        return Err(Refusal::OtherModule);
+    }
+    serde_json::from_slice(bytes).map_err(|_| Refusal::FolderUnreadable)
+}
+
+fn validate_database(path: &Path) -> Result<(), Refusal> {
+    let header = doctor::header_version(path)
+        .map_err(Refusal::from_io_error)?
+        .ok_or(Refusal::FolderUnreadable)?;
+    // No CREATE: a missing database is a refusal, never an empty replacement.
+    // WAL recovery is permitted here: the path is either the active restore
+    // destination or a private copy, never the undo folder.
+    let read = || -> rusqlite::Result<(u32, bool)> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let known = schema::MIGRATIONS.last().expect("catalog schema").version;
+        if header > known {
+            return Ok((header, false));
+        }
+        let version: u32 = conn.query_row(
+            "SELECT MAX(version) FROM cortexkit_schema_version WHERE namespace = ?1",
+            [schema::NAMESPACE],
+            |row| row.get(0),
+        )?;
+        if version > known {
+            return Ok((version, false));
+        }
+        let check: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+        Ok((version, version > 0 && check == "ok"))
+    };
+    match read() {
+        Ok((version, _))
+            if version > schema::MIGRATIONS.last().expect("catalog schema").version =>
+        {
+            Err(Refusal::UpdateRequired)
+        }
+        Ok((_, true)) => Ok(()),
+        Err(error) => Err(Refusal::storage_failure(
+            error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
+                || fusiform_store::names_full_disk(&error.to_string()),
+        )),
+        _ => Err(Refusal::FolderUnreadable),
+    }
+}
+
+fn data_folder(store_path: &Path) -> &Path {
+    store_path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Called with the live store's writer lease held, so another startup cannot
+/// be using its private copy. The previous folder itself must never be changed.
+pub fn clear_stale_copies(store_path: &Path, undo: Option<&Path>) {
+    let Ok(entries) = fs::read_dir(data_folder(store_path)) else {
+        return;
+    };
+    // Resolve the previous folder once, including any aliases to a scratch path.
+    let undo = undo.map(|path| path.canonicalize().unwrap_or_else(|_| path.to_owned()));
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(UNDO_COPY_PREFIX.as_bytes())
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        let path = entry.path();
+        if undo.as_ref().is_some_and(|undo| {
+            undo.starts_with(&path) || path.canonicalize().is_ok_and(|path| undo.starts_with(path))
+        }) {
+            continue;
+        }
+        if let Err(error) = fs::remove_dir_all(&path) {
+            tracing::warn!(error = %error, "could not delete a private copy left by an interrupted restore");
+        }
+    }
+}
+
+fn private_copy(store_path: &Path, undo: &Path) -> io::Result<tempfile::TempDir> {
+    if !undo.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    files::point(store_path, "copy previous store")?;
+    let copy = tempfile::Builder::new()
+        .prefix(UNDO_COPY_PREFIX)
+        .tempdir_in(data_folder(store_path))?;
+    // Copy the database and any durable journal, but not SHM: SQLite rebuilds
+    // that index inside the private directory if it needs it.
+    for (name, optional) in [
+        ("store.db", false),
+        ("store.db-wal", true),
+        ("store.db-journal", true),
+    ] {
+        let mut source = match doctor::open_regular(&undo.join(name)) {
+            Ok(source) => source,
+            Err(error) if optional && error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let mut destination = cortexkit_lease::create_private_file(&copy.path().join(name))?;
+        io::copy(&mut source, &mut destination)?;
+    }
+    Ok(copy)
+}
+
+/// Describe what a restore would replace, without contacting the daemon or
+/// opening any files for writing.
+pub fn here(args: &[OsString]) -> ExitCode {
+    let valid = match args {
+        [here, json] => here == "--here" && json == "--json",
+        [here, run, id, json] => {
+            here == "--here"
+                && run == "--run"
+                && !id.is_empty()
+                && !id.as_encoded_bytes().starts_with(b"-")
+                && json == "--json"
+        }
+        _ => false,
+    };
+    if !valid {
+        eprintln!("Use 'ck-fusiform restore --here [--run <id>] --json' to check this computer.");
+        return ExitCode::from(2);
+    }
+    let home = PathBuf::from(resolve_data_home());
+    let db = home
+        .join("cortexkit")
+        .join(crate::MODULE_ID)
+        .join("store.db");
+    let here_now = if home.is_absolute() && main_file_readable(&db) {
+        Vec::new()
+    } else {
+        vec![serde_json::json!({"what": "unreadable"})]
+    };
+    println!(
+        "{}",
+        serde_json::json!({
+            "result": "nothing", "code": "nothing", "sentence": "Nothing here is deleted.",
+            "comes_back": [], "here_now": here_now, "needs_bytes": 0,
+        })
+    );
+    ExitCode::SUCCESS
+}
+
+fn main_file_readable(db: &Path) -> bool {
+    match doctor::header_version(db) {
+        Ok(Some(_)) => (),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return true,
+        _ => return false,
+    }
+    // Don't infer damage from a view that can miss current WAL frames. Even
+    // if the writer starts during the probe, immutable mode changes no files.
+    let writer_may_be_active = || doctor::has_sidecars(db).unwrap_or(true);
+    writer_may_be_active()
+        || doctor::open_immutable(db)
+            .and_then(|conn| {
+                conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+            })
+            .is_ok()
+        || writer_may_be_active()
+}
+
+fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
+    files::point(path, "read")?;
+    let file = doctor::open_regular(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_RESTORE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_RESTORE_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn acknowledge(path: &Path) -> bool {
+    if let Err(error) = files::remove(path) {
+        tracing::warn!(
+            error = %error,
+            "could not delete restored.json; will try again"
+        );
+        return false;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Refusal, Restore, FORMAT, MAX_RESTORE_BYTES, REFUSAL_FILE, RESTORED_FILE_NAME};
+    use crate::files;
+    use cortexkit_doctor::{EvidenceKind, Manifest};
+    use cortexkit_log::ParsedLevel;
+    use serde_json::{json, Value};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+    use tracing_subscriber::layer::SubscriberExt;
+
+    const NOTICE_TEXT: &str = "the store database was put back from a backup";
+
+    fn sample_notice(this_computer: bool) -> Value {
+        json!({
+            "format": "engram-restore/v1",
+            "module": "fusiform",
+            "run": "run-secret-name",
+            "restore_run": "restore-run-secret-name",
+            "undo": "/undo-secret-name",
+            "computer": {"name": "Study-Machine-Name", "machine_id": "machine-secret-id"},
+            "made_at_ms": 1_798_286_400_000_u64,
+            "this_computer": this_computer,
+            "restored_at_ms": 1_798_300_000_000_u64,
+            "entries": [{
+                "id": "fusiform/store",
+                "path": "fusiform_store",
+                "to": "cortexkit/fusiform",
+                "format": "whole-db",
+                "read_at_ms": 1_798_286_390_000_u64,
+                "extra_member": {"nested": [1, 2, 3]},
+            }],
+            "unknown_top_level": {"anything": true},
+        })
+    }
+
+    fn captured(run: impl FnOnce()) -> Vec<(ParsedLevel, String)> {
+        let dir = crate::test_tempdir();
+        let (layer, handle) = crate::logging::layer_in(dir.path().join("logs")).unwrap();
+        let subscriber = tracing_subscriber::Registry::default().with(layer);
+        tracing::subscriber::with_default(subscriber, run);
+        let raw = fs::read_to_string(handle.path()).unwrap_or_default();
+        raw.lines()
+            .map(|line| {
+                let parsed = cortexkit_log::parse_line(line).expect("line follows cortexkit-log");
+                assert_eq!(parsed.logger, crate::MODULE_ID);
+                (parsed.level, parsed.body.to_owned())
+            })
+            .collect()
+    }
+
+    fn assert_template(text: &str, expected: &[(&str, EvidenceKind)]) {
+        let manifest =
+            Manifest::decode(include_bytes!("../doctor-manifest.json")).expect("valid manifest");
+        let template = manifest
+            .templates()
+            .iter()
+            .find(|template| template.text() == text)
+            .unwrap_or_else(|| panic!("template {text:?} is in doctor-manifest.json"));
+        let fields: Vec<_> = template
+            .fields()
+            .iter()
+            .map(|field| (field.name(), field.kind()))
+            .collect();
+        assert_eq!(fields.as_slice(), expected, "fields of {text}");
+    }
+
+    fn store_in(dir: &Path) -> PathBuf {
+        dir.join("store.db")
+    }
+
+    fn descriptor(dir: &Path) -> StorageDescriptor {
+        StorageDescriptor {
+            module_id: crate::MODULE_ID.into(),
+            storage_namespace: "default".into(),
+            isolation: cortexkit_store_types::Isolation::Module,
+            backend: StorageBackend::Sqlite {
+                path: store_in(dir).to_str().unwrap().into(),
+            },
+        }
+    }
+
+    fn create_store(dir: &Path) -> CatalogStore {
+        CatalogStore::open_for_store(&descriptor(dir)).unwrap()
+    }
+
+    use cortexkit_store_types::{StorageBackend, StorageDescriptor};
+    use fusiform_store::CatalogStore;
+
+    #[test]
+    fn a_valid_notice_logs_once_without_identity_and_deletes_the_file() {
+        for this_computer in [false, true] {
+            let dir = crate::test_tempdir();
+            create_store(dir.path());
+            let marker = dir.path().join(RESTORED_FILE_NAME);
+            fs::write(&marker, sample_notice(this_computer).to_string()).unwrap();
+
+            let restore = Restore::prepare(&store_in(dir.path())).unwrap().unwrap();
+            assert!(
+                marker.exists(),
+                "checking the notice must not acknowledge it"
+            );
+            let lines = captured(|| assert!(restore.finish().is_none()));
+
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert_eq!(lines[0].0, ParsedLevel::Info);
+            let expected =
+                format!("{NOTICE_TEXT} is_this_computer={this_computer} made_at_ms=1798286400000");
+            // Field order follows the template's sorted manifest order or call
+            // order; accept either spelling of the two fields but no more.
+            let alternate =
+                format!("{NOTICE_TEXT} made_at_ms=1798286400000 is_this_computer={this_computer}");
+            assert!(
+                lines[0].1 == expected || lines[0].1 == alternate,
+                "{}",
+                lines[0].1
+            );
+            for private in [
+                "Study-Machine-Name",
+                "machine-secret-id",
+                "run-secret-name",
+                "restore-run-secret-name",
+                "undo-secret-name",
+            ] {
+                assert!(!lines[0].1.contains(private), "{private} in {}", lines[0].1);
+            }
+            assert!(!marker.exists(), "restored.json was not deleted");
+            assert_template(
+                NOTICE_TEXT,
+                &[
+                    ("is_this_computer", EvidenceKind::Bool),
+                    ("made_at_ms", EvidenceKind::TimestampMs),
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn an_absent_notice_is_silent_and_does_nothing() {
+        let dir = crate::test_tempdir();
+        fs::write(dir.path().join("store.db"), b"db").unwrap();
+        let lines =
+            captured(|| assert!(Restore::prepare(&store_in(dir.path())).unwrap().is_none()));
+        assert!(lines.is_empty(), "{lines:?}");
+        assert!(dir.path().join("store.db").exists());
+    }
+
+    #[test]
+    fn restore_refuses_bad_notices_without_removing_them_or_creating_a_store() {
+        let mut too_large = vec![b' '; MAX_RESTORE_BYTES as usize + 1];
+        too_large.extend_from_slice(b"secret-tail");
+        for (code, bytes) in [
+            (Refusal::FolderUnreadable, b"{".to_vec()),
+            (
+                Refusal::UpdateRequired,
+                sample_notice(true)
+                    .to_string()
+                    .replace("engram-restore/v1", "engram-restore/v2")
+                    .into_bytes(),
+            ),
+            (
+                Refusal::OtherModule,
+                json!({
+                    "format": FORMAT,
+                    "module": "other-module",
+                    "made_at_ms": 10_u64,
+                    "this_computer": true,
+                })
+                .to_string()
+                .into_bytes(),
+            ),
+            (
+                Refusal::FolderUnreadable,
+                json!({
+                    "format": FORMAT,
+                    "made_at_ms": 10_u64,
+                })
+                .to_string()
+                .into_bytes(),
+            ),
+            (Refusal::FolderUnreadable, too_large),
+        ] {
+            let dir = crate::test_tempdir();
+            let marker = dir.path().join(RESTORED_FILE_NAME);
+            fs::write(&marker, &bytes).unwrap();
+
+            assert_refusal(dir.path(), code);
+            assert_eq!(fs::read(marker).unwrap(), bytes);
+            assert!(!store_in(dir.path()).exists());
+        }
+    }
+
+    fn assert_refusal(dir: &Path, code: Refusal) {
+        assert!(matches!(Restore::prepare(&store_in(dir)), Err(actual) if actual == code));
+        let body: Value =
+            serde_json::from_slice(&fs::read(dir.join(REFUSAL_FILE)).unwrap()).unwrap();
+        let expected = match code {
+            Refusal::FolderUnreadable => "folder_unreadable",
+            Refusal::OtherModule => "other_module",
+            Refusal::UpdateRequired => "update_required",
+            Refusal::NoRoom => "no_room",
+        };
+        assert_eq!(body, json!({"code": expected}));
+        assert!(dir.join(RESTORED_FILE_NAME).symlink_metadata().is_ok());
+    }
+
+    #[test]
+    fn restore_refuses_an_unreadable_notice() {
+        let dir = crate::test_tempdir();
+        let marker = dir.path().join(RESTORED_FILE_NAME);
+        fs::write(&marker, sample_notice(false).to_string()).unwrap();
+        let watch = files::faults::Watch::new(dir.path(), Some((1, files::faults::Fault::Once)));
+        assert_refusal(dir.path(), Refusal::FolderUnreadable);
+        assert!(watch.seen().contains(&"read restored.json".to_owned()));
+    }
+
+    #[test]
+    fn restore_acknowledgement_can_be_retried_after_a_delete_failure() {
+        let dir = crate::test_tempdir();
+        create_store(dir.path());
+        let marker = dir.path().join(RESTORED_FILE_NAME);
+        fs::write(&marker, sample_notice(true).to_string()).unwrap();
+        let restore = Restore::prepare(&store_in(dir.path())).unwrap().unwrap();
+        let watch = files::faults::Watch::new(dir.path(), Some((0, files::faults::Fault::Once)));
+        let lines = captured(|| assert_eq!(restore.finish(), Some(marker.clone())));
+        assert!(marker.exists());
+        assert!(lines.iter().any(|(level, body)| *level == ParsedLevel::Warn
+            && body.starts_with("could not delete restored.json")));
+        drop(watch);
+        assert!(super::acknowledge(&marker));
+        assert!(!marker.exists());
+        assert_template("could not delete restored.json; will try again", &[]);
+    }
+
+    #[test]
+    fn a_symlink_is_not_followed_or_read() {
+        let dir = crate::test_tempdir();
+        let target = dir.path().join("target.json");
+        fs::write(&target, sample_notice(true).to_string()).unwrap();
+        let marker = dir.path().join(RESTORED_FILE_NAME);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &marker).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&target, &marker).unwrap();
+
+        assert_refusal(dir.path(), Refusal::FolderUnreadable);
+        assert!(fs::symlink_metadata(&marker)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(target.exists(), "symlink target must never be touched");
+    }
+
+    #[test]
+    fn a_directory_or_a_nested_file_is_not_treated_as_a_notice() {
+        let dir = crate::test_tempdir();
+        let marker = dir.path().join(RESTORED_FILE_NAME);
+        fs::create_dir(&marker).unwrap();
+        fs::write(marker.join("inside"), b"x").unwrap();
+        assert_refusal(dir.path(), Refusal::FolderUnreadable);
+        assert!(marker.join("inside").exists());
+
+        let nested_dir = crate::test_tempdir();
+        let nested = nested_dir.path().join("sub");
+        fs::create_dir(&nested).unwrap();
+        fs::write(
+            nested.join(RESTORED_FILE_NAME),
+            sample_notice(true).to_string(),
+        )
+        .unwrap();
+        let lines = captured(|| {
+            assert!(Restore::prepare(&store_in(nested_dir.path()))
+                .unwrap()
+                .is_none())
+        });
+        assert!(lines.is_empty(), "{lines:?}");
+        assert!(nested.join(RESTORED_FILE_NAME).exists());
+    }
+
+    #[test]
+    fn restore_refuses_missing_invalid_and_newer_databases_and_clears_stale_refusal() {
+        let dir = crate::test_tempdir();
+        let store = store_in(dir.path());
+        let marker = dir.path().join(RESTORED_FILE_NAME);
+        // An unknown member is allowed all the way up to the stated size limit.
+        let mut notice = sample_notice(true).to_string();
+        notice.extend(std::iter::repeat_n(
+            ' ',
+            MAX_RESTORE_BYTES as usize - notice.len(),
+        ));
+        fs::write(&marker, notice).unwrap();
+        assert_refusal(dir.path(), Refusal::FolderUnreadable);
+        assert!(!store.exists());
+        fs::write(&store, b"bad database").unwrap();
+        assert_refusal(dir.path(), Refusal::FolderUnreadable);
+        assert_eq!(fs::read(&store).unwrap(), b"bad database");
+        fs::remove_file(&store).unwrap();
+        create_store(dir.path());
+        assert!(Restore::prepare(&store).unwrap().is_some());
+        assert!(!dir.path().join(REFUSAL_FILE).exists());
+
+        let conn = rusqlite::Connection::open(&store).unwrap();
+        conn.execute("UPDATE cortexkit_schema_version SET version = 10000 WHERE namespace = ?1 AND version = ?2",
+            rusqlite::params![fusiform_store::schema::NAMESPACE, fusiform_store::schema::MIGRATIONS.last().unwrap().version]).unwrap();
+        assert_refusal(dir.path(), Refusal::UpdateRequired);
+    }
+
+    fn notice_with_undo(dir: &Path, undo: &Path) -> PathBuf {
+        let marker = dir.join(RESTORED_FILE_NAME);
+        let mut notice = sample_notice(true);
+        notice["undo"] = json!(undo);
+        fs::write(&marker, notice.to_string()).unwrap();
+        marker
+    }
+
+    fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name().into(), fs::read(entry.path()).unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn restore_merges_both_histories_from_an_older_store_with_wal_and_can_repeat() {
+        let undo = crate::test_tempdir();
+        drop(create_store(undo.path()));
+        let older = rusqlite::Connection::open(store_in(undo.path())).unwrap();
+        older.execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+            ALTER TABLE plan_price_era DROP COLUMN name;
+            DELETE FROM cortexkit_schema_version WHERE namespace = 'catalog' AND version = 17;
+            INSERT INTO override_grade_era(model,kind,grade,withdrawn,graded_by,reason,recorded_at_ms) VALUES
+                ('here-last','search','4',0,'user','here is newer',30),
+                ('backup-last','search','4',0,'user','here is older',10),
+                ('here-only','search','4',0,'user','here only',10),
+                ('withdrawn','search',NULL,1,'user','withdrawn here',30),
+                ('here-last','image','4',0,'user','another kind',20);
+            INSERT INTO override_mark_era(model,decommissioned,marked_by,reason,recorded_at_ms) VALUES
+                ('here-only',1,'user','marked here',10),
+                ('withdrawn',NULL,'user','withdrew mark here',30);") .unwrap();
+        assert!(
+            fs::metadata(undo.path().join("store.db-wal"))
+                .unwrap()
+                .len()
+                > 32
+        );
+        let before = snapshot(undo.path());
+
+        let dir = crate::test_tempdir();
+        let store = create_store(dir.path());
+        let judgment = fusiform_store::QualityGrade::NonChat { grade: 5.into() };
+        for model in ["here-last", "backup-last", "backup-only", "withdrawn"] {
+            store
+                .append_quality_grade(model, Some("search"), Some(&judgment), "from backup", 20)
+                .unwrap();
+        }
+        store
+            .append_override_mark("withdrawn", Some(true), "marked in backup", 20)
+            .unwrap();
+        let version = store.catalog_version().unwrap();
+        let marker = notice_with_undo(dir.path(), undo.path());
+        drop(store);
+
+        let mut ids = Vec::new();
+        for interrupted in [true, false] {
+            let restore = Restore::prepare(&store_in(dir.path())).unwrap().unwrap();
+            let store = CatalogStore::open_for_store(&descriptor(dir.path())).unwrap();
+            restore.take_over(&store, &descriptor(dir.path())).unwrap();
+            assert!(marker.exists());
+            let overrides = store.local_overrides_at(None).unwrap();
+            let reasons: std::collections::BTreeMap<_, _> = overrides
+                .grades
+                .iter()
+                .map(|row| {
+                    (
+                        (row.model.as_str(), row.kind.as_deref().unwrap()),
+                        row.reason.as_str(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                reasons,
+                std::collections::BTreeMap::from([
+                    (("here-last", "search"), "here is newer"),
+                    (("here-last", "image"), "another kind"),
+                    (("backup-last", "search"), "from backup"),
+                    (("backup-only", "search"), "from backup"),
+                    (("here-only", "search"), "here only"),
+                ])
+            );
+            assert_eq!(overrides.marks.len(), 1);
+            assert_eq!(overrides.marks[0].reason, "marked here");
+            assert!(store.latest_store_release().unwrap().is_none());
+            assert_eq!(store.catalog_version().unwrap(), version);
+            let history = store.local_quality_grade_history("withdrawn").unwrap();
+            assert_eq!(history.len(), 2);
+            assert_eq!(history[1].reason, "withdrawn here");
+            let now_ids: Vec<_> = overrides.grades.iter().map(|grade| grade.id).collect();
+            if interrupted {
+                // Close after takeover but before acknowledging to CortexKit.
+                ids = now_ids;
+            } else {
+                assert_eq!(now_ids, ids);
+                assert!(restore.finish().is_none());
+            }
+        }
+        assert!(!marker.exists());
+        assert_eq!(snapshot(undo.path()), before);
+        assert!(!fs::read_dir(dir.path())
+            .unwrap()
+            .any(|entry| entry.unwrap().path().is_dir()));
+    }
+
+    #[test]
+    fn restore_passes_over_damaged_and_newer_undo_stores_without_touching_them() {
+        for newer in [false, true] {
+            let undo = crate::test_tempdir();
+            let dir = crate::test_tempdir();
+            let store = create_store(dir.path());
+            if newer {
+                drop(create_store(undo.path()));
+                let conn = rusqlite::Connection::open(store_in(undo.path())).unwrap();
+                conn.execute("UPDATE cortexkit_schema_version SET version = 10000 WHERE namespace = 'catalog' AND version = 17", []).unwrap();
+            } else {
+                fs::write(store_in(undo.path()), b"damaged store").unwrap();
+            }
+            let before = snapshot(undo.path());
+            let marker = notice_with_undo(dir.path(), undo.path());
+            let restore = Restore::prepare(store.path()).unwrap().unwrap();
+            let lines = captured(|| restore.take_over(&store, &descriptor(dir.path())).unwrap());
+            assert_eq!(
+                lines,
+                vec![(
+                    ParsedLevel::Warn,
+                    "could not read the previous store; keeping the restored data without it"
+                        .into()
+                )]
+            );
+            assert!(store.local_quality_grades().unwrap().is_empty());
+            assert_eq!(snapshot(undo.path()), before);
+            assert!(restore.finish().is_none());
+            assert!(!marker.exists());
+        }
+    }
+
+    #[test]
+    fn restore_a_full_disk_during_copy_refuses_instead_of_skipping_the_previous_store() {
+        let undo = crate::test_tempdir();
+        drop(create_store(undo.path()));
+        let dir = crate::test_tempdir();
+        let store = create_store(dir.path());
+        let marker = notice_with_undo(dir.path(), undo.path());
+        let restore = Restore::prepare(store.path()).unwrap().unwrap();
+        let fault = files::faults::Watch::new(dir.path(), Some((0, files::faults::Fault::Full)));
+        assert_eq!(
+            restore.take_over(&store, &descriptor(dir.path())),
+            Err(Refusal::NoRoom)
+        );
+        assert_eq!(fault.seen(), ["copy previous store store.db"]);
+        drop(fault);
+        Refusal::NoRoom.record(store.path());
+        assert_eq!(
+            fs::read_to_string(dir.path().join(REFUSAL_FILE)).unwrap(),
+            "{\"code\":\"no_room\"}\n"
+        );
+        assert!(marker.is_file());
+    }
+
+    #[test]
+    fn restore_clears_an_interrupted_copy_before_trying_again() {
+        let dir = crate::test_tempdir();
+        let store = create_store(dir.path());
+        let stale = dir.path().join(".restore-undo-interrupted");
+        fs::create_dir(&stale).unwrap();
+        fs::write(stale.join("store.db"), b"partial private database").unwrap();
+        let ordinary = dir.path().join(".restore-undo-not-a-directory");
+        fs::write(&ordinary, b"leave files alone").unwrap();
+        let undo = dir.path().join(".restore-undo-previous");
+        fs::create_dir(&undo).unwrap();
+        drop(create_store(&undo));
+        let before = snapshot(&undo);
+        notice_with_undo(dir.path(), &undo);
+        let restore = Restore::prepare(store.path()).unwrap().unwrap();
+
+        restore.take_over(&store, &descriptor(dir.path())).unwrap();
+
+        assert!(!stale.exists());
+        assert_eq!(snapshot(&undo), before);
+        assert_eq!(fs::read(ordinary).unwrap(), b"leave files alone");
+        assert!(restore.finish().is_none());
+    }
+
+    #[test]
+    #[ignore = "measures the takeover of a production-sized history on disk"]
+    fn restore_takeover_timing_with_a_full_size_history() {
+        // Use the ordinary filesystem and fsyncs, not the unit tests' RAM disk.
+        let undo = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = create_store(dir.path());
+        let previous = create_store(undo.path());
+        previous
+            .append_override_mark("history-model", Some(true), "own mark", 100)
+            .unwrap();
+        drop(previous);
+        let previous_path = store_in(undo.path());
+        let history = rusqlite::Connection::open(&previous_path).unwrap();
+        history
+            .execute_batch(
+                "PRAGMA journal_mode = DELETE;
+            INSERT INTO store_release(release, state_hash, curation_hash, applied_at_ms)
+            VALUES(1, lower(hex(zeroblob(32))), lower(hex(zeroblob(32))), 42);",
+            )
+            .unwrap();
+        let mut start = 1_i64;
+        let mut bytes = fs::metadata(&previous_path).unwrap().len();
+        while bytes < 145_000_000 {
+            history.execute("WITH RECURSIVE n(i) AS (SELECT ?1 UNION ALL SELECT i+1 FROM n WHERE i<?1+49999)
+                INSERT INTO era(source, provider_id, model_id, fact_key, value_json, boundary_at_ms, boundary_kind)
+                SELECT 'models.dev', 'history-provider', printf('history-model-%06d',i%5000), 'model.name',
+                  json_quote(printf('Archived model description %0128d',i)), i, 'asserted' FROM n", [start]).unwrap();
+            start += 50_000;
+            bytes = fs::metadata(&previous_path).unwrap().len();
+        }
+        drop(history);
+        notice_with_undo(dir.path(), undo.path());
+        let started = std::time::Instant::now();
+        let restore = Restore::prepare(store.path()).unwrap().unwrap();
+        restore.take_over(&store, &descriptor(dir.path())).unwrap();
+        assert!(restore.finish().is_none());
+        let elapsed = started.elapsed();
+        assert_eq!(store.local_overrides_at(None).unwrap().marks.len(), 1);
+        assert!(
+            store.latest_store_release().unwrap().is_none(),
+            "do not import release position"
+        );
+        println!(
+            "Restore takeover: {bytes} bytes, {} history rows, {elapsed:?}",
+            start - 1
+        );
+    }
+}

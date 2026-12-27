@@ -279,6 +279,9 @@ def assemble(args):
     manifest: dict[str, object] = {
         "binaries": {binary: {"reports": args.revision} for binary in BINARIES},
         "stores": store_formats(STORE_SCHEMA.read_text(encoding="utf-8")),
+        # Backup and Restore can put store.db back by copying it over the module's
+        # database. Readers that predate this member pass over keys they do not know.
+        "restore": {"how": "copy"},
         "requires_core": floor,
     }
     (args.output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

@@ -111,14 +111,10 @@ impl LocalCorrections {
     fn find(conn: &Connection, base_end: Option<i64>) -> rusqlite::Result<Option<Self>> {
         let (after_id, since) = match base_end {
             Some(id) => (id, i64::MIN),
-            None => {
-                let first = conn.query_row(
-                    "SELECT applied_at_ms FROM store_release ORDER BY release LIMIT 1",
-                    [],
-                    |row| row.get(0),
-                );
-                (i64::MIN, first?)
-            }
+            None => (
+                i64::MIN,
+                first_release_applied_at(conn)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?,
+            ),
         };
         let newest: Option<i64> = conn.query_row(
             "SELECT MAX(boundary_at_ms) FROM era \
@@ -132,6 +128,15 @@ impl LocalCorrections {
             newest,
         }))
     }
+}
+
+pub(crate) fn first_release_applied_at(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT applied_at_ms FROM store_release ORDER BY release LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 pub type ImportedTables = BTreeMap<String, Vec<Map<String, Value>>>;
@@ -285,6 +290,8 @@ pub(crate) fn invalid(reason: impl Into<String>) -> rusqlite::Error {
 }
 
 pub(super) fn require_empty_history(conn: &Connection) -> rusqlite::Result<()> {
+    // A restore can bring in personal judgments before the first release.
+    // They never supply any of the published history that must start empty.
     if let Some(table) = populated_history_table(conn, false)? {
         return Err(invalid(format!(
             "store mode needs a fresh data folder: {table} already contains rows"
@@ -298,11 +305,7 @@ pub(super) fn populated_history_table(
     older_schema: bool,
 ) -> rusqlite::Result<Option<&'static str>> {
     let mut first_populated = None;
-    for table in STORE_HISTORY_TABLES
-        .iter()
-        .chain(LOCAL_TABLES)
-        .chain([&DOCUMENT_TABLE])
-    {
+    for table in STORE_HISTORY_TABLES.iter().chain([&DOCUMENT_TABLE]) {
         if older_schema && !super::legacy::table_exists(conn, table)? {
             continue;
         }

@@ -35,6 +35,8 @@ mod fake_daemon;
 mod flow_tests;
 #[cfg(test)]
 mod key_list_tests;
+#[cfg(test)]
+mod restore_tests;
 mod tool_provider;
 
 use subc_client_rs::{
@@ -69,6 +71,7 @@ Options:
   --manifest                Print the module's registration manifest as JSON.
   --causes                  Print the module's list of causes as JSON.
   doctor                    Check the module's files without the daemon.
+  restore --here --json     Check what a restore would replace on this computer.
   --subc <connection-file>  Connect to the daemon using this file.
   --help, -h                Print this help.";
 
@@ -88,6 +91,9 @@ fn main() -> ExitCode {
     if let Some((command, args)) = args.split_first() {
         if command == "doctor" {
             return fusiform_module::doctor::run(args);
+        }
+        if command == "restore" {
+            return fusiform_module::restore::here(args);
         }
     }
     match run_daemon(args) {
@@ -481,6 +487,17 @@ struct OpenedStore {
     startup_at: i64,
 }
 
+enum StartupFailure {
+    Restore(fusiform_module::restore::Refusal),
+    Store(String),
+}
+
+impl From<String> for StartupFailure {
+    fn from(reason: String) -> Self {
+        Self::Store(reason)
+    }
+}
+
 impl StoreStartup {
     async fn run(self, descriptor_json: Option<serde_json::Value>, source: Source) {
         let Some(descriptor_json) = descriptor_json else {
@@ -527,7 +544,11 @@ impl StoreStartup {
             };
             let reason = match opened {
                 Ok(opened) => break opened,
-                Err(reason) => reason,
+                Err(StartupFailure::Store(reason)) => reason,
+                Err(StartupFailure::Restore(refusal)) => {
+                    signals.record_restore_refusal(refusal);
+                    return;
+                }
             };
             // The same reason once a minute would only fill the log.
             if failed.as_ref() != Some(&reason) {
@@ -558,18 +579,43 @@ impl StoreStartup {
         &self,
         descriptor: &cortexkit_store_types::StorageDescriptor,
         source: &Source,
-    ) -> Result<OpenedStore, String> {
+    ) -> Result<OpenedStore, StartupFailure> {
+        use fusiform_module::restore::{Refusal, Restore};
+        let restore = match &descriptor.backend {
+            cortexkit_store_types::StorageBackend::Sqlite { path } => {
+                Restore::prepare(std::path::Path::new(path)).map_err(StartupFailure::Restore)?
+            }
+            _ => None,
+        };
         let key_lists = self.key_lists.clone().filter(|_| source.uses_key_list());
         let at_ms = now_ms();
         #[cfg(test)]
         let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
-        let archive = fusiform_store::move_aside_legacy_store(descriptor, at_ms)
-            .map_err(|error| format!("could not prepare store for startup: {error}"))?;
+        let archive = if restore.is_none() {
+            fusiform_store::move_aside_legacy_store(descriptor, at_ms)
+                .map_err(|error| format!("could not prepare store for startup: {error}"))?
+        } else {
+            None
+        };
         let store = CatalogStore::open_for_store(descriptor).map_err(|error| {
+            if let (Some(_), cortexkit_store_types::StorageBackend::Sqlite { path }) =
+                (&restore, &descriptor.backend)
+            {
+                return StartupFailure::Restore(
+                    Refusal::from_store_error(&error).record(std::path::Path::new(path)),
+                );
+            }
             self.signals
                 .record_store_open_denied(error.open_permission_was_denied(descriptor));
-            format!("store did not open: {error}")
+            StartupFailure::Store(format!("store did not open: {error}"))
         })?;
+        if let Some(restore) = &restore {
+            restore
+                .take_over(&store, descriptor)
+                .map_err(|refusal| StartupFailure::Restore(refusal.record(store.path())))?;
+        } else {
+            fusiform_module::restore::clear_stale_copies(store.path(), None);
+        }
         let store = Arc::new(store);
 
         #[cfg(test)]
@@ -627,6 +673,10 @@ impl StoreStartup {
         // counts until the process ends, so this step comes last: when the steps
         // before are done again, one that is over must not stay in health.
         enrollment::write_beside_store(store.path(), &self.signals);
+        if let Some(restore) = restore {
+            self.signals
+                .set_restore_ack_pending(restore.finish().is_some());
+        }
         Ok(OpenedStore {
             store,
             poller,
