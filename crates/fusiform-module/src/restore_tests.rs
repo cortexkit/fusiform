@@ -1229,6 +1229,9 @@ fn by_hand_restore_with_files_left_behind_and_stale_intents() {
         assert!(target_dir.join(name).is_file(), "{name} from first start");
     }
     assert!(has_lease_file(&target_dir));
+    // The last connection to close takes the side files with it, so the stopped
+    // module's own has to be closed before they are made.
+    drop(open_released(&target_dir));
     checkpoint(&target_dir.join("store.db"));
     leave_all_three_sidecars(&target_dir);
 
