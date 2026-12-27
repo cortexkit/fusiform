@@ -249,7 +249,7 @@ fn the_embedded_descriptor_is_one_engram_accepts() {
     assert_eq!(
         entries.len(),
         1,
-        "only the database is backed up; restoring an old trust file could undo a withdrawal"
+        "only the database is backed up; trust files and the rates checkpoint stay on the computer"
     );
     assert_eq!(
         entries[0]["path"], STORE_FILE_NAME,

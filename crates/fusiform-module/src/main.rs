@@ -57,7 +57,7 @@ use fusiform_module::source::Source;
 use fusiform_module::store_poll::DaemonVault;
 use fusiform_module::store_poll::{DaemonKeyLists, KeyListRoute, StorePoller};
 use fusiform_module::{catalog_trust, enrollment};
-use fusiform_module::{health, management};
+use fusiform_module::{health, management, rates_checkpoint};
 use fusiform_module::{route, serve_request};
 
 const USAGE: &str = "\
@@ -485,6 +485,7 @@ struct StoreStartup {
 /// An open store whose catalog version was already raised for this start.
 struct OpenedStore {
     store: Arc<CatalogStore>,
+    rates_checkpoint: Option<rates_checkpoint::Writer>,
     poller: Result<StorePoller, String>,
     /// No release was applied yet.
     bootstrap: bool,
@@ -633,7 +634,7 @@ impl StoreStartup {
         } else {
             None
         };
-        let store = match (CatalogStore::open_for_store(descriptor), &restore) {
+        let mut store = match (CatalogStore::open_for_store(descriptor), &restore) {
             (Ok(store), _) => store,
             (Err(error), Some(restore)) => {
                 return Err(StartupFailure::Restore(restore.open_failed(error)));
@@ -654,8 +655,6 @@ impl StoreStartup {
         } else {
             fusiform_module::restore::clear_stale_copies(store.path(), None);
         }
-        let store = Arc::new(store);
-
         #[cfg(test)]
         if let Some(after_store_open) = self.after_store_open {
             after_store_open(&store);
@@ -689,10 +688,16 @@ impl StoreStartup {
             .max(archived_version)
             .saturating_add(1);
         let startup_at = now_ms().max(floor);
+        let rates_checkpoint =
+            rates_checkpoint::Writer::for_build(store.path(), fusiform_protocol::BUILD_REV);
+        let advance = rates_checkpoint::Writer::advance_at_start(
+            rates_checkpoint.as_ref(),
+            &mut store,
+            startup_at,
+            restore.is_none() && archive.is_none(),
+        );
         if let Some(archive) = archive {
             let name = archive.archive_name.clone();
-            let advance =
-                store.advance_catalog_version_at_start(fusiform_core::Timestamp(startup_at));
             advance
                 .map_err(Into::into)
                 .and_then(|_| archive.complete(&store))
@@ -704,8 +709,8 @@ impl StoreStartup {
                 })?;
             tracing::warn!(name = %name, "moved the old models.dev database; starting with a fresh store");
             self.signals.record_legacy_store_moved_to(name);
-        } else {
-            advance_versions_at_start(&store, startup_at);
+        } else if let Err(e) = advance {
+            warn_version_advance_failed(&e);
         }
 
         // Enroll the store with engram, the fleet's backup owner, by writing its
@@ -721,7 +726,8 @@ impl StoreStartup {
                 .set_restore_ack_pending(restore.finish().is_some());
         }
         Ok(OpenedStore {
-            store,
+            store: Arc::new(store),
+            rates_checkpoint,
             poller,
             bootstrap: cursor.is_none(),
             startup_at,
@@ -732,12 +738,16 @@ impl StoreStartup {
         self,
         OpenedStore {
             store,
+            rates_checkpoint,
             poller,
             bootstrap,
             startup_at,
         }: OpenedStore,
         uses_key_list: bool,
     ) {
+        if let Some(checkpoint) = rates_checkpoint {
+            tokio::spawn(checkpoint.run(Arc::clone(&store)));
+        }
         #[cfg(not(test))]
         let trust_file = catalog_trust::installed_path();
         #[cfg(test)]
@@ -886,13 +896,11 @@ async fn check_store_after_start(
 /// (Opening it takes a write of its own. On a full disk that one fails first, and
 /// then nothing is read until a later try goes through.) After a restore the catalog
 /// version is then lower than the last one served, until a later write goes through.
-fn advance_versions_at_start(store: &CatalogStore, at_ms: i64) {
-    if let Err(e) = store.advance_catalog_version_at_start(fusiform_core::Timestamp(at_ms)) {
-        tracing::warn!(
-            error = %e,
-            "could not advance the catalog and rates versions at start, so readers that refetch on a version change may keep their previous copy"
-        );
-    }
+fn warn_version_advance_failed(e: &fusiform_store::CatalogError) {
+    tracing::warn!(
+        error = %e,
+        "could not advance the catalog and rates versions at start, so readers that refetch on a version change may keep their previous copy"
+    );
 }
 
 fn now_ms() -> i64 {

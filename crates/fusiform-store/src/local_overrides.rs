@@ -39,12 +39,12 @@ impl CatalogStore {
         reason: &str,
         at: i64,
     ) -> Result<i64, CatalogError> {
-        let id = self.inner.with_conn_fenced(|tx| {
+        let (id, issued) = self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_mark_era (model,decommissioned,marked_by,reason,recorded_at_ms) VALUES (?1,?2,'user',?3,?4)", params![model,value,reason,at])?;
-            advance_catalog_version_in(tx, None, Timestamp(at))?;
-            Ok(tx.last_insert_rowid())
+            let issued = advance_catalog_version_in(tx, None, Timestamp(at))?;
+            Ok((tx.last_insert_rowid(), issued))
         })?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
         Ok(id)
     }
 
@@ -57,37 +57,35 @@ impl CatalogStore {
         at: i64,
         effort: Option<&str>,
     ) -> Result<i64, CatalogError> {
-        let id = self.inner.with_conn_fenced(|tx| {
+        let (id, issued) = self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_grade_era (model,kind,elo,eq,grade,withdrawn,graded_by,reason,recorded_at_ms,graded_effort)
                 VALUES (?1,?2,?3,?4,?5,?6,'user',?7,?8,?9)", params![model,kind,
                 grade.and_then(QualityGrade::elo).map(ToString::to_string),grade.and_then(QualityGrade::eq).map(ToString::to_string),
                 grade.and_then(QualityGrade::grade).map(ToString::to_string),grade.is_none(),reason,at,effort])?;
-            advance_catalog_version_in(tx, None, Timestamp(at))?;
-            Ok(tx.last_insert_rowid())
+            let issued = advance_catalog_version_in(tx, None, Timestamp(at))?;
+            Ok((tx.last_insert_rowid(), issued))
         })?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
         Ok(id)
     }
 
     pub fn append_override_effort(&self, row: &EffortGradeEra) -> Result<(), CatalogError> {
-        self.inner.with_conn_fenced(|tx| {
+        let issued = self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_effort_grade_era (model,effort,elo,eq,withdrawn,graded_by,reason,recorded_at_ms) VALUES (?1,?2,?3,?4,?5,'user',?6,?7)",
                 params![row.model,row.effort,row.elo.as_ref().map(ToString::to_string),row.eq.as_ref().map(ToString::to_string),row.elo.is_none(),row.reason,row.recorded_at_ms])?;
-            advance_catalog_version_in(tx, None, Timestamp(row.recorded_at_ms))?;
-            Ok(())
+            advance_catalog_version_in(tx, None, Timestamp(row.recorded_at_ms))
         })?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
         Ok(())
     }
 
     pub fn append_override_workload(&self, row: &WorkloadEffortEra) -> Result<(), CatalogError> {
-        self.inner.with_conn_fenced(|tx| {
+        let issued = self.inner.with_conn_fenced(|tx| {
             tx.execute("INSERT INTO override_workload_effort_era (model,workload,effort_default,effort_minimum,excluded,withdrawn,set_by,reason,recorded_at_ms) VALUES (?1,?2,?3,?4,?5,?6,'user',?7,?8)",
                 params![row.model,row.workload,row.effort_default,row.effort_minimum,row.excluded,row.is_withdrawn(),row.reason,row.recorded_at_ms])?;
-            advance_catalog_version_in(tx, None, Timestamp(row.recorded_at_ms))?;
-            Ok(())
+            advance_catalog_version_in(tx, None, Timestamp(row.recorded_at_ms))
         })?;
-        self.signal_catalog_changed();
+        self.signal_catalog_changed(issued);
         Ok(())
     }
 

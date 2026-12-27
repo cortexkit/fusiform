@@ -771,6 +771,16 @@ fn assert_store_file_clean(dir: &Path, backup: &Backup) {
     }
 }
 
+/// On Windows a virus scanner can still read a file that the module has closed.
+fn remove_released(path: &Path) {
+    let give_up = std::time::Instant::now() + Duration::from_secs(20);
+    while let Err(error) = fs::remove_file(path) {
+        let waits = cfg!(windows) && std::time::Instant::now() < give_up;
+        assert!(waits, "{}: {error}", path.display());
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn replace_store_files_only(dir: &Path, backup: &Backup) -> Vec<&'static str> {
     let mut present = Vec::new();
     for name in [
@@ -782,7 +792,7 @@ fn replace_store_files_only(dir: &Path, backup: &Backup) -> Vec<&'static str> {
         let path = dir.join(name);
         if path.exists() {
             present.push(name);
-            fs::remove_file(&path).unwrap();
+            remove_released(&path);
         }
     }
     fs::write(dir.join("store.db"), &backup.store_bytes).unwrap();
@@ -1452,6 +1462,7 @@ fn signing_key_list_restore_older_than_vault_record_ends_verified() {
                 "catalog-state.json",
                 "catalog-trust-record.json",
                 "engram-catalog.json",
+                fusiform_module::rates_checkpoint::FILE_NAME,
             ] {
                 let from = proven_dir.join(name);
                 if from.is_file() {

@@ -885,7 +885,8 @@ impl CatalogStore {
         rebuild: Option<CurationRebuild>,
         mut proven: Option<ProvenRows<'_>>,
     ) -> Result<(Option<SignedRows>, Option<SignedFingerprint>), CatalogError> {
-        let (rates_version, imported, digest) = self.inner.with_conn_fenced(|tx| {
+        let _publishing = self.publishing_rates();
+        let (catalog_version, rates_version, imported, digest) = self.inner.with_conn_fenced(|tx| {
             // Local corrections, once the base is in place. None before that:
             // corrections inside the base are signed history.
             let local_corrections = std::cell::Cell::new(None::<LocalCorrections>);
@@ -1006,6 +1007,7 @@ impl CatalogStore {
                 )?;
                 previous = before.unsigned_abs();
             }
+            let mut catalog_version = None;
             let mut rates_version = None;
             for entry in arrivals {
                 let SpooledArrival { arrival, skip, parent_across_gap } = entry?;
@@ -1044,6 +1046,7 @@ impl CatalogStore {
                 };
                 if release.release >= applied {
                     let issued = advance_catalog_version_in(tx, None, Timestamp(release.applied_at_ms))?;
+                    catalog_version = Some(issued);
                     // Release one installs the base and has no prior curation hash.
                     if replacing || previous_curation.as_deref() != Some(release.curation_hash.as_str())
                         || upstream_rates_changed
@@ -1069,12 +1072,14 @@ impl CatalogStore {
                 self.curation_replay_version.fetch_max(version, std::sync::atomic::Ordering::Release);
             }
             let digest = proven.take().map(|proven| proven.confirm(tx)).transpose()?;
-            Ok((rates_version, imported, digest))
+            Ok((catalog_version, rates_version, imported, digest))
         })?;
         if let Some(issued) = rates_version {
             self.record_rates_version(issued);
         }
-        self.signal_catalog_changed();
+        if let Some(issued) = catalog_version {
+            self.signal_catalog_changed(issued);
+        }
         Ok((imported, digest))
     }
 

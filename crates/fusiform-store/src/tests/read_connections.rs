@@ -11,6 +11,31 @@ const READ_DEADLINE: Duration = Duration::from_secs(2);
 const HOLD_DEADLINE: Duration = Duration::from_secs(10);
 
 #[test]
+fn checkpoint_waits_for_a_committed_rates_version_to_be_published() {
+    use fusiform_core::Timestamp;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    let first = store
+        .advance_catalog_version_at_start(Timestamp(10))
+        .unwrap();
+    let publishing = store.publishing_rates();
+    let rates = store
+        .advance_catalog_version_for_trust(Timestamp(first + 1))
+        .unwrap();
+    let catalog = store
+        .advance_catalog_version_for_trust(Timestamp(rates + 1))
+        .unwrap();
+    // A later catalog-only write can publish while the rates writer is still
+    // between its commit and its rates publication.
+    assert_eq!(store.rates_version(), first as u64);
+    assert_eq!(store.checkpoint_versions(), None);
+    store.record_rates_version(rates);
+    drop(publishing);
+    assert_eq!(store.checkpoint_versions(), Some((catalog, rates as u64)));
+}
+
+#[test]
 fn catalog_store_uses_sqlite_with_the_wal_reset_fix() {
     let dir = tempfile::tempdir().unwrap();
     let version: String = open(&dir)
