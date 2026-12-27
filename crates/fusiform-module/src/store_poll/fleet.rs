@@ -463,9 +463,11 @@ impl StorePoller {
         let (store, signals) = (Arc::clone(store), self.signals());
         let trust = Arc::clone(&signals);
         let changed = self.worker.run("update catalog trust", move || {
-            change(&signals.catalog_trust, &store).map_err(|error| error.to_string())
+            Ok::<_, String>(change(&signals.catalog_trust, &store))
         });
-        let changed = changed.await.map_err(std::io::Error::other);
+        let changed = changed
+            .await
+            .unwrap_or_else(|error| Err(std::io::Error::other(error)));
         trust.catalog_trust.record_result(changed);
     }
 
@@ -475,13 +477,14 @@ impl StorePoller {
         let reads = fleet.reads();
         let conflict = fleet.conflict.as_ref().map(|found| found.reason.clone());
         let misfit = fleet.misfit.as_ref().filter(|misfit| misfit.fault);
-        let fault = conflict
+        let pending = conflict
             .or_else(|| fleet.waiting.clone())
             .or_else(|| fleet.keys.as_ref().err().cloned())
-            .or_else(|| misfit.map(|misfit| misfit.reason.clone()))
-            .or_else(|| fleet.repaired.clone());
+            .or_else(|| misfit.map(|misfit| misfit.reason.clone()));
+        let reloaded = pending.is_none() && fleet.repaired.is_some();
+        let fault = pending.or_else(|| fleet.repaired.clone());
         signals.set_catalog_read_refusal(reads.err());
-        signals.set_catalog_fault(fault);
+        signals.set_catalog_fault_observation(fault, reloaded);
     }
 
     async fn poll_once(

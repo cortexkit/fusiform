@@ -111,7 +111,7 @@ async fn a_saved_write_says_so_when_the_catalog_closes_before_the_reply() {
                 HandlerOutcome::Response(bytes) => {
                     Ok(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap())
                 }
-                HandlerOutcome::Error { code, message } => Err((code, message)),
+                HandlerOutcome::ErrorWithDetail { code, message, .. } => Err((code, message)),
                 other => panic!("{other:?}"),
             }
         }

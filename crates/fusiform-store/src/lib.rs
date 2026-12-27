@@ -163,6 +163,27 @@ impl std::fmt::Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 impl CatalogError {
+    /// Whether the system refused access to the database, rather than SQLite
+    /// returning an ambiguous open error for the database or a side file.
+    pub fn open_permission_was_denied(&self, descriptor: &StorageDescriptor) -> bool {
+        use std::io::ErrorKind::PermissionDenied;
+
+        if matches!(self, Self::Store(error) if matches!(&**error,
+            StoreError::Io(error) if error.kind() == PermissionDenied))
+        {
+            return true;
+        }
+        let StorageBackend::Sqlite { path } = &descriptor.backend else {
+            return false;
+        };
+        self.to_string().contains("unable to open database file")
+            && std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)
+                .is_err_and(|error| error.kind() == PermissionDenied)
+    }
+
     /// Whether a write failed for want of disk space. SQLite's own errors and those
     /// from beside the database arrive only as text.
     pub fn is_disk_full(&self) -> bool {

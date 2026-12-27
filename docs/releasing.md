@@ -81,6 +81,15 @@ Before that, `verify` requires `FUSIFORM_REQUIRES_CORE` to be set
 manual run, and `assets.py check-release` checks its files, page and manifest against the
 commit.
 
+Each release also publishes `causes-fusiform.json` (exactly the bytes from
+`ck-fusiform --causes`) and `causes-fusiform.json.sha256`. Before publishing,
+the workflow copies the causes list from the newest published release and runs
+the Rust compatibility test against that copy. The copy is refreshed on each
+publish attempt; the check passes if the latest release has no list yet.
+To run it locally with a downloaded list, set `FUSIFORM_RELEASED_CAUSES` to the
+copy's path and run
+`cargo test --locked -p fusiform-module --test causes released_causes_stay_compatible`.
+
 The release title and text are written by the shared
 `cortexkit/commons/.github/actions/release-text` step after
 `release-manifest.json` is there, and passed to `gh release create`:

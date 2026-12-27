@@ -1,0 +1,12 @@
+{
+  "code": "unavailable",
+  "detail": {
+    "causes": [
+      {
+        "code": "first_catalog_loading",
+        "group": "wait"
+      }
+    ]
+  },
+  "message": "Model Catalog is downloading its first catalog; try again shortly"
+}

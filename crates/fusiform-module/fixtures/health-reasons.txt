@@ -1,0 +1,99 @@
+ClosedDiskFull Failing
+The disk is full, so Model Catalog can't start and offers no models. Please make some room. It then starts by itself within a minute.
+published store: store did not open: database or disk is full
+
+ClosedNewerStore Failing
+Model Catalog is older than the data on this computer, so it can't start and offers no models. To install the newest version, run `ck upgrade`
+published store: store did not open: A newer version wrote rows
+
+ClosedRetrying Failing
+Model Catalog can't open its data and offers no models. It keeps trying by itself. If this lasts, please check that the disk has free space, or restart the computer.
+published store: store did not open: disk I/O error
+
+ClosedDamaged Failing
+Model Catalog's data is damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.
+published store: store did not open: file is not a database
+
+ClosedForGood Failing
+Model Catalog can't open its data and offers no models. Please check that your account may open and change its files. Then run `ck module restart fusiform`
+published store: store did not open: Permission denied
+
+Opening Failing
+Model Catalog is starting. Its models are there in a moment.
+store is not open; no read can be answered
+
+DiskFull Degraded
+The disk is too full for new models and prices. Please make some room. Model Catalog then goes on by itself.
+published store: commit: database or disk is full
+
+CertificateDate Degraded
+Model Catalog can't connect because the date or time of this computer may be wrong. Please set the clock. It then connects by itself.
+published store: The certificate of a.b has expired or isn't valid yet; check this computer's clock.
+
+Certificate Degraded
+Model Catalog can't connect securely. If this network has a sign-in page, please open it in your browser. On a company network, your IT department can help.
+published store: The certificate of a.b isn't trusted by this computer.
+
+Proxy Degraded
+Model Catalog can't get through this network's proxy. Please check the proxy address in the settings of CortexKit. On a company network, your IT department can help.
+published store: The proxy couldn't be reached.
+
+NoConnection Degraded
+Model Catalog can't reach its server. Please check your internet connection. If other websites work, just wait: it keeps trying by itself.
+published store: v1/head: download failed after 0 decoded bytes:
+
+WrongAnswer Degraded
+Model Catalog gets no usable answer from its server. If this network has a sign-in page, please open it in your browser. Otherwise just wait: it keeps trying by itself.
+published store: v1/head: download failed after 0 decoded bytes: HTTP status server error (503 Service Unavailable)
+
+Withdrawn Degraded
+This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there. To look for a newer version, run `ck upgrade`
+published head verified 0 minutes ago; also, the catalog is withdrawn: a test
+
+Damaged Degraded
+Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.
+store quick_check returned: Page 17: free space corruption. Serving and polling continue; investigate the reported check result and, if store damage is confirmed, stop the module, move store.db and the files beside it that begin with store.db- aside, and start it again or put a backup in their place
+
+LoopStopped Degraded
+Model Catalog has stopped looking for new models and prices. The ones you have stay available. To start it again, run `ck module restart fusiform`
+the published store poll loop has had no activity in 12 minutes (cadence is 1 minute); check for a stuck catch-up or restart the module
+
+ReplayStopped Degraded
+An update of the catalog takes longer than usual. Your models stay available. If this lasts for more than 15 minutes, run `ck module restart fusiform`
+the update of the catalog has made no progress in 4 minutes; the catalog is being brought up to date after an update of the program; models and prices stay available
+
+TrustFile Degraded
+Model Catalog can't save one of its files. Please check that your account may change the files in its data folder. It keeps trying by itself.
+published head verified 0 minutes ago; also, catalog trust file: permission denied
+
+NoBackup Degraded
+Your own grades, marks and corrections aren't backed up at the moment. Please check that the disk has free space. Then run `ck module restart fusiform`
+the backup enrollment descriptor (engram-catalog.json) could not be written beside the store, so engram is not backing up this module's store. Serving is unaffected; `ck module logs fusiform` has the path and the error. Restart once it is fixed
+
+Reinstalled Degraded
+Model Catalog found a fault in its data and loaded the catalog again. Please check that your own grades are complete: run `ck models grades`
+published head verified 0 minutes ago; also, the catalog was installed again
+
+ClockBehind Ok
+The clock of this computer is behind, so new prices can start too late here. Please set the clock.
+this computer's clock is about 2 hours behind the newest signed release; set the clock. Models and prices are served as of that release
+
+Installing Degraded
+Model Catalog is checking and loading its catalog. Until that is done, no models are offered. If this lasts for more than 15 minutes, run `ck module restart fusiform`
+waiting for verified store head
+
+UpdateRefused Degraded
+Model Catalog couldn't use the newest update of the catalog. It keeps trying by itself. If this lasts for more than a day, run `ck upgrade`
+published store: v1/head signature: wrong
+
+FirstCatalog Degraded
+Model Catalog is loading its first catalog. The models are usually there within a minute.
+waiting for verified store head
+
+Checking Degraded
+Model Catalog is looking for new models and prices. The ones you have stay available, and you don't need to do anything.
+published head was last verified 4 minutes ago
+
+BusUnreachable Degraded
+News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything.
+bus_unreachable: catalog change notifications cannot reach ck-bus; catalog reads are unaffected

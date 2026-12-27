@@ -16,6 +16,9 @@ pub mod cache_lifetimes;
 pub mod canonical_links;
 pub mod catalog_bus;
 pub mod catalog_trust;
+/// The published list, also available from `ck-fusiform --causes`.
+pub const CAUSES_JSON: &[u8] = include_bytes!("../data/causes-fusiform.json");
+
 mod charge_basis;
 pub mod creators;
 mod credit_billing;
@@ -92,6 +95,7 @@ pub(crate) const FIRST_CATALOG_PENDING: &str =
 
 fn first_catalog_pending(signals: &signals::Signals) -> HandlerOutcome {
     catalog_unavailable(
+        signals,
         lasting_failure(signals, "download its first catalog")
             .unwrap_or(FIRST_CATALOG_PENDING.into()),
     )
@@ -115,10 +119,33 @@ fn lasting_failure(signals: &signals::Signals, what: &str) -> Option<String> {
     ))
 }
 
-fn catalog_unavailable(message: impl Into<String>) -> HandlerOutcome {
-    HandlerOutcome::Error {
-        code: "unavailable".into(),
-        message: message.into(),
+pub fn catalog_unavailable(
+    signals: &signals::Signals,
+    message: impl Into<String>,
+) -> HandlerOutcome {
+    catalog_refusal(signals, "unavailable", message.into(), None)
+}
+
+fn catalog_refusal(
+    signals: &signals::Signals,
+    code: &str,
+    message: String,
+    detail: Option<serde_json::Value>,
+) -> HandlerOutcome {
+    let detail = match health::causes(signals, route::now_ms()) {
+        Some(causes) => Some(causes.add_to_detail(detail)),
+        None => detail,
+    };
+    match detail {
+        Some(detail) => HandlerOutcome::ErrorWithDetail {
+            code: code.into(),
+            message,
+            detail,
+        },
+        None => HandlerOutcome::Error {
+            code: code.into(),
+            message,
+        },
     }
 }
 
@@ -136,7 +163,7 @@ pub async fn serve_request(
     let refusal = move |signals: &signals::Signals, trust: Option<&CatalogTrustStatus>| {
         if trust.is_none() {
             if let Some(error) = signals.catalog_trust.error() {
-                return Some(catalog_unavailable(error.as_str()));
+                return Some(catalog_unavailable(signals, error.as_str()));
             }
         }
         if status_call {
@@ -145,10 +172,10 @@ pub async fn serve_request(
         if let Some(withdrawn) =
             trust.filter(|s| data_call && s.trust.state == CatalogTrustState::Withdrawn)
         {
-            return Some(catalog_withdrawn(withdrawn.trust.clone()));
+            return Some(catalog_withdrawn(signals, withdrawn.trust.clone()));
         }
         if let Some(reason) = signals.catalog_read_refusal() {
-            return Some(catalog_unavailable(reason.as_str()));
+            return Some(catalog_unavailable(signals, reason.as_str()));
         }
         // Neither an empty catalog nor an unsigned catalog is safe to cache.
         (signals.store_applied_release().is_none()
@@ -232,12 +259,13 @@ fn stamp_trust(response: &mut ToolResponse, status: Option<CatalogTrustStatus>) 
     *id = Some(status.trust.id);
 }
 
-fn catalog_withdrawn(trust: CatalogTrust) -> HandlerOutcome {
-    HandlerOutcome::ErrorWithDetail {
-        code: fusiform_protocol::refusal::CODE_CATALOG_WITHDRAWN.into(),
-        message: "Model Catalog trust was withdrawn; no catalog data was served".into(),
-        detail: serde_json::to_value(CatalogWithdrawnDetail { trust }).expect("trust serializes"),
-    }
+fn catalog_withdrawn(signals: &signals::Signals, trust: CatalogTrust) -> HandlerOutcome {
+    catalog_refusal(
+        signals,
+        fusiform_protocol::refusal::CODE_CATALOG_WITHDRAWN,
+        "Model Catalog trust was withdrawn; no catalog data was served".into(),
+        Some(serde_json::to_value(CatalogWithdrawnDetail { trust }).expect("trust serializes")),
+    )
 }
 
 fn response_outcome(response: Result<impl serde::Serialize, route::RouteError>) -> HandlerOutcome {

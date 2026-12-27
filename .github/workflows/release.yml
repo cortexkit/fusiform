@@ -490,6 +490,23 @@ jobs:
       - name: Check the packages against this commit
         run: python3 scripts/release/assets.py check-release release-assets "$RELEASE_REVISION"
 
+      - name: Check causes against the latest published release
+        run: |
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 \
+            --json tagName --jq '.[0].tagName // empty')
+          if [[ -z "$previous" ]]; then
+            echo "No published release to compare."
+            exit 0
+          fi
+          gh release view "$previous" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/previous-assets"
+          if grep -Fxq causes-fusiform.json "$RUNNER_TEMP/previous-assets"; then
+            gh release download "$previous" --pattern causes-fusiform.json --dir "$RUNNER_TEMP"
+            FUSIFORM_RELEASED_CAUSES="$RUNNER_TEMP/causes-fusiform.json" \
+              cargo test --locked -p fusiform-module --test causes released_causes_stay_compatible
+          else
+            echo "$previous did not publish a causes list."
+          fi
+
       - name: Write the release's title and text
         uses: cortexkit/commons/.github/actions/release-text@fb38d47a94ec9b57926f247efc2aab981f929244 # release-text
         with:

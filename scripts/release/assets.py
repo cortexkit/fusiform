@@ -34,6 +34,7 @@ APP_DIRS = {f"{parent}/" for name in APP_FILES for parent in PurePosixPath(name)
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
 MODULE_PAGE_ASSET = "module-fusiform.md"
+CAUSES_LIST = Path("crates/fusiform-module/data/causes-fusiform.json")
 WORKFLOW = ".github/workflows/release.yml"
 STORE_SCHEMA = Path("crates/fusiform-store/src/schema.rs")
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
@@ -271,13 +272,17 @@ def assemble(args):
         raise ValueError(f"{MODULE_PAGE}: the module page is empty")
     (args.output / f"{MODULE_PAGE_ASSET}.sha256").write_bytes(checksum(page))
 
+    causes = args.output / CAUSES_LIST.name
+    shutil.copyfile(CAUSES_LIST, causes)
+    (args.output / f"{causes.name}.sha256").write_bytes(checksum(causes))
+
     manifest: dict[str, object] = {
         "binaries": {binary: {"reports": args.revision} for binary in BINARIES},
         "stores": store_formats(STORE_SCHEMA.read_text(encoding="utf-8")),
         "requires_core": floor,
     }
     (args.output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Verified {len(archives)} ZIPs and sidecars and the module page; prepared {len(list(args.output.iterdir()))} files in {args.output}")
+    print(f"Verified {len(archives)} ZIPs and sidecars, the module page and the causes list; prepared {len(list(args.output.iterdir()))} files in {args.output}")
 
 
 def check_release(args):

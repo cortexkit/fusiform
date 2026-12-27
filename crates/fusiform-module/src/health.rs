@@ -30,6 +30,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use cortexkit_causes::{Cause, Causes, Group, Value, MAX_CAUSES, MAX_SAFE_INTEGER};
 use fusiform_protocol::CatalogTrustState;
 use subc_protocol::session::{HealthReport, HealthStatus};
 
@@ -65,9 +66,9 @@ pub const CATALOG_WRITE_FAILED_DETAIL: &str =
      store. Serving is unaffected; `ck module logs fusiform` has the path and \
      the error. Restart once it is fixed";
 
-/// Lists each reason with its sentence, so that there is none without one.
+/// Keeps the English sentence and structured cause together for each reason.
 macro_rules! reasons {
-    ($($(#[$note:meta])* $reason:ident => $summary:literal,)+) => {
+    ($facts:ident; $($(#[$note:meta])* $reason:ident => $summary:literal, $cause:expr;)+) => {
         /// Why a report isn't `Ok`, or why it is and still has something to say.
         ///
         /// If several apply, a person sees the first one in this order: what makes the
@@ -88,45 +89,106 @@ macro_rules! reasons {
                     $(Self::$reason => $summary,)+
                 }
             }
+
+            fn cause(self, $facts: &CauseFacts) -> Cause {
+                match self {
+                    $(Self::$reason => $cause,)+
+                }
+            }
         }
     };
 }
 
 reasons! {
+    facts;
     /// The store didn't open for want of room.
     ClosedDiskFull => "The disk is full, so Model Catalog can't start and offers no models. Please make some room. It then starts by itself within a minute.",
+        Cause::new("disk_full_closed", Group::DISK);
     ClosedNewerStore => "Model Catalog is older than the data on this computer, so it can't start and offers no models. To install the newest version, run `ck upgrade`",
+        Cause::new("data_from_newer_version", Group::UPDATE);
     /// The store didn't open, and the module goes on trying.
     ClosedRetrying => "Model Catalog can't open its data and offers no models. It keeps trying by itself. If this lasts, please check that the disk has free space, or restart the computer.",
+        Cause::new("data_wont_open", Group::DISK);
     /// The store is damaged, whether it still opens or not.
     ClosedDamaged => "Model Catalog's data is damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
+        if facts.store_open {
+            Cause::new("data_damaged", Group::DISK)
+        } else {
+            Cause::new("data_damaged_closed", Group::DISK)
+        };
     ClosedForGood => "Model Catalog can't open its data and offers no models. Please check that your account may open and change its files. Then run `ck module restart fusiform`",
+        if facts.open_denied {
+            Cause::new("cannot_read_data", Group::DISK)
+        } else {
+            Cause::new("could_not_start", Group::DEFECT)
+        };
     Opening => "Model Catalog is starting. Its models are there in a moment.",
+        Cause::new("starting", Group::WAIT);
     DiskFull => "The disk is too full for new models and prices. Please make some room. Model Catalog then goes on by itself.",
+        Cause::new("disk_full", Group::DISK);
     CertificateDate => "Model Catalog can't connect because the date or time of this computer may be wrong. Please set the clock. It then connects by itself.",
+        Cause::new("clock_or_certificate_date", Group::CONNECTION);
     Certificate => "Model Catalog can't connect securely. If this network has a sign-in page, please open it in your browser. On a company network, your IT department can help.",
+        Cause::new("connection_not_secure", Group::CONNECTION);
     Proxy => "Model Catalog can't get through this network's proxy. Please check the proxy address in the settings of CortexKit. On a company network, your IT department can help.",
+        Cause::new("proxy_unreachable", Group::CONNECTION);
     NoConnection => "Model Catalog can't reach its server. Please check your internet connection. If other websites work, just wait: it keeps trying by itself.",
+        Cause::new("server_unreachable", Group::CONNECTION);
     /// The server, or something in between, sent something else.
     WrongAnswer => "Model Catalog gets no usable answer from its server. If this network has a sign-in page, please open it in your browser. Otherwise just wait: it keeps trying by itself.",
+        Cause::new("server_answer_unusable", Group::CONNECTION);
     Withdrawn => "This catalog was withdrawn for safety, so no models are offered. A corrected one is loaded by itself once it is there. To look for a newer version, run `ck upgrade`",
+        Cause::new("catalog_withdrawn", Group::OTHER);
     /// A rebuild needs the internet, so it comes after everything about the network.
     Damaged => "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
+        Cause::new("data_damaged", Group::DISK);
     LoopStopped => "Model Catalog has stopped looking for new models and prices. The ones you have stay available. To start it again, run `ck module restart fusiform`",
+        Cause::new("checks_stopped", Group::DEFECT);
     ReplayStopped => "An update of the catalog takes longer than usual. Your models stay available. If this lasts for more than 15 minutes, run `ck module restart fusiform`",
+        Cause::new("catalog_update_slow", Group::WAIT);
     /// A trust file can't be read or written.
     TrustFile => "Model Catalog can't save one of its files. Please check that your account may change the files in its data folder. It keeps trying by itself.",
+        if facts.trust_file_failure {
+            Cause::new("file_not_saved", Group::DISK)
+        } else {
+            Cause::new("catalog_trust_problem", Group::OTHER)
+        };
     NoBackup => "Your own grades, marks and corrections aren't backed up at the moment. Please check that the disk has free space. Then run `ck module restart fusiform`",
+        Cause::new("own_entries_not_backed_up", Group::DISK);
     Reinstalled => "Model Catalog found a fault in its data and loaded the catalog again. Please check that your own grades are complete: run `ck models grades`",
+        if facts.reloaded {
+            Cause::new("catalog_reloaded", Group::OTHER)
+        } else {
+            Cause::new("catalog_problem", Group::OTHER)
+        };
     ClockBehind => "The clock of this computer is behind, so new prices can start too late here. Please set the clock.",
+        Cause::new("clock_behind", Group::SETTINGS).with_value("behind", Value::duration(facts.behind));
     /// Nothing may be read until the catalog is proven or installed again.
     Installing => "Model Catalog is checking and loading its catalog. Until that is done, no models are offered. If this lasts for more than 15 minutes, run `ck module restart fusiform`",
+        if facts.reads_refused {
+            Cause::new("catalog_installing", Group::WAIT)
+        } else {
+            Cause::new("catalog_rechecking", Group::WAIT)
+        };
     /// The newest release isn't what was signed, or can't be used for another reason.
     UpdateRefused => "Model Catalog couldn't use the newest update of the catalog. It keeps trying by itself. If this lasts for more than a day, run `ck upgrade`",
+        Cause::new("catalog_update_unusable", Group::UPDATE);
     FirstCatalog => "Model Catalog is loading its first catalog. The models are usually there within a minute.",
+        Cause::new("first_catalog_loading", Group::WAIT);
     /// The published head wasn't checked for a while, and nothing failed.
     Checking => "Model Catalog is looking for new models and prices. The ones you have stay available, and you don't need to do anything.",
+        Cause::new("checking", Group::WAIT);
     BusUnreachable => "News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything.",
+        Cause::new("news_delayed", Group::WAIT);
+}
+
+struct CauseFacts {
+    store_open: bool,
+    open_denied: bool,
+    reads_refused: bool,
+    reloaded: bool,
+    trust_file_failure: bool,
+    behind: u64,
 }
 
 /// Which sentence fits a failed poll.
@@ -193,6 +255,25 @@ fn degrade(report: &mut HealthReport, reasons: &mut Vec<Reason>, reason: Reason)
 /// `now_ms` is the wall time for catalog history. Bus outage age uses the
 /// monotonic clock so wall time corrections cannot advance or postpone it.
 pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
+    evaluate(signals, now_ms).0
+}
+
+/// Facts from the same evaluation as health, without recording a health request.
+pub fn causes(signals: &Signals, now_ms: i64) -> Option<Causes> {
+    let (_, mut reasons, facts) = evaluate(signals, now_ms);
+    reasons.sort_unstable();
+    reasons.dedup();
+    Causes::new(
+        reasons
+            .into_iter()
+            .map(|reason| reason.cause(&facts))
+            .take(MAX_CAUSES)
+            .collect(),
+    )
+    .ok()
+}
+
+fn evaluate(signals: &Signals, now_ms: i64) -> (HealthReport, Vec<Reason>, CauseFacts) {
     let (mut report, trouble) = serving_report(signals, now_ms);
     let mut reasons = Vec::from_iter(trouble);
     if let Some((error, trust_blocked)) = signals.store_poll_issue() {
@@ -221,27 +302,46 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
     }
     // Whatever the poller does meanwhile, nobody may use the catalog now.
     let trust = signals.catalog_trust.snapshot().map(|status| status.trust);
+    let first_catalog = signals.store_applied_release().is_none()
+        || trust
+            .as_ref()
+            .is_some_and(|trust| trust.state == CatalogTrustState::FirstReleasePending);
+    let trust_error = signals.catalog_trust.error();
+    let read_gate = signals.catalog_read_refusal().is_some();
+    let store_open = signals.store_is_open();
+    let reads_refused = !store_open
+        || read_gate
+        || first_catalog
+        || (trust.is_none() && trust_error.is_some())
+        || trust
+            .as_ref()
+            .is_some_and(|trust| trust.state == CatalogTrustState::Withdrawn);
     let withdrawn = trust.filter(|trust| trust.state == CatalogTrustState::Withdrawn);
     let withdrawn =
         withdrawn.map(|trust| Arc::new(format!("the catalog is withdrawn: {}", trust.reason)));
     // While reads are refused, a fault is about to be repaired. Otherwise it was, unless
     // the last poll failed and says why not.
-    let fault_reason = if signals.catalog_read_refusal().is_some() {
+    let fault_reason = if read_gate {
         Reason::Installing
     } else if signals.store_poll_failures() > 0 {
         unchecked_reason(signals)
     } else {
         Reason::Reinstalled
     };
-    let trust_reason = match signals.catalog_trust.file_error() {
-        Some(error) if fusiform_store::names_full_disk(&error) => Reason::DiskFull,
+    let file_error = signals.catalog_trust.file_error();
+    let trust_reason = match &file_error {
+        Some((error, _)) if fusiform_store::names_full_disk(error) => Reason::DiskFull,
         Some(_) => Reason::TrustFile,
         None => Reason::Installing,
     };
+    let fault = signals.catalog_fault_observation();
     for (error, reason) in [
         (withdrawn, Reason::Withdrawn),
-        (signals.catalog_fault(), fault_reason),
-        (signals.catalog_trust.error(), trust_reason),
+        (
+            fault.as_ref().map(|(detail, _)| detail.clone()),
+            fault_reason,
+        ),
+        (trust_error, trust_reason),
     ] {
         let Some(error) = error else { continue };
         report.detail = Some(match report.detail.take() {
@@ -319,7 +419,28 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
         reasons.push(Reason::ClockBehind);
     }
     report.summary = reasons.iter().min().map(|reason| reason.summary().into());
-    report
+    // A verified, recent head can keep the English report quiet even while
+    // reads wait for proof or for the first catalog. Keep the refusal factual.
+    if reasons.is_empty() {
+        if read_gate {
+            reasons.push(Reason::Installing);
+        } else if first_catalog {
+            reasons.push(Reason::FirstCatalog);
+        }
+    }
+    let facts = CauseFacts {
+        store_open,
+        open_denied: signals.store_open_was_denied(),
+        reads_refused,
+        reloaded: fault.is_some_and(|(_, reloaded)| reloaded),
+        trust_file_failure: file_error.is_some_and(|(_, file_io)| file_io),
+        behind: behind
+            .unwrap_or_default()
+            .max(0)
+            .unsigned_abs()
+            .min(MAX_SAFE_INTEGER),
+    };
+    (report, reasons, facts)
 }
 
 /// More than an hour, in the unit that a person would use.
@@ -562,7 +683,7 @@ mod tests {
                 failing("The certificate of a.b isn't trusted by this computer.", 4)
             }
             Reason::Proxy => failing("The proxy couldn't be reached.", 4),
-            Reason::NoConnection => failing(FAILED, 4),
+            Reason::NoConnection => failing(FAILED.trim_end(), 4),
             Reason::WrongAnswer => failing(
                 &format!("{FAILED}HTTP status server error (503 Service Unavailable)"),
                 4,
@@ -597,7 +718,7 @@ mod tests {
             }
             Reason::Reinstalled => {
                 let signals = open_store();
-                signals.set_catalog_fault(Some("the catalog was installed again".into()));
+                signals.set_catalog_fault_observation(Some("the catalog was installed again".into()), true);
                 signals
             }
             Reason::ClockBehind => {
@@ -633,6 +754,25 @@ mod tests {
             }
         };
         (signals, 0)
+    }
+
+    #[test]
+    fn health_sentences_and_details_stay_compatible() {
+        let expected = include_str!("../fixtures/health-reasons.txt")
+            .trim_end_matches('\n')
+            .split("\n\n");
+        assert_eq!(expected.clone().count(), Reason::ALL.len());
+        for (&reason, expected) in Reason::ALL.iter().zip(expected) {
+            let (signals, now) = only(reason);
+            let report = report(&signals, now);
+            let actual = format!(
+                "{reason:?} {:?}\n{}\n{}",
+                report.status,
+                report.summary.unwrap(),
+                report.detail.unwrap(),
+            );
+            assert_eq!(actual, expected, "{reason:?}");
+        }
     }
 
     #[test]
@@ -673,6 +813,192 @@ mod tests {
         }
         assert_eq!(report(&open_store(), 0).summary, None);
         assert_eq!(report(&failing("no answer", 1), 0).summary, None);
+    }
+
+    #[test]
+    fn causes_cover_every_reason_and_fit_the_published_list() {
+        use std::collections::BTreeSet;
+
+        let list: cortexkit_causes::CauseList = serde_json::from_slice(crate::CAUSES_JSON).unwrap();
+        list.check().unwrap();
+        let mut sent = BTreeSet::new();
+        let mut check = |cause: Cause| {
+            cause.check().unwrap();
+            list.allows(&cause).unwrap();
+            sent.insert(cause.code);
+        };
+        for &reason in Reason::ALL {
+            let (signals, now) = only(reason);
+            let (_, reasons, facts) = evaluate(&signals, now);
+            assert!(reasons.contains(&reason), "{reason:?}: {reasons:?}");
+            for cause in causes(&signals, now).unwrap() {
+                check(cause);
+            }
+            check(reason.cause(&facts));
+        }
+
+        let denied = closed("Permission denied", false);
+        denied.record_store_open_denied(true);
+        check(causes(&denied, 0).unwrap().first().clone());
+
+        let serving = open_store();
+        serving.record_store_applied_release(7);
+        let (_, _, facts) = evaluate(&serving, 0);
+        check(Reason::Installing.cause(&facts));
+        check(Reason::ClosedDamaged.cause(&facts));
+        serving.set_catalog_fault(Some("the catalog was not proven".into()));
+        check(causes(&serving, 0).unwrap().first().clone());
+        serving.set_catalog_fault(None);
+        serving
+            .catalog_trust
+            .record_result(Err(std::io::Error::other("could not start checking trust")));
+        check(causes(&serving, 0).unwrap().first().clone());
+        assert_eq!(
+            sent,
+            list.causes.into_iter().map(|cause| cause.code).collect()
+        );
+    }
+
+    #[test]
+    fn causes_keep_summary_priority_and_limit_the_list() {
+        let (signals, _) = only(Reason::BusUnreachable);
+        let now = STORE_LOOP_SILENT_AFTER_MS + 1;
+        signals.store_trust_poll_failure("v1/head signature: wrong".into());
+        signals.catalog_trust.withdrawn_for_tests();
+        signals.set_catalog_read_refusal(Some("waiting for proof".into()));
+        signals.set_catalog_fault(Some("waiting for proof".into()));
+        signals
+            .catalog_trust
+            .record_result(Err(std::io::ErrorKind::PermissionDenied.into()));
+        signals.catalog_write_failed();
+        signals.record_store_quick_check("Page 17".into(), 0, 3);
+        signals.record_newest_signed_change(now + 2 * CLOCK_BEHIND_AFTER_MS);
+
+        let causes = causes(&signals, now).unwrap();
+        let codes: Vec<_> = causes
+            .as_slice()
+            .iter()
+            .map(|cause| cause.code.as_str())
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                "catalog_withdrawn",
+                "data_damaged",
+                "checks_stopped",
+                "file_not_saved",
+                "own_entries_not_backed_up",
+                "clock_behind",
+                "catalog_installing",
+                "catalog_update_unusable",
+            ]
+        );
+        assert_eq!(
+            report(&signals, now).summary.as_deref(),
+            Some(Reason::Withdrawn.summary())
+        );
+        assert_eq!(
+            causes.as_slice()[5].values["behind"],
+            Value::duration(7_200_000)
+        );
+
+        let healthy = open_store();
+        healthy.record_store_applied_release(1);
+        assert!(super::causes(&healthy, 0).is_none());
+    }
+
+    #[tokio::test]
+    async fn causes_samples_match_live_health_and_refusals() {
+        use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+        use std::{fmt::Write as _, fs, path::Path};
+        use subc_client_rs::HandlerOutcome;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(
+            fusiform_store::CatalogStore::open_for_store(&StorageDescriptor {
+                module_id: "fusiform".into(),
+                storage_namespace: "default".into(),
+                isolation: Isolation::Module,
+                backend: StorageBackend::Sqlite {
+                    path: dir.path().join("store.db").to_string_lossy().into(),
+                },
+            })
+            .unwrap(),
+        );
+        let first = Arc::new(only(Reason::FirstCatalog).0);
+        let withdrawn = Arc::new(only(Reason::Withdrawn).0);
+        withdrawn.store_head_checked(crate::route::now_ms());
+        withdrawn.record_store_applied_release(1);
+
+        let health_sample = |signals: &Signals| {
+            let report = serde_json::to_value(report(signals, 0)).unwrap();
+            // Until the session protocol carries causes, show their specified
+            // placement in these vectors without adding them to a live reply.
+            causes(signals, 0).unwrap().add_to_object(Some(report))
+        };
+        let two = only(Reason::Damaged).0;
+        two.catalog_write_failed();
+        let clock = only(Reason::ClockBehind).0;
+        let mut samples = std::collections::BTreeMap::from([
+            ("health-first-catalog.json", health_sample(&first)),
+            ("health-two-causes.json", health_sample(&two)),
+            ("health-clock-behind.json", health_sample(&clock)),
+        ]);
+        for (name, code, expected, signals) in [
+            (
+                "refusal-first-catalog.json",
+                "unavailable",
+                "first_catalog_loading",
+                first,
+            ),
+            (
+                "refusal-withdrawn.json",
+                "catalog_withdrawn",
+                "catalog_withdrawn",
+                withdrawn,
+            ),
+        ] {
+            let body = br#"{"name":"catalog.get","arguments":{}}"#.to_vec();
+            let outcome = crate::serve_request(store.clone(), signals.clone(), body).await;
+            let HandlerOutcome::ErrorWithDetail {
+                code: actual,
+                message,
+                detail,
+            } = outcome
+            else {
+                panic!("expected a refusal for {expected}, got {outcome:?}");
+            };
+            assert_eq!(actual, code);
+            let sent = Causes::from_detail(&detail).unwrap();
+            assert_eq!(sent.first().code, expected);
+            assert_eq!(Some(sent), causes(&signals, crate::route::now_ms()));
+            samples.insert(
+                name,
+                json!({"code":actual, "message":message, "detail":detail}),
+            );
+        }
+
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/causes-v1");
+        let update = std::env::var_os("UPDATE_CAUSES_VECTORS").is_some();
+        let mut sums = String::new();
+        for (name, value) in samples {
+            let bytes = format!("{}\n", serde_json::to_string_pretty(&value).unwrap());
+            if update {
+                fs::write(path.join(name), &bytes).unwrap();
+            }
+            assert_eq!(
+                fs::read_to_string(path.join(name)).unwrap(),
+                bytes,
+                "{name}"
+            );
+            writeln!(sums, "{:x}  {name}", Sha256::digest(bytes.as_bytes())).unwrap();
+        }
+        if update {
+            fs::write(path.join("SHA256SUMS"), &sums).unwrap();
+        }
+        assert_eq!(fs::read_to_string(path.join("SHA256SUMS")).unwrap(), sums);
     }
 
     #[test]

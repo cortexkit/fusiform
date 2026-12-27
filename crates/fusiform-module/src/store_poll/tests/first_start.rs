@@ -276,7 +276,8 @@ impl Computer {
         let (store, signals) = (self.store.clone(), self.signals.clone());
         match crate::serve_request(store, signals, body.into()).await {
             HandlerOutcome::Response(bytes) => Ok(serde_json::from_slice(&bytes).unwrap()),
-            HandlerOutcome::Error { code, message } => Err((code, message)),
+            HandlerOutcome::Error { code, message }
+            | HandlerOutcome::ErrorWithDetail { code, message, .. } => Err((code, message)),
             other => panic!("{tool}: {other:?}"),
         }
     }

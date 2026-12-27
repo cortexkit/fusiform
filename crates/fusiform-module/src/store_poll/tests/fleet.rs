@@ -66,7 +66,9 @@ async fn assert_refused(
     expected: &str,
 ) {
     let response = request(store, signals, body).await;
-    let HandlerOutcome::Error { code, message } = response else {
+    let (HandlerOutcome::Error { code, message }
+    | HandlerOutcome::ErrorWithDetail { code, message, .. }) = response
+    else {
         panic!(
             "expected unavailable, not catalog data: {}",
             String::from_utf8_lossy(body)

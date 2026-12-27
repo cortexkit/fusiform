@@ -85,7 +85,7 @@ pub struct Signals {
     catalog_reads_opened: tokio::sync::Notify,
     daemon_reconnect: tokio::sync::Notify,
     /// The stored catalog disagreed with this module's own record of it.
-    catalog_fault: arc_swap::ArcSwapOption<String>,
+    catalog_fault: arc_swap::ArcSwapOption<(std::sync::Arc<String>, bool)>,
     /// When the poller last verified the published head, even if it wrote nothing.
     last_store_head_check_ms: AtomicI64,
     last_store_replay_progress_ms: AtomicI64,
@@ -171,6 +171,7 @@ pub struct Signals {
     store_open: AtomicU64,
     /// Zero, or what [`Signals::store_start_failed`] said last.
     store_start: AtomicU64,
+    store_open_denied: AtomicBool,
     /// When health was last asked, by the wall clock and by [`Signals::process_elapsed_ns`].
     health_asked_ms: AtomicI64,
     health_asked_ns: AtomicU64,
@@ -278,6 +279,7 @@ impl Signals {
             counting: Mutex::new(()),
             store_open: AtomicU64::new(0),
             store_start: AtomicU64::new(0),
+            store_open_denied: AtomicBool::new(false),
             health_asked_ms: AtomicI64::new(NEVER),
             health_asked_ns: AtomicU64::new(0),
             silence_from_ms: AtomicI64::new(NEVER),
@@ -362,6 +364,14 @@ impl Signals {
         self.set_store_poll_failure(Some(detail), 0, false);
     }
 
+    pub fn record_store_open_denied(&self, denied: bool) {
+        self.store_open_denied.store(denied, Ordering::Relaxed);
+    }
+
+    pub(crate) fn store_open_was_denied(&self) -> bool {
+        self.store_open_denied.load(Ordering::Relaxed)
+    }
+
     fn set_store_poll_failure(&self, error: Option<String>, streak: u64, trust_blocked: bool) {
         self.store_poll_failure.store(error.map(|error| {
             std::sync::Arc::new(StorePollFailure {
@@ -400,12 +410,26 @@ impl Signals {
         self.catalog_reads_opened.notified().await;
     }
 
-    pub(crate) fn set_catalog_fault(&self, fault: Option<String>) {
-        self.catalog_fault.store(fault.map(std::sync::Arc::new));
+    pub(crate) fn set_catalog_fault_observation(&self, fault: Option<String>, reloaded: bool) {
+        self.catalog_fault
+            .store(fault.map(|fault| std::sync::Arc::new((std::sync::Arc::new(fault), reloaded))));
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_catalog_fault(&self, fault: Option<String>) {
+        self.set_catalog_fault_observation(fault, false);
+    }
+
+    #[cfg(test)]
     pub(crate) fn catalog_fault(&self) -> Option<std::sync::Arc<String>> {
-        self.catalog_fault.load_full()
+        self.catalog_fault_observation().map(|(detail, _)| detail)
+    }
+
+    pub(crate) fn catalog_fault_observation(&self) -> Option<(std::sync::Arc<String>, bool)> {
+        self.catalog_fault
+            .load()
+            .as_ref()
+            .map(|fault| (**fault).clone())
     }
 
     pub(crate) fn catalog_read_refusal(&self) -> Option<std::sync::Arc<String>> {

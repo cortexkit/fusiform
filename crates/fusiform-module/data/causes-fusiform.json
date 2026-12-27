@@ -1,0 +1,157 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "fusiform",
+  "causes": [
+    {
+      "code": "cannot_read_data",
+      "group": "disk",
+      "about": "The computer refused to let Model Catalog open its database, and it doesn't try again by itself. No models are offered. The person gives their account the right to open and change the files, then restarts Model Catalog."
+    },
+    {
+      "code": "catalog_installing",
+      "group": "wait",
+      "about": "The catalog is checked or loaded again, and no models are offered until then. If it takes more than 15 minutes, a restart of Model Catalog can help."
+    },
+    {
+      "code": "catalog_problem",
+      "group": "other",
+      "about": "Model Catalog found a problem with its stored catalog and hasn't loaded it again yet. Models that are there already may stay available. It goes on checking by itself."
+    },
+    {
+      "code": "catalog_rechecking",
+      "group": "wait",
+      "about": "The catalog is being checked again, and the models stay available meanwhile. If it takes more than 15 minutes, a restart of Model Catalog can help."
+    },
+    {
+      "code": "catalog_reloaded",
+      "group": "other",
+      "about": "A fault was found in the stored catalog, and it was loaded again by itself. The person checks that their own grades are complete."
+    },
+    {
+      "code": "catalog_trust_problem",
+      "group": "other",
+      "about": "Model Catalog couldn't find out or save whether its catalog can still be trusted, for a reason that isn't known more exactly. It keeps trying by itself."
+    },
+    {
+      "code": "catalog_update_slow",
+      "group": "wait",
+      "about": "Taking in an update of the catalog takes longer than usual; the models stay available. After more than 15 minutes, a restart of Model Catalog can help."
+    },
+    {
+      "code": "catalog_update_unusable",
+      "group": "update",
+      "about": "The newest published catalog couldn't be used, for example because its signature doesn't fit. Models that are there already stay available, and it keeps trying. If it lasts for more than a day, a newer version may help."
+    },
+    {
+      "code": "catalog_withdrawn",
+      "group": "other",
+      "about": "The published catalog was withdrawn for safety, because its signing key can't be trusted any more. No models are offered. A corrected catalog is loaded by itself once it is published."
+    },
+    {
+      "code": "checking",
+      "group": "wait",
+      "about": "The last check for new models and prices was a while ago, and nothing failed, for example after the computer slept. Nothing to do."
+    },
+    {
+      "code": "checks_stopped",
+      "group": "defect",
+      "about": "Model Catalog has stopped looking for new models and prices. Models that are there already stay available. The person restarts it."
+    },
+    {
+      "code": "clock_behind",
+      "group": "settings",
+      "about": "The clock of this computer is more than an hour behind, so a new price can start too late here. The person sets the clock.",
+      "values": [
+        {
+          "name": "behind",
+          "type": "duration"
+        }
+      ]
+    },
+    {
+      "code": "clock_or_certificate_date",
+      "group": "connection",
+      "about": "The server's certificate isn't valid at the time that this computer shows, so its clock may be wrong. The person sets the clock."
+    },
+    {
+      "code": "connection_not_secure",
+      "group": "connection",
+      "about": "The server's certificate isn't trusted. Often the network has a sign-in page, or a company checks its connections."
+    },
+    {
+      "code": "could_not_start",
+      "group": "defect",
+      "about": "Model Catalog couldn't open its data for a reason that isn't known more exactly, and it doesn't try again by itself. No models are offered. The person restarts it."
+    },
+    {
+      "code": "data_damaged",
+      "group": "disk",
+      "about": "The database may be damaged; the models still work. The person moves the files aside and starts anew; only own grades, marks and corrections then have to come from a backup."
+    },
+    {
+      "code": "data_damaged_closed",
+      "group": "disk",
+      "about": "The database is damaged and can't be opened, so no models are offered. The same remedy as data_damaged."
+    },
+    {
+      "code": "data_from_newer_version",
+      "group": "update",
+      "about": "A newer version changed the database, and this one can't use it, so no models are offered. The person installs the newest version."
+    },
+    {
+      "code": "data_wont_open",
+      "group": "disk",
+      "about": "The database can't be opened for now, so no models are offered. Model Catalog keeps trying by itself. If it lasts, free space or a restart of the computer can help."
+    },
+    {
+      "code": "disk_full",
+      "group": "disk",
+      "about": "The disk is too full to take in new models and prices. Models that are there already stay available. It goes on by itself once there is room."
+    },
+    {
+      "code": "disk_full_closed",
+      "group": "disk",
+      "about": "The disk is too full to open the database, so no models are offered. It starts by itself within a minute once there is room."
+    },
+    {
+      "code": "file_not_saved",
+      "group": "disk",
+      "about": "A small file beside the database, which says whether the catalog can be trusted, can't be read or written, so other parts may not learn the newest state. It keeps trying by itself."
+    },
+    {
+      "code": "first_catalog_loading",
+      "group": "wait",
+      "about": "A new computer loads the catalog for the first time, usually within a minute. No models until then."
+    },
+    {
+      "code": "news_delayed",
+      "group": "wait",
+      "about": "The message bus can't be reached, so other parts learn about new models and prices a little later. Nothing to do."
+    },
+    {
+      "code": "own_entries_not_backed_up",
+      "group": "disk",
+      "about": "Model Catalog couldn't make sure that it is enrolled in the backup, so own grades, marks and corrections may not be backed up. The person checks the space and the rights of its data folder, then restarts it."
+    },
+    {
+      "code": "proxy_unreachable",
+      "group": "connection",
+      "about": "The proxy that is set for this computer can't be reached or refuses. The person checks its address in the settings of CortexKit."
+    },
+    {
+      "code": "server_answer_unusable",
+      "group": "connection",
+      "about": "The catalog's server, or something between, sent something else than a catalog, often the sign-in page of a network. It keeps trying by itself."
+    },
+    {
+      "code": "server_unreachable",
+      "group": "connection",
+      "about": "The catalog's server can't be reached. Models that are there already stay available; a new computer has none yet. It keeps trying by itself."
+    },
+    {
+      "code": "starting",
+      "group": "wait",
+      "about": "Model Catalog is starting and offers no models yet. It takes a moment."
+    }
+  ]
+}

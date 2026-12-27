@@ -99,11 +99,17 @@ pub struct TrustManager {
     /// The last period whose event was published.
     delivered: Mutex<Option<String>>,
     changed: Notify,
-    error: arc_swap::ArcSwapOption<String>,
+    error: arc_swap::ArcSwapOption<RecordedError>,
     /// Why there is no trust state now, although the files can be read.
     unknown: arc_swap::ArcSwapOption<String>,
     #[cfg(test)]
     denied_write: Mutex<Option<PathBuf>>,
+}
+
+#[derive(Debug)]
+struct RecordedError {
+    detail: Arc<String>,
+    file_io: bool,
 }
 
 #[derive(Debug)]
@@ -133,17 +139,37 @@ impl TrustManager {
     pub fn record_result(&self, result: io::Result<()>) {
         self.error.store(result.err().map(|error| {
             tracing::warn!(error = %error, "catalog trust file");
-            Arc::new(format!("catalog trust file: {error}"))
+            // Trust initialization can fail before it reaches a file. Only a
+            // filesystem error identifies a file as the problem.
+            let file_io = error.raw_os_error().is_some()
+                || matches!(
+                    error.kind(),
+                    io::ErrorKind::PermissionDenied
+                        | io::ErrorKind::NotFound
+                        | io::ErrorKind::ReadOnlyFilesystem
+                        | io::ErrorKind::StorageFull
+                        | io::ErrorKind::IsADirectory
+                        | io::ErrorKind::NotADirectory
+                );
+            Arc::new(RecordedError {
+                detail: Arc::new(format!("catalog trust file: {error}")),
+                file_io,
+            })
         }));
     }
 
     pub(crate) fn error(&self) -> Option<Arc<String>> {
-        self.unknown.load_full().or_else(|| self.error.load_full())
+        self.unknown
+            .load_full()
+            .or_else(|| self.error.load().as_ref().map(|error| error.detail.clone()))
     }
 
-    /// Why the trust files could not be read or written.
-    pub(crate) fn file_error(&self) -> Option<Arc<String>> {
-        self.error.load_full()
+    /// What failed during trust processing, and whether it was a file operation.
+    pub(crate) fn file_error(&self) -> Option<(Arc<String>, bool)> {
+        self.error
+            .load()
+            .as_ref()
+            .map(|error| (error.detail.clone(), error.file_io))
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Active>> {
@@ -701,7 +727,17 @@ impl TrustManager {
     /// The catalog is withdrawn, without any file that says so.
     #[cfg(test)]
     pub(crate) fn withdrawn_for_tests(&self) {
-        let status = next_status(Withdrawn, 1, 1, "a test").unwrap();
+        let status = CatalogTrustStatus {
+            trust: CatalogTrust {
+                format: CatalogTrustFormat::V1,
+                state: Withdrawn,
+                id: "00000000000000000000000000000001".into(),
+                since_ms: 1,
+                key_list_seq: 1,
+                reason: "a test".into(),
+            },
+            proof_pending: false,
+        };
         self.current.store(Some(Arc::new(status)));
     }
 

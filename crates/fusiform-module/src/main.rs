@@ -67,13 +67,24 @@ For the command line, run 'ck models --help'.
 Options:
   --version, -V             Print the module version.
   --manifest                Print the module's registration manifest as JSON.
+  --causes                  Print the module's list of causes as JSON.
   doctor                    Check the module's files without the daemon.
   --subc <connection-file>  Connect to the daemon using this file.
   --help, -h                Print this help.";
 
 fn main() -> ExitCode {
-    fusiform_module::allocator::configure();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|arg| arg == "--causes") {
+        use std::io::Write as _;
+        return match std::io::stdout().write_all(fusiform_module::CAUSES_JSON) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Error: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    fusiform_module::allocator::configure();
     if let Some((command, args)) = args.split_first() {
         if command == "doctor" {
             return fusiform_module::doctor::run(args);
@@ -269,10 +280,10 @@ impl Fusiform {
             // than an empty catalog: a consumer receiving zero models cannot
             // tell "the upstream describes nothing" from "this module cannot
             // read", and would cache the first as if it were data.
-            return HandlerOutcome::Error {
-                code: "unavailable".to_string(),
-                message: "fusiform has no store open; no catalog can be read".to_string(),
-            };
+            return fusiform_module::catalog_unavailable(
+                &self.signals,
+                "fusiform has no store open; no catalog can be read",
+            );
         };
 
         serve_request(store, Arc::clone(&self.signals), body).await
@@ -554,8 +565,11 @@ impl StoreStartup {
         let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
         let archive = fusiform_store::move_aside_legacy_store(descriptor, at_ms)
             .map_err(|error| format!("could not prepare store for startup: {error}"))?;
-        let store = CatalogStore::open_for_store(descriptor)
-            .map_err(|error| format!("store did not open: {error}"))?;
+        let store = CatalogStore::open_for_store(descriptor).map_err(|error| {
+            self.signals
+                .record_store_open_denied(error.open_permission_was_denied(descriptor));
+            format!("store did not open: {error}")
+        })?;
         let store = Arc::new(store);
 
         #[cfg(test)]
@@ -909,7 +923,9 @@ mod store_boot_tests {
             let summary = report.summary.unwrap();
             assert!(summary.contains("keeps trying by itself"), "{summary}");
             let read = module.handle_tool(Vec::new()).await;
-            assert!(matches!(&read, HandlerOutcome::Error { code, .. } if code == "unavailable"));
+            assert!(
+                matches!(&read, HandlerOutcome::ErrorWithDetail { code, .. } if code == "unavailable")
+            );
             assert!(module.boot_after_hello(&ack).is_none());
 
             std::fs::remove_dir(&log).unwrap();
@@ -1149,7 +1165,7 @@ mod store_boot_tests {
                 .unwrap();
             let read = module.handle_tool(Vec::new()).await;
             assert!(
-                matches!(&read, HandlerOutcome::Error { code, .. } if code == "unavailable"),
+                matches!(&read, HandlerOutcome::ErrorWithDetail { code, .. } if code == "unavailable"),
                 "{read:?}"
             );
             assert_eq!(std::fs::read(&file).ok(), before);
@@ -1229,7 +1245,7 @@ mod store_boot_tests {
                 .unwrap();
             let read = module.handle_tool(Vec::new()).await;
             if with_root {
-                let HandlerOutcome::Error { code, message } = read else {
+                let HandlerOutcome::ErrorWithDetail { code, message, .. } = read else {
                     panic!("served without a key list: {read:?}");
                 };
                 assert_eq!(code, "unavailable");
@@ -1304,7 +1320,7 @@ mod store_boot_tests {
             )
             .await;
         assert!(
-            matches!(&reply, HandlerOutcome::Error { code, .. } if code == "unavailable"),
+            matches!(&reply, HandlerOutcome::ErrorWithDetail { code, .. } if code == "unavailable"),
             "expected unavailable before the first release, got {}",
             match &reply {
                 HandlerOutcome::Response(_) => "a successful catalog response".into(),
@@ -1318,7 +1334,7 @@ mod store_boot_tests {
             let body = serde_json::to_vec(&serde_json::json!({"name": name})).unwrap();
             let reply = module.handle_tool(body).await;
             assert!(
-                matches!(reply, HandlerOutcome::Error { code, .. } if code == "unavailable"),
+                matches!(reply, HandlerOutcome::ErrorWithDetail { code, .. } if code == "unavailable"),
                 "{name}"
             );
         }

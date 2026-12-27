@@ -489,7 +489,7 @@ async fn missing_rejected_and_torn_down_bindings_fail_closed() {
 
     module.on_bind(&bind).await;
     assert!(matches!(module.handle_on_route(handle, body.clone()).await,
-        HandlerOutcome::Error { code, .. } if code == "unavailable"));
+        HandlerOutcome::ErrorWithDetail { code, .. } if code == "unavailable"));
     module.on_route_gone(&handle).await;
     assert_eq!(module.handle_on_route(handle, body).await, no_binding);
 }

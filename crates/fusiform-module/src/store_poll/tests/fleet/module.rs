@@ -382,7 +382,7 @@ impl Module {
                 let trust = serde_json::to_value(trust.unwrap().trust).unwrap();
                 assert_eq!(detail["trust"], trust);
             }
-            (Reads::Unavailable, HandlerOutcome::Error { code, .. }) => {
+            (Reads::Unavailable, HandlerOutcome::ErrorWithDetail { code, .. }) => {
                 assert_eq!(code, "unavailable");
             }
             (_, read) => panic!("not {reads:?}, but {read:?}, {}", self.issue()),

@@ -104,6 +104,16 @@ maps a code to what the consumer should do
 | `catalog_withdrawn` | `retry_when_trusted` | no catalog data was served because trust was withdrawn; not an outage | yes, with caller-owned backoff and no retry time; watch the trust file, `catalog.status`, or `catalog_trust` |
 | any other code | `unrecognized` | a code this build of the protocol crate does not know | no |
 
+When a tool refuses because the store is closed or the catalog is being
+checked, installed, loaded for the first time, or withdrawn, `detail.causes`
+contains up to eight entries, most important first. Each has a `code` and a
+`group`; some also carry named `values`, such as `clock_behind`'s `behind` in
+milliseconds. Readers still branch on the tool refusal's outer `code`, not on
+the codes in `detail.causes`. The existing English
+`message` is unchanged. The list from `ck-fusiform --causes` defines the
+entries. Health uses the same reason selection; the session protocol must
+support a `causes` field beside `summary` before health can send it.
+
 Guarantees:
 
 1. `no_coverage` and `bad_request` are distinct, so a correct question about
@@ -1774,8 +1784,8 @@ producer without trust ids, `verified` with `since_ms: 0` permits existing
 id-less copies. A later transition ends that initial rollout period. A fresh
 install with no catalog reports `first_release_pending`; it cannot serve catalog
 data yet, but readers can still use their built-in tables. During `withdrawn`,
-the data tools refuse with `catalog_withdrawn` and `detail: {"trust": {...}}`
-with no proof field or retry time. `catalog.status` still answers. Readers must
+the data tools refuse with `catalog_withdrawn` and `detail` containing `trust`
+and `causes`, with no proof field or retry time. `catalog.status` still answers. Readers must
 not fall back to built-in tables during withdrawal.
 
 After a restart with a signing-key list, data reads answer `unavailable` until the

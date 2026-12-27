@@ -1,0 +1,36 @@
+{
+  "causes": [
+    {
+      "code": "first_catalog_loading",
+      "group": "wait"
+    }
+  ],
+  "detail": "waiting for verified store head",
+  "metrics": {
+    "curation_skipped_count": 0,
+    "failures_ever": 0,
+    "last_failure_age_ms": null,
+    "last_failure_class": null,
+    "last_write_age_ms": null,
+    "model_count": null,
+    "models_priced": null,
+    "observation_age_ms": null,
+    "process_attempt_age_ms": null,
+    "process_backup_catalog_write_failed": false,
+    "process_bus_last_error": null,
+    "process_bus_publish_failures": 0,
+    "process_bus_published_version": null,
+    "process_bus_unreachable_age_ms": null,
+    "process_consecutive_failures": 0,
+    "process_poll_attempts": 0,
+    "process_polls_recorded": 0,
+    "process_polls_unrecorded": 0,
+    "process_store_poll_error": null,
+    "process_store_poll_failures": 0,
+    "store_applied_release": null,
+    "store_open": true,
+    "store_quick_check": null
+  },
+  "status": "degraded",
+  "summary": "Model Catalog is loading its first catalog. The models are usually there within a minute."
+}

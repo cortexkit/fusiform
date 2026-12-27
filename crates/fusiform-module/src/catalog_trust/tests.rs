@@ -537,7 +537,9 @@ async fn catalog_trust_startup_read_error_keeps_trust_unknown() {
     assert!(manager.snapshot().is_none());
     for name in ["catalog.status", "catalog.get"] {
         let reply = f.call(name, json!({})).await;
-        assert!(matches!(reply, HandlerOutcome::Error { code, .. } if code == "unavailable"));
+        assert!(
+            matches!(reply, HandlerOutcome::ErrorWithDetail { code, .. } if code == "unavailable")
+        );
     }
 }
 
@@ -812,6 +814,8 @@ async fn catalog_trust_samples_and_wire_reads() {
 
     let version = f.store.catalog_version().unwrap();
     let rates = f.store.rates_version();
+    f.signals.store_opened();
+    f.signals.store_head_checked(crate::route::now_ms());
     f.withdraw();
     let withdrawn = f.public();
     assert_ne!(withdrawn.id, verified.id);

@@ -40,6 +40,10 @@ fresh. `ck health fusiform` shows a sentence for people (`summary`), and the tec
 reason (`detail`) and the metrics only with `--verbose`. Health reports this process's
 signed-store poll failures, while `status` shows stored `observation` rows (publisher history imported with the base plus
 release-derived `changed` rows), not local head-check failures.
+`ck-fusiform --causes` prints the codes and facts apps can use for translation,
+without starting the module. Catalog refusals put these facts in `detail.causes`.
+The health report will carry them beside `summary` once the session protocol
+supports that field; its English sentence is unchanged.
 
 The `ck models status` bus line shows publication progress and past errors, not
 live connectivity. For a continuous outage of at least 60 seconds after the
