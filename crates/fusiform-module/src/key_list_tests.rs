@@ -165,7 +165,7 @@ async fn daemon_that_never_answers_leaves_the_model_store_as_the_source() {
 }
 
 #[tokio::test]
-async fn production_source_never_asks_the_daemon_for_a_key_list() {
+async fn a_source_with_pinned_keys_never_asks_the_daemon_for_a_key_list() {
     assert!(!Source::default().uses_key_list());
     let mut daemon = FakeDaemon::start(&[OP], &[], offline_source()).await;
     daemon.signals.record_daemon_reconnect();

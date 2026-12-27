@@ -1,11 +1,21 @@
 use std::{collections::BTreeMap, path::Path};
 
+use cortexkit_trust::TrustRoot;
 use fusiform_release::{decode_release_public_key, VerifyingKey};
 use reqwest::Url;
 
 use crate::store_poll::StorePoller;
 
-// Production signed catalog store and its pinned release-verification key.
+// The root that signs CortexKit's lists of signing keys, and the first list. The
+// list lets a computer check the catalog before it has fetched a newer one.
+const PRODUCTION_ROOT_ID: &str = "fleet-root-1";
+const PRODUCTION_ROOT_PUBLIC_KEY: [u8; 32] = [
+    0xb5, 0x5b, 0xb5, 0x10, 0xe0, 0xe1, 0xb5, 0x1d, 0xd5, 0xd2, 0x8d, 0x1e, 0x0d, 0x9b, 0x27, 0x70,
+    0xd5, 0x9b, 0x35, 0xda, 0xea, 0x64, 0x1f, 0xb5, 0x2e, 0x3c, 0xd9, 0x0c, 0xb3, 0x97, 0x42, 0xdb,
+];
+const PRODUCTION_KEY_LIST: &[u8] = include_bytes!("../cortexkit-keys-1.json");
+
+// Production signed catalog store, and the release key that the first list names.
 const PRODUCTION_STORE_URL: &str = "https://models.cortexkit.io/";
 const PRODUCTION_KEY_ID: &str = "models-1";
 const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U";
@@ -14,7 +24,7 @@ const PRODUCTION_PUBLIC_KEY: &str = "YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U
 pub struct Source {
     pub url: String,
     pub keys: Vec<PinnedKey>,
-    trust_root: Option<(cortexkit_trust::TrustRoot, Option<Vec<u8>>)>,
+    trust_root: Option<(TrustRoot, Option<Vec<u8>>)>,
 }
 
 impl Default for Source {
@@ -41,11 +51,7 @@ impl Source {
     /// Trust the model keys in lists signed by `root`. A build that changes the
     /// root also carries the first list signed by it, because lists saved under
     /// the previous root grant nothing.
-    pub fn with_trust_root(
-        url: String,
-        root: cortexkit_trust::TrustRoot,
-        bundled_list: Option<Vec<u8>>,
-    ) -> Self {
+    pub fn with_trust_root(url: String, root: TrustRoot, bundled_list: Option<Vec<u8>>) -> Self {
         Self {
             url,
             keys: Vec::new(),
@@ -68,6 +74,20 @@ impl Source {
         }
     }
 
+    /// The official catalog, checked with the keys in CortexKit's signed key lists.
+    pub fn production() -> Self {
+        let root = TrustRoot {
+            key_id: PRODUCTION_ROOT_ID.into(),
+            public_key: VerifyingKey::from_bytes(&PRODUCTION_ROOT_PUBLIC_KEY)
+                .expect("the built-in root is a valid public key"),
+        };
+        Self::with_trust_root(
+            PRODUCTION_STORE_URL.into(),
+            root,
+            Some(PRODUCTION_KEY_LIST.to_vec()),
+        )
+    }
+
     pub fn for_module(config_home: &Path) -> Self {
         // Older installations can still have this file. Check only for its
         // presence; its contents never determine what catalog the module trusts.
@@ -79,7 +99,7 @@ impl Source {
         {
             tracing::info!("ignoring legacy fusiform.jsonc; using the official catalog");
         }
-        Self::default()
+        Self::production()
     }
 }
 
@@ -145,24 +165,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cortexkit/fusiform.jsonc");
         fs::create_dir(path.parent().unwrap()).unwrap();
-        let public_key =
-            decode_release_public_key("YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U").unwrap();
-        let expected_keys = BTreeMap::from([("models-1".into(), public_key)]);
         for document in [
             r#"{"source":{"mode":"store","url":"https://example.test/catalog/","keys":[{"kid":"fixture-key","public_key":"YMEG61WYx6n19Xs44Q6FlEmsbEee_gvDnpl7GOjwz2U"}]}}"#,
             r#"{"source":{"mode":"models_dev"}}"#,
             "{ /* unfinished",
         ] {
             fs::write(&path, document).unwrap();
-            let Source {
-                url,
-                keys,
-                trust_root,
-            } = Source::for_module(dir.path());
-            assert!(trust_root.is_none());
-            let (url, keys) = validate_store(&url, &keys).unwrap();
-            assert_eq!(url.as_str(), "https://models.cortexkit.io/");
-            assert_eq!(keys, expected_keys);
+            let source = Source::for_module(dir.path());
+            assert_eq!(source.url, "https://models.cortexkit.io/");
+            assert!(source.keys.is_empty());
+            let (root, list) = source.trust_root.unwrap();
+            assert_eq!(root.key_id, "fleet-root-1");
+            let list = cortexkit_trust::verify(&list.unwrap(), &root).unwrap();
+            assert_eq!(list.seq(), 1);
         }
     }
 }
