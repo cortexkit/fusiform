@@ -197,6 +197,8 @@ async fn restore_here_works_while_the_module_is_running() {
             .arg("--subc")
             .arg(file)
             .env_clear()
+            // Windows can't open a socket without it.
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
             .env("XDG_DATA_HOME", &homes.data)
             .env("XDG_CONFIG_HOME", &homes.config)
             .stdout(Stdio::null())
