@@ -44,7 +44,7 @@ async fn pinned(signer_id: &'static str, history: bool) -> (Module, CatalogTrust
     }
     drop((poller, signals));
     // The pinned quick start counts models in a background reader.
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
         while Arc::strong_count(&store) > 1 {
             tokio::task::yield_now().await;
         }

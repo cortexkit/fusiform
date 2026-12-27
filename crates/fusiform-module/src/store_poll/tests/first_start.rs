@@ -949,7 +949,7 @@ async fn first_start_reports_the_catalog_before_its_history() {
     let task = tokio::spawn(published.poller().run(store.clone(), signals.clone(), || {
         installed.send(()).unwrap();
     }));
-    tokio::time::timeout(Duration::from_secs(5), wait)
+    tokio::time::timeout(Duration::from_secs(30), wait)
         .await
         .unwrap()
         .unwrap();

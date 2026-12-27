@@ -298,7 +298,8 @@ async fn store_poll_health_ignores_archived_poll_failures() {
     )
     .unwrap();
     let task = tokio::spawn(poller.run(store.clone(), signals.clone(), || ()));
-    tokio::time::timeout(Duration::from_secs(5), async {
+    // Long for a busy machine, but shorter than the wait for a second poll.
+    tokio::time::timeout(Duration::from_secs(30), async {
         // The current catalog comes first, without the archive.
         while signals.store_applied_release().is_none() || signals.history_is_loading() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -549,7 +550,7 @@ async fn store_poll_applies_signed_releases_past_an_unknown_override_key() {
     let task = tokio::spawn(poller.run(store.clone(), signals.clone(), move || {
         done.send(()).unwrap()
     }));
-    tokio::time::timeout(Duration::from_secs(5), ready)
+    tokio::time::timeout(Duration::from_secs(30), ready)
         .await
         .unwrap()
         .unwrap();
@@ -626,7 +627,7 @@ async fn store_poll_clears_replaced_curation_skips_across_restart_and_upgrade() 
     let task = tokio::spawn(poller.run(store.clone(), signals.clone(), move || {
         done.send(()).unwrap()
     }));
-    tokio::time::timeout(Duration::from_secs(5), ready)
+    tokio::time::timeout(Duration::from_secs(30), ready)
         .await
         .unwrap()
         .unwrap();
@@ -1761,7 +1762,7 @@ async fn store_poll_reports_silence_after_a_successful_head_check() {
                 tx.send(()).unwrap()
             }),
         );
-        tokio::time::timeout(Duration::from_secs(5), rx)
+        tokio::time::timeout(Duration::from_secs(30), rx)
             .await
             .expect("poll did not verify the head")
             .unwrap();

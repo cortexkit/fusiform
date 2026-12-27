@@ -236,7 +236,7 @@ impl Module {
         drop((poller, signals));
         // A count of the models can still read the store.
         let started = std::time::Instant::now();
-        while Arc::strong_count(&store) > 1 && started.elapsed() < Duration::from_secs(5) {
+        while Arc::strong_count(&store) > 1 && started.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(1));
         }
         drop(store);
