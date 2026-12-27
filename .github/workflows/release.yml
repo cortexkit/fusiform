@@ -25,8 +25,9 @@ env:
   RUST_VERSION: 1.100.1
   # The public core release every alpha module is tested against. It also
   # installs the message bus that Fusiform publishes catalog changes to.
-  # 0.25.37 is the first core that can install the macOS app.
-  FUSIFORM_REQUIRES_CORE: '0.25.37'
+  # 0.25.53 is the first core that hands out CortexKit's signed key list
+  # (`trust.keys_get`) with the real root.
+  FUSIFORM_REQUIRES_CORE: '0.25.53'
 
 jobs:
   verify:
