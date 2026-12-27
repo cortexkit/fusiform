@@ -17,7 +17,7 @@ pub mod canonical_links;
 pub mod catalog_bus;
 pub mod catalog_trust;
 /// The published list, also available from `ck-fusiform --causes`.
-pub const CAUSES_JSON: &[u8] = include_bytes!("../data/causes-fusiform.json");
+pub const CAUSES_JSON: &[u8] = include_bytes!("../causes-fusiform.json");
 
 mod charge_basis;
 pub mod creators;

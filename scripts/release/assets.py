@@ -34,7 +34,7 @@ APP_DIRS = {f"{parent}/" for name in APP_FILES for parent in PurePosixPath(name)
 # under this asset name, with a checksum sidecar like the binaries'.
 MODULE_PAGE = Path("docs/module/fusiform.md")
 MODULE_PAGE_ASSET = "module-fusiform.md"
-CAUSES_LIST = Path("crates/fusiform-module/data/causes-fusiform.json")
+CAUSES_LIST = Path("crates/fusiform-module/causes-fusiform.json")
 WORKFLOW = ".github/workflows/release.yml"
 STORE_SCHEMA = Path("crates/fusiform-store/src/schema.rs")
 TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
