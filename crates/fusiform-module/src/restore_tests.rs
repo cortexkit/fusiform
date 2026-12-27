@@ -968,6 +968,8 @@ fn restore_installs_the_first_release_around_personal_rows() {
 #[test]
 fn restore_refusal_leaves_the_marker_and_does_not_open_reads_or_create_a_store() {
     use cortexkit_causes::Causes;
+    // Its warnings would count as another test's log lines.
+    let _serial = serial_guard();
     for (field, value, code, cause, sentence) in [
         (
             "module",
@@ -1345,7 +1347,8 @@ fn by_hand_restore_with_files_left_behind_and_stale_intents() {
             assert_eq!(
                 restore_log_count(),
                 before_logs,
-                "no restore notice, no restore line"
+                "no restore notice, no restore line: {:?}",
+                logs_lock()
             );
             let replies = read_all_replies(&mut daemon).await;
             assert_served_after_catch_up(&dir, backup_ref, &status, &replies);
