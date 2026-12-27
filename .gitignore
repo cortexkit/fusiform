@@ -2,6 +2,7 @@
 # ignored rather than the folder, so the standing worker rules can be tracked.
 .cortexkit/*
 !.cortexkit/WORKER.md
+!.cortexkit/release-notes/
 __pycache__/
 /target
 /dist/
