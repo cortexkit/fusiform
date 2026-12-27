@@ -172,6 +172,27 @@ fn offline(module: &mut Module) -> Url {
     online
 }
 
+/// A network that drops packets, like a stuck VPN: connections open, nothing comes.
+#[tokio::test]
+async fn pinned_start_serves_soon_when_the_network_hangs() {
+    let (mut module, trust) = pinned(KID, true).await;
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let online = offline(&mut module);
+    module.fixture.url = Url::parse(&format!("http://{}/", silent.local_addr().unwrap())).unwrap();
+    (module.poller, module.signals) = module.fixture.start(&module.store);
+
+    let started = std::time::Instant::now();
+    assert!(module.quick().await);
+    let waited = started.elapsed();
+    assert!(waited < std::time::Duration::from_secs(20), "{waited:?}");
+    assert_kept(&module, &trust).await;
+
+    module.fixture.url = online;
+    module = module.restart(|_| ());
+    assert!(module.tick().await);
+    assert_eq!(module.public().id, trust.id);
+}
+
 /// Sign the release document again, after a change to it.
 fn sign_release(module: &Module, kid: &str, change: impl FnOnce(&mut Release)) {
     let body = module.fixture.replies.lock().unwrap()[RELEASE].body.clone();

@@ -11,7 +11,7 @@
 //! A new computer or a first start under a key list can serve before there is such
 //! a record: see `early.rs`.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use cortexkit_trust::{TrustRoot, VerifiedKeyList};
 use fusiform_release::{verify_envelope, HeadBody, ReleaseEnvelope, Signatures, VerifyingKey};
@@ -19,7 +19,7 @@ use fusiform_store::{
     utc_minute, CatalogError, CatalogStore, SignedFingerprint, REPLACED_STORE_FILE, STORAGE_VERSION,
 };
 use reqwest::Url;
-use tokio::{runtime::Handle, sync::Mutex};
+use tokio::{runtime::Handle, sync::Mutex, time::Instant};
 
 use super::{
     bound::{
@@ -74,6 +74,17 @@ impl Misfit {
             reason: reason.into(),
             fault: false,
         }
+    }
+}
+
+/// How long a pinned start waits for the model store before it serves what is stored.
+const PINNED_START_PATIENCE: Duration = Duration::from_secs(4);
+
+/// `None` if the deadline passed first.
+async fn within<T>(deadline: Option<Instant>, work: impl Future<Output = T>) -> Option<T> {
+    match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, work).await.ok(),
+        None => Some(work.await),
     }
 }
 
@@ -599,11 +610,15 @@ impl StorePoller {
         // The daemon's list comes next: a withdrawal must stop reads even if the
         // model store does not answer, or still serves the older list.
         let vouched = self.ask_daemon(store, false).await;
-        let fetched = self.fetch_list(store, progress).await;
+        // Nobody can choose a model until a pinned start serves, so a network that
+        // hangs soon counts as no answer. Later polls wait as long as usual.
+        let waits_for_reads = self.fleet_ref().checking_pinned && !self.serving_pinned();
+        let deadline = waits_for_reads.then(|| Instant::now() + PINNED_START_PATIENCE);
+        let fetched = self.fetch_list(store, progress, deadline).await;
         if self.fleet_ref().lists.contradiction().is_none()
             && !matches!(&fetched, Ok(Taken::Contradicts(_)))
         {
-            self.check_pinned_start(store, progress).await;
+            self.check_pinned_start(store, progress, deadline).await;
         }
         if std::mem::take(&mut self.fleet().checking_pinned) && !self.serving_pinned() {
             self.enforce(store).await;
@@ -738,7 +753,12 @@ impl StorePoller {
             && self.signals().catalog_trust.pinned_start()
     }
 
-    async fn check_pinned_start(&mut self, store: &Arc<CatalogStore>, progress: &Progress) {
+    async fn check_pinned_start(
+        &mut self,
+        store: &Arc<CatalogStore>,
+        progress: &Progress,
+        deadline: Option<Instant>,
+    ) {
         let fleet = self.fleet_ref();
         let pending = fleet.early.as_ref().and_then(|early| early.pinned.as_ref());
         if pending.is_some_and(|pinned| pinned.signature_checked)
@@ -801,9 +821,8 @@ impl StorePoller {
             return;
         }
         let was_served = pending.is_some();
-        let doc = self
-            .pinned_document(release, state_hash, public, progress)
-            .await;
+        let doc = self.pinned_document(release, state_hash, public, progress);
+        let doc = within(deadline, doc).await.unwrap_or(Document::Unanswered);
         let fleet = self.fleet();
         match doc {
             Document::Refused(why) => {
@@ -1008,10 +1027,13 @@ impl StorePoller {
         &mut self,
         store: &Arc<CatalogStore>,
         progress: &Progress,
+        deadline: Option<Instant>,
     ) -> Result<Taken, String> {
         let fleet = self.fleet.as_mut().expect("a poll under a key list");
         let fetched = fleet.reader.fetch(&mut fleet.lists, &self.worker, progress);
-        let fetched = fetched.await;
+        let fetched = within(deadline, fetched)
+            .await
+            .unwrap_or_else(|| Err("store signing key list: no quick answer".into()));
         self.took(store, matches!(&fetched, Ok(Taken::Newest)))
             .await;
         fetched
@@ -1580,7 +1602,7 @@ impl StorePoller {
         };
         // All of this took a while. Only the list in force now can approve it.
         self.ask_daemon(store, false).await;
-        let _ = self.fetch_list(store, progress).await;
+        let _ = self.fetch_list(store, progress, None).await;
         let fleet = self.fleet_ref();
         let newest = fleet.lists.newest().map(|list| *list.document_digest());
         if newest != Some(*keys.list().document_digest()) {

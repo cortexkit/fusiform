@@ -315,8 +315,8 @@ the stored upstream facts again and checks the signed release against the stored
 hash. The older module stored only a digest of the original curation document, so the
 module checks the curation rows when it rebuilds the catalog from signed history. If the
 publisher doesn't send a usable list or a signed document for the stored release, reads
-stay open with the newest verified list available and the module tries again at the next
-poll. A document with a bad signature counts as no answer, because anybody on the way could have
+open after a few seconds with the newest verified list available, and the module tries again
+at the next poll. A document with a bad signature counts as no answer, because anybody on the way could have
 sent it. Only a document for that release that the fixed key signed, with a different state
 hash, withdraws the catalog if it was already serving.
 
