@@ -146,7 +146,7 @@ async fn pinned_start_corrects_one_earlier_price_under_a_new_id() {
 }
 
 #[tokio::test]
-async fn pinned_start_refuses_a_bad_state_hash_or_a_different_signer_online() {
+async fn pinned_start_refuses_a_bad_state_hash_or_a_silent_vault() {
     let (module, _) = pinned(KID, true).await;
     let mut module = module.restart(|path| {
         execute(
@@ -157,9 +157,6 @@ async fn pinned_start_refuses_a_bad_state_hash_or_a_different_signer_online() {
     assert!(!module.quick().await);
     module.assert_reads(Reads::Unavailable).await;
 
-    let (mut module, _) = pinned(NEW, true).await;
-    assert!(!module.quick().await);
-    module.assert_reads(Reads::Unavailable).await;
     let (mut module, _) = pinned(KID, true).await;
     module.vault.outage(Some(Outage::Unreachable));
     assert!(!module.quick().await);
@@ -175,26 +172,70 @@ fn offline(module: &mut Module) -> Url {
     online
 }
 
+/// Sign the release document again, after a change to it.
+fn sign_release(module: &Module, kid: &str, change: impl FnOnce(&mut Release)) {
+    let body = module.fixture.replies.lock().unwrap()[RELEASE].body.clone();
+    let mut release: Release = serde_json::from_slice(&body).unwrap();
+    change(&mut release);
+    release.signatures = sign_envelope(&release.envelope, kid, &signer(kid)).unwrap();
+    let body = serde_json::to_vec(&release).unwrap();
+    module.fixture.object(RELEASE, body);
+}
+
 #[tokio::test]
-async fn pinned_start_checks_the_signature_at_the_first_answer_after_an_outage() {
-    for signer_id in [KID, NEW] {
-        let (mut module, trust) = pinned(signer_id, true).await;
+async fn pinned_start_checks_the_document_at_the_first_answer_after_an_outage() {
+    for contradicts in [false, true] {
+        let (mut module, trust) = pinned(KID, true).await;
         let online = offline(&mut module);
         assert!(module.quick().await);
         assert_kept(&module, &trust).await;
 
-        assert!(module.fixture.replies.lock().unwrap().contains_key(RELEASE));
+        if contradicts {
+            sign_release(&module, KID, |release| {
+                release.envelope.state_hash = release.envelope.curation_hash;
+            });
+        }
         module.poller.url = online;
-        if signer_id == KID {
+        if contradicts {
+            assert!(!module.quick().await);
+            module.assert(Withdrawn, true, Reads::Withdrawn).await;
+        } else {
             assert!(module.quick().await);
             assert_kept(&module, &trust).await;
             module = module.restart(|_| ());
             assert!(module.tick().await);
             assert_eq!(module.public().id, trust.id);
-        } else {
-            assert!(!module.quick().await);
-            module.assert(Withdrawn, true, Reads::Withdrawn).await;
         }
+    }
+}
+
+#[tokio::test]
+async fn pinned_start_ignores_a_document_with_a_bad_signature() {
+    for started_offline in [false, true] {
+        let (mut module, trust) = pinned(KID, true).await;
+        // The same number with another state hash, which would contradict the
+        // stored catalog if the fixed key had signed it.
+        sign_release(&module, NEW, |release| {
+            release.envelope.state_hash = release.envelope.curation_hash;
+        });
+        if started_offline {
+            let online = offline(&mut module);
+            assert!(module.quick().await);
+            module.poller.url = online;
+        }
+        assert!(module.quick().await, "offline start: {started_offline}");
+        assert_kept(&module, &trust).await;
+        if started_offline {
+            // `offline` leaves this poller without a way to the key list.
+            module = module.restart(|_| ());
+        }
+        // The signed history proves the stored release without that document.
+        let result = module
+            .poller
+            .poll_with_progress(&module.store, |_| {})
+            .await;
+        assert_eq!(result.unwrap(), 2);
+        assert_eq!(module.public().id, trust.id);
     }
 }
 
@@ -451,7 +492,7 @@ async fn pinned_start_can_confirm_the_stored_release_with_the_head() {
 }
 
 #[tokio::test]
-async fn pinned_start_can_append_an_active_successor_but_needs_proof_on_a_restart() {
+async fn pinned_start_keeps_a_release_of_an_active_successor_over_a_restart() {
     let (mut module, trust) = pinned(KID, true).await;
     assert!(module.quick().await);
     module.fixture.next(NEW, None);
@@ -460,11 +501,14 @@ async fn pinned_start_can_append_an_active_successor_but_needs_proof_on_a_restar
     assert!(module.quick().await);
     assert_eq!(module.cursor(), 3);
     assert_kept(&module, &trust).await;
+    // The successor signed what is stored now. That doesn't contradict the rows,
+    // and the replay checks the signer.
     module = module.restart(|_| ());
-    assert!(!module.quick().await);
-    module.assert_reads(Reads::Unavailable).await;
+    assert!(module.quick().await);
+    assert_kept(&module, &trust).await;
     module.fixture.object(BASE, base);
     assert!(module.tick().await);
+    assert_eq!(module.public().id, trust.id);
 }
 
 #[tokio::test]

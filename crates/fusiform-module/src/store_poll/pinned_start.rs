@@ -78,15 +78,14 @@ impl StorePoller {
                         if envelope.release != release {
                             return Ok(Document::Unanswered);
                         }
+                        let keys = ReleaseKeys::from([(signatures.kid.clone(), public)]);
+                        step(
+                            "check the fixed-key release signature",
+                            verify_envelope(&envelope, &signatures, &keys),
+                        )?;
                         if envelope.state_hash != held {
                             return Ok(Document::Refused(format!(
                                 "the signed release {release} does not name the stored state hash"
-                            )));
-                        }
-                        let keys = ReleaseKeys::from([(signatures.kid.clone(), public)]);
-                        if let Err(why) = verify_envelope(&envelope, &signatures, &keys) {
-                            return Ok(Document::Refused(format!(
-                                "check the fixed-key release signature: {why}"
                             )));
                         }
                         let mut chain = Chain::new(0);
@@ -105,21 +104,24 @@ impl StorePoller {
             if head.release.get() != release {
                 return Ok(Document::Unanswered);
             }
+            let keys = ReleaseKeys::from([(signatures.kid.clone(), public)]);
+            step(
+                "check the fixed-key head signature",
+                verify_head(&head, &signatures, &keys),
+            )?;
             if head.state_hash != held {
                 return Ok(Document::Refused(format!(
                     "the signed head does not name the stored state hash of release {release}"
                 )));
             }
-            let keys = ReleaseKeys::from([(signatures.kid.clone(), public)]);
-            Ok(match verify_head(&head, &signatures, &keys) {
-                Ok(()) => Document::Signed(None),
-                Err(why) => Document::Refused(format!("check the fixed-key head signature: {why}")),
-            })
+            Ok(Document::Signed(None))
         })
         .await
     }
 
-    /// Only a complete, parseable document can contradict a stored release.
+    /// Only a document signed by the fixed key can contradict a stored release.
+    /// Anybody between this computer and the publisher can send one with a bad
+    /// signature, so that says nothing about the stored rows.
     async fn read_pinned_document<T: DeserializeOwned>(
         &self,
         download: Download<'_>,
@@ -140,6 +142,9 @@ impl StorePoller {
                 )?)
             })
             .await
-            .unwrap_or(Document::Unanswered)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "ignored a reply that is no signed release document");
+                Document::Unanswered
+            })
     }
 }

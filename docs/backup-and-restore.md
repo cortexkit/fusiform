@@ -316,8 +316,9 @@ hash. The older module stored only a digest of the original curation document, s
 module checks the curation rows when it rebuilds the catalog from signed history. If the
 publisher doesn't send a usable list or a signed document for the stored release, reads
 stay open with the newest verified list available and the module tries again at the next
-poll. A document for that release with a different state hash or a bad fixed-key signature
-withdraws the catalog if it was already serving.
+poll. A document with a bad signature counts as no answer, because anybody on the way could have
+sent it. Only a document for that release that the fixed key signed, with a different state
+hash, withdraws the catalog if it was already serving.
 
 The public file and its id stay the same during replay. Reads that the older module
 could answer, including dated reads and histories, still work. New releases need a
