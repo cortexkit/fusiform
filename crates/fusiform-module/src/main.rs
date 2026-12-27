@@ -45,7 +45,7 @@ use subc_client_rs::{
     BindDecision, HandlerOutcome, ModuleHandler, RequestCtx, RouteBindRequest, RouteHandle,
     ServeOptions, SubcModuleError,
 };
-use subc_protocol::session::HealthReport;
+use subc_protocol::session::{HealthAnswer, HealthReport};
 use subc_protocol::{ModuleHelloAckBody, RouteTarget};
 use tokio::time::Instant;
 
@@ -413,21 +413,25 @@ impl ModuleHandler for Fusiform {
     }
 
     async fn health(&self) -> HealthReport {
+        self.health_answer().await.into_parts().0
+    }
+
+    async fn health_answer(&self) -> HealthAnswer {
         // Health stays independent of store I/O, including while startup runs.
-        let report = health::asked(&self.signals, now_ms());
+        let answer = health::asked(&self.signals, now_ms());
         #[cfg(feature = "trial-key-list")]
-        let report = {
+        let answer = {
+            let mut answer = answer;
+            let report = answer.report_mut();
             let notice = fusiform_module::trial::NOTICE;
             let detail = match &report.detail {
                 Some(detail) => format!("{notice}; {detail}"),
                 None => notice.into(),
             };
-            HealthReport {
-                detail: Some(detail),
-                ..report
-            }
+            report.detail = Some(detail);
+            answer
         };
-        report
+        answer
     }
 }
 
@@ -488,13 +492,29 @@ struct OpenedStore {
 }
 
 enum StartupFailure {
-    Restore(fusiform_module::restore::Failure),
-    Store(String),
+    Restore(fusiform_module::restore::Error),
+    Store(String, Option<Box<cortexkit_causes::Cause>>),
 }
 
-impl From<String> for StartupFailure {
-    fn from(reason: String) -> Self {
-        Self::Store(reason)
+impl StartupFailure {
+    fn archive(reason: String, error: &(dyn std::error::Error + 'static)) -> Self {
+        // The archive uses a boxed error for both filesystem and database work.
+        // Only a database error carries a cause from the store library.
+        let module = fusiform_module::MODULE_ID;
+        let cause = error
+            .downcast_ref::<fusiform_store::CatalogError>()
+            .and_then(health::store_cause)
+            .or_else(|| {
+                error
+                    .downcast_ref::<cortexkit_store::StoreError>()
+                    .map(|error| error.cause(module))
+            })
+            .or_else(|| {
+                error
+                    .downcast_ref::<rusqlite::Error>()
+                    .map(|error| cortexkit_store::sqlite_error_cause(error, module))
+            });
+        Self::Store(reason, cause.map(Box::new))
     }
 }
 
@@ -543,28 +563,35 @@ impl StoreStartup {
                 }
             };
             use fusiform_module::restore::Failure;
-            let (reason, can_pass) = match opened {
+            let (reason, can_pass, cause) = match opened {
                 Ok(opened) => break opened,
-                Err(StartupFailure::Store(reason)) => {
+                Err(StartupFailure::Store(reason, cause)) => {
                     let can_pass = fusiform_store::open_failure_can_pass(&inputs.0, &reason);
-                    (reason, can_pass)
+                    (reason, can_pass, cause)
                 }
-                Err(StartupFailure::Restore(Failure::Later(reason))) => (reason, true),
-                Err(StartupFailure::Restore(Failure::Refused(refusal))) => {
-                    signals.record_restore_refusal(refusal);
-                    return;
-                }
+                Err(StartupFailure::Restore(error)) => match error.failure {
+                    Failure::Later(reason) => (reason, true, error.cause),
+                    Failure::Refused(refusal) => {
+                        signals.record_restore_refusal_with_cause(
+                            refusal,
+                            error.cause.map(|cause| *cause),
+                        );
+                        return;
+                    }
+                },
             };
             // The same reason once a minute would only fill the log.
             if failed.as_ref() != Some(&reason) {
                 tracing::error!(error = %reason, "store did not open");
             }
+            let cause = cause.map(|cause| *cause);
             if !can_pass {
-                signals.store_startup_status(reason);
+                signals.store_startup_status_with_cause(reason, cause);
                 signals.store_start_failed(false);
                 return;
             }
-            signals.store_startup_status(format!("{reason}; {STORE_RETRY_DETAIL}"));
+            signals
+                .store_startup_status_with_cause(format!("{reason}; {STORE_RETRY_DETAIL}"), cause);
             signals.store_start_failed(true);
             failed = Some(reason);
             tokio::time::sleep(pause).await;
@@ -597,8 +624,12 @@ impl StoreStartup {
         #[cfg(test)]
         let at_ms = self.move_aside_at_ms.unwrap_or(at_ms);
         let archive = if restore.is_none() {
-            fusiform_store::move_aside_legacy_store(descriptor, at_ms)
-                .map_err(|error| format!("could not prepare store for startup: {error}"))?
+            fusiform_store::move_aside_legacy_store(descriptor, at_ms).map_err(|error| {
+                StartupFailure::archive(
+                    format!("could not prepare store for startup: {error}"),
+                    error.as_ref(),
+                )
+            })?
         } else {
             None
         };
@@ -610,9 +641,10 @@ impl StoreStartup {
             (Err(error), None) => {
                 self.signals
                     .record_store_open_denied(error.open_permission_was_denied(descriptor));
-                return Err(StartupFailure::Store(format!(
-                    "store did not open: {error}"
-                )));
+                return Err(StartupFailure::Store(
+                    format!("store did not open: {error}"),
+                    health::store_cause(&error).map(Box::new),
+                ));
             }
         };
         if let Some(restore) = &restore {
@@ -641,9 +673,9 @@ impl StoreStartup {
                 poller.use_daemon_lists(route);
             }
         }
-        let cursor = store
-            .latest_store_release()
-            .map_err(|error| error.to_string())?;
+        let cursor = store.latest_store_release().map_err(|error| {
+            StartupFailure::Store(error.to_string(), health::store_cause(&error).map(Box::new))
+        })?;
         if let Some(cursor) = &cursor {
             if let Ok(poller) = &poller {
                 poller.block_unproven_start(&self.signals, cursor.release);
@@ -664,7 +696,12 @@ impl StoreStartup {
             advance
                 .map_err(Into::into)
                 .and_then(|_| archive.complete(&store))
-                .map_err(|error| format!("could not complete archive {name}: {error}"))?;
+                .map_err(|error| {
+                    StartupFailure::archive(
+                        format!("could not complete archive {name}: {error}"),
+                        error.as_ref(),
+                    )
+                })?;
             tracing::warn!(name = %name, "moved the old models.dev database; starting with a fresh store");
             self.signals.record_legacy_store_moved_to(name);
         } else {
@@ -947,6 +984,29 @@ mod store_boot_tests {
                 report.detail
             );
         }
+    }
+
+    #[tokio::test]
+    async fn damaged_store_health_names_catalog_impact_then_the_library_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("store.db"), [7; 8192]).unwrap();
+        let module = Fusiform::new(
+            Source::new("http://127.0.0.1:1/".into(), Source::default().keys),
+            Instant::now(),
+        );
+        module
+            .boot_after_hello(&hello_ack(store_descriptor(dir.path())))
+            .unwrap()
+            .await
+            .unwrap();
+
+        let answer = serde_json::to_value(module.health_answer().await).unwrap();
+        assert_eq!(answer["op"], "health.check");
+        assert_eq!(answer["status"], "failing");
+        assert_eq!(answer["causes"][0]["code"], "data_damaged_closed");
+        assert!(answer["causes"][0].get("module").is_none());
+        assert_eq!(answer["causes"][1]["code"], "database_damaged");
+        assert_eq!(answer["causes"][1]["module"], "cortexkit-store");
     }
 
     /// A folder with the name of SQLite's log file stands for a full disk: the file

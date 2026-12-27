@@ -104,6 +104,42 @@ enum PollError {
     Store(String),
     /// The key list or the proof of the stored catalog stands in the way.
     Trust(String),
+    Database {
+        detail: String,
+        cause: Box<cortexkit_causes::Cause>,
+        trust_blocked: bool,
+    },
+}
+
+impl PollError {
+    fn for_store(
+        detail: String,
+        cause: Option<cortexkit_causes::Cause>,
+        trust_blocked: bool,
+    ) -> Self {
+        match cause {
+            Some(cause) => Self::Database {
+                detail,
+                cause: Box::new(cause),
+                trust_blocked,
+            },
+            None if trust_blocked => Self::Trust(detail),
+            None => Self::Store(detail),
+        }
+    }
+
+    fn store_step<T>(
+        name: &str,
+        result: Result<T, fusiform_store::CatalogError>,
+    ) -> Result<T, Self> {
+        result.map_err(|error| {
+            Self::for_store(
+                format!("{name}: {error}"),
+                crate::health::store_cause(&error),
+                false,
+            )
+        })
+    }
 }
 
 impl From<String> for PollError {
@@ -114,8 +150,17 @@ impl From<String> for PollError {
 
 impl From<PollError> for String {
     fn from(error: PollError) -> Self {
-        let (PollError::Store(detail) | PollError::Trust(detail)) = error;
-        detail
+        match error {
+            PollError::Store(detail)
+            | PollError::Trust(detail)
+            | PollError::Database { detail, .. } => detail,
+        }
+    }
+}
+
+impl From<ReplayError> for PollError {
+    fn from(error: ReplayError) -> Self {
+        String::from(error).into()
     }
 }
 
@@ -1053,15 +1098,20 @@ impl StorePoller {
             .await
     }
 
-    async fn read_stored(&self, store: &Arc<CatalogStore>) -> Result<StoredCatalog, String> {
+    async fn read_stored(&self, store: &Arc<CatalogStore>) -> Result<StoredCatalog, PollError> {
         let reader = Arc::clone(store);
         let (cursor, skips, complete) = self
             .worker
             .run("read store cursor", move || {
-                let cursor = step("read store cursor", reader.latest_store_release())?;
-                let skips = step("read curation skip markers", reader.curation_skip_state())?;
-                let complete = step("read the first release", reader.has_complete_history())?;
-                Ok::<_, String>((cursor, skips, complete))
+                let cursor =
+                    PollError::store_step("read store cursor", reader.latest_store_release())?;
+                let skips = PollError::store_step(
+                    "read curation skip markers",
+                    reader.curation_skip_state(),
+                )?;
+                let complete =
+                    PollError::store_step("read the first release", reader.has_complete_history())?;
+                Ok::<_, PollError>((cursor, skips, complete))
             })
             .await?;
         Ok(StoredCatalog {
@@ -1213,7 +1263,7 @@ impl StorePoller {
         if self.fleet.is_some() {
             self.poll_fleet(store, &progress).await
         } else {
-            Ok(self.poll_pinned(store, &progress).await?)
+            self.poll_pinned(store, &progress).await
         }
     }
 
@@ -1221,7 +1271,7 @@ impl StorePoller {
         &mut self,
         store: &Arc<CatalogStore>,
         progress: &Progress,
-    ) -> Result<u64, String> {
+    ) -> Result<u64, PollError> {
         let head = self.head(progress).await?;
         let stored = self.read_stored(store).await?;
         let rebuild =
@@ -1238,7 +1288,7 @@ impl StorePoller {
         let persisted = self.persisted_report(&stored)?;
         let (applied, release) = (stored.applied(), head.release.get());
         if applied > release {
-            return Err(format!("{HEAD_PATH}: store head moved backwards"));
+            return Err(format!("{HEAD_PATH}: store head moved backwards").into());
         }
         if !stored.complete {
             return self.install_history(store, &head, progress).await;
@@ -1249,9 +1299,7 @@ impl StorePoller {
                 .as_ref()
                 .is_none_or(|cursor| cursor.state_hash != head.state_hash.to_string())
             {
-                return Err(format!(
-                    "{HEAD_PATH}: same release has a different state hash"
-                ));
+                return Err(format!("{HEAD_PATH}: same release has a different state hash").into());
             }
             if rebuild.is_none() {
                 self.last_skips = persisted;
@@ -1277,7 +1325,7 @@ impl StorePoller {
                 let replay = self
                     .suffix(replay, &head, usize::MAX, progress)
                     .await?
-                    .ok_or("release beyond the snapshot is missing")?;
+                    .ok_or_else(|| "release beyond the snapshot is missing".to_owned())?;
                 (replay, base)
             }
         };
@@ -1289,12 +1337,12 @@ impl StorePoller {
             .worker
             .run("commit verified store history", move || {
                 let mut done = replay.finish()?;
-                step(
+                PollError::store_step(
                     "commit verified store history",
                     store.apply_spooled_store_releases(base, &mut done.spool, release, rebuild),
                 )?;
                 crate::allocator::trim();
-                Ok::<_, String>(done)
+                Ok::<_, PollError>(done)
             })
             .await?;
         self.adopt_replay(
@@ -1381,6 +1429,15 @@ impl StorePoller {
             Err(PollError::Trust(error)) => {
                 self.outage.failed(&error, true);
                 signals.store_trust_poll_failure(error);
+                false
+            }
+            Err(PollError::Database {
+                detail,
+                cause,
+                trust_blocked,
+            }) => {
+                self.outage.failed(&detail, trust_blocked);
+                signals.store_poll_error_with_cause(detail, *cause, trust_blocked);
                 false
             }
         };

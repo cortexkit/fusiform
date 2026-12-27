@@ -17,7 +17,8 @@ use serde_json::{json, Value};
 
 use super::{
     adopt_applied, check_head, count_models, step, translate, verify_attestation, Chain, Current,
-    Packer, PollFailure, Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller, HEAD_PATH,
+    Packer, PollError, PollFailure, Progress, ProgressEvent, Replay, Scratch, Spool, StorePoller,
+    HEAD_PATH,
 };
 use crate::{files, signals::Signals};
 
@@ -247,18 +248,18 @@ impl StorePoller {
         store: &Arc<CatalogStore>,
         head: &HeadBody,
         progress: &Progress,
-    ) -> Result<u64, String> {
+    ) -> Result<u64, PollError> {
         // The replay needs as much memory as the current catalog did. Free that first.
         self.verified = None;
         crate::allocator::trim();
         let (replay, base) = self
             .history(head, store, None, progress, None, None)
             .await?;
-        let base = base.ok_or("the history base is missing")?;
+        let base = base.ok_or_else(|| "the history base is missing".to_owned())?;
         let replay = self
             .suffix(replay, head, usize::MAX, progress)
             .await?
-            .ok_or("release beyond the snapshot is missing")?;
+            .ok_or_else(|| "release beyond the snapshot is missing".to_owned())?;
         // Some releases touch most of the catalog, and the replay is over now.
         crate::allocator::trim();
         let (store, release) = (Arc::clone(store), head.release.get());
@@ -275,9 +276,9 @@ impl StorePoller {
                             CatalogError::Invariant("the history base is missing".into())
                         })
                 });
-                step("history", replaced)?;
+                PollError::store_step("history", replaced)?;
                 crate::allocator::trim();
-                Ok::<_, String>(done)
+                Ok::<_, PollError>(done)
             })
             .await?;
         self.adopt_replay(done.retained, done.skip_warnings, done.last_skips, None);

@@ -31,6 +31,7 @@
     "store_open": true,
     "store_quick_check": null
   },
+  "op": "health.check",
   "status": "degraded",
   "summary": "Model Catalog is loading its first catalog. The models are usually there within a minute."
 }

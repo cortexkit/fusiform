@@ -207,7 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo install cortexkit-log-manifest --version 0.3.4 --locked --target-dir target
+          cargo install cortexkit-log-manifest --version 0.3.5 --locked --target-dir target
           cortexkit-log-manifest --crate crates/fusiform-module --crate crates/fusiform-store \
             --out crates/fusiform-module/doctor-manifest.json --check
 

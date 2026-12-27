@@ -244,6 +244,7 @@ impl Default for Signals {
 #[derive(Debug)]
 struct StorePollFailure {
     error: std::sync::Arc<String>,
+    cause: Option<cortexkit_causes::Cause>,
     kind: PollFailure,
     streak: u64,
     trust_blocked: bool,
@@ -329,20 +330,34 @@ impl Signals {
     }
 
     pub fn store_poll_result(&self, error: Option<String>) {
-        self.record_store_poll_result(error, false);
+        self.record_store_poll_result(error, false, None);
+    }
+
+    pub(crate) fn store_poll_error_with_cause(
+        &self,
+        error: String,
+        cause: cortexkit_causes::Cause,
+        trust_blocked: bool,
+    ) {
+        self.record_store_poll_result(Some(error), trust_blocked, Some(cause));
     }
 
     pub(crate) fn store_trust_poll_failure(&self, error: String) {
-        self.record_store_poll_result(Some(error), true);
+        self.record_store_poll_result(Some(error), true, None);
     }
 
-    fn record_store_poll_result(&self, error: Option<String>, trust_blocked: bool) {
+    fn record_store_poll_result(
+        &self,
+        error: Option<String>,
+        trust_blocked: bool,
+        cause: Option<cortexkit_causes::Cause>,
+    ) {
         if error.is_some() {
             // Signed-store poll errors carry detail, not a models.dev failure class.
             self.record_poll_failure(None);
         }
         let streak = self.store_poll_failures().saturating_add(1);
-        self.set_store_poll_failure(error, streak, trust_blocked);
+        self.set_store_poll_failure(error, streak, trust_blocked, cause);
     }
 
     /// The store or its poller did not start. `tries_again` says whether the module
@@ -365,7 +380,15 @@ impl Signals {
     }
 
     pub fn store_startup_status(&self, detail: String) {
-        self.set_store_poll_failure(Some(detail), 0, false);
+        self.store_startup_status_with_cause(detail, None);
+    }
+
+    pub fn store_startup_status_with_cause(
+        &self,
+        detail: String,
+        cause: Option<cortexkit_causes::Cause>,
+    ) {
+        self.set_store_poll_failure(Some(detail), 0, false, cause);
     }
 
     pub fn record_store_open_denied(&self, denied: bool) {
@@ -377,8 +400,16 @@ impl Signals {
     }
 
     pub fn record_restore_refusal(&self, refusal: crate::restore::Refusal) {
+        self.record_restore_refusal_with_cause(refusal, None);
+    }
+
+    pub fn record_restore_refusal_with_cause(
+        &self,
+        refusal: crate::restore::Refusal,
+        cause: Option<cortexkit_causes::Cause>,
+    ) {
         let _ = self.restore_refusal.set(refusal);
-        self.store_startup_status(refusal.detail().into());
+        self.store_startup_status_with_cause(refusal.detail().into(), cause);
         self.store_start_failed(false);
     }
 
@@ -394,11 +425,18 @@ impl Signals {
         self.restore_ack_pending.load(Ordering::Relaxed)
     }
 
-    fn set_store_poll_failure(&self, error: Option<String>, streak: u64, trust_blocked: bool) {
+    fn set_store_poll_failure(
+        &self,
+        error: Option<String>,
+        streak: u64,
+        trust_blocked: bool,
+        cause: Option<cortexkit_causes::Cause>,
+    ) {
         self.store_poll_failure.store(error.map(|error| {
             std::sync::Arc::new(StorePollFailure {
                 kind: PollFailure::of(&error, trust_blocked),
                 error: std::sync::Arc::new(error),
+                cause,
                 streak,
                 trust_blocked,
             })
@@ -407,6 +445,13 @@ impl Signals {
 
     pub fn store_poll_error(&self) -> Option<std::sync::Arc<String>> {
         self.store_poll_issue().map(|(error, _)| error)
+    }
+
+    pub(crate) fn store_cause(&self) -> Option<cortexkit_causes::Cause> {
+        self.store_poll_failure
+            .load()
+            .as_ref()
+            .and_then(|f| f.cause.clone())
     }
 
     /// The module's connection to the daemon came back.

@@ -32,7 +32,8 @@ use std::{sync::Arc, time::Duration};
 
 use cortexkit_causes::{Cause, Causes, Group, Value, MAX_CAUSES, MAX_SAFE_INTEGER};
 use fusiform_protocol::CatalogTrustState;
-use subc_protocol::session::{HealthReport, HealthStatus};
+use fusiform_store::CatalogError;
+use subc_protocol::session::{HealthAnswer, HealthReport, HealthStatus};
 
 use crate::{restore::Refusal, signals::Signals, store_poll::PollFailure};
 
@@ -252,9 +253,9 @@ fn unchecked_reason(signals: &Signals) -> Reason {
 }
 
 /// The report for the daemon, which also notes that somebody asked.
-pub fn asked(signals: &Signals, now_ms: i64) -> HealthReport {
+pub fn asked(signals: &Signals, now_ms: i64) -> HealthAnswer {
     signals.health_asked(now_ms, tokio::time::Instant::now());
-    report(signals, now_ms)
+    answer(signals, now_ms)
 }
 
 /// The only way in which a report stops being `Ok`, so that it always has a reason.
@@ -273,15 +274,39 @@ pub fn report(signals: &Signals, now_ms: i64) -> HealthReport {
     evaluate(signals, now_ms).0
 }
 
-/// Facts from the same evaluation as health, without recording a health request.
+/// Build the wire answer from one evaluation so the causes match its summary.
+fn answer(signals: &Signals, now_ms: i64) -> HealthAnswer {
+    let (report, reasons, facts) = evaluate(signals, now_ms);
+    HealthAnswer::new(report).with_causes(ordered_causes(reasons, &facts, signals.store_cause()))
+}
+
+/// Facts for tool refusals, without recording a health request.
 pub fn causes(signals: &Signals, now_ms: i64) -> Option<Causes> {
-    let (_, mut reasons, facts) = evaluate(signals, now_ms);
+    let (_, reasons, facts) = evaluate(signals, now_ms);
+    ordered_causes(reasons, &facts, None)
+}
+
+/// A library cause is available only while the original store error still exists.
+pub fn store_cause(error: &CatalogError) -> Option<Cause> {
+    match error {
+        CatalogError::Store(error) => Some(error.cause(crate::MODULE_ID)),
+        _ => None,
+    }
+}
+
+fn ordered_causes(
+    mut reasons: Vec<Reason>,
+    facts: &CauseFacts,
+    store: Option<Cause>,
+) -> Option<Causes> {
     reasons.sort_unstable();
     reasons.dedup();
+    let mut own = reasons.into_iter().map(|reason| reason.cause(facts));
+    let first = own.next()?;
     Causes::new(
-        reasons
-            .into_iter()
-            .map(|reason| reason.cause(&facts))
+        std::iter::once(first)
+            .chain(store)
+            .chain(own)
             .take(MAX_CAUSES)
             .collect(),
     )
@@ -983,12 +1008,8 @@ mod tests {
         withdrawn.store_head_checked(crate::route::now_ms());
         withdrawn.record_store_applied_release(1);
 
-        let health_sample = |signals: &Signals| {
-            let report = serde_json::to_value(report(signals, 0)).unwrap();
-            // Until the session protocol carries causes, show their specified
-            // placement in these vectors without adding them to a live reply.
-            causes(signals, 0).unwrap().add_to_object(Some(report))
-        };
+        let health_sample =
+            |signals: &Signals| serde_json::to_value(super::answer(signals, 0)).unwrap();
         let two = only(Reason::Damaged).0;
         two.catalog_write_failed();
         let clock = only(Reason::ClockBehind).0;

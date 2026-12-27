@@ -976,8 +976,12 @@ impl StorePoller {
         let again = std::mem::replace(&mut self.fleet().unreadable, read.is_err());
         let (persisted, stored) = match read {
             Ok(read) => read,
-            Err(why) if again => return self.install(store, &head, &why, progress).await,
-            Err(why) => return Err(why.into()),
+            Err(why) if again => {
+                return self
+                    .install(store, &head, &String::from(why), progress)
+                    .await
+            }
+            Err(why) => return Err(why),
         };
         let (skips, revision) = (stored.skips.as_ref(), self.rules.revision());
         if skips.is_some_and(|skips| skips.reader_revision != revision) {
@@ -1108,7 +1112,7 @@ impl StorePoller {
         let written = committed.result.as_ref().ok();
         self.committed(&stored.store, committed.record, written)
             .await;
-        step("commit verified releases", committed.result)?;
+        PollError::store_step("commit verified releases", committed.result)?;
         let persisted = self.persisted_report(stored)?;
         self.adopt_replay(
             done.retained,
@@ -1213,6 +1217,7 @@ impl StorePoller {
                 failure
             }
         };
+        let mut cause = None;
         let reason = match failure {
             Failure::List => {
                 self.fleet().again = true;
@@ -1232,6 +1237,7 @@ impl StorePoller {
                 reason
             }
             Failure::Store(error) => {
+                cause = crate::health::store_cause(&error);
                 if let Some(free) = free.filter(|_| error.is_disk_full()) {
                     // So much was free, and it was not enough. If that is far more than
                     // the estimate, another program filled the disk meanwhile.
@@ -1253,7 +1259,7 @@ impl StorePoller {
         fleet.waiting = Some(waiting.clone());
         // What failed can have changed what is stored.
         self.enforce(store).await;
-        Err(PollError::Trust(waiting))
+        Err(PollError::for_store(waiting, cause, true))
     }
 
     /// Replay everything that is published, up to the head.

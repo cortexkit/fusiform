@@ -87,16 +87,12 @@ fn assert_restore_here(data: &Path, with_run: bool, unreadable: bool) {
     assert_eq!(line.lines().count(), 1);
     assert!(line.ends_with('\n'));
     let json: serde_json::Value = serde_json::from_str(line).unwrap();
-    let here_now = if unreadable {
-        serde_json::json!([{"what":"unreadable"}])
-    } else {
-        serde_json::json!([])
-    };
-    assert_eq!(
-        json,
-        serde_json::json!({"result":"nothing","code":"nothing",
-        "sentence":"Nothing here is deleted.","comes_back":[],"here_now":here_now,"needs_bytes":0})
-    );
+    let mut expected = serde_json::json!({"result":"nothing","code":"nothing",
+        "sentence":"Nothing here is deleted.","needs_bytes":0});
+    if unreadable {
+        expected["here_now"] = serde_json::json!([{"what":"unreadable"}]);
+    }
+    assert_eq!(json, expected);
 }
 
 #[test]
@@ -319,12 +315,32 @@ fn store_in_use_under_writer() {
     let shm = fs::read(dir.join("store.db-shm")).unwrap();
     for mode in [Mode::Quick, Mode::Full] {
         let output = homes.check(mode);
-        finding(&output, "store.in_use", Severity::Info);
+        let finding = finding(&output, "store.in_use", Severity::Info);
+        assert_eq!(finding.causes()[0].code, "not_checked_in_use");
+        assert_eq!(
+            finding.causes()[0].module.as_deref(),
+            Some("cortexkit-doctor")
+        );
         absent(&output, "store.corrupt");
         absent(&output, "catalog.first_release_pending");
         assert_eq!(fs::read(dir.join("store.db-shm")).unwrap(), shm);
     }
     drop(writer);
+}
+
+#[test]
+fn store_with_only_a_wal_header_is_checked_without_changing_files() {
+    let homes = Homes::new();
+    drop(create_store(&homes.data));
+    let dir = store_dir(&homes.data);
+    let wal = dir.join("store.db-wal");
+    let header = [0; 32];
+    fs::write(&wal, header).unwrap();
+    let output = homes.check(Mode::Quick);
+    finding(&output, "catalog.first_release_pending", Severity::Info);
+    absent(&output, "store.in_use");
+    assert_eq!(fs::read(wal).unwrap(), header);
+    assert!(!dir.join("store.db-shm").exists());
 }
 
 #[test]
@@ -621,6 +637,7 @@ fn doctor_conformance() {
         "output.valid",
         "check.read_only",
         "check.full",
+        "check.unasked_members",
         "manifest.valid",
         "manifest.digest",
         "cli.help",

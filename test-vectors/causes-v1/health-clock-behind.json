@@ -34,6 +34,7 @@
     "store_open": true,
     "store_quick_check": null
   },
+  "op": "health.check",
   "status": "ok",
   "summary": "The clock of this computer is behind, so new prices can start too late here. Please set the clock."
 }

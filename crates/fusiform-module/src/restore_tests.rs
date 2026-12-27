@@ -54,6 +54,7 @@ const LATER_WRITE_REASON: &str = "post-restore-write-marker";
 const OLD_COMPUTER_NAME: &str = "Old-Study-Computer-Name-4411";
 const OLD_MACHINE_ID: &str = "old-machine-id-9f8e7d6c5522";
 const RESTORE_RUN: &str = "restore-run-id-secret-7733";
+const BACKUP_RUN: &str = "0123456789abcdef0123456789abcdef";
 
 /// Longer than two polls, so that one missed answer doesn't fail a test.
 const PATIENCE: Duration = Duration::from_secs(150);
@@ -217,7 +218,7 @@ fn marker_with_undo(this_computer: bool, made_at_ms: u64, undo: Option<&Path>) -
     serde_json::to_vec(&json!({
         "format": "engram-restore/v1",
         "module": "fusiform",
-        "run": "original-run-secret-6612",
+        "run": BACKUP_RUN,
         "restore_run": RESTORE_RUN,
         "undo": undo,
         "computer": {"name": OLD_COMPUTER_NAME, "machine_id": OLD_MACHINE_ID},
@@ -628,7 +629,7 @@ fn assert_no_private_names(text: &str, old_dir: &Path, context: &str) {
         OLD_COMPUTER_NAME,
         OLD_MACHINE_ID,
         RESTORE_RUN,
-        "original-run-secret-6612",
+        BACKUP_RUN,
         "undo-secret-5520",
     ] {
         assert!(

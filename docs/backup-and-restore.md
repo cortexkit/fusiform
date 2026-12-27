@@ -129,7 +129,9 @@ data folder aside, installs the backup's `store.db` in a new folder, and starts
 the module. It does not carry over the old SQLite side files, lease, or trust
 files. Model Catalog writes a fresh backup description when it opens the store.
 
-Before answering reads, Model Catalog opens the restored database and brings
+Before answering reads, Model Catalog reads the `restored.json` notice using
+the shared CortexKit restore format and ignores unknown members. It then opens
+the restored database and brings
 over your own grades, decommission marks, withdrawals, and corrections from the
 previous folder. For each grade or mark, the latest judgment wins, including a
 withdrawal. The module does not change the previous folder. The published
@@ -141,8 +143,10 @@ and logs a warning. A correction cannot be carried if the fact it corrects does
 not yet exist in the backup; the module logs how many rows it could not keep.
 
 If Model Catalog cannot read the restored data, needs a newer version to open
-it, or runs out of disk space during startup, it refuses the restore instead of
-starting with an empty store. CortexKit puts the previous folder back. Update
+it, or runs out of disk space during startup, it records a refusal in
+`restored-refused.json` instead of starting with an empty store. If the restored
+database is still held, Model Catalog waits and tries again instead of refusing.
+CortexKit puts the previous folder back on refusal. Update
 Model Catalog or make room on the disk if prompted, then try the restore again.
 
 Model Catalog confirms that it has finished taking over your data by removing

@@ -42,8 +42,9 @@ signed-store poll failures, while `status` shows stored `observation` rows (publ
 release-derived `changed` rows), not local head-check failures.
 `ck-fusiform --causes` prints the codes and facts apps can use for translation,
 without starting the module. Catalog refusals put these facts in `detail.causes`.
-The health report will carry them beside `summary` once the session protocol
-supports that field; its English sentence is unchanged.
+The health answer carries them beside `summary`; its English sentence is
+unchanged. A database error can add the store library's exact reason after
+Model Catalog's reason.
 
 The `ck models status` bus line shows publication progress and past errors, not
 live connectivity. For a continuous outage of at least 60 seconds after the

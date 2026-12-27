@@ -15,7 +15,7 @@ fusiform-core = { path = "../fusiform-core" }
 
 cortexkit-store = { workspace = true }
 cortexkit-store-types = { workspace = true }
-cortexkit-lease = "0.1.10"
+cortexkit-lease = { workspace = true }
 
 blake3 = { workspace = true }
 rusqlite = { workspace = true, features = ["backup"] }

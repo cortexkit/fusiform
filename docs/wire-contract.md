@@ -111,8 +111,10 @@ contains up to eight entries, most important first. Each has a `code` and a
 milliseconds. Readers still branch on the tool refusal's outer `code`, not on
 the codes in `detail.causes`. The existing English
 `message` is unchanged. The list from `ck-fusiform --causes` defines the
-entries. Health uses the same reason selection; the session protocol must
-support a `causes` field beside `summary` before health can send it.
+module's entries. The `health.check` answer puts its causes beside `summary`.
+When a typed database error is available, the module's reason comes first and
+the exact database reason follows with `module: "cortexkit-store"`. The health
+list still carries at most eight entries.
 
 Guarantees:
 

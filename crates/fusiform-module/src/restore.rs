@@ -2,30 +2,25 @@
 
 use std::{
     ffi::OsString,
-    fs,
-    io::{self, Read},
+    fs, io,
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
+use cortexkit_causes::Cause;
+use cortexkit_restore::{
+    answer::{codes, Answer, AnswerResult, HereNow},
+    call::Call,
+    folder::{FolderError, Restored, REFUSED_NAME},
+};
 use cortexkit_store_types::{resolve_data_home, StorageBackend, StorageDescriptor};
 use fusiform_store::{schema, CatalogError, CatalogStore, Takeover};
 use rusqlite::{Connection, OpenFlags};
-use serde::{Deserialize, Serialize};
 
 use crate::{doctor, files};
 
-/// Name of the notice file at the top of the data folder.
-pub const RESTORED_FILE_NAME: &str = "restored.json";
-const REFUSAL_FILE: &str = "restored-refused.json";
+pub use cortexkit_restore::folder::RESTORED_NAME as RESTORED_FILE_NAME;
 const UNDO_COPY_PREFIX: &str = ".restore-undo-";
-
-/// Format tag written by the backup owner for this module's restore notice.
-const FORMAT: &str = "engram-restore/v1";
-
-/// The notice is a small JSON object naming one store entry. Anything much
-/// bigger is not read into memory in full.
-const MAX_RESTORE_BYTES: u64 = 1024 * 1024;
 
 /// Files left beside `store.db` by an interrupted attempt to move an older
 /// `models.dev` database aside: `store.db.archive-pending` records the rename
@@ -36,22 +31,7 @@ const MAX_RESTORE_BYTES: u64 = 1024 * 1024;
 const LEGACY_ARCHIVE_INTENTS: [&str; 2] =
     ["store.db.archive-pending", ".store.db.archive-pending.tmp"];
 
-#[derive(Deserialize)]
-struct Header {
-    format: String,
-    module: String,
-}
-
-/// Computer identity and run identifiers are deliberately not read.
-#[derive(Deserialize)]
-struct RestoreNotice {
-    made_at_ms: u64,
-    this_computer: bool,
-    undo: Option<PathBuf>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Refusal {
     UpdateRequired,
     OtherModule,
@@ -69,15 +49,26 @@ impl Refusal {
         }
     }
 
-    pub fn record(self, store_path: &Path) -> Self {
-        #[derive(Serialize)]
-        struct Record {
-            code: Refusal,
+    fn code(self) -> &'static str {
+        match self {
+            Self::UpdateRequired => codes::UPDATE_REQUIRED,
+            Self::OtherModule => codes::OTHER_MODULE,
+            Self::FolderUnreadable => codes::FOLDER_UNREADABLE,
+            Self::NoRoom => codes::NO_ROOM,
         }
-        if let Err(error) = files::replace_json(
-            &store_path.with_file_name(REFUSAL_FILE),
-            &Record { code: self },
-        ) {
+    }
+
+    fn record(self, store_path: &Path, notice: Option<&Restored>) -> Self {
+        let path = store_path.with_file_name(REFUSED_NAME);
+        let result = if let Some(notice) = notice {
+            files::point(&path, "replace")
+                .and_then(|()| notice.refuse(self.code()).map_err(io::Error::other))
+        } else {
+            // A malformed notice still needs a refusal, but the crate's writer
+            // requires a successfully parsed notice.
+            files::replace_json(&path, &serde_json::json!({"code": self.code()}))
+        };
+        if let Err(error) = result {
             tracing::warn!(error = %error, "could not write restored-refused.json");
         }
         self
@@ -100,30 +91,60 @@ impl From<Refusal> for Failure {
     }
 }
 
-impl From<CatalogError> for Failure {
+/// A startup outcome and, when available, the database library's exact reason.
+#[derive(Debug, PartialEq)]
+pub struct Error {
+    pub failure: Failure,
+    pub cause: Option<Box<Cause>>,
+}
+
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        Self {
+            failure: refusal.into(),
+            cause: None,
+        }
+    }
+}
+
+impl From<CatalogError> for Error {
     fn from(error: CatalogError) -> Self {
-        Self::of(error.is_disk_full(), error.to_string())
+        Self {
+            failure: Failure::of(error.is_disk_full(), error.to_string()),
+            cause: crate::health::store_cause(&error).map(Box::new),
+        }
     }
 }
 
-impl From<io::Error> for Failure {
+impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
-        Self::of(
-            error.kind() == io::ErrorKind::StorageFull,
-            error.to_string(),
-        )
+        Self {
+            failure: Failure::of(
+                error.kind() == io::ErrorKind::StorageFull,
+                error.to_string(),
+            ),
+            cause: None,
+        }
     }
 }
 
-impl From<rusqlite::Error> for Failure {
+impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
-        let full = error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull);
-        Self::of(full, error.to_string())
+        Self {
+            failure: Failure::of(
+                cortexkit_store::sqlite_error_is_storage_full(&error),
+                error.to_string(),
+            ),
+            cause: Some(Box::new(cortexkit_store::sqlite_error_cause(
+                &error,
+                crate::MODULE_ID,
+            ))),
+        }
     }
 }
 
 impl Failure {
-    /// The text, because SQLite's errors arrive as nothing else through the store.
+    /// Keep the module's retry policy for errors that only provide text.
     fn of(full: bool, error: String) -> Self {
         const PASSING: [&str; 6] = [
             "disk I/O error",
@@ -142,40 +163,48 @@ impl Failure {
         tracing::warn!(error = %error, "could not use a database of the restore");
         Self::Refused(Refusal::FolderUnreadable)
     }
+}
 
-    fn record(self, store_path: &Path) -> Self {
-        match self {
-            Self::Refused(refusal) => Self::Refused(refusal.record(store_path)),
-            later => later,
+impl Error {
+    fn record(self, store_path: &Path, notice: Option<&Restored>) -> Self {
+        if let Failure::Refused(refusal) = self.failure {
+            refusal.record(store_path, notice);
         }
+        self
     }
 }
 
 pub struct Restore {
     path: PathBuf,
-    notice: RestoreNotice,
+    notice: Restored,
 }
 
 impl Restore {
     /// Validate the restore before the ordinary open can create a database or
     /// archive a predecessor. Without a marker the usual startup is unchanged.
-    pub fn prepare(store_path: &Path) -> Result<Option<Self>, Failure> {
+    pub fn prepare(store_path: &Path) -> Result<Option<Self>, Error> {
         let path = store_path.with_file_name(RESTORED_FILE_NAME);
-        let metadata = fs::symlink_metadata(&path);
-        if metadata
-            .as_ref()
-            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        {
+        if fs::symlink_metadata(&path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
             return Ok(None);
         }
-        let prepare = || -> Result<_, Failure> {
-            files::remove(&store_path.with_file_name(REFUSAL_FILE))?;
-            let metadata = metadata.map_err(|_| Refusal::FolderUnreadable)?;
-            if !metadata.is_file() || metadata.len() > MAX_RESTORE_BYTES {
-                return Err(Refusal::FolderUnreadable.into());
+        let read = || -> Result<_, Error> {
+            files::remove(&store_path.with_file_name(REFUSED_NAME))?;
+            files::point(&path, "read").map_err(|_| Refusal::FolderUnreadable)?;
+            Restored::take(data_folder(store_path)).map_err(|error| {
+                match error {
+                    FolderError::WrongFormat { found: Some(_) } => Refusal::UpdateRequired,
+                    _ => Refusal::FolderUnreadable,
+                }
+                .into()
+            })
+        };
+        let Some(notice) = read().map_err(|failure| failure.record(store_path, None))? else {
+            return Ok(None);
+        };
+        let prepare = || -> Result<(), Error> {
+            if notice.handoff.module != crate::MODULE_ID {
+                return Err(Refusal::OtherModule.into());
             }
-            let bytes = read_bounded(&path).map_err(|_| Refusal::FolderUnreadable)?;
-            let notice = parse_notice(&bytes)?;
             validate_database(store_path)?;
             for name in LEGACY_ARCHIVE_INTENTS {
                 let intent = store_path.with_file_name(name);
@@ -188,35 +217,37 @@ impl Restore {
                     return Err(error.into());
                 }
             }
-            Ok(Some(Self { path, notice }))
+            Ok(())
         };
-        prepare().map_err(|failure| failure.record(store_path))
+        prepare().map_err(|failure| failure.record(store_path, Some(&notice)))?;
+        Ok(Some(Self { path, notice }))
     }
 
     /// The restored database is beside the note, and it didn't open.
-    pub fn open_failed(&self, error: CatalogError) -> Failure {
-        Failure::from(error).record(&self.path)
+    pub fn open_failed(&self, error: CatalogError) -> Error {
+        Error::from(error).record(&self.path, Some(&self.notice))
     }
 
     pub fn take_over(
         &self,
         store: &CatalogStore,
         descriptor: &StorageDescriptor,
-    ) -> Result<(), Failure> {
+    ) -> Result<(), Error> {
         self.merge_previous(store, descriptor)
-            .map_err(|failure| failure.record(store.path()))
+            .map_err(|failure| failure.record(store.path(), Some(&self.notice)))
     }
 
     fn merge_previous(
         &self,
         store: &CatalogStore,
         descriptor: &StorageDescriptor,
-    ) -> Result<(), Failure> {
-        clear_stale_copies(store.path(), self.notice.undo.as_deref());
-        let Some(undo) = self.notice.undo.as_deref() else {
+    ) -> Result<(), Error> {
+        let undo = self.notice.handoff.undo.as_deref().map(Path::new);
+        clear_stale_copies(store.path(), undo);
+        let Some(undo) = undo else {
             return Ok(());
         };
-        let previous = (|| -> Result<_, Failure> {
+        let previous = (|| -> Result<_, Error> {
             let copy = private_copy(store.path(), undo)?;
             let path = copy.path().join("store.db");
             validate_database(&path)?;
@@ -236,9 +267,10 @@ impl Restore {
                 }
                 outcome?
             }
-            Err(Failure::Refused(refusal)) if refusal != Refusal::NoRoom => {
-                Takeover::PreviousUnreadable
-            }
+            Err(Error {
+                failure: Failure::Refused(refusal),
+                ..
+            }) if refusal != Refusal::NoRoom => Takeover::PreviousUnreadable,
             Err(failure) => return Err(failure),
         };
         match outcome {
@@ -260,26 +292,15 @@ impl Restore {
     /// path needs another removal attempt when the catalog poller wakes.
     pub fn finish(self) -> Option<PathBuf> {
         tracing::info!(
-            made_at_ms = self.notice.made_at_ms,
-            is_this_computer = self.notice.this_computer,
+            made_at_ms = self.notice.handoff.made_at_ms,
+            is_this_computer = self.notice.handoff.this_computer,
             "the store database was put back from a backup"
         );
         (!acknowledge(&self.path)).then_some(self.path)
     }
 }
 
-fn parse_notice(bytes: &[u8]) -> Result<RestoreNotice, Refusal> {
-    let header: Header = serde_json::from_slice(bytes).map_err(|_| Refusal::FolderUnreadable)?;
-    if header.format != FORMAT {
-        return Err(Refusal::UpdateRequired);
-    }
-    if header.module != crate::MODULE_ID {
-        return Err(Refusal::OtherModule);
-    }
-    serde_json::from_slice(bytes).map_err(|_| Refusal::FolderUnreadable)
-}
-
-fn validate_database(path: &Path) -> Result<(), Failure> {
+fn validate_database(path: &Path) -> Result<(), Error> {
     let header = doctor::header_version(path)?.ok_or(Refusal::FolderUnreadable)?;
     // No CREATE: a missing database is a refusal, never an empty replacement.
     // WAL recovery is permitted here: the path is either the active restore
@@ -378,39 +399,27 @@ fn private_copy(store_path: &Path, undo: &Path) -> io::Result<tempfile::TempDir>
 /// Describe what a restore would replace, without contacting the daemon or
 /// opening any files for writing.
 pub fn here(args: &[OsString]) -> ExitCode {
-    let valid = match args {
-        [here, json] => here == "--here" && json == "--json",
-        [here, run, id, json] => {
-            here == "--here"
-                && run == "--run"
-                && !id.is_empty()
-                && !id.as_encoded_bytes().starts_with(b"-")
-                && json == "--json"
-        }
-        _ => false,
-    };
-    if !valid {
+    if !Call::parse(args.iter().cloned()).is_ok_and(|call| call.is_here() && call.json) {
         eprintln!("Use 'ck-fusiform restore --here [--run <id>] --json' to check this computer.");
-        return ExitCode::from(2);
+        return ExitCode::from(cortexkit_restore::call::EXIT_WRONG_CALL as u8);
     }
     let home = PathBuf::from(resolve_data_home());
     let db = home
         .join("cortexkit")
         .join(crate::MODULE_ID)
         .join("store.db");
-    let here_now = if home.is_absolute() && main_file_readable(&db) {
-        Vec::new()
-    } else {
-        vec![serde_json::json!({"what": "unreadable"})]
-    };
-    println!(
-        "{}",
-        serde_json::json!({
-            "result": "nothing", "code": "nothing", "sentence": "Nothing here is deleted.",
-            "comes_back": [], "here_now": here_now, "needs_bytes": 0,
-        })
-    );
-    ExitCode::SUCCESS
+    let mut answer = Answer::new(AnswerResult::Nothing, "Nothing here is deleted.");
+    answer.needs_bytes = Some(0);
+    if !home.is_absolute() || !main_file_readable(&db) {
+        answer.here_now.push(HereNow::unreadable_store());
+    }
+    match answer.write_to(&mut io::stdout().lock()) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Could not write the restore answer: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn main_file_readable(db: &Path) -> bool {
@@ -433,17 +442,6 @@ fn main_file_readable(db: &Path) -> bool {
         || writer_may_be_active()
 }
 
-fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
-    files::point(path, "read")?;
-    let file = doctor::open_regular(path)?;
-    let mut bytes = Vec::new();
-    file.take(MAX_RESTORE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_RESTORE_BYTES {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(bytes)
-}
-
 pub(crate) fn acknowledge(path: &Path) -> bool {
     if let Err(error) = files::remove(path) {
         tracing::warn!(
@@ -457,12 +455,11 @@ pub(crate) fn acknowledge(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Failure, Refusal, Restore, FORMAT, MAX_RESTORE_BYTES, REFUSAL_FILE, RESTORED_FILE_NAME,
-    };
+    use super::{Failure, Refusal, Restore, REFUSED_NAME, RESTORED_FILE_NAME};
     use crate::files;
     use cortexkit_doctor::{EvidenceKind, Manifest};
     use cortexkit_log::ParsedLevel;
+    use cortexkit_restore::folder::{FORMAT, MAX_DOCUMENT_BYTES};
     use serde_json::{json, Value};
     use std::{
         fs,
@@ -471,15 +468,16 @@ mod tests {
     use tracing_subscriber::layer::SubscriberExt;
 
     const NOTICE_TEXT: &str = "the store database was put back from a backup";
+    const BACKUP_RUN: &str = "0123456789abcdef0123456789abcdef";
 
     fn sample_notice(this_computer: bool) -> Value {
         json!({
             "format": "engram-restore/v1",
             "module": "fusiform",
-            "run": "run-secret-name",
+            "run": BACKUP_RUN,
             "restore_run": "restore-run-secret-name",
             "undo": "/undo-secret-name",
-            "computer": {"name": "Study-Machine-Name", "machine_id": "machine-secret-id"},
+            "computer": {"name": "Study-Machine-Name", "machine_id": "machine-secret-id", "future_member": [1, null]},
             "made_at_ms": 1_798_286_400_000_u64,
             "this_computer": this_computer,
             "restored_at_ms": 1_798_300_000_000_u64,
@@ -549,7 +547,7 @@ mod tests {
     use fusiform_store::CatalogStore;
 
     #[test]
-    fn a_valid_notice_logs_once_without_identity_and_deletes_the_file() {
+    fn a_notice_with_unknown_members_logs_once_without_identity_and_deletes_the_file() {
         for this_computer in [false, true] {
             let dir = crate::test_tempdir();
             create_store(dir.path());
@@ -579,7 +577,7 @@ mod tests {
             for private in [
                 "Study-Machine-Name",
                 "machine-secret-id",
-                "run-secret-name",
+                BACKUP_RUN,
                 "restore-run-secret-name",
                 "undo-secret-name",
             ] {
@@ -607,8 +605,30 @@ mod tests {
     }
 
     #[test]
+    fn restore_accepts_an_older_notice_without_optional_members() {
+        let dir = crate::test_tempdir();
+        let store = create_store(dir.path());
+        let marker = dir.path().join(RESTORED_FILE_NAME);
+        fs::write(
+            &marker,
+            json!({
+                "format": FORMAT,
+                "module": crate::MODULE_ID,
+                "restored_at_ms": 1,
+                "entries": [{"id": "fusiform/store", "path": "fusiform_store"}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let restore = Restore::prepare(store.path()).unwrap().unwrap();
+        restore.take_over(&store, &descriptor(dir.path())).unwrap();
+        assert!(restore.finish().is_none());
+        assert!(!marker.exists());
+    }
+
+    #[test]
     fn restore_refuses_bad_notices_without_removing_them_or_creating_a_store() {
-        let mut too_large = vec![b' '; MAX_RESTORE_BYTES as usize + 1];
+        let mut too_large = vec![b' '; MAX_DOCUMENT_BYTES + 1];
         too_large.extend_from_slice(b"secret-tail");
         for (code, bytes) in [
             (Refusal::FolderUnreadable, b"{".to_vec()),
@@ -619,17 +639,11 @@ mod tests {
                     .replace("engram-restore/v1", "engram-restore/v2")
                     .into_bytes(),
             ),
-            (
-                Refusal::OtherModule,
-                json!({
-                    "format": FORMAT,
-                    "module": "other-module",
-                    "made_at_ms": 10_u64,
-                    "this_computer": true,
-                })
-                .to_string()
-                .into_bytes(),
-            ),
+            (Refusal::OtherModule, {
+                let mut notice = sample_notice(true);
+                notice["module"] = json!("other-module");
+                notice.to_string().into_bytes()
+            }),
             (
                 Refusal::FolderUnreadable,
                 json!({
@@ -653,10 +667,11 @@ mod tests {
 
     fn assert_refusal(dir: &Path, code: Refusal) {
         assert!(
-            matches!(Restore::prepare(&store_in(dir)), Err(Failure::Refused(actual)) if actual == code)
+            matches!(Restore::prepare(&store_in(dir)).map_err(|error| error.failure),
+                Err(Failure::Refused(actual)) if actual == code)
         );
         let body: Value =
-            serde_json::from_slice(&fs::read(dir.join(REFUSAL_FILE)).unwrap()).unwrap();
+            serde_json::from_slice(&fs::read(dir.join(REFUSED_NAME)).unwrap()).unwrap();
         let expected = match code {
             Refusal::FolderUnreadable => "folder_unreadable",
             Refusal::OtherModule => "other_module",
@@ -688,8 +703,8 @@ mod tests {
             .err()
             .unwrap();
         let failure = restore.open_failed(error);
-        assert!(matches!(&failure, Failure::Later(_)), "{failure:?}");
-        assert!(!dir.path().join(REFUSAL_FILE).exists());
+        assert!(matches!(&failure.failure, Failure::Later(_)), "{failure:?}");
+        assert!(!dir.path().join(REFUSED_NAME).exists());
 
         drop(holder);
         let store = CatalogStore::open_for_store(&descriptor(dir.path())).unwrap();
@@ -768,10 +783,7 @@ mod tests {
         let marker = dir.path().join(RESTORED_FILE_NAME);
         // An unknown member is allowed all the way up to the stated size limit.
         let mut notice = sample_notice(true).to_string();
-        notice.extend(std::iter::repeat_n(
-            ' ',
-            MAX_RESTORE_BYTES as usize - notice.len(),
-        ));
+        notice.extend(std::iter::repeat_n(' ', MAX_DOCUMENT_BYTES - notice.len()));
         fs::write(&marker, notice).unwrap();
         assert_refusal(dir.path(), Refusal::FolderUnreadable);
         assert!(!store.exists());
@@ -781,7 +793,7 @@ mod tests {
         fs::remove_file(&store).unwrap();
         create_store(dir.path());
         assert!(Restore::prepare(&store).unwrap().is_some());
-        assert!(!dir.path().join(REFUSAL_FILE).exists());
+        assert!(!dir.path().join(REFUSED_NAME).exists());
 
         let conn = rusqlite::Connection::open(&store).unwrap();
         conn.execute("UPDATE cortexkit_schema_version SET version = 10000 WHERE namespace = ?1 AND version = ?2",
@@ -951,10 +963,11 @@ mod tests {
         );
         // The full disk had no room for the refusal either.
         drop(fault);
-        Refusal::NoRoom.record(store.path());
+        Refusal::NoRoom.record(store.path(), Some(&restore.notice));
         assert_eq!(
-            fs::read_to_string(dir.path().join(REFUSAL_FILE)).unwrap(),
-            "{\"code\":\"no_room\"}\n"
+            serde_json::from_slice::<Value>(&fs::read(dir.path().join(REFUSED_NAME)).unwrap())
+                .unwrap(),
+            json!({"code": "no_room"})
         );
         assert!(marker.is_file());
     }

@@ -14,11 +14,12 @@ use std::{
 
 use cortexkit_doctor::{
     module::{self, CheckError, FixOutcome, FixRefusal},
+    store::{Store, READ_PRAGMAS},
     Evidence, EvidenceValue, Finding, FindingId, Fix, Mode, PathCategory, Severity,
 };
 use cortexkit_store_types::resolve_data_home;
 use fusiform_store::{is_legacy_archive_name, schema, serve::NEWEST_SIGNED_CHANGE_SQL};
-use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
+use rusqlite::{config::DbConfig, Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 
 use crate::{
     enrollment::CATALOG_FILE_NAME, health::CLOCK_BEHIND_AFTER_MS, route::now_ms, MODULE_ID,
@@ -172,14 +173,6 @@ fn store_missing(findings: &mut Vec<Finding>) {
     ));
 }
 
-fn store_in_use(findings: &mut Vec<Finding>) {
-    findings.push(finding(
-        "store.in_use", Severity::Info,
-        "Model Catalog's store is in use, so this check skipped it. Run `ck health fusiform` to see how it is doing, with `--verbose` for the technical reason.",
-        vec![],
-    ));
-}
-
 pub(crate) fn has_sidecars(db: &Path) -> io::Result<bool> {
     // A rollback journal may also contain changes that immutable mode ignores.
     for suffix in ["-wal", "-shm", "-journal"] {
@@ -208,27 +201,18 @@ pub(crate) fn header_version(db: &Path) -> io::Result<Option<u32>> {
 }
 
 fn check_store(findings: &mut Vec<Finding>, mode: Mode, db: &Path) -> Result<(), CheckError> {
-    if has_sidecars(db).map_err(|_| CheckError)? {
-        store_in_use(findings);
-        return Ok(());
-    }
-    let header = match header_version(db) {
-        Ok(version) => version,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+    let mut inspected = Vec::new();
+    let result = match Store::new(db).read(|uri| inspect_sqlite(&mut inspected, mode, uri)) {
+        Ok(Some(result)) => result,
+        Ok(None) => {
             store_missing(findings);
             return Ok(());
         }
-        Err(_) => return Err(CheckError),
+        Err(not_read) => {
+            findings.push(not_read.finding());
+            return Ok(());
+        }
     };
-
-    let mut inspected = Vec::new();
-    let result = inspect_sqlite(&mut inspected, mode, db, header);
-    // A writer could have started while SQLite was opening or reading the
-    // main file. Immutable mode still made no writes; discard that snapshot.
-    if has_sidecars(db).map_err(|_| CheckError)? {
-        store_in_use(findings);
-        return Ok(());
-    }
     match result {
         Ok(()) => (),
         Err(Error::SqliteFailure(error, _))
@@ -247,44 +231,38 @@ fn check_store(findings: &mut Vec<Finding>, mode: Mode, db: &Path) -> Result<(),
     Ok(())
 }
 
-fn inspect_sqlite(
-    findings: &mut Vec<Finding>,
-    mode: Mode,
-    db: &Path,
-    header: Option<u32>,
-) -> rusqlite::Result<()> {
+fn inspect_sqlite(findings: &mut Vec<Finding>, mode: Mode, uri: &str) -> rusqlite::Result<()> {
     let known = schema::MIGRATIONS
         .last()
         .expect("catalog migration chain")
         .version;
-    let mut recorded = header.unwrap_or(0);
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+    let conn = Connection::open_with_flags(uri, flags)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    conn.execute_batch(READ_PRAGMAS)?;
+    let mut recorded = conn.pragma_query_value(None, "user_version", |row| {
+        Ok(u32::try_from(row.get::<_, i32>(0)?).unwrap_or(0))
+    })?;
+    // The catalog's migrator records its version in a namespaced table, not user_version.
+    if recorded <= known && has_table(&conn, "cortexkit_schema_version")? {
+        let catalog_version: u32 = conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM cortexkit_schema_version WHERE namespace = ?1",
+            [schema::NAMESPACE],
+            |row| row.get(0),
+        )?;
+        recorded = recorded.max(catalog_version);
+    }
     if recorded > known {
         store_ahead(findings, recorded, known);
-        if mode == Mode::Quick {
-            return Ok(());
-        }
-    }
-
-    let conn = open_immutable(db)?;
-    if recorded <= known {
-        // The SQLite header is checked above, but this store's migrator records
-        // the catalog chain in a namespaced table and leaves user_version unset.
-        if has_table(&conn, "cortexkit_schema_version")? {
-            let catalog_version: u32 = conn.query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM cortexkit_schema_version WHERE namespace = ?1",
-                [schema::NAMESPACE], |row| row.get(0),
-            )?;
-            recorded = recorded.max(catalog_version);
-        }
-        if recorded > known {
-            store_ahead(findings, recorded, known);
-        } else {
-            check_release(findings, &conn)?;
-        }
+    } else {
+        check_release(findings, &conn)?;
     }
     if mode == Mode::Full {
         let result: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
-        if result != "ok" || header.is_none() {
+        let empty = conn
+            .path()
+            .is_some_and(|path| fs::metadata(path).is_ok_and(|m| m.len() == 0));
+        if result != "ok" || empty {
             store_corrupt(findings);
         }
     }

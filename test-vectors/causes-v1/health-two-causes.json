@@ -39,6 +39,7 @@
       "result": "Page 17: free space corruption"
     }
   },
+  "op": "health.check",
   "status": "degraded",
   "summary": "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup."
 }
