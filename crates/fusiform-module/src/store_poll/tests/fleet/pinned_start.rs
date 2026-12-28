@@ -1,4 +1,5 @@
 use super::{
+    daemon::Daemon,
     module::{execute, folder, Outage, STATE, STORE, TRUST},
     *,
 };
@@ -490,6 +491,36 @@ async fn pinned_start_withdraws_when_the_list_closes_the_fixed_key() {
     assert!(result.is_err());
     let withdrawal = module.assert(Withdrawn, true, Reads::Withdrawn).await;
     assert!(withdrawal.reason.contains("fixed signing key"));
+}
+
+/// The model store goes on sending the older list, or can't be reached.
+#[tokio::test]
+async fn pinned_start_withdraws_when_only_the_daemon_closes_the_fixed_key() {
+    for (is_serving, is_online) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut module, trust) = pinned(KID, true).await;
+        module.take(BASE);
+        if !is_online {
+            // This starts a new poller.
+            offline(&mut module);
+        }
+        if is_serving {
+            assert!(module.quick().await);
+            assert_kept(&module, &trust).await;
+        }
+        let closed = [model_key(KID, true, None), model_key(NEW, false, None)];
+        let daemon = Daemon::new();
+        module.poller.use_daemon_lists(daemon.clone());
+        daemon.offer(&module.fixture.sign_keys(2, &closed));
+        assert!(!module.tick().await);
+        let after = module.assert(Withdrawn, true, Reads::Withdrawn).await;
+        assert_eq!(after.key_list_seq, 2);
+        assert_ne!(after.id, trust.id);
+        // The older list doesn't open the reads again, also without the daemon.
+        module = module.restart(|_| ());
+        module.quick().await;
+        module.tick().await;
+        module.assert(Withdrawn, true, Reads::Withdrawn).await;
+    }
 }
 
 #[tokio::test]
