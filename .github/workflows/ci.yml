@@ -337,11 +337,10 @@ jobs:
         run: cargo test --locked --workspace --all-targets
 
   test-native-unix:
-    name: Test (${{ matrix.target }})
+    name: ${{ matrix.check == 'lint' && 'Lint' || 'Test' }} (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    # On a cold Intel Mac the debug build left less than two minutes to
-    # compress and upload the cache. Keep compiled dependencies, not debug
-    # symbols or incremental state. Debug assertions stay enabled.
+    # Keep compiled dependencies, not debug symbols or incremental state.
+    # Debug assertions stay enabled.
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -361,9 +360,16 @@ jobs:
           - target: darwin-arm64
             runner: macos-15
             host: aarch64-apple-darwin
+          # A cold Intel run takes about ten minutes for Clippy and 35 for
+          # the tests alone. Run them in parallel, with independent caches.
           - target: darwin-x64
             runner: macos-15-intel
             host: x86_64-apple-darwin
+            check: lint
+          - target: darwin-x64
+            runner: macos-15-intel
+            host: x86_64-apple-darwin
+            check: test
     steps:
       - name: Checkout fusiform
         uses: actions/checkout@v5
@@ -396,15 +402,18 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/debug
-          key: ${{ matrix.target }}-compact-test-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
+          key: ${{ matrix.target }}-compact-${{ matrix.check || 'all' }}-${{ hashFiles('**/Cargo.lock', 'Cargo.toml') }}
           restore-keys: |
-            ${{ matrix.target }}-compact-test-
+            ${{ matrix.target }}-compact-${{ matrix.check || 'all' }}-
 
       - name: Format check
+        if: matrix.check != 'test'
         run: cargo --locked fmt --all -- --check
 
       - name: Clippy
+        if: matrix.check != 'test'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Test
+        if: matrix.check != 'lint'
         run: cargo test --locked --workspace --all-targets
