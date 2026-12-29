@@ -8,11 +8,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from textwrap import dedent
 import unittest
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "scripts/release/assets.py"
+MACOS_SIGN = ROOT / "scripts/release/macos-sign-notarize.sh"
 
 
 # The release job uses Python 3.12; macOS brings an older one, which CI covers for.
@@ -123,10 +125,10 @@ esac
         result = self.shell(f'python3 -B "{ASSETS}" verify-target target/complete linux-x64 {version} {self.rev}')
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def macos_archives(self, directory, *, manifest_revision=None, extra_script="", omit_notices=False):
+    def macos_archives(self, directory, target, *, manifest_revision=None, extra_script="", omit_notices=False):
         release = self.repo / "target/release"
-        app_zip = directory / "ck-fusiform-darwin-arm64.zip"
-        models_zip = directory / "ck-models-darwin-arm64.zip"
+        app_zip = directory / f"ck-fusiform-{target}.zip"
+        models_zip = directory / f"ck-models-{target}.zip"
         contents = "Model Catalog.app/Contents"
         manifest = json.dumps({"provenance": {"build_git_sha": manifest_revision or self.rev}})
         self.put(release / "ck-fusiform", f'''#!/bin/sh
@@ -160,11 +162,96 @@ esac
         sidecar.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="ascii")
         return sidecar
 
+    def test_signing_packages_the_cli_only_for_the_selected_macos_target(self):
+        self.put(self.tools / "codesign", '#!/bin/sh\necho "$*" >> signing.log\n')
+        self.put(self.tools / "xcrun", '''#!/bin/sh
+test "$1 $2 $3" = "notarytool submit target/signed/ck-models-$RELEASE_TARGET.zip" &&
+test -s "$3" && printf '{"status":"Accepted"}\n'
+''')
+        (self.tools / "python").symlink_to(sys.executable)
+        self.put(self.repo / "target/release/ck-models", "#!/bin/sh\nexit 0\n")
+        (self.repo / "notices/ck-models").mkdir(parents=True)
+        self.put(self.repo / "notices/ck-models/THIRD-PARTY-NOTICES.md", "Sample notices\n")
+        self.put(self.repo / "notary-key.p8", "Fake key\n")
+        command = f'bash "{MACOS_SIGN}" target/release target/signed notices test-identity'
+        credentials = dict(
+            APP_STORE_CONNECT_API_KEY_PATH="notary-key.p8",
+            APP_STORE_CONNECT_API_KEY_ID="test-key",
+            APP_STORE_CONNECT_API_ISSUER_ID="test-issuer",
+        )
+        for target, error in (("", "macOS release target is required"), ("linux-x64", "unsupported macOS release target")):
+            with self.subTest(target=target):
+                result = self.shell(command, RELEASE_TARGET=target, **credentials)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertFalse((self.repo / "signing.log").exists())
+        for target in ("darwin-arm64", "darwin-x64"):
+            with self.subTest(target=target):
+                result = self.shell(command, RELEASE_TARGET=target, **credentials)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                with ZipFile(self.repo / f"target/signed/ck-models-{target}.zip") as archive:
+                    self.assertCountEqual(archive.namelist(), ["ck-models", "THIRD-PARTY-NOTICES.md"])
+
+    def test_macos_startup_requires_the_native_runner_and_matching_zip_cpus(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        step = workflow.split("- name: Start each program as a customer's download\n", 1)[1]
+        startup = dedent(step.split("run: |\n", 1)[1].split("\n      - ", 1)[0])
+        for tool in ("sw_vers", "xattr", "spctl"):
+            self.put(self.tools / tool, "#!/bin/sh\nexit 0\n")
+        self.put(self.tools / "uname", '#!/bin/sh\nprintf "%s\\n" "$HOST_CPU"\n')
+        self.put(self.tools / "ditto", '''#!/usr/bin/env python3
+from pathlib import Path
+from sys import argv
+from zipfile import ZipFile
+
+with ZipFile(argv[3]) as archive:
+    for member in archive.infolist():
+        path = Path(archive.extract(member, argv[4]))
+        if not member.is_dir() and (member.external_attr >> 16) & 0o100:
+            path.chmod(0o755)
+''')
+        self.put(self.tools / "lipo", '''#!/bin/sh
+test "$1" = -archs && test -x "$2" || exit 1
+case "$2" in
+  */ck-fusiform) printf '%s\n' "$APP_CPU" ;;
+  */ck-models) printf '%s\n' "$CLI_CPU" ;;
+  *) exit 1 ;;
+esac
+''')
+        assets = self.repo / "assets"
+        assets.mkdir()
+        for target, runner, cpu in (("darwin-arm64", "ARM64", "arm64"), ("darwin-x64", "X64", "x86_64")):
+            with self.subTest(target=target):
+                self.macos_archives(assets, target)
+                result = self.shell(startup, RELEASE_TARGET=target, RUNNER_ARCH=runner, HOST_CPU=cpu,
+                                    APP_CPU=cpu, CLI_CPU=cpu, RELEASE_REVISION=self.rev)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                for binary in ("ck-fusiform", "ck-models"):
+                    self.assertIn(f"{binary} 0.1.0 ({self.rev})", result.stdout)
+
+        intel = dict(RELEASE_TARGET="darwin-x64", RUNNER_ARCH="X64", HOST_CPU="x86_64",
+                     APP_CPU="x86_64", CLI_CPU="x86_64", RELEASE_REVISION=self.rev)
+        for override, error in [
+            ({"RUNNER_ARCH": "ARM64"}, "cannot be tested natively"),
+            ({"APP_CPU": "arm64"}, "ck-fusiform is built for arm64, expected only x86_64"),
+            ({"CLI_CPU": "x86_64 arm64"}, "ck-models is built for x86_64 arm64, expected only x86_64"),
+        ]:
+            with self.subTest(override=override):
+                result = self.shell(startup, **{**intel, **override})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stdout)
+                self.assertNotIn("schema 1", result.stdout)
+
     def test_verify_macos_release_probes_the_intact_app_and_checks_its_checksum(self):
-        directory = self.repo / "target/archives"
+        for target in ("darwin-arm64", "darwin-x64"):
+            with self.subTest(target=target):
+                self.verify_macos_release(target)
+
+    def verify_macos_release(self, target):
+        directory = self.repo / "target" / target
         directory.mkdir()
-        app_zip, models_zip = self.macos_archives(directory)
-        command = f'python3 -B "{ASSETS}" verify-target "{directory}" darwin-arm64 0.1.0 {self.rev}'
+        app_zip, models_zip = self.macos_archives(directory, target)
+        command = f'python3 -B "{ASSETS}" verify-target "{directory}" {target} 0.1.0 {self.rev}'
         result = self.shell(command)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"{app_zip.name}: ck-fusiform 0.1.0 ({self.rev})", result.stdout)
@@ -187,8 +274,8 @@ esac
                 "a trial build must never be released",
             ),
         ]:
-            with self.subTest(error=error):
-                self.macos_archives(directory, **options)
+            with self.subTest(target=target, error=error):
+                self.macos_archives(directory, target, **options)
                 result = self.shell(command)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(error, result.stderr)
@@ -196,8 +283,10 @@ esac
     def test_assemble_preserves_the_macos_app_and_rejects_files_beside_it(self):
         directory = self.repo / "target/archives"
         directory.mkdir()
-        app_zip, models_zip = self.macos_archives(directory)
-        self.write_checksum(models_zip)
+        macos = [self.macos_archives(directory, target) for target in ("darwin-arm64", "darwin-x64")]
+        for _, models_zip in macos:
+            self.write_checksum(models_zip)
+        app_zip, models_zip = macos[1]
         program = self.repo / "target/release/ck-models"
         for target in ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"):
             for binary in ("ck-fusiform", "ck-models"):
@@ -211,7 +300,9 @@ esac
         command = f'cd "{ROOT}" && python3 -B "{ASSETS}" assemble "{directory}"'
         result = self.shell(f'{command} "{output}" {self.rev}', FUSIFORM_REQUIRES_CORE="0.25.12")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((output / app_zip.name).read_bytes(), app_zip.read_bytes())
+        for app, models in macos:
+            self.assertEqual((output / app.name).read_bytes(), app.read_bytes())
+            self.assertEqual((output / models.name).read_bytes(), models.read_bytes())
         causes = output / "causes-fusiform.json"
         self.assertEqual(causes.read_bytes(), (ROOT / "crates/fusiform-module" / causes.name).read_bytes())
         checksum = (output / "causes-fusiform.json.sha256").read_text(encoding="ascii")
@@ -229,7 +320,30 @@ esac
 
         result = check_release()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(app_zip.name, result.stdout)
+        for app, models in macos:
+            self.assertIn(app.name, result.stdout)
+            self.assertIn(models.name, result.stdout)
+
+        for archive in (app_zip, models_zip):
+            required = output / archive.name
+            wrong_target = output / archive.name.replace("darwin-x64", "darwin-intel")
+            required.rename(wrong_target)
+            result = check_release()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"missing ['{required.name}']", result.stderr)
+            self.assertIn(f"unexpected ['{wrong_target.name}']", result.stderr)
+            wrong_target.rename(required)
+
+        intel_checksum = output / models_zip.with_suffix(".zip.sha256").name
+        valid_checksum = intel_checksum.read_bytes()
+        intel_checksum.unlink()
+        result = check_release()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"missing ['{intel_checksum.name}']", result.stderr)
+        intel_checksum.write_bytes(b"incorrect checksum\n")
+        self.assertIn("checksum does not match the ZIP", check_release().stderr)
+        intel_checksum.write_bytes(valid_checksum)
+
         for result in (check_release("0" * 40), check_release(floor="0.26.0")):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("release-manifest.json", result.stderr)

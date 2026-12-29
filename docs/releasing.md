@@ -28,12 +28,14 @@ driven by `.github/workflows/release.yml`. Signed catalog releases served from
 
 ## Release ZIPs
 
-`ck-fusiform-darwin-arm64.zip` contains only the signed and notarized
-`Model Catalog.app`. Its executable is `Contents/MacOS/ck-fusiform` and its
+`ck-fusiform-darwin-arm64.zip` (Apple silicon) and `ck-fusiform-darwin-x64.zip`
+(Intel) each contain only the signed and notarized `Model Catalog.app`. Its
+executable is `Contents/MacOS/ck-fusiform` and its
 `THIRD-PARTY-NOTICES.md` is under `Contents/Resources/` inside the app. Keep the
 bundle intact when running the signed executable. The macOS `ck-models` ZIP
-and all Linux and Windows ZIPs still contain a standalone executable and
-`THIRD-PARTY-NOTICES.md` at the root. ZIP and `.sha256` filenames are unchanged.
+for each architecture and all Linux and Windows ZIPs contain a standalone
+executable and `THIRD-PARTY-NOTICES.md` at the root. The release inventory
+requires both ZIPs and their `.sha256` checksum files for each target.
 
 A program whose `--version` says `trial` is refused. It was built with the feature
 `trial-key-list`, trusts a public test key and is for test computers only
@@ -42,9 +44,19 @@ A program whose `--version` says `trial` is refused. It was built with the featu
 ## Make the packages
 
 Run the **Release** workflow manually (`workflow_dispatch`) on the commit to release. It
-builds and tests all five target triples, signs and notarizes the macOS archives, starts
-them on the oldest supported macOS, verifies checksums and the manifest, and generates the
-release title and text. It publishes nothing.
+builds six targets, reruns the full suite natively on each except Linux x64 (covered by
+push CI on the same commit), verifies the assets, and generates the release manifest,
+title and text. It publishes nothing. Setup can install a target only once its release is
+published and the target is available in the public CortexKit release index.
+
+Both Mac builds are signed and notarized on Apple silicon (`macos-latest`). The Intel
+build is cross-compiled for `x86_64-apple-darwin`, and Rosetta is used only for checks on
+the packaging runner. Before assembly, both finished ZIPs for each architecture are
+quarantined like browser downloads and launched on matching macOS 15 runners
+(`macos-15` and `macos-15-intel`). These checks require both executables to match the
+runner's CPU. The Intel runner also checks the ZIP checksums, rejects trial builds,
+verifies that both packaged programs report the expected commit, and runs the full test
+suite natively.
 
 **These are the files that people get.** Download the artifact `release-assets` and try it
 before tagging. The tag builds nothing: it publishes the files of the one successful manual

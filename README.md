@@ -49,12 +49,14 @@ ck setup fusiform
 ```
 
 Setup uses the public CortexKit release index, so the first release must be
-published and indexed before this command can install Fusiform. Releases target
-Apple silicon macOS (`darwin-arm64`), Linux (`linux-x64`, `linux-arm64`), and
-Windows (`windows-x64`, `windows-arm64`). Push CI tests all five targets
-natively. For a published release, Linux x64 relies on push CI for the exact
-commit; the other four targets run the suite again before packaging.
-On macOS, `ck-fusiform-darwin-arm64.zip` contains `Model Catalog.app`, with
+published and indexed before this command can install Fusiform. The release
+workflow is configured to package Apple silicon (`darwin-arm64`) and Intel
+(`darwin-x64`) Mac builds, Linux (`linux-x64`, `linux-arm64`), and Windows
+(`windows-x64`, `windows-arm64`). A package target does not by itself mean Setup
+can install it: that target must be available in the public index. Push CI tests
+all six targets natively. For a release, Linux x64 relies on push CI for the
+exact commit; the other five targets run the suite again before assembly.
+On macOS, each `ck-fusiform` ZIP contains `Model Catalog.app`, with
 `THIRD-PARTY-NOTICES.md` in `Contents/Resources/` inside the app. All other ZIPs,
 including `ck-models` for macOS, contain a standalone executable and
 `THIRD-PARTY-NOTICES.md` at the root. Module releases are built and published by
