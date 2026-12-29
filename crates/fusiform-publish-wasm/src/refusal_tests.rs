@@ -11,6 +11,7 @@ fn v1_catalog_is_refused_without_publishing() {
     let summary: serde_json::Value = serde_json::from_slice(&summary).unwrap();
     assert_eq!(summary["refusal"]["class"], "parse");
     assert_eq!(summary["ops"], json!([]));
+    assert!(summary.get("held_facts").is_none());
     assert!(replacement.is_none());
 }
 
@@ -51,12 +52,17 @@ fn incremental_publish_holds_a_refused_fact_and_reports_why() {
     assert_eq!(next.unwrap(), index);
     assert_eq!(summary["held_fact_count"], 1);
     assert_eq!(
+        summary["held_facts"],
+        json!([{"provider": "p", "model": "m", "fact": "limit.context"}])
+    );
+    assert_eq!(
         summary["findings"][0]["key"],
         json!({"kind":"refused_model_member", "path":"limit.context"})
     );
 
+    // The malformed cost has no previous price hash to retain.
     let (summary, next) = publish_step(
-        body(r#", "limit":{"output":128}"#).as_bytes(),
+        body(r#", "limit":{"output":128}, "cost":"invalid""#).as_bytes(),
         &index,
         evidence,
         3,
@@ -64,6 +70,11 @@ fn incremental_publish_holds_a_refused_fact_and_reports_why() {
     .unwrap();
     let summary: serde_json::Value = serde_json::from_slice(&summary).unwrap();
     assert_eq!(summary["held_fact_count"], 0);
+    assert_eq!(summary["held_facts"], json!([]));
+    assert_eq!(
+        summary["findings"][0]["key"],
+        json!({"kind":"refused_price", "role":"cost", "detail":"cost is not an object"})
+    );
     assert_ne!(next.unwrap(), index, "true absence changes the index");
     assert!(
         summary["ops"]

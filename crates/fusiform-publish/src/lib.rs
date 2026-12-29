@@ -18,6 +18,7 @@ use fusiform_core::shrink_guard::implausible_shrink;
 use fusiform_core::upstream_facts::{Existence, FactConflict, FactKey, ModelFacts, facts_of};
 use fusiform_core::{ChargeUnitEvidence, NormalizeV2Outcome, Timestamp, normalize_models_dev_with};
 use fusiform_release::{ChangeOp, FactKeyRef, Hash, fact_hash};
+use serde::Serialize;
 
 use index::IndexBuilder;
 pub use index::{FactIndex, IndexDecodeError};
@@ -36,8 +37,38 @@ pub struct PublishStep {
     pub findings: Vec<Finding>,
     /// Existing fact hashes retained because the current claim was refused.
     pub held_fact_count: usize,
+    /// The first 50 retained fact keys in (provider, model, fact) order.
+    pub held_facts: Vec<HeldFact>,
     /// Conflicting upstream prices that were omitted rather than guessed.
     pub conflicts: Vec<FactConflict>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HeldFact {
+    pub provider: String,
+    pub model: String,
+    pub fact: String,
+}
+
+const HELD_FACT_SAMPLE_LIMIT: usize = 50;
+
+#[derive(Default)]
+struct HeldFacts {
+    count: usize,
+    sample: Vec<HeldFact>,
+}
+
+impl HeldFacts {
+    fn record(&mut self, provider: &str, model: &str, fact: &str) {
+        self.count += 1;
+        if self.sample.len() < HELD_FACT_SAMPLE_LIMIT {
+            self.sample.push(HeldFact {
+                provider: provider.to_owned(),
+                model: model.to_owned(),
+                fact: fact.to_owned(),
+            });
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +120,7 @@ pub fn publish_step(
     let mut ops = Vec::new();
     let mut index = IndexBuilder::default();
     let mut conflicts = Vec::new();
-    let mut held_fact_count = 0;
+    let mut held_facts = HeldFacts::default();
 
     // The normalizer emits providers and models in key order. Visit one model's
     // facts at a time and merge against the old hashes to find ordered removals.
@@ -104,8 +135,7 @@ pub fn publish_step(
                 let value = serde_json::from_str(&json).expect("upstream storage facts are JSON");
                 let hash = fact_hash(&value);
                 while let Some((old, held)) = previous_facts.next_if(|(old, _)| *old < key) {
-                    held_fact_count +=
-                        usize::from(hold_or_remove(&mut index, &mut ops, old, held, &model));
+                    hold_or_remove(&mut index, &mut ops, &mut held_facts, old, held, &model);
                 }
                 index.add_sorted(key, hash);
                 if !previous_facts
@@ -124,8 +154,7 @@ pub fn publish_step(
             while let Some((old, held)) =
                 previous_facts.next_if(|(old, _)| old.0 == provider_id && old.1 == Some(model_id))
             {
-                held_fact_count +=
-                    usize::from(hold_or_remove(&mut index, &mut ops, old, held, &model));
+                hold_or_remove(&mut index, &mut ops, &mut held_facts, old, held, &model);
             }
         }
     }
@@ -141,7 +170,8 @@ pub fn publish_step(
         model_count,
         next_date_boundary_ms,
         findings,
-        held_fact_count,
+        held_fact_count: held_facts.count,
+        held_facts: held_facts.sample,
         conflicts,
     })
 }
@@ -149,10 +179,11 @@ pub fn publish_step(
 fn hold_or_remove(
     index: &mut IndexBuilder,
     ops: &mut Vec<ChangeOp>,
+    held_facts: &mut HeldFacts,
     old: FactKeyRef<'_>,
     hash: Hash,
     model: &NormalizedModel,
-) -> bool {
+) {
     if !model.refused.is_empty()
         && old.0 == model.key.provider_id
         && old.1 == Some(&model.key.model_id)
@@ -160,11 +191,11 @@ fn hold_or_remove(
         let key = FactKey::from_stored(old.2.to_owned());
         if model.refused.iter().any(|scope| scope.covers(&key)) {
             index.add_sorted(old, hash);
-            return true;
+            held_facts.record(old.0, &model.key.model_id, old.2);
+            return;
         }
     }
     ops.push(remove(old));
-    false
 }
 
 fn parse_catalog(

@@ -43,7 +43,7 @@ Release numbers and millisecond timestamps passed as arguments are `bigint`.
 | `history_attestation_signing_bytes` | Bare history attestation body | Exact Ed25519 message bytes checked by Rust `verify_history_attestation` |
 
 The publish summary is canonical JSON. Success has `ops`, `base_upstream_hash`,
-`upstream_hash`, `model_count`, `conflicts`, `findings`, `held_fact_count` and
+`upstream_hash`, `model_count`, `conflicts`, `findings`, `held_fact_count`, `held_facts` and
 `next_date_boundary_ms`.
 
 An unreadable claim is reported in `findings` and is not a withdrawal. A provider whose
@@ -52,6 +52,10 @@ there as `{"kind": "refused_provider", "provider_id": …}`, and everything else
 `held_fact_count` counts facts whose new upstream value could not be read
 (for example a malformed number or an unsupported price condition): the
 previous fact hash is kept in the index, and no op is emitted for it.
+`held_facts` lists the first 50 of these facts in `(provider, model, fact)` order,
+with all three fields as strings. It is `[]` when no facts were held, and
+`held_fact_count` is the exact total even when the list is capped. Refusal
+details remain in `findings`.
 Build daily snapshots with `snapshot_bytes_from_previous`. A held value is in
 the previous snapshot or a signed release, not in the new upstream document;
 the incremental index retains only its hash. `snapshot_bytes` checks the

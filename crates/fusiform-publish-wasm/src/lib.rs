@@ -88,6 +88,8 @@ fn publish_step(
     write_json(&mut summary, step.findings);
     summary.extend_from_slice(b",\"held_fact_count\":");
     write_json(&mut summary, step.held_fact_count);
+    summary.extend_from_slice(b",\"held_facts\":");
+    write_json(&mut summary, step.held_facts);
     summary.extend_from_slice(b",\"model_count\":");
     write_json(&mut summary, step.model_count);
     summary.extend_from_slice(b",\"next_date_boundary_ms\":");

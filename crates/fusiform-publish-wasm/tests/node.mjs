@@ -37,12 +37,13 @@ test('recover from the release snapshot, publish and replay the new change', () 
   assert.ok(wire instanceof Uint8Array);
   assert.ok(next instanceof Uint8Array);
   const summary = JSON.parse(Buffer.from(wire));
-  assert.deepEqual(Object.keys(summary), ['base_upstream_hash', 'conflicts', 'findings', 'held_fact_count', 'model_count', 'next_date_boundary_ms', 'ops', 'upstream_hash']);
+  assert.deepEqual(Object.keys(summary), ['base_upstream_hash', 'conflicts', 'findings', 'held_fact_count', 'held_facts', 'model_count', 'next_date_boundary_ms', 'ops', 'upstream_hash']);
   assert.equal(summary.base_upstream_hash, envelope.upstream_hash);
   assert.deepEqual(wire, Uint8Array.from(bytes(summary)));
   assert.equal(summary.model_count, 2);
   assert.deepEqual(summary.findings, []);
   assert.equal(summary.held_fact_count, 0);
+  assert.deepEqual(summary.held_facts, []);
   assert.equal(summary.next_date_boundary_ms, null);
   assert.ok(summary.ops.some(({ op, fact }) => op === 'set' && fact === 'rate.input'));
   assert.equal(upstream_hash(next), summary.upstream_hash);
@@ -334,11 +335,17 @@ test('snapshot replay keeps held values, applies set and remove ops, and verifie
   const [summary] = publish_step(raw2, after1, evidence, start - 1n);
   const summaryBody = JSON.parse(Buffer.from(summary));
   assert.equal(summaryBody.held_fact_count, 1);
+  assert.deepEqual(summaryBody.held_facts, [{ provider: 'zeta', model: 'mini', fact: 'limit.context' }]);
   assert.deepEqual(summaryBody.ops, [
     { op: 'remove', provider: 'alpha', model: '-', fact: 'rate.input' },
     { op: 'set', provider: 'zeta', model: 'mini', fact: 'limit.output', value: null },
     { op: 'set', provider: 'zeta', model: 'mini', fact: 'model.name', value: 'Renamed' },
   ]);
+  delete summaryBody.held_facts;
+  assert.deepEqual(
+    build_release(summary, curation, r1.env, 2n, start, start - 1n),
+    build_release(bytes(summaryBody), curation, r1.env, 2n, start, start - 1n),
+  );
   const r2 = await signedRelease(sign, summary, curation, r1.env, 2n, start, start - 1n);
   const nextCuration = Buffer.from(curation.toString().replace('"version":1', '"version":2'));
   const r3Summary = bytes({ base_upstream_hash: r2.body.upstream_hash, upstream_hash: r2.body.upstream_hash, ops: [] });
