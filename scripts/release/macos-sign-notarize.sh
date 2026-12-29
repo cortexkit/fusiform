@@ -7,6 +7,12 @@ asset_dir="${2:?asset directory is required}"
 notices_dir="${3:?notices directory is required}"
 identity="${4:?Developer ID Application signing identity is required}"
 
+: "${RELEASE_TARGET:?macOS release target is required}"
+case "$RELEASE_TARGET" in
+    darwin-arm64|darwin-x64) ;;
+    *) echo "unsupported macOS release target: $RELEASE_TARGET" >&2; exit 1 ;;
+esac
+
 : "${APP_STORE_CONNECT_API_KEY_PATH:?App Store Connect API key path is required}"
 : "${APP_STORE_CONNECT_API_KEY_ID:?App Store Connect API key ID is required}"
 : "${APP_STORE_CONNECT_API_ISSUER_ID:?App Store Connect API issuer ID is required}"
@@ -14,9 +20,9 @@ identity="${4:?Developer ID Application signing identity is required}"
 
 codesign --force --options runtime --timestamp --sign "$identity" "$source_dir/ck-models"
 codesign --verify --strict --verbose=2 "$source_dir/ck-models"
-python "$(dirname "$0")/assets.py" pack "$source_dir" "$asset_dir" darwin-arm64 ck-models \
+python "$(dirname "$0")/assets.py" pack "$source_dir" "$asset_dir" "$RELEASE_TARGET" ck-models \
     --notices "$notices_dir/ck-models/THIRD-PARTY-NOTICES.md"
-archive="$asset_dir/ck-models-darwin-arm64.zip"
+archive="$asset_dir/ck-models-$RELEASE_TARGET.zip"
 result=$(xcrun notarytool submit "$archive" \
     --key "$APP_STORE_CONNECT_API_KEY_PATH" \
     --key-id "$APP_STORE_CONNECT_API_KEY_ID" \

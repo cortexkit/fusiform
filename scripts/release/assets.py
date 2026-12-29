@@ -37,7 +37,8 @@ MODULE_PAGE_ASSET = "module-fusiform.md"
 CAUSES_LIST = Path("crates/fusiform-module/causes-fusiform.json")
 WORKFLOW = ".github/workflows/release.yml"
 STORE_SCHEMA = Path("crates/fusiform-store/src/schema.rs")
-TARGETS = ("darwin-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
+MACOS_TARGETS = ("darwin-arm64", "darwin-x64")
+TARGETS = (*MACOS_TARGETS, "linux-x64", "linux-arm64", "windows-x64", "windows-arm64")
 GLIBC_FLOOR = (2, 28)
 TRIPLET = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
@@ -51,7 +52,7 @@ def member_name(target, binary):
 
 
 def is_module_app(target, binary):
-    return (target, binary) == ("darwin-arm64", "ck-fusiform")
+    return target in MACOS_TARGETS and binary == "ck-fusiform"
 
 
 def pack(args):
