@@ -70,6 +70,31 @@ done
         self.assertIn(f"test ({self.rev})", result.stdout)
         self.assertIn("sha256:", result.stdout)
 
+    def test_intel_build_checks_each_binary_before_packaging(self):
+        self.put(self.tools / "cargo", '''#!/bin/sh
+set -eu
+test "$1 $2 $3 $4 $5" = 'build --locked --release --target x86_64-apple-darwin'
+dir="target/$5/release"
+mkdir -p "$dir"
+for bin in ck-fusiform ck-models; do
+  printf '#!/bin/sh\\necho "test (%s)"\\n' "$CK_BUILD_REV" > "$dir/$bin"
+  chmod +x "$dir/$bin"
+done
+''')
+        self.put(self.tools / "lipo", '''#!/bin/sh
+test "$1" = -archs && test -x "$2" || exit 1
+if test "${2##*/}" = "$WRONG_CPU"; then echo arm64; else echo x86_64; fi
+''')
+        command = "bash scripts/release-build.sh x86_64-apple-darwin"
+        result = self.shell(command, WRONG_CPU="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count(f"test ({self.rev})"), 2)
+        for binary in ("ck-fusiform", "ck-models"):
+            with self.subTest(binary=binary):
+                result = self.shell(command, WRONG_CPU=binary)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"got arm64 for {binary}", result.stderr)
+
     def test_linux_release_builds_and_probes_the_glibc_2_28_target(self):
         self.put(self.tools / "cargo", '''#!/usr/bin/env bash
 if [[ "$1 $2 $3 $4 $5" != "zigbuild --locked --release --target $RUST_TARGET.2.28" ]]; then
