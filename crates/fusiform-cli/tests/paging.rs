@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fusiform_protocol::{
     CODE_CATALOG_CHANGED, CODE_NO_COVERAGE, CODE_UNAVAILABLE, MODULE_ID, TOOL_CORRECT, TOOL_GET,
-    TOOL_HISTORY, TOOL_QUALITY_GRADE, TOOL_QUALITY_GRADES,
+    TOOL_HISTORY, TOOL_QUALITY_GRADE, TOOL_QUALITY_GRADES, TOOL_QUALITY_RESTORE, TOOL_STATUS,
 };
 use serde_json::{json, Value};
 use subc_protocol::{Flags, Frame, FrameType, Priority, PROTOCOL_VERSION};
@@ -90,6 +90,14 @@ fn page(version: i64, model: &str, facts: Value, next: Option<&str>) -> Value {
 /// Run the CLI against a daemon whose module answers with `reply`. Returns what
 /// it printed and how many connections it opened.
 async fn run_cli(args: &[&str], reply: Arc<Reply>) -> (std::process::Output, usize) {
+    run_cli_with_stdout(args, reply, Stdio::piped()).await
+}
+
+async fn run_cli_with_stdout(
+    args: &[&str],
+    reply: Arc<Reply>,
+    stdout: Stdio,
+) -> (std::process::Output, usize) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connection.json");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -115,7 +123,7 @@ async fn run_cli(args: &[&str], reply: Arc<Reply>) -> (std::process::Output, usi
             .arg("--subc")
             .arg(path)
             .env_remove(subc_protocol::SUBC_MODULE_ID_ENV)
-            .stdout(Stdio::piped())
+            .stdout(stdout)
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
@@ -136,6 +144,69 @@ async fn run_cli(args: &[&str], reply: Arc<Reply>) -> (std::process::Output, usi
     .await
     .expect("the CLI finishes its command");
     (output, accepts)
+}
+
+fn closed_stdout() -> Stdio {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer.into()
+}
+
+#[tokio::test]
+async fn closed_stdout_distinguishes_status_text_from_json() {
+    let reply: Arc<Reply> = Arc::new(|request| {
+        assert_eq!(request["name"], TOOL_STATUS);
+        (FrameType::Response, json!({"catalog_version": 42}))
+    });
+    let (text, _) = run_cli_with_stdout(&["status"], reply.clone(), closed_stdout()).await;
+    assert!(text.status.success(), "{text:?}");
+    assert!(text.stderr.is_empty(), "{text:?}");
+    let (json, _) = run_cli_with_stdout(&["status", "--json"], reply, closed_stdout()).await;
+    let stderr = String::from_utf8_lossy(&json.stderr);
+    assert_eq!(json.status.code(), Some(1), "{json:?}");
+    assert!(stderr.contains("could not write stdout"), "{stderr}");
+}
+
+#[tokio::test]
+async fn closed_stdout_reports_output_failure_after_a_saved_grade() {
+    let reply: Arc<Reply> = Arc::new(|request| match request["name"].as_str().unwrap() {
+        TOOL_QUALITY_GRADE => {
+            assert_eq!(request["arguments"]["dry_run"], false);
+            (
+                FrameType::Response,
+                json!({"dry_run":false, "current":null, "new":{}, "affected_count":1}),
+            )
+        }
+        TOOL_QUALITY_GRADES => (FrameType::Response, json!({"grades":[]})),
+        tool => panic!("unexpected tool {tool}"),
+    });
+    let args = [
+        "grade", "p/m", "--elo", "2", "--eq", "1", "--reason", "mine", "--commit",
+    ];
+    let (output, _) = run_cli_with_stdout(&args, reply, closed_stdout()).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stderr.contains("could not write stdout"), "{stderr}");
+    assert!(stderr.contains("change was recorded"), "{stderr}");
+}
+
+#[tokio::test]
+async fn closed_stdout_rejects_a_text_restore_preview() {
+    let reply: Arc<Reply> = Arc::new(|request| {
+        assert_eq!(request["name"], TOOL_QUALITY_RESTORE);
+        assert_eq!(request["arguments"]["dry_run"], true);
+        (FrameType::Response, json!({"dry_run":true, "current":null}))
+    });
+    let (output, _) = run_cli_with_stdout(
+        &["restore", "p/m", "--reason", "source"],
+        reply,
+        closed_stdout(),
+    )
+    .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stderr.contains("could not write stdout"), "{stderr}");
+    assert!(!stderr.contains("recorded"), "{stderr}");
 }
 
 /// `--model` can start with the provider's name because the id does, or because
