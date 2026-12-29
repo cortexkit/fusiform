@@ -319,7 +319,7 @@ fn unpaired_surrogates_reach_connection_handling_but_are_rejected_in_text() {
 
 #[test]
 fn closed_stdout_is_a_clean_exit() {
-    for flag in ["--version", "--ck-domain", "--help"] {
+    for flag in ["--version", "--help"] {
         let (read_end, write_end) = std::io::pipe().unwrap();
         drop(read_end);
         let output = locked_output(
@@ -335,4 +335,35 @@ fn closed_stdout_is_a_clean_exit() {
         );
         assert!(output.stderr.is_empty(), "{flag}: {output:?}");
     }
+}
+
+#[test]
+fn closed_stdout_fails_the_domain_probe() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = locked_output(
+        Command::new(env!("CARGO_BIN_EXE_ck-models"))
+            .arg("--ck-domain")
+            .stdout(writer),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stderr.contains("could not write stdout"), "{stderr}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stdout_full_is_an_error_even_for_version() {
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let output = locked_output(
+        Command::new(env!("CARGO_BIN_EXE_ck-models"))
+            .arg("--version")
+            .stdout(full),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stderr.contains("No space left"), "{stderr}");
 }

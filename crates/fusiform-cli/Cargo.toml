@@ -11,6 +11,7 @@ name = "ck-models"
 path = "src/main.rs"
 
 [dependencies]
+cortexkit-cli-output = { workspace = true }
 fusiform-core = { path = "../fusiform-core" }
 fusiform-protocol = { path = "../fusiform-protocol" }
 

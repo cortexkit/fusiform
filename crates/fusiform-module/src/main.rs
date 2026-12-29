@@ -21,7 +21,7 @@
 
 use std::{
     collections::HashMap,
-    ffi::OsString,
+    io::{self, Write as _},
     path::Path,
     process::ExitCode,
     sync::{Arc, Mutex},
@@ -39,6 +39,7 @@ mod key_list_tests;
 mod restore_tests;
 mod tool_provider;
 
+use cortexkit_cli_output::{errln, write_all, Report};
 use subc_client_rs::{
     async_trait,
     config::{ConfigDeclareRequest, ConfigReviewReply, ConfigReviewRequest, ConfigView},
@@ -78,14 +79,7 @@ Options:
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.iter().any(|arg| arg == "--causes") {
-        use std::io::Write as _;
-        return match std::io::stdout().write_all(fusiform_module::CAUSES_JSON) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("Error: {error}");
-                ExitCode::FAILURE
-            }
-        };
+        return finish_output(write_all(fusiform_module::CAUSES_JSON));
     }
     fusiform_module::allocator::configure();
     if let Some((command, args)) = args.split_first() {
@@ -96,19 +90,6 @@ fn main() -> ExitCode {
             return fusiform_module::restore::here(args);
         }
     }
-    match run_daemon(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("Error: {error:?}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-#[tokio::main]
-async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let process_start = Instant::now();
     // Answered BEFORE any argument validation, and before the subc connection
     // arg is required.
     //
@@ -126,16 +107,16 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
         // The release scripts refuse a program that says this.
         #[cfg(feature = "trial-key-list")]
         let line = format!("{line} trial");
-        println!("{line}");
-        return Ok(());
+        return report_line(format_args!("{line}"));
     }
 
     // `--manifest` also answers before any connection argument is required:
     // deployment tooling runs it on a staged binary, with no daemon running,
     // to read which commit the build was made from before installing it.
     if args.first().is_some_and(|arg| arg == "--manifest") {
-        println!("{}", fusiform_module::manifest_json());
-        return Ok(());
+        return finish_output(write_all(
+            format!("{}\n", fusiform_module::manifest_json()).as_bytes(),
+        ));
     }
 
     let mut args = args.iter();
@@ -146,8 +127,7 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
         if arg == "--subc" {
             let _ = args.next();
         } else if arg == "--help" || arg == "-h" {
-            println!("{USAGE}");
-            return Ok(());
+            return report_line(format_args!("{USAGE}"));
         } else if arg != "--manifest"
             && !arg.to_str().is_some_and(|arg| arg.starts_with("--subc="))
             && arg.as_encoded_bytes().starts_with(b"-")
@@ -156,10 +136,38 @@ async fn run_daemon(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error
         }
     }
     if let Some(arg) = unknown_option {
-        eprintln!("ck-fusiform: unknown option {arg:?}; run 'ck-fusiform --help'");
-        std::process::exit(2);
+        errln!("ck-fusiform: unknown option {arg:?}; run 'ck-fusiform --help'");
+        return ExitCode::from(2);
     }
 
+    match run_daemon() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            errln!("Error: {error:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn report_line(text: std::fmt::Arguments<'_>) -> ExitCode {
+    let mut out = Report::new(io::stdout().lock());
+    finish_output(writeln!(out, "{text}").and_then(|()| out.flush()))
+}
+
+fn finish_output(result: io::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            errln!("ck-fusiform: could not write stdout: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[tokio::main]
+async fn run_daemon() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let process_start = Instant::now();
     // Only the long-running module installs the file logger: version, manifest
     // and help probes and the unknown-option refusal above, and the doctor run
     // handled in main before run_daemon, keep their plain stdout and stderr and

@@ -45,7 +45,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, Write as _},
     path::{Path, PathBuf},
-    process,
+    process::{self, ExitCode},
     time::Duration,
 };
 
@@ -53,6 +53,7 @@ mod catalog_json;
 mod catalog_render;
 mod judgment_notes;
 
+use cortexkit_cli_output::{errln, Report};
 use fusiform_core::upstream_facts::prefix;
 use std::fmt::Write as _;
 use subc_client_rs::consumer::{CallOptions, ConsumerOptions, SubcConsumer};
@@ -346,7 +347,7 @@ static VERBS: &[VerbSpec] = &{
     ]
 };
 
-fn top_help(out: &mut impl io::Write) -> io::Result<()> {
+fn top_help(out: &mut dyn io::Write) -> io::Result<()> {
     writeln!(out, "Usage: ck models <verb> [options]\n\nVerbs:")?;
     for spec in VERBS {
         writeln!(out, "  {:<18} {}", spec.name, spec.summary)?;
@@ -354,7 +355,7 @@ fn top_help(out: &mut impl io::Write) -> io::Result<()> {
     writeln!(out, "\nRun 'ck models <verb> --help' for usage.")
 }
 
-fn verb_help(out: &mut impl io::Write, spec: &VerbSpec) -> io::Result<()> {
+fn verb_help(out: &mut dyn io::Write, spec: &VerbSpec) -> io::Result<()> {
     let positionals = match spec.positionals {
         Positionals::None => "",
         Positionals::Model => " <model>",
@@ -404,7 +405,7 @@ fn verb_help(out: &mut impl io::Write, spec: &VerbSpec) -> io::Result<()> {
 const CK_DOMAIN_HEADLINE: &str = "AI model catalog: prices, limits, and their history";
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() {
+async fn main() -> ExitCode {
     // Before argument parsing and before the environment is touched: a version
     // probe must work on a bare binary, because that is the situation a deploy
     // ladder and an incident responder invoke it in. Fleet convention, from
@@ -415,14 +416,13 @@ async fn main() {
         _ => None,
     };
     if probe == Some(OsStr::new("--version")) || probe == Some(OsStr::new("-V")) {
-        finish(stdout(|out| {
+        return finish(Output::Report.stdout(|out| {
             writeln!(
                 out,
                 "{}",
                 fusiform_protocol::version_line("ck-models", env!("CARGO_PKG_VERSION"))
             )
         }));
-        return;
     }
 
     // The domain probe, answered in the same place and for the same reason as
@@ -434,8 +434,7 @@ async fn main() {
     //
     // Exactly one non-empty line, well inside the 2 s budget.
     if probe == Some(OsStr::new("--ck-domain")) {
-        finish(stdout(|out| writeln!(out, "{CK_DOMAIN_HEADLINE}")));
-        return;
+        return finish(Output::Required.stdout(|out| writeln!(out, "{CK_DOMAIN_HEADLINE}")));
     }
 
     let (leading_json, argv) = leading_json(&argv[1..]);
@@ -445,35 +444,41 @@ async fn main() {
         } else {
             "a verb is required"
         };
-        usage_error(None, error);
+        return usage_error(None, error);
     };
     if command
         .to_str()
         .is_some_and(|token| HELP.matches(token) || token == "help")
     {
         if command == "help" && (leading_json || raw_options.iter().any(|arg| arg == JSON.name)) {
-            usage_error(None, "help does not accept --json");
+            return usage_error(None, "help does not accept --json");
         }
-        finish(stdout(|out| top_help(out)));
-        return;
+        return finish(Output::Report.stdout(top_help));
     }
 
-    let spec = command_spec(command).unwrap_or_else(|e| usage_error(None, &e));
+    let spec = match command_spec(command) {
+        Ok(spec) => spec,
+        Err(e) => return usage_error(None, &e),
+    };
     // Help wins even over incomplete or invalid options, so operators can ask
     // for usage without first getting the command right or reaching the daemon.
     if raw_options
         .iter()
         .any(|arg| arg.to_str().is_some_and(|token| HELP.matches(token)))
     {
-        finish(stdout(|out| verb_help(out, spec)));
-        return;
+        return finish(Output::Report.stdout(|out| verb_help(out, spec)));
     }
-    let args = parse_options(spec, raw_options.iter().cloned(), leading_json)
-        .unwrap_or_else(|e| usage_error(Some(spec), &e));
-    let (tool, arguments) = request_for(&args).unwrap_or_else(|e| usage_error(Some(spec), &e));
+    let args = match parse_options(spec, raw_options.iter().cloned(), leading_json) {
+        Ok(args) => args,
+        Err(e) => return usage_error(Some(spec), &e),
+    };
+    let (tool, arguments) = match request_for(&args) {
+        Ok(request) => request,
+        Err(e) => return usage_error(Some(spec), &e),
+    };
 
     disown_inherited_module_identity();
-    finish(run(args, tool, arguments).await);
+    finish(run(args, tool, arguments).await)
 }
 
 fn leading_json(argv: &[OsString]) -> (bool, &[OsString]) {
@@ -493,26 +498,46 @@ fn command_spec(command: &OsStr) -> Result<&'static VerbSpec, String> {
         .ok_or_else(|| format!("unknown verb {name:?}"))
 }
 
-fn usage_error(spec: Option<&VerbSpec>, error: &str) -> ! {
+fn usage_error(spec: Option<&VerbSpec>, error: &str) -> ExitCode {
     let verb = spec.map_or_else(String::new, |spec| format!(" {}", spec.name));
-    eprintln!("ck models: {error}; run 'ck models{verb} --help' for usage");
-    process::exit(2);
+    errln!("ck models: {error}; run 'ck models{verb} --help' for usage");
+    ExitCode::from(2)
 }
 
-fn finish(result: Result<(), String>) {
-    if let Err(e) = result {
-        eprintln!("ck models: {e}");
-        process::exit(1);
+fn finish(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            errln!("ck models: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 
-fn stdout(
-    write: impl FnOnce(&mut io::BufWriter<io::StdoutLock<'_>>) -> io::Result<()>,
-) -> Result<(), String> {
-    match in_blocks(io::stdout().lock(), write) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(error) => Err(format!("could not write stdout: {error}")),
+#[derive(Clone, Copy)]
+enum Output {
+    Report,
+    Required,
+}
+
+impl Output {
+    fn stdout(
+        self,
+        write: impl FnOnce(&mut dyn io::Write) -> io::Result<()>,
+    ) -> Result<(), String> {
+        self.write(io::stdout().lock(), write)
+            .map_err(|error| format!("could not write stdout: {error}"))
+    }
+
+    fn write(
+        self,
+        out: impl io::Write,
+        write: impl FnOnce(&mut dyn io::Write) -> io::Result<()>,
+    ) -> io::Result<()> {
+        match self {
+            Self::Report => in_blocks(Report::new(out), |out| write(out)),
+            Self::Required => in_blocks(out, |out| write(out)),
+        }
     }
 }
 
@@ -929,7 +954,7 @@ async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result
         consumer.close().await;
         let merged = merged?;
         if args.json {
-            return stdout(|out| catalog_json::write(out, &merged));
+            return Output::Required.stdout(|mut out| catalog_json::write(&mut out, &merged));
         }
         serde_json::to_value(merged).map_err(|e| e.to_string())?
     } else {
@@ -959,10 +984,31 @@ async fn run(args: Args, tool: &str, mut arguments: serde_json::Value) -> Result
         response
     };
 
-    stdout(|out| {
-        write_reply(out, &args, &response)?;
-        write!(out, "{note}")
-    })
+    let output = if args.json || args.commit || args.verb == Verb::Restore {
+        Output::Required
+    } else {
+        Output::Report
+    };
+    output
+        .stdout(|mut out| {
+            write_reply(&mut out, &args, &response)?;
+            write!(out, "{note}")
+        })
+        .map_err(|error| {
+            if !args.commit {
+                return error;
+            }
+            let recorded = match args.verb {
+                Verb::Correct => response["written"] == true,
+                Verb::MarkArtifact | Verb::RetractArtifact => response["committed"] == true,
+                _ => response["dry_run"] == false,
+            } || response["catalog_withheld"] == true;
+            if recorded {
+                format!("{error}; the change was recorded, do not retry it")
+            } else {
+                format!("{error}; the module answered the commit, check its result before retrying")
+            }
+        })
 }
 
 fn write_reply(
@@ -2821,6 +2867,38 @@ mod tests {
     use super::catalog_render::{render_billing_plane, render_catalog_models};
 
     #[test]
+    fn stdout_flush_errors_follow_the_output_policy() {
+        struct Sink {
+            bytes: Vec<u8>,
+            error: io::ErrorKind,
+        }
+        impl io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.bytes.write(bytes)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Err(self.error.into())
+            }
+        }
+
+        use io::ErrorKind::{BrokenPipe, StorageFull};
+        for (output, error, expected) in [
+            (Output::Report, BrokenPipe, None),
+            (Output::Required, BrokenPipe, Some(BrokenPipe)),
+            (Output::Report, StorageFull, Some(StorageFull)),
+            (Output::Required, StorageFull, Some(StorageFull)),
+        ] {
+            let mut sink = Sink {
+                bytes: Vec::new(),
+                error,
+            };
+            let result = output.write(&mut sink, |out| out.write_all(b"reply\n"));
+            assert_eq!(sink.bytes, b"reply\n");
+            assert_eq!(result.err().map(|error| error.kind()), expected);
+        }
+    }
+
+    #[test]
     fn a_whole_catalog_is_written_in_blocks() {
         #[derive(Default)]
         struct Sink {
@@ -2847,7 +2925,9 @@ mod tests {
         let mut sink = Sink::default();
         // As standard output is.
         let out = io::LineWriter::new(&mut sink);
-        in_blocks(out, |out| catalog_json::write(out, &catalog)).unwrap();
+        Output::Required
+            .write(out, |mut out| catalog_json::write(&mut out, &catalog))
+            .unwrap();
         let mut expected = serde_json::to_vec_pretty(&reply).unwrap();
         expected.push(b'\n');
         assert!(sink.bytes == expected, "the same bytes");
