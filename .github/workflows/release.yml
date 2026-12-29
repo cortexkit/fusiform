@@ -294,7 +294,7 @@ jobs:
       - name: Sign, package and notarize the Model Catalog app
         if: runner.os == 'macOS'
         id: fusiform-app
-        uses: &macos-module-app cortexkit/commons/.github/actions/macos-module-app@43dd56f680310f2eef22b11b272d2497ef17caf0
+        uses: &macos-module-app cortexkit/commons/.github/actions/macos-module-app@7496e7d39c2d47b0b9532eefeb94333fb994ec15
         with:
           module-id: fusiform
           program: ${{ env.RELEASE_DIR }}/ck-fusiform
@@ -442,6 +442,15 @@ jobs:
               echo "::error::$program is built for $cpu, expected only $host_cpu for $RELEASE_TARGET"
               exit 1
             fi
+            # A runner can supply Homebrew libraries that a clean Mac lacks.
+            otool -L "$program" | awk -v program="$program" '
+              NR == 1 { next }
+              $1 !~ /^\/(usr\/lib|System\/Library)\// {
+                print "::error::" program " needs a non-system library: " $0
+                exit 1
+              }
+              END { if (NR < 2) exit 1 }
+            '
           done
           spctl -a -t exec -vv "ck-fusiform/Model Catalog.app"
           for program in "${programs[@]}"; do

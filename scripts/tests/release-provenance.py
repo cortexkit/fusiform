@@ -224,6 +224,13 @@ test -s "$3" && printf '{"status":"Accepted"}\n'
         for tool in ("sw_vers", "xattr", "spctl"):
             self.put(self.tools / tool, "#!/bin/sh\nexit 0\n")
         self.put(self.tools / "uname", '#!/bin/sh\nprintf "%s\\n" "$HOST_CPU"\n')
+        self.put(self.tools / "otool", '''#!/bin/sh
+test "$1" = -L && test -x "$2" || exit 1
+echo "$2:"
+echo '    /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)'
+echo '    /System/Library/Frameworks/Security.framework/Versions/A/Security'
+if test "${2##*/}" = "$WITH_BREW"; then echo '    /usr/local/lib/libssl.dylib'; fi
+''')
         self.put(self.tools / "ditto", '''#!/usr/bin/env python3
 from pathlib import Path
 from sys import argv
@@ -260,6 +267,8 @@ esac
             ({"RUNNER_ARCH": "ARM64"}, "cannot be tested natively"),
             ({"APP_CPU": "arm64"}, "ck-fusiform is built for arm64, expected only x86_64"),
             ({"CLI_CPU": "x86_64 arm64"}, "ck-models is built for x86_64 arm64, expected only x86_64"),
+            ({"WITH_BREW": "ck-models"}, "ck-models needs a non-system library"),
+            ({"WITH_BREW": "ck-fusiform"}, "ck-fusiform needs a non-system library"),
         ]:
             with self.subTest(override=override):
                 result = self.shell(startup, **{**intel, **override})
