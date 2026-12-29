@@ -3,9 +3,9 @@
 #
 # WHY THIS EXISTS RATHER THAN `cargo build --release`
 #
-# A binary must be able to say which commit it was built from. Nothing else
-# can: CARGO_PKG_VERSION has not moved in this project's lifetime, and LC_UUID
-# is path-dependent, so it proves two FILES match without naming a commit.
+# A binary must be able to say which commit it was built from. A version can
+# cover several candidate builds, and the UUID in a Mac binary does not name
+# a commit.
 #
 # That gap was not hypothetical here. Fusiform ran for hours on a binary nine
 # code commits behind the tree, and what exposed it was noticing that health
@@ -15,8 +15,6 @@
 # An ordinary `cargo build` leaves CK_BUILD_REV unset and the binary reports
 # "unknown", which is the honest answer for a dev build. Stamping a
 # possibly-dirty tree's HEAD would assert a provenance the bytes do not have.
-#
-# Convention adopted from CKCRED via SUBC.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,7 +43,11 @@ case "${1:-}" in
     build=(zigbuild --locked --release --target "$1.2.28")
     release_dir="target/$1/release"
     ;;
-  *) echo "unsupported Linux release target: $1" >&2; exit 1 ;;
+  x86_64-apple-darwin)
+    build+=(--target "$1")
+    release_dir="target/$1/release"
+    ;;
+  *) echo "unsupported release target: $1" >&2; exit 1 ;;
 esac
 
 # Panic locations and debug info can contain absolute source paths. Cargo home
@@ -118,6 +120,14 @@ paths=()
 for bin in ck-fusiform ck-models; do
   built="$release_dir/$bin$suffix"
   paths+=("$built")
+  # On Apple silicon a version probe alone can run either architecture.
+  if [[ ${1:-} == x86_64-apple-darwin ]]; then
+    archs=$(lipo -archs "$built")
+    if [[ $archs != x86_64 ]]; then
+      echo "release-build.sh: expected an Intel Mac binary, got $archs for $bin" >&2
+      exit 1
+    fi
+  fi
   link="$probe_dir/ckdev-${bin#ck-}$suffix"
   ln "$built" "$link" 2>/dev/null || cp "$built" "$link"
   if ! version=$("$link" --version); then
