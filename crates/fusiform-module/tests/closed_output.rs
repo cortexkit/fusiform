@@ -9,6 +9,7 @@ fn run_with_stdio(args: &[&str], stdout: Stdio, stderr: Stdio) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ck-fusiform"))
         .args(args)
         .env_clear()
+        .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
         .env("XDG_DATA_HOME", home.path())
         .env("XDG_CONFIG_HOME", home.path())
         .stdout(stdout)
@@ -48,6 +49,19 @@ fn closed_stdout_rejects_machine_output() {
         assert_eq!(stderr.lines().count(), 1, "{args:?}: {stderr}");
         assert!(stderr.contains(diagnostic), "{args:?}: {stderr}");
     }
+}
+
+#[test]
+fn restore_keeps_its_failure_status_when_the_diagnostic_pipe_is_closed_too() {
+    let output = run_with_stdio(
+        &["restore", "--here", "--json"],
+        closed_pipe(),
+        closed_pipe(),
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+
+    let usage = run_with_stdio(&["restore", "--here"], closed_pipe(), closed_pipe());
+    assert_eq!(usage.status.code(), Some(2), "{usage:?}");
 }
 
 #[test]

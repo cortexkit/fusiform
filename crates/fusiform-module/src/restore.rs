@@ -418,7 +418,9 @@ fn private_copy(store_path: &Path, undo: &Path) -> io::Result<tempfile::TempDir>
 /// opening any files for writing.
 pub fn here(args: &[OsString]) -> ExitCode {
     if !Call::parse(args.iter().cloned()).is_ok_and(|call| call.is_here() && call.json) {
-        eprintln!("Use 'ck-fusiform restore --here [--run <id>] --json' to check this computer.");
+        cortexkit_cli_output::errln!(
+            "Use 'ck-fusiform restore --here [--run <id>] --json' to check this computer."
+        );
         return ExitCode::from(cortexkit_restore::call::EXIT_WRONG_CALL as u8);
     }
     let home = PathBuf::from(resolve_data_home());
@@ -434,7 +436,7 @@ pub fn here(args: &[OsString]) -> ExitCode {
     match answer.write_to(&mut io::stdout().lock()) {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Could not write the restore answer: {error}");
+            cortexkit_cli_output::errln!("Could not write the restore answer: {error}");
             ExitCode::FAILURE
         }
     }
