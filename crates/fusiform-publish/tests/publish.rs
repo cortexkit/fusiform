@@ -68,6 +68,54 @@ fn a_changed_fact_withdrawal_and_an_arrival_remain_sorted() {
 }
 
 #[test]
+fn held_facts_sample_both_merge_paths_in_key_order_without_capping_the_count() {
+    let document = |row: serde_json::Value| {
+        let models = (0..14)
+            .rev()
+            .map(|n| format!(r#""model-{n:02}":{row}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(r#"{{"z":{{"models":{{{models}}}}},"a":{{"models":{{{models}}}}}}}"#).into_bytes()
+    };
+    let mut row = json!({
+        "type": "chat", "api": {}, "capabilities": {}, "name": "Model",
+        "limit": {"context": 4096}, "cost": {"text": {"input": {"price": 0.31}}}
+    });
+    let evidence = ChargeUnitEvidence::default();
+    let before = publish_step(
+        &document(row.clone()),
+        &empty_snapshot_index(),
+        &evidence,
+        0,
+    )
+    .unwrap();
+    assert_eq!(before.held_fact_count, 0);
+    assert!(before.held_facts.is_empty());
+
+    // The limit sorts before the model name; the price sorts after the last projected fact.
+    row["limit"]["context"] = json!("refused");
+    row["cost"] = json!("refused");
+    let next = publish_step(&document(row), &before.index, &evidence, 0).unwrap();
+    assert!(next.ops.is_empty());
+    assert_eq!(next.index.to_bytes(), before.index.to_bytes());
+    assert_eq!(next.held_fact_count, 56);
+    let expected: Vec<_> = [("a", 14), ("z", 11)]
+        .into_iter()
+        .flat_map(|(provider, count)| {
+            (0..count).flat_map(move |n| {
+                ["limit.context", "rate.input"].map(|fact| {
+                    json!({"provider": provider, "model": format!("model-{n:02}"), "fact": fact})
+                })
+            })
+        })
+        .collect();
+    assert_eq!(
+        serde_json::to_value(next.held_facts).unwrap(),
+        json!(expected)
+    );
+}
+
+#[test]
 fn refusals_separate_parse_errors_from_a_drop_beyond_the_guard() {
     let evidence = ChargeUnitEvidence::default();
     let first = publish_step(&document(100), &empty_snapshot_index(), &evidence, 0).unwrap();
