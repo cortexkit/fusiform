@@ -527,6 +527,20 @@ fn curated_media_served_vocabulary_is_exact() {
             ],
         ),
         (
+            "Kling Video v3 Pro from a picture",
+            "fal/fal-ai/kling-video/v3/pro/image-to-video",
+            &["text", "image"],
+            "video",
+            &[
+                "capability.output_audio",
+                "capability.output_formats",
+                "limit.output_duration_min_ms",
+                "limit.output_duration_ms",
+                "rate.output_video.per_second.audio.off",
+                "rate.output_video.per_second.audio.on",
+            ],
+        ),
+        (
             "MiniMax Speech-02 HD",
             "fal/fal-ai/minimax/speech-02-hd",
             &["text"],

@@ -187,6 +187,7 @@ mod tests {
         ("exa", "find-similar"),
         ("exa", "search"),
         ("fal", "blackforestlabs/flux-3/text-to-image"),
+        ("fal", "fal-ai/kling-video/v3/pro/image-to-video"),
         ("fal", "fal-ai/kling-video/v3/pro/text-to-video"),
         ("fal", "fal-ai/minimax/speech-02-hd"),
         ("firecrawl", "search"),

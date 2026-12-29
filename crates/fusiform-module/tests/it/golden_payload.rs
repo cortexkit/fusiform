@@ -1717,6 +1717,11 @@ fn render_curated_media_engines_uncached() -> serde_json::Map<String, Value> {
             "fal",
             "fal-ai/kling-video/v3/pro/text-to-video",
         ),
+        (
+            "Kling Video v3 Pro from a picture",
+            "fal",
+            "fal-ai/kling-video/v3/pro/image-to-video",
+        ),
         ("MiniMax Speech-02 HD", "fal", "fal-ai/minimax/speech-02-hd"),
         (
             "Wan 2.2 t2v fast",
@@ -3191,7 +3196,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
         .count();
     assert_eq!(plain_plane_cases, 2);
     let curated_media = render_curated_media_engines();
-    assert_eq!(curated_media.len(), 18);
+    assert_eq!(curated_media.len(), 19);
     let upstream_gemini_live = render_upstream_gemini_live();
     let curated_wire = render_curated_wire();
     let quality_tools = render_quality_tools();
@@ -3256,7 +3261,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             serde_json::to_string(&time_windows).unwrap(),
             time_windows.len(),
         ),
-        (serde_json::to_string(&curated_media).unwrap(), 18),
+        (serde_json::to_string(&curated_media).unwrap(), curated_media.len()),
         (serde_json::to_string(&upstream_gemini_live).unwrap(), 2),
         (
             serde_json::to_string(&curated_wire).unwrap(),

@@ -50,6 +50,7 @@ pub(super) fn expected_curated_provider_api(model: &str) -> Option<&'static str>
         "bria/fibo-2" => "https://engine.prod.bria-api.com/v2",
         "deepgram/nova-3" => "https://api.deepgram.com/v1",
         "fal/blackforestlabs/flux-3/text-to-image"
+        | "fal/fal-ai/kling-video/v3/pro/image-to-video"
         | "fal/fal-ai/kling-video/v3/pro/text-to-video"
         | "fal/fal-ai/minimax/speech-02-hd" => "https://queue.fal.run",
         "fish-audio/s3-pro" => "https://api.fish.audio/v1",
@@ -477,6 +478,7 @@ fn omni_video_facts_survive_prefix_filters_and_stay_on_documented_models() {
     ]);
     let id = "google/gemini-omni-1.2-flash";
     let kling = "fal/fal-ai/kling-video/v3/pro/text-to-video";
+    let kling_image = "fal/fal-ai/kling-video/v3/pro/image-to-video";
     let wan = "replicate/wan-video/wan-2.2-t2v-fast";
     let flux = "fal/blackforestlabs/flux-3/text-to-image";
     let bfl = "bfl/flux-3.1-image";
@@ -488,7 +490,7 @@ fn omni_video_facts_survive_prefix_filters_and_stay_on_documented_models() {
         (
             "limit.output_duration_ms",
             json!(15000),
-            &[id, kling, wan, ltx, runway][..],
+            &[id, kling, kling_image, wan, ltx, runway][..],
         ),
         (
             "capability.aspect_ratios",
@@ -498,7 +500,7 @@ fn omni_video_facts_survive_prefix_filters_and_stay_on_documented_models() {
         (
             "capability.output_audio",
             json!(true),
-            &[id, kling, wan, ltx],
+            &[id, kling, kling_image, wan, ltx],
         ),
     ];
     for prefix in ["limit.", "capability."] {

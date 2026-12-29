@@ -373,6 +373,45 @@
     },
     {
       "provider_id": "fal",
+      "model_id": "fal-ai/kling-video/v3/pro/image-to-video",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "model.name": "Kling Video v3 Image to Video [Pro]",
+        "model.type": "video",
+        "capability.input_modalities": ["text", "image"],
+        "capability.output_modalities": ["video"],
+        "limit.output_duration_min_ms": 3000,
+        "limit.output_duration_ms": 15000,
+        "capability.output_audio": true,
+        "capability.output_formats": ["mp4"],
+        "rate.output_video.per_second.audio.off": {
+          "state": "priced",
+          "units": 112,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        },
+        "rate.output_video.per_second.audio.on": {
+          "state": "priced",
+          "units": 168,
+          "exponent": 3,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"},
+          "per": 1,
+          "increment": {"kind": "unknown"},
+          "minimum_quantity": {"kind": "unknown"}
+        }
+      },
+      "source_ref": "Read 2026-12-29. https://fal.ai/models/fal-ai/kling-video/v3/pro/image-to-video/llms.txt: \"For every second of video you generated, you will be charged **$0.112** (audio off) or **$0.168** (audio on), if voice control is used while generating audio you will be charged **$0.196**.\" The audio-on price excludes voice control. A prompt or storyboard accompanies the required `start_image_url`: \"At least 300 × 300 px.\" and \"Aspect ratio 0.4–2.5.\" These describe the picture, not selectable output ratios. Duration in seconds: \"Options: `\"3\"`, `\"4\"`, `\"5\"`, `\"6\"`, `\"7\"`, `\"8\"`, `\"9\"`, `\"10\"`, `\"11\"`, `\"12\"`, `\"13\"`, `\"14\"`, `\"15\"`\". `generate_audio`: \"Whether to generate native audio for the video.\" The example output lists `\"content_type\":\"video/mp4\"`.",
+      "established_at_ms": 1798502400000,
+      "review_by_ms": 1803686400000
+    },
+    {
+      "provider_id": "fal",
       "model_id": "fal-ai/kling-video/v3/pro/text-to-video",
       "auth_methods": ["apikey"],
       "facts": {
