@@ -181,6 +181,12 @@ jobs:
         if: runner.os == 'Windows'
         run: echo 'CARGO_HOME=C:\ckhome' >> "$GITHUB_ENV"
 
+      # The build checks both binaries with --version before signing. The
+      # finished packages must also pass the native Intel job below.
+      - name: Require Rosetta for the Intel build probes
+        if: matrix.target == 'darwin-x64'
+        run: arch -x86_64 /usr/bin/true
+
       - name: Build and stamp both binaries
         id: build
         run: |
@@ -241,14 +247,6 @@ jobs:
           linker: ${{ runner.os == 'Linux' && 'zig' || '' }}
           msvc-runtime: ${{ runner.os == 'Windows' && 'static' || '' }}
           output: ${{ env.RELEASE_NOTICES_DIR }}/ck-models/THIRD-PARTY-NOTICES.md
-
-      - name: Enable Rosetta for Intel ZIP packaging checks
-        if: matrix.target == 'darwin-x64'
-        run: |
-          if ! arch -x86_64 /usr/bin/true; then
-            sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license
-            arch -x86_64 /usr/bin/true
-          fi
 
       - name: Import Developer ID certificate
         id: signing
@@ -418,10 +416,9 @@ jobs:
           name: build-${{ matrix.target }}
           path: assets
 
-      - name: Verify the Intel ZIP checksums before extraction
-        if: matrix.target == 'darwin-x64'
+      - name: Verify both ZIP checksums before extraction
         working-directory: assets
-        run: shasum -c ck-fusiform-darwin-x64.zip.sha256 ck-models-darwin-x64.zip.sha256
+        run: shasum -a 256 -c "ck-fusiform-$RELEASE_TARGET.zip.sha256" "ck-models-$RELEASE_TARGET.zip.sha256"
 
       # The quarantine mark is what a browser puts on a download, so macOS
       # checks the signature and Apple's approval here.
