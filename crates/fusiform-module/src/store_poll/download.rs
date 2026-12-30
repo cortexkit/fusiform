@@ -1,16 +1,17 @@
-use std::{error::Error, fmt::Write as _, net::IpAddr, time::Duration};
+use std::{error::Error, fmt::Write as _, future::Future, io, net::IpAddr, time::Duration};
 
 use bytes::Bytes;
 use cortexkit_tls::{proxy, Fault};
 use reqwest::{header::HeaderMap, Client, RequestBuilder, Response, StatusCode, Url};
 use tokio::time::{error::Elapsed, timeout_at, Instant};
 
-use super::{step, Progress, ProgressEvent};
+use super::{catalog_client, step, Progress, ProgressEvent};
 
 pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 const FILE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const FILE_ATTEMPTS: u8 = 3;
 const MIB: usize = 1024 * 1024;
 
 #[derive(Clone, Copy)]
@@ -46,6 +47,25 @@ pub(super) struct Download<'a> {
     total: Duration,
     max_decoded: usize,
     received: usize,
+}
+
+pub(super) enum DownloadError {
+    Transport(String),
+    Other(String),
+}
+
+impl From<String> for DownloadError {
+    fn from(detail: String) -> Self {
+        Self::Other(detail)
+    }
+}
+
+impl From<DownloadError> for String {
+    fn from(error: DownloadError) -> Self {
+        match error {
+            DownloadError::Transport(detail) | DownloadError::Other(detail) => detail,
+        }
+    }
 }
 
 fn failure(path: &str, received: usize, reason: &str, error: &dyn Error) -> String {
@@ -134,10 +154,48 @@ fn problem(fault: &Fault, host: &str) -> Option<String> {
     }
 }
 
-async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest::Error) -> String {
+fn broken_body(error: &reqwest::Error) -> bool {
+    let mut source = error.source();
+    let mut wrapped = false;
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<io::Error>() {
+            // A short HTTP body has an I/O cause under the transport error.
+            // A complete HTTP body with a short gzip stream has a decoder I/O
+            // error directly under reqwest's wrappers and must not be retried.
+            return io.raw_os_error().is_some()
+                || matches!(
+                    io.kind(),
+                    io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::BrokenPipe
+                        | io::ErrorKind::NotConnected
+                )
+                || (wrapped && io.kind() == io::ErrorKind::UnexpectedEof);
+        }
+        wrapped |= !cause.is::<reqwest::Error>();
+        source = cause.source();
+    }
+    false
+}
+
+async fn request_failure(
+    path: &str,
+    received: usize,
+    url: &Url,
+    error: reqwest::Error,
+) -> DownloadError {
     let url = error.url().unwrap_or(url);
     let host = url.host_str().unwrap_or("the catalog server");
-    let problem = problem(&cortexkit_tls::fault(&error), host);
+    let fault = cortexkit_tls::fault(&error);
+    let retryable = !matches!(
+        fault,
+        Fault::Untrusted
+            | Fault::Expired
+            | Fault::WrongHost
+            | Fault::ProxyRefused
+            | Fault::ProxyWantsSignIn
+    ) && (error.is_request() || error.is_timeout() || broken_body(&error));
+    let problem = problem(&fault, host);
     let detail = if !error.is_connect() && error.is_timeout() {
         failure(
             path,
@@ -148,14 +206,60 @@ async fn request_failure(path: &str, received: usize, url: &Url, error: reqwest:
     } else {
         failure(path, received, "download failed", &error)
     };
-    match problem {
+    let detail = match problem {
         Some(problem) => format!("{problem} {detail}"),
         None if error.is_connect() => with_proxy_hint(detail, url).await,
         None => detail,
+    };
+    if retryable {
+        DownloadError::Transport(detail)
+    } else {
+        DownloadError::Other(detail)
     }
 }
 
 impl<'a> Download<'a> {
+    /// Retry the whole transfer so the reader never keeps bytes from a failed response.
+    pub(super) async fn fetch<T, F>(
+        client: &Client,
+        base: &Url,
+        path: &'a str,
+        kind: FileKind,
+        mut read: impl FnMut(Self) -> F,
+    ) -> Result<T, String>
+    where
+        F: Future<Output = Result<T, DownloadError>>,
+    {
+        let url = step(path, base.join(path))?;
+        let deadline = Instant::now() + kind.limits().0;
+        let mut fresh = None;
+        let mut attempt = 1;
+        loop {
+            let request = fresh.as_ref().unwrap_or(client).get(url.clone());
+            let result = match Self::send_before(request, path, kind, deadline).await {
+                Ok(download) => read(download).await,
+                Err(error) => Err(error),
+            };
+            match result {
+                Err(DownloadError::Transport(detail))
+                    if attempt < FILE_ATTEMPTS && Instant::now() < deadline =>
+                {
+                    // Keep pooling on the normal path, but never borrow a pooled
+                    // HTTP/1 connection for a retry, even from a redirect.
+                    if fresh.is_none() {
+                        fresh = Some(step(
+                            "build store retry client",
+                            catalog_client().pool_max_idle_per_host(0).build(),
+                        )?);
+                    }
+                    attempt += 1;
+                    tracing::debug!(path, attempt, reason = %detail, "retrying store file download");
+                }
+                result => return result.map_err(String::from),
+            }
+        }
+    }
+
     pub(super) async fn get(
         client: &Client,
         base: &Url,
@@ -172,12 +276,21 @@ impl<'a> Download<'a> {
         path: &'a str,
         kind: FileKind,
     ) -> Result<Self, String> {
+        let deadline = Instant::now() + kind.limits().0;
+        Ok(Self::send_before(request, path, kind, deadline).await?)
+    }
+
+    async fn send_before(
+        request: RequestBuilder,
+        path: &'a str,
+        kind: FileKind,
+        deadline: Instant,
+    ) -> Result<Self, DownloadError> {
         let (client, request) = request.build_split();
         let request = step(path, request)?;
         let url = request.url().clone();
         let target = url.clone();
         let (total, max_decoded) = kind.limits();
-        let deadline = Instant::now() + total;
         // Warm the cache off Tokio; a redirect or an expiry between lookups can still refresh it.
         step(
             "read proxy settings",
@@ -189,7 +302,9 @@ impl<'a> Download<'a> {
             Ok(Ok(response)) => response,
             Ok(Err(error)) => return Err(request_failure(path, 0, &url, error).await),
             Err(error) => {
-                return Err(with_proxy_hint(total_timeout(path, 0, total, error), &url).await);
+                return Err(with_proxy_hint(total_timeout(path, 0, total, error), &url)
+                    .await
+                    .into());
             }
         };
         Ok(Self {
@@ -217,14 +332,17 @@ impl<'a> Download<'a> {
         )
     }
 
-    pub(super) async fn require_success(self) -> Result<Self, String> {
+    pub(super) async fn require_success(self) -> Result<Self, DownloadError> {
         if let Err(error) = self.response.error_for_status_ref() {
             return Err(request_failure(self.path, 0, self.response.url(), error).await);
         }
         Ok(self)
     }
 
-    pub(super) async fn chunk(&mut self, progress: &Progress) -> Result<Option<Bytes>, String> {
+    pub(super) async fn chunk(
+        &mut self,
+        progress: &Progress,
+    ) -> Result<Option<Bytes>, DownloadError> {
         let chunk = match timeout_at(self.deadline, self.response.chunk()).await {
             Ok(Ok(chunk)) => chunk,
             Ok(Err(error)) => {
@@ -233,7 +351,7 @@ impl<'a> Download<'a> {
                 );
             }
             Err(error) => {
-                return Err(total_timeout(self.path, self.received, self.total, error));
+                return Err(total_timeout(self.path, self.received, self.total, error).into());
             }
         };
         let Some(chunk) = chunk else {
@@ -246,7 +364,8 @@ impl<'a> Download<'a> {
             return Err(format!(
                 "{}: download exceeded {} decoded bytes (received {})",
                 self.path, self.max_decoded, self.received
-            ));
+            )
+            .into());
         }
         if !chunk.is_empty() {
             progress(ProgressEvent::BodyChunk);
@@ -254,7 +373,7 @@ impl<'a> Download<'a> {
         Ok(Some(chunk))
     }
 
-    pub(super) async fn bytes(self, progress: &Progress) -> Result<Vec<u8>, String> {
+    pub(super) async fn bytes(self, progress: &Progress) -> Result<Vec<u8>, DownloadError> {
         let mut download = self.require_success().await?;
         let mut bytes = Vec::new();
         while let Some(chunk) = download.chunk(progress).await? {

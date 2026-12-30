@@ -108,6 +108,15 @@ fn encoding_server(
     requests: Arc<Mutex<Vec<String>>>,
     compressed: bool,
 ) -> Url {
+    server_with_truncation(files, requests, compressed, |_| false)
+}
+
+fn server_with_truncation(
+    files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+    requests: Arc<Mutex<Vec<String>>>,
+    compressed: bool,
+    mut truncate: impl FnMut(&str) -> bool + Send + 'static,
+) -> Url {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     std::thread::spawn(move || {
@@ -145,7 +154,12 @@ fn encoding_server(
                 bytes.len()
             )
             .unwrap();
-            stream.write_all(&bytes).unwrap();
+            let len = if truncate(route) {
+                bytes.len() / 2
+            } else {
+                bytes.len()
+            };
+            stream.write_all(&bytes[..len]).unwrap();
         }
     });
     url
@@ -219,6 +233,49 @@ fn archive_files(snapshot: &Snapshot, key: &SigningKey) -> BTreeMap<String, Vec<
         ("/v1/history/base.json".into(), BASE.to_vec()),
         ("/v1/history/days/2026-11-19.json".into(), DAY.to_vec()),
     ])
+}
+
+#[tokio::test]
+async fn store_poll_retries_a_truncated_history_day_before_failing_the_install() {
+    const DAY_PATH: &str = "/v1/history/days/2026-11-19.json";
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
+    let dir = folder();
+
+    for (always, db) in [(false, "once.db"), (true, "always.db")] {
+        let files = Arc::new(Mutex::new(archive_files(&snapshot, &key)));
+        let requests = Arc::default();
+        let mut first = true;
+        let url = server_with_truncation(files, Arc::clone(&requests), true, move |path| {
+            path == DAY_PATH && (always || std::mem::take(&mut first))
+        });
+        let mut poller =
+            StorePoller::new(url, BTreeMap::from([(KID.into(), key.verifying_key())])).unwrap();
+        let store = poll_store(&descriptor(&dir, db));
+        let polled = tokio::time::timeout(Duration::from_secs(5), poller.poll(&store))
+            .await
+            .expect("a closed response must not stall the install");
+
+        if always {
+            let error = polled.unwrap_err();
+            assert!(error.contains(DAY_PATH.trim_start_matches('/')), "{error}");
+            assert!(error.contains("download failed"), "{error}");
+            assert!(store.latest_store_release().unwrap().is_none());
+        } else {
+            assert_eq!(polled.unwrap(), 2);
+            assert!(store.has_complete_history().unwrap());
+            let at = snapshot.envelope.upstream_observed_at_ms;
+            assert_eq!(model_name_at(&store, at), "Mini 2");
+        }
+        let mut expected = vec![
+            "/v1/head",
+            "/v1/snapshots/2",
+            "/v1/releases/1",
+            "/v1/history/base.json",
+        ];
+        expected.extend(std::iter::repeat_n(DAY_PATH, if always { 3 } else { 2 }));
+        assert_eq!(*requests.lock().unwrap(), expected);
+    }
 }
 
 #[tokio::test]

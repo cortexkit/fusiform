@@ -34,7 +34,7 @@ impl StreamingDownload {
         });
         let result = tokio::spawn(async move {
             let poller = StorePoller::new(url, BTreeMap::new()).unwrap();
-            poller.download(path, kind).await?.bytes(&progress).await
+            Ok(poller.download(path, kind).await?.bytes(&progress).await?)
         });
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut reader = AsyncBufReader::new(&mut socket);

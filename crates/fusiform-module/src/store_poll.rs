@@ -50,7 +50,7 @@ use bound::{Chain, Identity};
 pub(crate) use bound::{Conflict, Version};
 pub use current::VerifiedStoreHead;
 pub use daemon_list::{DaemonKeyLists, KeyListError, KeyListReply, KeyListRoute, Refresh};
-use download::{Download, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
+use download::{Download, DownloadError, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
 pub(crate) use failure::PollFailure;
 use failure::{Named, Outage};
 use fleet::Fleet;
@@ -676,13 +676,25 @@ impl StorePoller {
         Download::get(&self.client, &self.url, path, kind).await
     }
 
+    async fn download_bytes(
+        &self,
+        path: &str,
+        kind: FileKind,
+        progress: &Progress,
+    ) -> Result<Vec<u8>, String> {
+        Download::fetch(&self.client, &self.url, path, kind, |download| {
+            download.bytes(progress)
+        })
+        .await
+    }
+
     async fn json<T: DeserializeOwned + Send + 'static>(
         &self,
         name: &str,
         kind: FileKind,
         progress: &Progress,
     ) -> Result<T, String> {
-        let bytes = self.download(name, kind).await?.bytes(progress).await?;
+        let bytes = self.download_bytes(name, kind, progress).await?;
         let path = name.to_owned();
         self.worker
             .run(name, move || step(&path, serde_json::from_slice(&bytes)))
@@ -696,7 +708,20 @@ impl StorePoller {
         kind: FileKind,
         progress: &Progress,
     ) -> Result<Spool, String> {
-        let mut download = self.download(path, kind).await?.require_success().await?;
+        Download::fetch(&self.client, &self.url, path, kind, |download| {
+            self.spool_attested_file(path, attested, progress, download)
+        })
+        .await
+    }
+
+    async fn spool_attested_file(
+        &self,
+        path: &str,
+        attested: &HistoryFile,
+        progress: &Progress,
+        download: Download<'_>,
+    ) -> Result<Spool, DownloadError> {
+        let mut download = download.require_success().await?;
         let mut spool = self
             .worker
             .run(path, || step("open history download spool", Packer::new()))
@@ -721,7 +746,8 @@ impl StorePoller {
         }
         let expected_hash = attested.sha256;
         let name = path.to_owned();
-        self.worker
+        let spool = self
+            .worker
             .run(path, move || {
                 digest.update(&pending);
                 if digest.finish() != expected_hash {
@@ -732,7 +758,8 @@ impl StorePoller {
                 step(&name, spool.write_all(&pending))?;
                 step(&name, spool.finish())
             })
-            .await
+            .await?;
+        Ok(spool)
     }
 
     fn policy(&self) -> Result<ReleasePolicy, String> {
@@ -784,15 +811,23 @@ impl StorePoller {
         head: &HeadBody,
         progress: &Progress,
     ) -> Result<Option<Vec<u8>>, String> {
-        let download = self.download(path, FileKind::Release).await?;
         // Only an absent object covered by the snapshot can use the
         // archive. Malformed releases and other fetch failures stay errors.
         // Under a key list, the number can also belong to a dropped release.
         let covered = number <= head.latest_snapshot || self.fleet.is_some();
-        if covered && download.missing() {
-            return Ok(None);
-        }
-        Ok(Some(download.bytes(progress).await?))
+        Download::fetch(
+            &self.client,
+            &self.url,
+            path,
+            FileKind::Release,
+            |download| async move {
+                if covered && download.missing() {
+                    return Ok(None);
+                }
+                Ok(Some(download.bytes(progress).await?))
+            },
+        )
+        .await
     }
 
     /// Follow `parent` from the head down to `from`, because the key list permits
@@ -926,8 +961,9 @@ impl StorePoller {
             .unwrap_or_default()
         {
             let path = format!("v1/snapshots/{}", cutoff.release);
-            let bytes = self.download(&path, FileKind::Snapshot).await?;
-            let bytes = bytes.bytes(progress).await?;
+            let bytes = self
+                .download_bytes(&path, FileKind::Snapshot, progress)
+                .await?;
             let end = self
                 .worker
                 .run(&path, move || ApprovedEnd::read(&bytes, &cutoff))
@@ -1120,8 +1156,9 @@ impl StorePoller {
 
     async fn snapshot(&self, number: u64, progress: &Progress) -> Result<SnapshotFile, String> {
         let path = format!("v1/snapshots/{number}");
-        let download = self.download(&path, FileKind::Snapshot).await?;
-        let bytes = download.bytes(progress).await?;
+        let bytes = self
+            .download_bytes(&path, FileKind::Snapshot, progress)
+            .await?;
         let label = path.clone();
         let needs_digests = self.fleet.is_some();
         self.worker

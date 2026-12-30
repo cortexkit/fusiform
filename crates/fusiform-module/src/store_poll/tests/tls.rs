@@ -229,11 +229,11 @@ async fn download(url: Url) -> Result<Vec<u8>, String> {
 
 async fn download_with(poller: &StorePoller) -> Result<Vec<u8>, String> {
     let progress: Progress = Arc::new(|_| {});
-    poller
+    Ok(poller
         .download(HEAD_PATH, FileKind::Head)
         .await?
         .bytes(&progress)
-        .await
+        .await?)
 }
 
 async fn accept_connect(proxy: &TcpListener) -> TcpStream {
