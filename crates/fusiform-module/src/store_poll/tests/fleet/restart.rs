@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use fusiform_protocol::refusal::CODE_UNAVAILABLE;
 use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 
 use crate::{
@@ -287,8 +288,12 @@ async fn fleet_recovery_wakes_readers_when_reads_open_again() {
         }
         match read {
             HandlerOutcome::Response(_) => break,
-            HandlerOutcome::ErrorWithDetail { code, .. } if code == CODE_CATALOG_WITHDRAWN => {}
-            other => panic!("woken while reads wait: {other:?}"),
+            // A wake sent while the catalog is withdrawn can be read a moment later,
+            // when it is trusted again but reads aren't open yet. A wake that reads
+            // must still follow, or `next` times out.
+            HandlerOutcome::ErrorWithDetail { code, .. }
+                if code == CODE_CATALOG_WITHDRAWN || code == CODE_UNAVAILABLE => {}
+            other => panic!("woken with an unexpected reply: {other:?}"),
         }
     }
 }

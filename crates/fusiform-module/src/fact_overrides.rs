@@ -212,7 +212,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 210);
+        assert_eq!(rows.len(), 217);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -900,6 +900,13 @@ mod tests {
             ("anthropic", "claude-fable-5-1", "high"),
             ("anthropic", "claude-fable-5-2", "high"),
             ("anthropic", "claude-opus-5", "high"),
+            ("anthropic", "claude-opus-4-8", "high"),
+            ("anthropic", "claude-opus-4-7", "high"),
+            ("anthropic", "claude-opus-4-6", "high"),
+            ("anthropic", "claude-opus-4-5", "high"),
+            ("anthropic", "claude-opus-4-5-20251101", "high"),
+            ("anthropic", "claude-sonnet-5", "high"),
+            ("anthropic", "claude-sonnet-4-6", "high"),
             ("google", "gemini-4-carbon", "medium"),
             ("google", "gemini-4-argon", "medium"),
             ("google", "gemini-4-hydrogen", "high"),

@@ -885,6 +885,125 @@
       "review_by_ms": 1800144000000
     },
     {
+      "provider_id": "anthropic",
+      "model_id": "claude-opus-4-8",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-opus-4-7",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-opus-4-6",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-opus-4-5",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-opus-4-5-20251101",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-sonnet-5",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-sonnet-4-6",
+      "fact_key": "capability.reasoning_default",
+      "value": {
+        "type": "effort",
+        "value": "high"
+      },
+      "replaces": null,
+      "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+      "source_ref": "https://platform.claude.com/docs/en/build-with-claude/effort (accessed 2026-12-30)",
+      "quote": "\"Every other model that supports effort defaults to `high`. Setting the effort parameter to the model’s default produces exactly the same behavior as omitting it.\"",
+      "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "established_by": "fusiform",
+      "established_at_ms": 1798588800000,
+      "review_by_ms": 1803772800000
+    },
+    {
       "provider_id": "google",
       "model_id": "gemini-4-carbon",
       "fact_key": "capability.reasoning_default",
