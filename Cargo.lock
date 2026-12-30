@@ -1039,7 +1039,7 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
 name = "fusiform-cli"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cortexkit-cli-output",
  "cortexkit-windows-program-info",
@@ -1079,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "fusiform-module"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "arc-swap",
  "async-trait",

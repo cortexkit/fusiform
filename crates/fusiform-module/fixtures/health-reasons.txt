@@ -67,7 +67,7 @@ The Credential Vault is locked, so Model Catalog can't check its catalog and off
 published store: no vault: vault_locked
 
 VaultNotAnswering Degraded
-Model Catalog is waiting for the Credential Vault. The models are there as soon as it answers. If this lasts, please restart the computer.
+Model Catalog is waiting for the Credential Vault. The models are there as soon as it answers. If this lasts, run `ck module restart claustrum`, or restart the computer.
 published store: the stored catalog cannot be checked without the vault: route.open reply deadline elapsed
 
 Damaged Degraded

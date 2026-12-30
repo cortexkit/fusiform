@@ -176,7 +176,7 @@
     {
       "code": "vault_not_answering",
       "group": "wait",
-      "about": "Model Catalog is waiting for the Credential Vault at startup and offers no models. The models are available as soon as the vault answers. If the wait lasts, restart the computer."
+      "about": "Model Catalog is waiting for the Credential Vault at startup and offers no models. The models are available as soon as the vault answers. If the wait lasts, restart the vault or the computer."
     }
   ]
 }

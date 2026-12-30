@@ -5,9 +5,9 @@
     {
       "entry_id": "fusiform/store",
       "class": "portable",
-      "mechanism": "whole-db",
+      "mechanism": "page-db",
       "path": "store.db",
-      "writer_interaction": "backup-api-live"
+      "writer_interaction": "read-transaction-live"
     }
   ]
 }

@@ -17,9 +17,9 @@ The descriptor is `crates/fusiform-module/data/engram-catalog.json`:
     {
       "entry_id": "fusiform/store",
       "class": "portable",
-      "mechanism": "whole-db",
+      "mechanism": "page-db",
       "path": "store.db",
-      "writer_interaction": "backup-api-live"
+      "writer_interaction": "read-transaction-live"
     }
   ]
 }
@@ -28,13 +28,13 @@ The descriptor is `crates/fusiform-module/data/engram-catalog.json`:
 | Value | Why |
 | --- | --- |
 | `class: portable` | every row is derived from the upstream and fusiform's own observations; nothing in it is specific to the device |
-| `mechanism: whole-db` | one SQLite file, captured whole |
-| `writer_interaction: backup-api-live` | SQLite's online backup API reads a consistent snapshot while the poll loop keeps writing, so polling never pauses for a backup |
+| `mechanism: page-db` | one SQLite file; after the first backup, only the database pages that changed are uploaded |
+| `writer_interaction: read-transaction-live` | the pages are read inside one read transaction, which gives a consistent snapshot while the poll loop keeps writing, so polling never pauses for a backup |
 
 Not declared, deliberately:
 
-- The `-wal` and `-shm` files. The backup API resolves committed WAL frames
-  into the snapshot; copying the files separately could capture a torn pair.
+- The `-wal` and `-shm` files. A read transaction sees committed write-ahead log (WAL) frames,
+  so they are in the snapshot; copying the files separately could capture a torn pair.
 - The lease file. It names a writer on this machine; a restored store takes a
   fresh lease when the module opens it.
 - `store.before-rebuild.db` (§5): a database that was replaced. A backup doesn't include
