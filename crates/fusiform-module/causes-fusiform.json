@@ -172,6 +172,11 @@
       "code": "vault_locked",
       "group": "vault_locked",
       "about": "The Credential Vault is locked, so the stored catalog can't be checked and no models are offered. The person signs in at this computer or unlocks the vault. The models then come back by themselves."
+    },
+    {
+      "code": "vault_not_answering",
+      "group": "wait",
+      "about": "Model Catalog is waiting for the Credential Vault at startup and offers no models. The models are available as soon as the vault answers. If the wait lasts, restart the computer."
     }
   ]
 }

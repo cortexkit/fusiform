@@ -149,6 +149,8 @@ reasons! {
         Cause::new("catalog_withdrawn", Group::OTHER);
     VaultLocked => "The Credential Vault is locked, so Model Catalog can't check its catalog and offers no models. Please sign in at this computer or unlock the vault. The models then come back by themselves.",
         Cause::new("vault_locked", Group::VAULT_LOCKED);
+    VaultNotAnswering => "Model Catalog is waiting for the Credential Vault. The models are there as soon as it answers. If this lasts, please restart the computer.",
+        Cause::new("vault_not_answering", Group::WAIT);
     /// A rebuild needs the internet, so it comes after everything about the network.
     Damaged => "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
         Cause::new("data_damaged", Group::DISK);
@@ -213,6 +215,7 @@ fn poll_reason(kind: PollFailure) -> Reason {
         PollFailure::Timeout | PollFailure::Connection => Reason::NoConnection,
         PollFailure::HttpStatus | PollFailure::Unreadable => Reason::WrongAnswer,
         PollFailure::Signature | PollFailure::KeyList | PollFailure::Other => Reason::UpdateRefused,
+        PollFailure::Vault => Reason::VaultNotAnswering,
     }
 }
 
@@ -474,7 +477,10 @@ fn evaluate(signals: &Signals, now_ms: i64) -> (HealthReport, Vec<Reason>, Cause
         reasons.retain(|reason| {
             !matches!(
                 reason,
-                Reason::Installing | Reason::FirstCatalog | Reason::UpdateRefused
+                Reason::Installing
+                    | Reason::FirstCatalog
+                    | Reason::UpdateRefused
+                    | Reason::VaultNotAnswering
             )
         });
         degrade(&mut report, &mut reasons, Reason::VaultLocked);
@@ -837,6 +843,16 @@ mod tests {
                 signals.set_catalog_read_refusal(Some("waiting for the vault".into()));
                 signals.store_trust_poll_failure("no vault: vault_locked".into());
                 signals.set_vault_locked(true);
+                signals
+            }
+            Reason::VaultNotAnswering => {
+                let signals = Signals::new();
+                signals.store_opened();
+                signals.record_store_applied_release(7);
+                signals.set_catalog_read_refusal(Some("waiting for the vault".into()));
+                signals.store_trust_poll_failure(
+                    "the stored catalog cannot be checked without the vault: route.open reply deadline elapsed".into(),
+                );
                 signals
             }
             Reason::UpdateRefused => failing("v1/head signature: wrong", 4),

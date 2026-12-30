@@ -19,6 +19,7 @@ pub(crate) enum PollFailure {
     Signature,
     /// The signing key list or the proof of the stored catalog stands in the way.
     KeyList,
+    Vault,
     Other,
 }
 
@@ -27,7 +28,9 @@ impl PollFailure {
     /// something more exact.
     pub(crate) fn of(text: &str, trust: bool) -> Self {
         let says = |parts: &[&str]| parts.iter().any(|part| text.contains(part));
-        if fusiform_store::names_full_disk(text) {
+        if says(&["cannot be checked without the vault"]) {
+            Self::Vault
+        } else if fusiform_store::names_full_disk(text) {
             Self::DiskFull
         } else if says(&["has expired or isn't valid yet"]) {
             Self::CertificateDate
@@ -71,6 +74,7 @@ impl PollFailure {
             Self::Unreadable => "unreadable",
             Self::Signature => "signature",
             Self::KeyList => "key_list",
+            Self::Vault => "vault",
             Self::Other => "other",
         }
     }

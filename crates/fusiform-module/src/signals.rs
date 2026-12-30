@@ -529,6 +529,14 @@ impl Signals {
         self.store_poll_failure.load().as_ref().map(|f| f.kind)
     }
 
+    /// Clear a resolved failure before the rest of the poll has finished.
+    pub(crate) fn clear_store_poll_failure(&self, kind: PollFailure) {
+        let current = self.store_poll_failure.load();
+        if current.as_ref().is_some_and(|failure| failure.kind == kind) {
+            self.store_poll_failure.compare_and_swap(&*current, None);
+        }
+    }
+
     pub(crate) fn store_poll_failures(&self) -> u64 {
         self.store_poll_failure
             .load()
@@ -1234,5 +1242,24 @@ mod tests {
         assert_eq!(s.consecutive_failures(), 3);
         s.observed(10_000);
         assert_eq!(s.consecutive_failures(), 0);
+    }
+
+    #[test]
+    fn clearing_a_vault_failure_keeps_other_poll_failures() {
+        for error in [
+            "v1/head: download failed after 0 decoded bytes: no route to host",
+            "the model store sent an older signing key list than the one in use",
+        ] {
+            let s = Signals::for_store("https://models.example/".into());
+            for _ in 0..2 {
+                s.store_trust_poll_failure(error.into());
+            }
+            s.clear_store_poll_failure(PollFailure::Vault);
+            assert_eq!(
+                s.store_poll_error().as_deref().map(String::as_str),
+                Some(error)
+            );
+            assert_eq!(s.store_poll_failures(), 2);
+        }
     }
 }

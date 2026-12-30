@@ -35,8 +35,8 @@ use super::{
     spool::Spool,
     step,
     vault::{Record, Vault, VaultRoute},
-    FileKind, Finished, PollError, Progress, ProgressEvent, Replay, ReplayError, StorePoller,
-    StoredCatalog, HEAD_PATH,
+    FileKind, Finished, PollError, PollFailure, Progress, ProgressEvent, Replay, ReplayError,
+    StorePoller, StoredCatalog, HEAD_PATH,
 };
 use crate::{
     catalog_trust::{KeyState, TrustManager},
@@ -577,6 +577,7 @@ impl StorePoller {
     ) -> Result<bool, PollError> {
         self.read_vault().await?;
         let signals = self.signals();
+        signals.clear_store_poll_failure(PollFailure::Vault);
         let fleet = self.fleet();
         if !fleet.loaded {
             let saved = signals.catalog_trust.keys();
@@ -926,7 +927,10 @@ impl StorePoller {
         let signals = self.signals();
         let fleet = self.fleet();
         let Some(vault) = fleet.vault.clone() else {
-            return Err(PollError::Trust("there is no vault to ask".into()));
+            return Err(PollError::Trust(
+                "the stored catalog cannot be checked without the vault: there is no vault to ask"
+                    .into(),
+            ));
         };
         let mut vault = vault.lock().await;
         if vault.is_read() {

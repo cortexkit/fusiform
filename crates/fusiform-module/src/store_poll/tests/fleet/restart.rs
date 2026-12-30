@@ -13,6 +13,7 @@ use fusiform_store::{REPLACED_STORE_FILE, STORAGE_VERSION};
 use crate::{
     catalog_bus::{run_publisher, EventPublisher},
     files::faults::{Fault, Watch},
+    health::{self, FAILURE_STREAK_DEGRADED},
 };
 
 use super::{
@@ -57,6 +58,19 @@ async fn fleet_restart_waits_for_the_vault_and_changes_nothing_meanwhile() {
         let module = module().await;
         let file = std::fs::read(module.trust_file()).unwrap();
         let locked = matches!(outage, Outage::Code(..));
+        let (summary, code, group) = if locked {
+            (
+                "The Credential Vault is locked",
+                "vault_locked",
+                cortexkit_causes::Group::VAULT_LOCKED,
+            )
+        } else {
+            (
+                "Model Catalog is waiting for the Credential Vault.",
+                "vault_not_answering",
+                cortexkit_causes::Group::WAIT,
+            )
+        };
         module.vault.outage(Some(outage));
         let mut module = module.restart(|_| {});
         for _ in 0..2 {
@@ -66,12 +80,90 @@ async fn fleet_restart_waits_for_the_vault_and_changes_nothing_meanwhile() {
             assert_eq!(std::fs::read(module.trust_file()).unwrap(), file);
             assert!(module.requested().is_empty());
             assert_eq!(module.signals.vault_is_locked(), locked);
+            let now = crate::route::now_ms();
+            let report = health::report(&module.signals, now);
+            assert_eq!(report.status, HealthStatus::Degraded);
+            assert!(report.summary.as_deref().unwrap().starts_with(summary));
+            let causes = health::causes(&module.signals, now).unwrap();
+            assert_eq!(causes.first().code, code);
+            assert_eq!(causes.first().group, cortexkit_causes::Group::from(group));
+            let kind = module.signals.store_poll_failure_kind().unwrap();
+            assert_eq!(kind.code(), "vault");
+            if locked {
+                assert!(causes
+                    .as_slice()
+                    .iter()
+                    .all(|cause| cause.code != "vault_not_answering"));
+            }
         }
         module.vault.outage(None);
         module.go_offline();
         assert!(!module.tick().await);
         module.assert_served(2).await;
         assert!(!module.signals.vault_is_locked());
+    }
+}
+
+struct PausedKeyList(tokio::sync::Notify);
+
+#[async_trait::async_trait]
+impl KeyListRoute for PausedKeyList {
+    async fn get(&self, _: bool) -> Result<KeyListReply, KeyListError> {
+        self.0.notify_one();
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn fleet_restart_clears_the_vault_failure_before_the_poll_finishes() {
+    for outage in [
+        Outage::Unreachable,
+        Outage::Code("vault_locked", "transient"),
+    ] {
+        assert_vault_failure_clears_during_poll(outage).await;
+    }
+}
+
+async fn assert_vault_failure_clears_during_poll(outage: Outage) {
+    let module = module().await;
+    module.vault.outage(Some(outage));
+    let mut module = module.restart(|_| {});
+    for _ in 0..FAILURE_STREAK_DEGRADED {
+        assert!(!module.tick().await);
+    }
+    let signals = &module.signals;
+    assert_eq!(signals.store_poll_failures(), FAILURE_STREAK_DEGRADED);
+    assert_eq!(
+        health::report(signals, crate::route::now_ms()).status,
+        HealthStatus::Degraded
+    );
+
+    module.vault.outage(None);
+    let route = Arc::new(PausedKeyList(tokio::sync::Notify::new()));
+    module.poller.use_daemon_lists(route.clone());
+    let observe = async {
+        // The stored catalog is checked before the daemon is asked for its list.
+        route.0.notified().await;
+        assert_catalog_serves(&module.store, signals).await;
+        let now = crate::route::now_ms();
+        assert_eq!(signals.store_head_check_age_ms(now), None);
+        // Isolate the failure streak from the independent wait for a head check.
+        signals.store_head_checked(now);
+        let report = health::report(signals, now);
+        assert_eq!(
+            report.status,
+            HealthStatus::Ok,
+            "{outage:?}: {:?}",
+            report.detail
+        );
+        let metrics = report.metrics.unwrap();
+        assert!(metrics["process_store_poll_error"].is_null());
+        assert_eq!(metrics["process_store_poll_failures"], 0);
+    };
+    tokio::select! {
+        _ = module.poller.poll_tick(&module.store, signals) => panic!("the poll finished"),
+        () = observe => {},
+        () = tokio::time::sleep(Duration::from_secs(5)) => panic!("the poll did not reach the daemon"),
     }
 }
 
