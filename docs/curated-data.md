@@ -1169,6 +1169,7 @@ an addition is always written as one. Each fact key has its own rule:
 | `capability.allowed_fallback_models` | addition only | array of distinct nonempty model ids, possibly empty | `null` |
 | `route.refusal_fallback.bio`, `route.refusal_fallback.cyber` | addition only | one nonempty model id other than the row's own | `null` |
 | `capability.effort_change_cache` | addition only | `true` or `false` | `null` |
+| `capability.adaptive_thinking` | addition only | `true` or `false` | `null` |
 | `capability.preserved_reasoning` | addition only | `true` or `false` | `null` |
 | `capability.persistent_reasoning` | addition only | `true` | `null` |
 | `capability.reasoning_default` | addition only | exactly `{"type": "effort", "value": <nonempty effort>}` | `null` |
@@ -1196,7 +1197,7 @@ rows currently cover `anthropic`, `fireworks-ai`, `google`, `meta`, `moonshotai`
 `openai` and `xai`.
 `capability.server_side_fallback`, `capability.mid_conversation_system`,
 `capability.allowed_fallback_models`, the `route.refusal_fallback.*` keys,
-`capability.effort_change_cache`, `capability.preserved_reasoning`,
+`capability.effort_change_cache`, `capability.adaptive_thinking`, `capability.preserved_reasoning`,
 `capability.persistent_reasoning` and `capability.reasoning_default` can only
 be added, because models.dev has no such fields. Ingest stores
 `model.status` on every row, as `null` when
@@ -1236,7 +1237,7 @@ target's ordinary read, so an alias can serve an unscoped override, disclosed
 under the alias id. `capability.server_side_fallback`,
 `capability.mid_conversation_system`, `capability.allowed_fallback_models`,
 the `route.refusal_fallback.*` keys, `capability.effort_change_cache`,
-`capability.preserved_reasoning`, `capability.persistent_reasoning` and
+`capability.adaptive_thinking`, `capability.preserved_reasoning`, `capability.persistent_reasoning` and
 `capability.reasoning_default` are not projected onto aliases, because they
 describe what the serving provider's API accepts or applies and an alias route
 reaches the model another way. Curated model rows (§4) are fusiform's own data
@@ -1282,6 +1283,17 @@ the cached prefix:
 | `openai/gpt-5.6-sol` | `false` | Outside OpenAI's GPT-6-and-later scope; a request-level change was measured to lose the cache on 2026-11-23. |
 
 Every other row has no fact, which a runner treats like `false`.
+
+`capability.adaptive_thinking` records whether a model accepts
+`thinking: {type: "adaptive"}` on Anthropic's Messages format. Anthropic's
+[adaptive thinking page](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking)
+lists the supported models; its [extended thinking page](https://platform.claude.com/docs/en/build-with-claude/extended-thinking)
+distinguishes manual thinking on Claude 4.5 from adaptive thinking on newer
+models. The catalog records `false` on older Anthropic rows and on specific
+Azure and OpenCode rows without a canonical Anthropic row. It does not
+copy the fact to other routes. A reader can follow `model.canonical_id`
+when a gateway or reseller row has no value of its own; absence still means
+unknown if the canonical row has no value or does not exist.
 
 `capability.preserved_reasoning` is `true` where the serving provider
 documents that the model binds reasoning sent back from earlier in the

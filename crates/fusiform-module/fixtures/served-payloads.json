@@ -1165,6 +1165,20 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6",
+          "reason": "Anthropic lists this exact model ID as supporting adaptive thinking.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking (accessed 2026-12-30)",
+          "value": true
+        },
+        {
           "established_at_ms": 1795392000000,
           "established_by": "fusiform",
           "fact_key": "capability.allowed_fallback_models",
@@ -1280,6 +1294,7 @@
       ],
       "models": {
         "anthropic/claude-opus-5-5": {
+          "capability.adaptive_thinking": true,
           "capability.allowed_fallback_models": [
             "claude-opus-4-8",
             "claude-opus-5"
@@ -5614,6 +5629,157 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — adaptive thinking anthropic/claude-haiku-4-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.adaptive_thinking",
+          "model.canonical_id",
+          "existence"
+        ],
+        "model_id": "claude-haiku-4-5",
+        "provider_id": "anthropic"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-haiku-4-5",
+          "model_id": "claude-haiku-4-5",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6\n\nOn Claude 4.5 models, Managed Agents turns on manual thinking itself with a fixed budget you can’t change. On newer models it uses adaptive thinking.",
+          "reason": "Anthropic does not list this Claude 4.5 model as supporting adaptive thinking and documents manual thinking for that generation.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking; https://platform.claude.com/docs/en/build-with-claude/extended-thinking (accessed 2026-12-30)",
+          "value": false
+        }
+      ],
+      "models": {
+        "anthropic/claude-haiku-4-5": {
+          "capability.adaptive_thinking": false,
+          "existence": "present",
+          "model.canonical_id": "anthropic/claude-haiku-4-5"
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — adaptive thinking anthropic/claude-haiku-5-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.adaptive_thinking",
+          "model.canonical_id",
+          "existence"
+        ],
+        "model_id": "claude-haiku-5-5",
+        "provider_id": "anthropic"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-haiku-5-5",
+          "model_id": "claude-haiku-5-5",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6",
+          "reason": "Anthropic lists this exact model ID as supporting adaptive thinking.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking (accessed 2026-12-30)",
+          "value": true
+        }
+      ],
+      "models": {
+        "anthropic/claude-haiku-5-5": {
+          "capability.adaptive_thinking": true,
+          "existence": "present",
+          "model.canonical_id": "anthropic/claude-haiku-5-5"
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — adaptive thinking azure/claude-haiku-4-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.adaptive_thinking",
+          "model.canonical_id",
+          "existence"
+        ],
+        "model_id": "claude-haiku-4-5",
+        "provider_id": "azure"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "fact_overrides": [
+        {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "azure/claude-haiku-4-5",
+          "model_id": "claude-haiku-4-5",
+          "provider_id": "azure",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6\n\nOn Claude 4.5 models, Managed Agents turns on manual thinking itself with a fixed budget you can’t change. On newer models it uses adaptive thinking.",
+          "reason": "Anthropic does not list this Claude 4.5 model as supporting adaptive thinking and documents manual thinking for that generation. This route has no canonical link from which to read the claim.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking; https://platform.claude.com/docs/en/build-with-claude/extended-thinking (accessed 2026-12-30)",
+          "value": false
+        }
+      ],
+      "models": {
+        "azure/claude-haiku-4-5": {
+          "capability.adaptive_thinking": false,
+          "existence": "present",
+          "model.canonical_id": null
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — adaptive thinking opencode-go/claude-haiku-5-5": {
+    "request": {
+      "arguments": {
+        "fact_prefixes": [
+          "capability.adaptive_thinking",
+          "model.canonical_id",
+          "existence"
+        ],
+        "model_id": "claude-haiku-5-5",
+        "provider_id": "opencode-go"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "models": {
+        "opencode-go/claude-haiku-5-5": {
+          "existence": "present",
+          "model.canonical_id": "anthropic/claude-haiku-5-5"
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — alias serves the sourced override": {
     "request": {
       "arguments": {
@@ -6649,6 +6815,20 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6",
+          "reason": "Anthropic lists this exact model ID as supporting adaptive thinking.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking (accessed 2026-12-30)",
+          "value": true
+        },
+        {
           "established_at_ms": 1795392000000,
           "established_by": "fusiform",
           "fact_key": "capability.allowed_fallback_models",
@@ -6764,6 +6944,7 @@
       ],
       "models": {
         "anthropic/claude-opus-5-5": {
+          "capability.adaptive_thinking": true,
           "capability.allowed_fallback_models": [
             "claude-opus-4-8",
             "claude-opus-5"
@@ -6990,6 +7171,20 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6",
+          "reason": "Anthropic lists this exact model ID as supporting adaptive thinking.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking (accessed 2026-12-30)",
+          "value": true
+        },
+        {
           "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.allowed_fallback_models",
@@ -7091,6 +7286,7 @@
       ],
       "models": {
         "anthropic/claude-opus-5-6": {
+          "capability.adaptive_thinking": true,
           "capability.allowed_fallback_models": [
             "claude-opus-5-5",
             "claude-opus-5",
@@ -7251,6 +7447,20 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6",
+          "reason": "Anthropic lists this exact model ID as supporting adaptive thinking.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking (accessed 2026-12-30)",
+          "value": true
+        },
+        {
           "established_at_ms": 1797811200000,
           "established_by": "fusiform",
           "fact_key": "capability.allowed_fallback_models",
@@ -7351,6 +7561,7 @@
       ],
       "models": {
         "anthropic/claude-sonnet-5-6": {
+          "capability.adaptive_thinking": true,
           "capability.allowed_fallback_models": [
             "claude-sonnet-5-5",
             "claude-sonnet-5"
@@ -14744,6 +14955,20 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
+          "established_at_ms": 1798588800000,
+          "established_by": "fusiform",
+          "fact_key": "capability.adaptive_thinking",
+          "model": "anthropic/claude-opus-5-5",
+          "model_id": "claude-opus-5-5",
+          "provider_id": "anthropic",
+          "quote": "supportedModels:\n    - claude-fable-5-2\n    - claude-mythos-5-2\n    - claude-fable-5-1\n    - claude-mythos-5-1\n    - claude-fable-5\n    - claude-mythos-5\n    - claude-mythos-preview\n    - claude-opus-5-6\n    - claude-opus-5-5\n    - claude-opus-5\n    - claude-sonnet-5-6\n    - claude-sonnet-5-5\n    - claude-sonnet-5\n    - claude-haiku-5-5\n    - claude-opus-4-8\n    - claude-opus-4-7\n    - claude-opus-4-6\n    - claude-sonnet-4-6",
+          "reason": "Anthropic lists this exact model ID as supporting adaptive thinking.",
+          "replaces": null,
+          "review_by_ms": 1803772800000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking (accessed 2026-12-30)",
+          "value": true
+        },
+        {
           "established_at_ms": 1795392000000,
           "established_by": "fusiform",
           "fact_key": "capability.allowed_fallback_models",
@@ -14842,6 +15067,7 @@
       ],
       "models": {
         "anthropic/claude-opus-5-5": {
+          "capability.adaptive_thinking": true,
           "capability.allowed_fallback_models": [
             "claude-opus-4-8",
             "claude-opus-5"
@@ -19726,6 +19952,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.adaptive_thinking",
         "capability.preserved_reasoning",
         "capability.persistent_reasoning",
         "route.refusal_fallback.bio",
@@ -19870,6 +20097,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.adaptive_thinking",
         "capability.preserved_reasoning",
         "capability.persistent_reasoning",
         "route.refusal_fallback.bio",
@@ -20028,6 +20256,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.adaptive_thinking",
         "capability.preserved_reasoning",
         "capability.persistent_reasoning",
         "route.refusal_fallback.bio",
@@ -20199,6 +20428,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.adaptive_thinking",
         "capability.preserved_reasoning",
         "capability.persistent_reasoning",
         "route.refusal_fallback.bio",
@@ -20360,6 +20590,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.adaptive_thinking",
         "capability.preserved_reasoning",
         "capability.persistent_reasoning",
         "route.refusal_fallback.bio",
@@ -20520,6 +20751,7 @@
         "capability.server_side_fallback",
         "capability.allowed_fallback_models",
         "capability.effort_change_cache",
+        "capability.adaptive_thinking",
         "capability.preserved_reasoning",
         "capability.persistent_reasoning",
         "route.refusal_fallback.bio",

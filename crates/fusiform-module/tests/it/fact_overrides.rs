@@ -2259,6 +2259,51 @@ fn effort_change_cache_follows_the_vendor_documentation() {
     }
 }
 
+#[test]
+fn adaptive_thinking_is_served_on_documented_models() {
+    const KEY: &str = "capability.adaptive_thinking";
+    let upstream = seed_subset(&[
+        (
+            "anthropic",
+            &["claude-haiku-5-5", "claude-haiku-4-5", "claude-opus-5-5"],
+        ),
+        ("azure", &["claude-haiku-4-5"]),
+        ("opencode", &["claude-3-5-haiku"]),
+        ("opencode-go", &["claude-haiku-5-5"]),
+        ("google", &["gemini-4-carbon"]),
+    ]);
+    let (store, _dir) = store_document(&serde_json::to_vec(&upstream).unwrap());
+    let plain = get(&store, json!({}));
+    let filtered = get(&store, json!({"fact_prefixes": [KEY]}));
+    for (model, expected) in [
+        ("anthropic/claude-haiku-5-5", true),
+        ("anthropic/claude-haiku-4-5", false),
+        ("anthropic/claude-opus-5-5", true),
+        ("azure/claude-haiku-4-5", false),
+        ("opencode/claude-3-5-haiku", false),
+    ] {
+        for response in [&plain, &filtered] {
+            let actual = response.models.get(model).and_then(|row| row.get(KEY));
+            assert_eq!(actual, Some(&json!(expected)), "{model}");
+            let rows = disclosed_fact(response, model, KEY);
+            assert_eq!(rows.len(), 1, "{model}");
+            assert!(rows[0]
+                .source_ref
+                .contains("build-with-claude/adaptive-thinking"));
+            assert!(rows[0].replaces.is_null(), "{model}");
+        }
+    }
+    let reseller = "opencode-go/claude-haiku-5-5";
+    assert_eq!(
+        plain.models[reseller]["model.canonical_id"],
+        json!("anthropic/claude-haiku-5-5")
+    );
+    for model in [reseller, OPUS_ALIAS, "google/gemini-4-carbon"] {
+        assert!(!plain.models[model].contains_key(KEY), "{model}");
+        assert!(!filtered.models.contains_key(model), "{model}");
+    }
+}
+
 const PRESERVED_REASONING: &str = "capability.preserved_reasoning";
 
 #[test]

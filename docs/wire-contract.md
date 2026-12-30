@@ -269,6 +269,7 @@ Each key has a class saying what a wrong value would do to a consumer:
 | `capability.reasoning_options` | byte-affecting | the upstream's `reasoning_options` array verbatim, or `null` |
 | `capability.structured_output` | advisory | `true` or `false` only when published by models.dev; otherwise no fact |
 | `capability.tool_call` | advisory | `true`, `false` or `null` |
+| `capability.adaptive_thinking` | byte-affecting | `true` if the model accepts `thinking: {type: "adaptive"}` on Anthropic's Messages format, `false` if it does not, and no fact if unknown. Sourced additions disclosed in `fact_overrides` (§5.8) cover documented Anthropic rows and specific older reseller rows without a canonical Anthropic row. Fusiform does not copy the fact onto alias or reseller rows. If a gateway or reseller row has no fact of its own, readers can follow `model.canonical_id` and look up `capability.adaptive_thinking` on the canonical row rather than infer support from the model name. An explicit `false` on the serving row is not missing. |
 | `capability.server_side_fallback` | advisory | `true` or `false` on the `anthropic` rows Anthropic's documentation covers, from sourced additions disclosed in `fact_overrides` (§5.8), on current reads and on dated reads from the addition's recorded establishment; otherwise no fact, which means not stated, never `false` |
 | `capability.allowed_fallback_models` | advisory | array of the vendor's model ids a classifier-refused request may be retried on, in the vendor's order (Anthropic's Models API `allowed_fallback_models`); `[]` means the vendor permits no target; sourced additions on the vendor's own `anthropic` rows, disclosed in `fact_overrides` (§5.8), on current reads and on dated reads from the addition's recorded establishment, never on reseller or alias rows; otherwise no fact, which means not stated, never `[]` |
 | `capability.effort_change_cache` | byte-affecting | `true` when the vendor documents a mid-conversation reasoning-effort change that keeps the cached prompt prefix (OpenAI's `configuration_update` item on GPT-6 and later; Anthropic's per-message `output_config` on the models its effort-per-message page lists): a runner must change effort that way, keep the request-level effort at the session's baseline, and does not report a cache loss to the context manager. `false` or no fact: an effort change busts the cache, so the runner reports it as an `effort_change` cache loss (a compaction ride); `false` only records why. A thinking-mode change busts the cache whatever this says. Sourced additions on the vendor's own rows, disclosed in `fact_overrides` (§5.8), never on reseller or alias rows |
@@ -1188,6 +1189,7 @@ documentation. The added facts are `limit.audio_tokens_per_second`,
 `capability.server_side_fallback`, `capability.mid_conversation_system`,
 `capability.allowed_fallback_models`, `route.refusal_fallback.bio`,
 `route.refusal_fallback.cyber`, `capability.effort_change_cache`,
+`capability.adaptive_thinking`,
 `capability.preserved_reasoning`, `capability.persistent_reasoning`,
 `capability.reasoning_default`, `rate.input_image`, `rate.output_image`,
 `rate.cached_input_audio`, `rate.standby.per_second`, `rate.reasoning`,
@@ -1274,7 +1276,7 @@ Absence means the vendor documents no default, as for `openai/gpt-6.2-sol`.
    (`fact_overrides::the_antigravity_alias_serves_the_overridden_value`).
    `capability.server_side_fallback`, `capability.mid_conversation_system`,
    `capability.allowed_fallback_models`, the `route.refusal_fallback.*` keys,
-   `capability.effort_change_cache`, `capability.preserved_reasoning`,
+   `capability.effort_change_cache`, `capability.adaptive_thinking`, `capability.preserved_reasoning`,
    `capability.persistent_reasoning` and `capability.reasoning_default` are
    exceptions: they describe what the vendor's own API accepts or applies, so
    an alias route reaching the model another way never carries them

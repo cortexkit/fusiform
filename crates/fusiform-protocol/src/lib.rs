@@ -1847,6 +1847,15 @@ pub const SERVED_FACTS: &[ServedFact] = &[
                never projected onto reseller or alias rows.",
     },
     ServedFact {
+        key: "capability.adaptive_thinking",
+        class: FactClass::ByteAffecting,
+        note: "whether the model accepts thinking.type = adaptive on Anthropic's \
+               Messages format. ABSENT MEANS UNKNOWN, never false. Sourced \
+               additions disclosed in fact_overrides are not projected onto \
+               reseller or alias rows. Readers can use model.canonical_id to \
+               look up the canonical row's claim when the serving row has none.",
+    },
+    ServedFact {
         key: "capability.preserved_reasoning",
         class: FactClass::ByteAffecting,
         note: "true: the vendor documents that the model binds reasoning \

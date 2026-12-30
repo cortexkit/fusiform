@@ -107,6 +107,11 @@ memoized_render!(
     serde_json::Map<String, serde_json::Value>
 );
 memoized_render!(
+    render_adaptive_thinking,
+    render_adaptive_thinking_uncached,
+    serde_json::Map<String, Value>
+);
+memoized_render!(
     render_refusal_fallbacks,
     render_refusal_fallbacks_uncached,
     serde_json::Map<String, serde_json::Value>
@@ -616,6 +621,10 @@ fn render_all() -> String {
         .as_object_mut()
         .unwrap()
         .extend(render_preserved_reasoning());
+    ordinary
+        .as_object_mut()
+        .unwrap()
+        .extend(render_adaptive_thinking());
     ordinary.as_object_mut().unwrap().insert(
         "catalog.get — persistent reasoning openai/gpt-6.3-astra".into(),
         render_persistent_reasoning(None),
@@ -1070,7 +1079,7 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
     for (identity, digest) in [
         (
             "anthropic/claude-opus-5-5",
-            "493494e935f3b42141aa6ef2a6628677791f994788ffe2dd536137ac50f89974",
+            "aad8502ca06d5b343d857ed8b2e0ae51457785968888abe2ddcd186a1526606f",
         ),
         (
             "openai/gpt-6.1-sol",
@@ -1236,6 +1245,29 @@ fn render_temperature_uncached() -> serde_json::Map<String, serde_json::Value> {
         );
     }
     cases
+}
+
+fn render_adaptive_thinking_uncached() -> serde_json::Map<String, Value> {
+    let rows = [
+        ("anthropic", "claude-haiku-5-5", "messages"),
+        ("anthropic", "claude-haiku-4-5", "messages"),
+        ("azure", "claude-haiku-4-5", "messages"),
+        ("opencode-go", "claude-haiku-5-5", "messages"),
+    ];
+    let (store, _dir) = super::temperature::store(single_api_seed(&rows));
+    rows.into_iter()
+        .map(|(provider, model, _)| {
+            let case = render_named(
+                &store,
+                json!({"provider_id":provider,"model_id":model,
+                       "fact_prefixes":["capability.adaptive_thinking", "model.canonical_id", "existence"]}),
+            );
+            (
+                format!("catalog.get — adaptive thinking {provider}/{model}"),
+                case,
+            )
+        })
+        .collect()
 }
 
 /// Pin all three `capability.preserved_reasoning` shapes, including `true`
@@ -3254,6 +3286,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
                 + render_temperature().len()
                 + render_refusal_fallbacks().len()
                 + render_preserved_reasoning().len()
+                + render_adaptive_thinking().len()
                 + time_windows.len()
                 + plain_speed_twins,
         ),
@@ -3310,6 +3343,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             serde_json::to_string(&render_preserved_reasoning()).unwrap(),
             4,
         ),
+        (serde_json::to_string(&render_adaptive_thinking()).unwrap(), 4),
         (
             json!({"persistent_reasoning":render_persistent_reasoning(None)}).to_string(),
             1,

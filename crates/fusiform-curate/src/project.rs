@@ -137,6 +137,8 @@ fn omit_route_dependent_alias_facts(facts: &mut BTreeMap<String, serde_json::Val
     // request form (an Antigravity level is its own wire model id), so a
     // target's documented answer does not carry over.
     facts.remove("capability.effort_change_cache");
+    // The target model's Messages support does not establish what the alias accepts.
+    facts.remove("capability.adaptive_thinking");
     // The vendor documents, for its own API only, whether reasoning sent back
     // is checked against the messages that preceded it; a route reaching the
     // model another way may keep, check or drop reasoning differently.

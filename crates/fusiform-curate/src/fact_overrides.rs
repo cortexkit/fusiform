@@ -55,6 +55,9 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// lost. `false` and absent both mean an effort change loses the cache, and
 /// a `false` row exists only to record why.
 ///
+/// `capability.adaptive_thinking` says whether the model accepts adaptive
+/// thinking on Anthropic's Messages format. Absent is unknown, never `false`.
+///
 /// `capability.preserved_reasoning` says whether the vendor documents that
 /// the model binds earlier reasoning to the conversation before it: once
 /// anything earlier changes (system, tools or an earlier message), the
@@ -91,7 +94,7 @@ const REVIEW_INTERVAL_MS: i64 = 60 * 86_400_000;
 /// inference is paused, billed instead of the active rate for those seconds.
 /// models.dev publishes no standby price, so it can only arrive as an
 /// addition, written as a stated price with an explicit `per` in seconds.
-pub const OVERRIDABLE_FACTS: [&str; 28] = [
+pub const OVERRIDABLE_FACTS: [&str; 29] = [
     "limit.context",
     "limit.output",
     "limit.audio_tokens_per_second",
@@ -101,6 +104,7 @@ pub const OVERRIDABLE_FACTS: [&str; 28] = [
     "route.refusal_fallback.bio",
     "route.refusal_fallback.cyber",
     "capability.effort_change_cache",
+    "capability.adaptive_thinking",
     "capability.preserved_reasoning",
     "capability.persistent_reasoning",
     "capability.reasoning_default",
@@ -125,7 +129,7 @@ pub const OVERRIDABLE_FACTS: [&str; 28] = [
 /// The facts an override can only add, never replace. A read filtered to one
 /// of these must reach the rows an addition applies to even when the store
 /// holds no matching fact.
-pub const ADDED_FACTS: [&str; 23] = [
+pub const ADDED_FACTS: [&str; 24] = [
     "limit.audio_tokens_per_second",
     "capability.server_side_fallback",
     "capability.mid_conversation_system",
@@ -133,6 +137,7 @@ pub const ADDED_FACTS: [&str; 23] = [
     "route.refusal_fallback.bio",
     "route.refusal_fallback.cyber",
     "capability.effort_change_cache",
+    "capability.adaptive_thinking",
     "capability.preserved_reasoning",
     "capability.persistent_reasoning",
     "capability.reasoning_default",
@@ -223,6 +228,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
         "capability.server_side_fallback"
         | "capability.mid_conversation_system"
         | "capability.effort_change_cache"
+        | "capability.adaptive_thinking"
         | "capability.preserved_reasoning"
         | "capability.output_audio" => {
             if !row.value.is_boolean() {
@@ -307,7 +313,7 @@ fn invalid_values(row: &FactOverride) -> Option<&'static str> {
                 None
             }
         }
-        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.preserved_reasoning, capability.persistent_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio, rate.standby.per_second and rate.reasoning may be overridden"),
+        _ => Some("only limit.context, limit.output, limit.audio_tokens_per_second, capability.server_side_fallback, capability.mid_conversation_system, capability.allowed_fallback_models, route.refusal_fallback.bio, route.refusal_fallback.cyber, capability.effort_change_cache, capability.adaptive_thinking, capability.preserved_reasoning, capability.persistent_reasoning, capability.reasoning_default, capability.temperature, model.status, rate.output, rate.input_image, rate.output_image, rate.cached_input_audio, rate.standby.per_second and rate.reasoning may be overridden"),
     }
 }
 

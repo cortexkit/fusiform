@@ -22,7 +22,8 @@ pub(super) type SignedSnapshot = Snapshot<Value>;
 // Revision 5 reads curated models with a stated zero price per unit, such as
 // SearXNG's search. Older builds skip the whole row.
 // Revision 6 reads the credit-billing document, which older builds skip whole.
-const CURATION_READER_REVISION: u32 = 6;
+// Revision 7 reads adaptive-thinking overrides, which older builds skip.
+const CURATION_READER_REVISION: u32 = 7;
 
 /// A digest of the rows in reader-acceptance.json that each revision was the
 /// first to read, from revision 1. A loader that reads more needs a new revision
@@ -36,6 +37,7 @@ const ACCEPTED_AT_REVISION: [&str; CURATION_READER_REVISION as usize] = [
     "fc3aef4c955dfddb748d205cc2bd315df1962d10a6d4cbb12b8e22e9f4a2627f",
     "423ead771c5a18582cb875c18b599db14d9a8010d923a399457274026b288848",
     "bde477bf385e8b0ae7ad67c7e2f1a330561c4546dacad2511b97b249431eed84",
+    "d24d7b60f1ddbaa7d5ca848596c7c741d8ff2d73a8dd44afa9cde91dcecf6be9",
 ];
 
 /// The fact-override keys this reader revision understands. When the curate
@@ -52,6 +54,7 @@ const OVERRIDE_KEYS_AT_REVISION: &[&str] = &[
     "route.refusal_fallback.bio",
     "route.refusal_fallback.cyber",
     "capability.effort_change_cache",
+    "capability.adaptive_thinking",
     "capability.preserved_reasoning",
     "capability.persistent_reasoning",
     "capability.reasoning_default",
@@ -473,7 +476,7 @@ mod tests {
              an older build skipped"
         );
         assert_eq!(
-            CURATION_READER_REVISION, 6,
+            CURATION_READER_REVISION, 7,
             "update the pinned list with the revision"
         );
     }
