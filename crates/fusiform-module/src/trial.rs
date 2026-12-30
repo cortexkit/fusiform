@@ -12,6 +12,8 @@ use crate::source::Source;
 
 /// Where `trial-relay` listens.
 pub const STORE_URL: &str = "http://127.0.0.1:8799/";
+/// Where a trial CortexKit service fetches its own copy of the key list.
+pub const DAEMON_KEY_LIST_PATH: &str = "/daemon/cortexkit-keys.json";
 /// Saved states tell roots apart by this name, so no other root may ever have it.
 pub const ROOT_ID: &str = "public-trial-root-2026-12";
 pub const ROOT_PUBLIC_KEY: &str = "S3y5YKWAmv7S3MUkHx0tZdnF0_zo5d6vjbdk4RA0LaM";

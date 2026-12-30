@@ -1,19 +1,19 @@
 #![forbid(unsafe_code)]
 
-//! Stands between a trial build of `ck-fusiform` and the real model store.
+//! Feeds trial builds of `ck-fusiform` and the CortexKit service.
 //!
-//! Everything comes from the real store unchanged, except for two files that need a
-//! signature of ours: the signing key list, which the real store does not have, and
-//! the head after a theft, which the replacement key has to sign. Both private keys
-//! are in this file on purpose. Only a trial build trusts them.
+//! The relay signs the key lists and, when there is a replacement key, the model
+//! head. It passes through other files from the real store unchanged. Both private
+//! keys are in this file on purpose. Only a trial build trusts them.
 //!
-//! `trial-relay serve` answers requests. Every other command writes what it should
-//! answer from now on into one file, which is read again for each request.
+//! `trial-relay serve` answers requests. Commands that change what it serves write
+//! one state file, which is read again for each request.
 //! scripts/trial-key-list/README.md explains the states.
 
 use std::{
     collections::HashMap,
-    env, fs, io,
+    env, fs,
+    io::{self, Write as _},
     num::NonZeroU64,
     path::PathBuf,
     process::ExitCode,
@@ -57,18 +57,19 @@ const PIECE: usize = 4096;
 const USAGE: &str = "\
 Usage: trial-relay <command>
 
-  serve            Answer on http://127.0.0.1:8799/ until stopped.
-  status           Say what is served now.
+  serve             Answer on http://127.0.0.1:8799/ until stopped.
+  first-list        Print the signed list a fresh relay serves.
+  status            Say what is served now.
 
 While it runs, in another terminal:
-  verified         Answer normally, with a list that names the real key as active.
-  withdrawn        Name the key compromised, without a replacement. This is final.
-  replaced         Name the key compromised, and go on with a second key.
-  nothing          Refuse every request. 'verified' ends that.
-  slow <kbit/s>    Send slowly from the next file on.
-  fast             Send at full speed again.
-  reset            Start over with a new list. A computer that saw 'withdrawn' or
-                   'replaced' takes it only after the steps in README.md.";
+  verified          Answer normally, with a list that names the real key as active.
+  withdrawn         Name the key compromised, without a replacement. This is final.
+  withdrawn-daemon  Name the key compromised only at the service's key-list URL.
+  replaced          Name the key compromised, and go on with a second key.
+  nothing           Refuse every request. 'verified' ends that if the key is active.
+  slow <kbit/s>     Send slowly from the next file on.
+  fast              Send at full speed again.
+  reset             Start over with a new list. See README.md.";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -82,16 +83,22 @@ enum Stage {
 #[derive(Deserialize, Serialize)]
 struct State {
     stage: Stage,
-    /// Grows with every list, also after a reset. A computer that already used a
-    /// higher number never takes a lower one.
+    /// Sequence of the list served to Model Catalog.
     seq: u64,
     /// The list names the second key. No later list may leave it out.
     has_second_key: bool,
     list: String,
+    daemon_list: Option<DaemonList>,
     /// Instead of the real store's head.
     head: Option<String>,
     refuses: bool,
     kbit: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct DaemonList {
+    seq: u64,
+    envelope: String,
 }
 
 fn state_file() -> Result<PathBuf> {
@@ -104,17 +111,16 @@ fn state_file() -> Result<PathBuf> {
 
 impl State {
     fn first(seq: u64) -> Result<Self> {
-        let mut state = Self {
+        Ok(Self {
             stage: Stage::Verified,
             seq,
             has_second_key: false,
-            list: String::new(),
+            list: sign_list(seq, json!({"state": "active"}), None)?,
+            daemon_list: None,
             head: None,
             refuses: false,
             kbit: None,
-        };
-        state.sign_list(json!({"state": "active"}), None)?;
-        Ok(state)
+        })
     }
 
     fn load() -> Result<Self> {
@@ -135,41 +141,47 @@ impl State {
         Ok(fs::rename(new, file)?)
     }
 
-    /// `real` and `second` are the states of the two keys, with a cutoff if there is one.
-    fn sign_list(&mut self, real: Value, second: Option<&str>) -> Result<()> {
-        let Source { url, keys, .. } = Source::default();
-        let (_, pinned) = validate_store(&url, &keys)?;
-        let mut keys = Vec::new();
-        for (id, key) in &pinned {
-            let mut entry = json!({"purpose": "models-release", "key_id": id,
-                "public_key": hex(key.as_bytes())});
-            for (name, value) in real.as_object().into_iter().flatten() {
-                entry[name] = value.clone();
-            }
-            keys.push(entry);
+    fn list_at(&self, path: &str) -> Option<&str> {
+        match path {
+            KEY_LIST => Some(&self.list),
+            trial::DAEMON_KEY_LIST_PATH => Some(
+                self.daemon_list
+                    .as_ref()
+                    .map_or(&self.list, |list| &list.envelope),
+            ),
+            _ => None,
         }
-        if let Some(state) = second {
-            let key = SigningKey::from_bytes(TRIAL_KEY_SEED).verifying_key();
-            keys.push(json!({"purpose": "models-release", "key_id": TRIAL_KEY_ID,
-                "public_key": hex(key.as_bytes()), "state": state}));
-        }
-        let document = json!({"format": "cortexkit-keys/v1", "seq": self.seq,
-            "issued_at": "2026-12-25T00:00:00Z", "keys": keys})
-        .to_string();
-        let root = SigningKey::from_bytes(TRIAL_ROOT_SEED);
-        let signature = root.sign(&issuer::signing_input(document.as_bytes()));
-        self.list = json!({"document": document, "key_id": trial::ROOT_ID,
-            "signature": hex(&signature.to_bytes())})
-        .to_string();
-        Ok(())
+    }
+
+    fn next_seq(&self) -> Result<u64> {
+        // A shared list must advance past both paths, even after a reset.
+        self.daemon_list
+            .as_ref()
+            .map_or(self.seq, |list| self.seq.max(list.seq))
+            .checked_add(1)
+            .ok_or_else(|| "the key-list sequence is exhausted".into())
     }
 
     fn withdraw(&mut self) -> Result<()> {
-        self.seq += 1;
+        self.seq = self.next_seq()?;
         self.stage = Stage::Withdrawn;
         self.head = None;
         let second = self.has_second_key.then_some("compromised");
-        self.sign_list(json!({"state": "compromised"}), second)
+        self.list = sign_list(self.seq, json!({"state": "compromised"}), second)?;
+        self.daemon_list = None;
+        Ok(())
+    }
+
+    fn withdraw_daemon(&mut self) -> Result<()> {
+        if self.stage != Stage::Verified || self.refuses {
+            return Err("daemon-only withdrawal needs the relay to be serving 'verified'".into());
+        }
+        if self.daemon_list.is_none() {
+            let seq = self.next_seq()?;
+            let envelope = sign_list(seq, json!({"state": "compromised"}), None)?;
+            self.daemon_list = Some(DaemonList { seq, envelope });
+        }
+        Ok(())
     }
 
     /// As after a real theft: the newest daily snapshot is the last thing that the old
@@ -201,17 +213,19 @@ impl State {
         let signatures =
             sign_head(&head, TRIAL_KEY_ID, &key).map_err(|error| format!("{error:?}"))?;
 
-        self.seq += 1;
+        self.seq = self.next_seq()?;
         self.stage = Stage::Replaced;
         self.has_second_key = true;
         self.head = Some(serde_json::to_string(&Head { head, signatures })?);
         let cutoff_entry = json!({"release": cutoff, "state_hash": envelope.state_hash,
             "snapshot_sha256": sha256(&bytes),
             "history_sha256": sha256(snapshot.history_attestation.get().as_bytes())});
-        self.sign_list(
+        self.list = sign_list(
+            self.seq,
             json!({"state": "compromised", "cutoff": cutoff_entry}),
             Some("active"),
         )?;
+        self.daemon_list = None;
         Ok(cutoff)
     }
 
@@ -229,8 +243,59 @@ impl State {
         } else {
             ""
         };
-        format!("{refuses}List {}: {keys}{speed}.", self.seq)
+        let daemon = self.daemon_list.as_ref().map_or_else(String::new, |list| {
+            format!(
+                " The service gets list {}: models-1 is compromised.",
+                list.seq
+            )
+        });
+        format!("{refuses}List {}: {keys}{speed}.{daemon}", self.seq)
     }
+}
+
+fn published_other_keys() -> Result<Vec<Value>> {
+    #[derive(Deserialize)]
+    struct Envelope {
+        document: String,
+    }
+    #[derive(Deserialize)]
+    struct Document {
+        keys: Vec<Value>,
+    }
+
+    // Keep the service's other trust keys unchanged from the bundled published list.
+    let envelope: Envelope = serde_json::from_str(include_str!("../../cortexkit-keys-1.json"))?;
+    let Document { mut keys } = serde_json::from_str(&envelope.document)?;
+    keys.retain(|entry| entry["purpose"] != "models-release");
+    Ok(keys)
+}
+
+/// A compromised `real` key can name the last release for which its signature counts.
+fn sign_list(seq: u64, real: Value, second: Option<&str>) -> Result<String> {
+    let Source { url, keys, .. } = Source::default();
+    let (_, pinned) = validate_store(&url, &keys)?;
+    let mut keys = published_other_keys()?;
+    for (id, key) in &pinned {
+        let mut entry = json!({"purpose": "models-release", "key_id": id,
+            "public_key": hex(key.as_bytes())});
+        for (name, value) in real.as_object().into_iter().flatten() {
+            entry[name] = value.clone();
+        }
+        keys.push(entry);
+    }
+    if let Some(state) = second {
+        let key = SigningKey::from_bytes(TRIAL_KEY_SEED).verifying_key();
+        keys.push(json!({"purpose": "models-release", "key_id": TRIAL_KEY_ID,
+            "public_key": hex(key.as_bytes()), "state": state}));
+    }
+    let document = json!({"format": "cortexkit-keys/v1", "seq": seq,
+        "issued_at": "2026-12-25T00:00:00Z", "keys": keys})
+    .to_string();
+    let root = SigningKey::from_bytes(TRIAL_ROOT_SEED);
+    let signature = root.sign(&issuer::signing_input(document.as_bytes()));
+    Ok(json!({"document": document, "key_id": trial::ROOT_ID,
+        "signature": hex(&signature.to_bytes())})
+    .to_string())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -287,13 +352,13 @@ impl Relay {
             reply(&mut out, StatusCode::SERVICE_UNAVAILABLE, "", b"").await?
         } else if method != "GET" {
             reply(&mut out, StatusCode::METHOD_NOT_ALLOWED, "", b"").await?
-        } else if path == KEY_LIST {
-            let tag = format!("\"{}\"", sha256(state.list.as_bytes()));
+        } else if let Some(list) = state.list_at(&path) {
+            let tag = format!("\"{}\"", sha256(list.as_bytes()));
             let headers = format!("ETag: {tag}\r\n");
             if asked.get("if-none-match") == Some(&tag) {
                 reply(&mut out, StatusCode::NOT_MODIFIED, &headers, b"").await?
             } else {
-                reply(&mut out, StatusCode::OK, &headers, state.list.as_bytes()).await?
+                reply(&mut out, StatusCode::OK, &headers, list.as_bytes()).await?
             }
         } else if let Some(head) = state.head.as_ref().filter(|_| path == HEAD) {
             reply(&mut out, StatusCode::OK, "", head.as_bytes()).await?
@@ -399,6 +464,10 @@ async fn serve() -> Result<()> {
 async fn run(args: &[&str]) -> Result<()> {
     let mut state = match args {
         ["serve"] => return serve().await,
+        ["first-list"] => {
+            io::stdout().write_all(State::first(1)?.list.as_bytes())?;
+            return Ok(());
+        }
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             return Ok(());
@@ -408,6 +477,7 @@ async fn run(args: &[&str]) -> Result<()> {
     match (args, state.stage) {
         (["status"], _) => {}
         (["nothing"], _) => state.refuses = true,
+        (["withdrawn-daemon"], _) => state.withdraw_daemon()?,
         (["slow", kbit], _) => {
             let kbit = kbit.parse().ok().filter(|kbit| *kbit > 0);
             state.kbit = Some(kbit.ok_or("slow needs a number of kbit/s above 0")?);
@@ -416,8 +486,11 @@ async fn run(args: &[&str]) -> Result<()> {
         (["reset"], _) => {
             state = State {
                 kbit: state.kbit,
-                ..State::first(state.seq + 1)?
+                ..State::first(state.next_seq()?)?
             };
+        }
+        (["verified"], Stage::Verified) if state.daemon_list.is_some() => {
+            return Err("the service's key list names the key compromised. Run 'trial-relay reset' and follow \"Start over\" in README.md".into());
         }
         (["verified"], Stage::Verified)
         | (["withdrawn"], Stage::Withdrawn)

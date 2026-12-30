@@ -14,7 +14,8 @@ these two programs:
 - `ck-fusiform-trial`: Model Catalog's module. It reads its models from
   `http://127.0.0.1:8799/` instead of the internet, and trusts the test key.
 - `trial-relay`: answers at that address. It hands on the real models from
-  `https://models.cortexkit.io` and signs the list of keys that the module asks for.
+  `https://models.cortexkit.io` and signs key lists for Model Catalog and for a trial
+  build of the CortexKit service.
 
 ## Set it up
 
@@ -65,6 +66,7 @@ takes up to 60 seconds to arrive.** In the order `nothing`, `verified`, `replace
 | `./trial-relay verified` | All is well. The relay starts with this. It also ends `nothing`. |
 | `./trial-relay replaced` | The key was stolen, and a new key goes on from the last daily snapshot. |
 | `./trial-relay withdrawn` | The key was stolen, and nothing replaces it. **This is final**, see [Start over](#start-over). |
+| `./trial-relay withdrawn-daemon` | Only the CortexKit service's URL gets the withdrawal. See [Try a withdrawal known only to the service](#try-a-withdrawal-known-only-to-the-service). |
 | `./trial-relay slow 4000` | Send at most 4000 kbit/s. `fast` ends that. |
 | `./trial-relay status` | Say what is served now. |
 
@@ -188,9 +190,10 @@ and the `ck` commands on this page. They come from the sources of those programs
 
 ## Start over
 
-A key that was stolen never becomes good again, so `verified` is refused after `replaced`
-or `withdrawn`. `./trial-relay reset` starts a new list, but a computer that knows the old
-one refuses it, as it should. Make the computer forget the old list:
+A key that was stolen never becomes good again, so `verified` is refused after `replaced`,
+`withdrawn` or `withdrawn-daemon`. `./trial-relay reset` starts a new list, but a computer
+that already learned of the compromise refuses it, as it should. Make Model Catalog forget
+the old list:
 
 ```sh
 ck module stop fusiform
@@ -231,16 +234,36 @@ The record in the vault doesn't matter to the ordinary program; deleting it only
 that it finds there, and it copies it into `catalog-trust-record.json`. With the files gone,
 the models were back after 0.3 s and at the newest release after 3 s.
 
-## A key list from the CortexKit service
+## Try a withdrawal known only to the service
 
 The module also accepts a key list from the CortexKit service (`ck-subc`), and takes the
-newer of the two. An ordinary installation has no such list today: released versions of
-`ck-subc` are built without it, so the module doesn't even ask
-(`KeyListRoute` in `crates/fusiform-module/src/store_poll/daemon_list.rs`).
+newer of the two. To test this, use a build of the service that trusts the kit's test root.
+Give that build sequence 1 as its built-in list:
 
-If a later version sends one, it can't get in the way. It is signed by another root key, and
-the trial program refuses it. Its log then says `the daemon's signing key list` with
-`wrong_root`, once a minute.
+```sh
+./trial-relay first-list > first-list.json
+```
+
+`first-list` writes just the signed envelope, byte for byte what a fresh relay serves.
+It doesn't use or change the relay's saved state. Use the same version of the kit to
+produce the file and to run the relay: two different lists with sequence 1 conflict.
+For a new trial service, start with a fresh relay state file, not one from an earlier kit.
+
+Point the trial service's key-list fetch at `http://127.0.0.1:8799/daemon/cortexkit-keys.json`.
+It normally serves the same list as Model Catalog's `/.well-known/cortexkit-keys.json`.
+Both lists retain the published keys for other purposes, including the service's
+release-index key.
+
+Once the relay is serving `verified`, run `./trial-relay withdrawn-daemon`. The service
+URL now serves a higher sequence that names the real model key as compromised. The
+Model Catalog URL and the model head stay as they were. Model Catalog can learn of
+the withdrawal from the service even though the relay's catalog URL hasn't changed.
+
+`withdrawn` and `replaced` publish to both URLs again at a higher sequence. `replaced`
+names the real key as compromised and adds the replacement key. `verified` refuses to
+make the compromised key active again. `reset` serves a newer verified list on both
+URLs; start with fresh trial trust state in the service too if it already learned of
+the compromise.
 
 ## A new computer with the ordinary program
 
