@@ -1173,7 +1173,7 @@ mod store_boot_tests {
         (descriptor, epoch)
     }
 
-    fn hello_ack(descriptor: StorageDescriptor) -> ModuleHelloAckBody {
+    pub(super) fn hello_ack(descriptor: StorageDescriptor) -> ModuleHelloAckBody {
         ModuleHelloAckBody {
             negotiated_ver: 1,
             subc_ops: Vec::new(),

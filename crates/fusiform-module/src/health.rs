@@ -288,7 +288,7 @@ fn answer(signals: &Signals, now_ms: i64) -> HealthAnswer {
 /// Facts for tool refusals, without recording a health request.
 pub fn causes(signals: &Signals, now_ms: i64) -> Option<Causes> {
     let (_, reasons, facts) = evaluate(signals, now_ms);
-    ordered_causes(reasons, &facts, None)
+    ordered_causes(reasons, &facts, signals.store_cause())
 }
 
 /// A library cause is available only while the original store error still exists.

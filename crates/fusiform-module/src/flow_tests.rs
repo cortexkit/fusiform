@@ -494,6 +494,61 @@ async fn missing_rejected_and_torn_down_bindings_fail_closed() {
     assert_eq!(module.handle_on_route(handle, body).await, no_binding);
 }
 
+#[tokio::test]
+async fn damaged_store_refusal_includes_library_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("store.db"), [7; 8192]).unwrap();
+    let module = Fusiform::new(Source::default(), Instant::now());
+    let ack = store_boot_tests::hello_ack(store_boot_tests::store_descriptor(dir.path()));
+    module.boot_after_hello(&ack).unwrap().await.unwrap();
+    let mut harness = ModuleHarness::start(|_| module, []).await;
+    let route = bind(&mut harness, 1, false, false).await;
+    let refusal = error(
+        request(
+            &mut harness,
+            route,
+            json!({"name": "catalog.get", "arguments": {}}),
+        )
+        .await,
+    );
+    assert_eq!(refusal.code, "unavailable");
+    assert_eq!(
+        refusal.message,
+        "fusiform has no store open; no catalog can be read"
+    );
+    let detail = refusal.detail.unwrap();
+    assert_eq!(detail["causes"][0]["code"], "data_damaged_closed");
+    assert!(detail["causes"][0].get("module").is_none());
+    assert_eq!(detail["causes"][1]["code"], "database_damaged");
+    assert_eq!(detail["causes"][1]["module"], "cortexkit-store");
+    harness.shutdown().await;
+}
+
+#[tokio::test]
+async fn unopened_store_refusal_without_store_cause_is_unchanged() {
+    let module = Fusiform::new(Source::default(), Instant::now());
+    let mut harness = ModuleHarness::start(|_| module, []).await;
+    let route = bind(&mut harness, 1, false, false).await;
+    let refusal = error(
+        request(
+            &mut harness,
+            route,
+            json!({"name": "catalog.get", "arguments": {}}),
+        )
+        .await,
+    );
+    assert_eq!(refusal.code, "unavailable");
+    assert_eq!(
+        refusal.message,
+        "fusiform has no store open; no catalog can be read"
+    );
+    assert_eq!(
+        refusal.detail,
+        Some(json!({"causes": [{"code": "could_not_start", "group": "defect"}]}))
+    );
+    harness.shutdown().await;
+}
+
 fn response(reply: Frame) -> Value {
     assert_eq!(reply.header.ty, FrameType::Response, "{reply:?}");
     serde_json::from_slice(&reply.body).unwrap()
