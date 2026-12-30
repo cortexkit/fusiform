@@ -253,7 +253,8 @@ impl<'a> Download<'a> {
                         )?);
                     }
                     attempt += 1;
-                    tracing::debug!(path, attempt, reason = %detail, "retrying store file download");
+                    // The error names the file.
+                    tracing::debug!(error = %detail, "retrying store file download");
                 }
                 result => return result.map_err(String::from),
             }
