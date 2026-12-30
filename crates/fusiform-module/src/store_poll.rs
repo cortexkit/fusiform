@@ -52,7 +52,7 @@ pub use current::VerifiedStoreHead;
 pub use daemon_list::{DaemonKeyLists, KeyListError, KeyListReply, KeyListRoute, Refresh};
 use download::{Download, DownloadError, FileKind, CONNECT_TIMEOUT, READ_TIMEOUT};
 pub(crate) use failure::PollFailure;
-use failure::{Named, Outage};
+use failure::{keeps_history_away, Named, Outage};
 use fleet::Fleet;
 pub use fusiform_release::validate_judgments;
 use install::{Machine, Scratch};
@@ -138,6 +138,9 @@ enum PollError {
     Store(String),
     /// The key list or the proof of the stored catalog stands in the way.
     Trust(String),
+    /// The current catalog is served and was just compared with the published head.
+    /// Only its history could not be downloaded.
+    History(String),
     Database {
         detail: String,
         cause: Box<cortexkit_causes::Cause>,
@@ -187,6 +190,7 @@ impl From<PollError> for String {
         match error {
             PollError::Store(detail)
             | PollError::Trust(detail)
+            | PollError::History(detail)
             | PollError::Database { detail, .. } => detail,
         }
     }
@@ -1375,7 +1379,14 @@ impl StorePoller {
             return Err(format!("{HEAD_PATH}: store head moved backwards").into());
         }
         if !stored.complete {
-            return self.install_history(store, &head, progress).await;
+            let serves = stored.cursor.is_some();
+            let installed = self.install_history(store, &head, progress).await;
+            return installed.map_err(|error| match error {
+                PollError::Store(why) if serves && keeps_history_away(&why) => {
+                    PollError::History(why)
+                }
+                error => error,
+            });
         }
         if applied == release {
             if stored
@@ -1569,6 +1580,11 @@ impl StorePoller {
             Err(PollError::Trust(error)) => {
                 self.outage.failed(&error, true);
                 signals.store_trust_poll_failure(error);
+                false
+            }
+            Err(PollError::History(error)) => {
+                self.outage.failed(&error, false);
+                signals.history_poll_failure(error);
                 false
             }
             Err(PollError::Database {

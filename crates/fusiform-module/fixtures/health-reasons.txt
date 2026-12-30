@@ -121,3 +121,7 @@ published head was last verified 4 minutes ago
 BusUnreachable Degraded
 News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything.
 bus_unreachable: catalog change notifications cannot reach ck-bus; catalog reads are unaffected
+
+HistoryDelayed Ok
+The current models and prices are here, but the price history hasn't arrived yet. Model Catalog keeps trying by itself.
+published store: v1/history/base.json: download failed after 0 decoded bytes: connection refused; the price history is still loading; current models and prices are served

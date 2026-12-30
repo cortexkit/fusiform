@@ -134,6 +134,11 @@
       "about": "Model Catalog couldn't make sure that it is enrolled in the backup, so own grades, marks and corrections may not be backed up. The person checks the space and the rights of its data folder, then restarts it."
     },
     {
+      "code": "price_history_delayed",
+      "group": "wait",
+      "about": "A new computer has the current models and prices, but its price history couldn't be downloaded yet. Model Catalog keeps trying by itself. Nothing to do."
+    },
+    {
       "code": "proxy_unreachable",
       "group": "connection",
       "about": "The proxy that is set for this computer can't be reached or refuses. The person checks its address in the settings of CortexKit."

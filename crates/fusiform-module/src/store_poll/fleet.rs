@@ -28,6 +28,7 @@ use super::{
     check_head,
     daemon_list::{DaemonLists, KeyListRoute},
     early::{Conditions, Early, PinnedStart, MISUSED},
+    failure::keeps_history_away,
     install::{needed_room, Commit, Schedule, Scratch},
     key_list::{Lists, Reader, Taken},
     model_keys::ModelKeys,
@@ -63,6 +64,14 @@ struct Misfit {
     reason: String,
     /// Something changed the rows. Every other reason is an ordinary one.
     fault: bool,
+}
+
+/// The last installation failed.
+#[derive(Clone)]
+struct Waiting {
+    why: String,
+    /// The network or the server kept a file from arriving.
+    lacks_files: bool,
 }
 
 const NO_HISTORY: &str = "only the current catalog is here, without its history";
@@ -134,7 +143,7 @@ pub(super) struct Fleet {
     answered: bool,
     schedule: Schedule,
     /// Why the last installation failed, and when the next one is due.
-    waiting: Option<String>,
+    waiting: Option<Waiting>,
     /// What an installation put right.
     repaired: Option<String>,
     /// A new key list arrived during an installation.
@@ -284,6 +293,16 @@ impl Fleet {
             ));
         }
         Ok(())
+    }
+
+    /// Whether nothing is wrong except that the history of the served catalog could not
+    /// be downloaded.
+    fn lacks_only_history(&self) -> bool {
+        let is_loading = |signals: &Arc<Signals>| signals.history_is_loading();
+        self.waiting.as_ref().is_some_and(|last| last.lacks_files)
+            && self.early.is_some()
+            && self.signals.as_ref().is_some_and(is_loading)
+            && self.reads().is_ok()
     }
 
     /// Why the published catalog has to be installed anew, if it has to. The stored
@@ -535,7 +554,11 @@ impl StorePoller {
         let misfit = fleet.misfit.as_ref().filter(|misfit| misfit.fault);
         let pinned_reads = self.serving_pinned() && reads.is_ok();
         let pending = conflict
-            .or_else(|| fleet.waiting.clone().filter(|_| !pinned_reads))
+            .or_else(|| {
+                let waiting = fleet.waiting.as_ref();
+                let waiting = waiting.filter(|_| !pinned_reads && !fleet.lacks_only_history());
+                waiting.map(|waiting| waiting.why.clone())
+            })
             .or_else(|| fleet.keys.as_ref().err().cloned())
             .or_else(|| misfit.map(|misfit| misfit.reason.clone()));
         let reloaded = pending.is_none() && fleet.repaired.is_some();
@@ -1487,13 +1510,20 @@ impl StorePoller {
             let why = format!(
                 "could not install the published catalog: it needs {needed} bytes of free disk space, not {free}"
             );
-            fleet.waiting = Some(why.clone());
+            fleet.waiting = Some(Waiting {
+                why: why.clone(),
+                lacks_files: false,
+            });
             return Err(PollError::Trust(why));
         }
         if !fleet.schedule.ready(about, now) {
-            let waiting = fleet.waiting.clone();
+            let waiting = fleet.waiting.as_ref().map(|waiting| waiting.why.clone());
+            let waiting = waiting.unwrap_or_else(|| why.into());
+            if fleet.lacks_only_history() {
+                return Err(PollError::History(waiting));
+            }
             return Err(PollError::for_store(
-                waiting.unwrap_or_else(|| why.into()),
+                waiting,
                 None,
                 !self.serving_pinned() || self.fleet_ref().reads().is_err(),
             ));
@@ -1556,9 +1586,15 @@ impl StorePoller {
             "could not install the published catalog ({why}): {reason}; the next try is at {}",
             utc_minute(next)
         );
-        fleet.waiting = Some(waiting.clone());
+        fleet.waiting = Some(Waiting {
+            why: waiting.clone(),
+            lacks_files: missing_history && keeps_history_away(&reason),
+        });
         // What failed can have changed what is stored.
         self.enforce(store).await;
+        if self.fleet_ref().lacks_only_history() {
+            return Err(PollError::History(waiting));
+        }
         let still_serves = self.serving_pinned() && self.fleet_ref().reads().is_ok();
         Err(PollError::for_store(
             waiting,

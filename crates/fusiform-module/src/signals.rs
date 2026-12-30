@@ -100,6 +100,9 @@ pub struct Signals {
     newest_signed_change_ms: AtomicI64,
     /// The store holds only the current catalog so far.
     history_loading: AtomicBool,
+    /// Why the last download of the missing history failed. A check of the head says
+    /// nothing about it, so only the arrival of the history clears it.
+    history_failure: arc_swap::ArcSwapOption<String>,
     /// The poller is reading curation again that an older build skipped.
     curation_replaying: AtomicBool,
     /// The last try of that failed.
@@ -251,6 +254,8 @@ struct StorePollFailure {
     cause: Option<cortexkit_causes::Cause>,
     kind: PollFailure,
     streak: u64,
+    /// The part of the streak that health counts, see [`Signals::counted_poll_failures`].
+    counted: u64,
     trust_blocked: bool,
 }
 
@@ -271,6 +276,7 @@ impl Signals {
             store_applied_release: AtomicU64::new(0),
             newest_signed_change_ms: AtomicI64::new(NEVER),
             history_loading: AtomicBool::new(false),
+            history_failure: arc_swap::ArcSwapOption::empty(),
             curation_replaying: AtomicBool::new(false),
             curation_replay_failed: AtomicBool::new(false),
             curation_skipped: arc_swap::ArcSwapOption::empty(),
@@ -363,7 +369,18 @@ impl Signals {
             self.record_poll_failure(None);
         }
         let streak = self.store_poll_failures().saturating_add(1);
-        self.set_store_poll_failure(error, streak, trust_blocked, cause);
+        let counted = self.counted_poll_failures().saturating_add(1);
+        self.set_store_poll_failure(error, streak, counted, trust_blocked, cause);
+    }
+
+    /// The poll verified the published head, and could not download the history that is
+    /// missing here. So the failures before it to reach the head are over.
+    pub(crate) fn history_poll_failure(&self, error: String) {
+        self.record_poll_failure(None);
+        self.history_failure
+            .store(Some(std::sync::Arc::new(error.clone())));
+        let streak = self.store_poll_failures().saturating_add(1);
+        self.set_store_poll_failure(Some(error), streak, 0, false, None);
     }
 
     /// The store or its poller did not start. `tries_again` says whether the module
@@ -394,7 +411,7 @@ impl Signals {
         detail: String,
         cause: Option<cortexkit_causes::Cause>,
     ) {
-        self.set_store_poll_failure(Some(detail), 0, false, cause);
+        self.set_store_poll_failure(Some(detail), 0, 0, false, cause);
     }
 
     pub fn record_store_open_denied(&self, denied: bool) {
@@ -435,6 +452,7 @@ impl Signals {
         &self,
         error: Option<String>,
         streak: u64,
+        counted: u64,
         trust_blocked: bool,
         cause: Option<cortexkit_causes::Cause>,
     ) {
@@ -444,6 +462,7 @@ impl Signals {
                 error: std::sync::Arc::new(error),
                 cause,
                 streak,
+                counted,
                 trust_blocked,
             })
         }));
@@ -544,6 +563,15 @@ impl Signals {
             .map_or(0, |f| f.streak)
     }
 
+    /// Failed polls in a row, without those that only could not download the missing
+    /// history of a current catalog.
+    pub(crate) fn counted_poll_failures(&self) -> u64 {
+        self.store_poll_failure
+            .load()
+            .as_ref()
+            .map_or(0, |f| f.counted)
+    }
+
     pub(crate) fn store_head_checked(&self, at_ms: i64) {
         self.last_store_head_check_ms
             .store(at_ms, Ordering::Relaxed);
@@ -597,6 +625,15 @@ impl Signals {
 
     pub(crate) fn set_history_loading(&self, loading: bool) {
         self.history_loading.store(loading, Ordering::Relaxed);
+        if !loading {
+            self.history_failure.store(None);
+        }
+    }
+
+    /// Why the history could not be downloaded, as long as it is missing.
+    pub(crate) fn history_failure(&self) -> Option<std::sync::Arc<String>> {
+        let failure = self.history_failure.load_full();
+        failure.filter(|_| self.history_is_loading())
     }
 
     pub(crate) fn history_is_loading(&self) -> bool {

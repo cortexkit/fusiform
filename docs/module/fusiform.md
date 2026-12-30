@@ -186,9 +186,10 @@ To check, type `ck models grades` and `ck models marks`. Your own entries say `u
 - **"Model Catalog is looking for new models and prices. The ones you have stay available, and you don't need to do anything."** This is normal for up to a minute after a start, or after the computer slept.
 - **"News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything."**
 
-**Ok** usually has no sentence. There is one exception:
+**Ok** usually has no sentence. There are two exceptions:
 
 - **"The clock of this computer is behind, so new prices can start too late here. Please set the clock."**
+- **"The current models and prices are here, but the price history hasn't arrived yet. Model Catalog keeps trying by itself."** On a new computer, the history is a separate, larger download, and it failed. You don't need to do anything, and the sentence goes away once the history is there. The reason is in `ck health fusiform --verbose`. If the disk is full, or the current models and prices can't be checked either, health is degraded and says so.
 
 Two things that take a few minutes are no problem, so only `--verbose` shows them: a new computer still loads its price history, and an update of the program brings the catalog up to date. Models and prices are there meanwhile.
 

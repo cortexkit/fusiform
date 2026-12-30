@@ -86,6 +86,12 @@ pub(super) fn folder() -> tempfile::TempDir {
     crate::test_tempdir()
 }
 
+/// The code of the first thing that health has to say.
+fn health_cause(signals: &Signals) -> Option<String> {
+    let causes = crate::health::causes(signals, crate::route::now_ms())?;
+    Some(causes.first().code.clone())
+}
+
 fn server(files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>) -> Url {
     server_with_requests(files, Arc::default())
 }

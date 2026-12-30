@@ -194,6 +194,9 @@ reasons! {
         Cause::new("checking", Group::WAIT);
     BusUnreachable => "News about models and prices can reach other parts of CortexKit a little later at the moment. You don't need to do anything.",
         Cause::new("news_delayed", Group::WAIT);
+    /// Not a problem, so it comes after everything that is one.
+    HistoryDelayed => "The current models and prices are here, but the price history hasn't arrived yet. Model Catalog keeps trying by itself.",
+        Cause::new("price_history_delayed", Group::WAIT);
 }
 
 struct CauseFacts {
@@ -248,7 +251,7 @@ fn closed_reason(signals: &Signals) -> Reason {
 /// Why the published head was not verified lately.
 fn unchecked_reason(signals: &Signals) -> Reason {
     let failure = signals.store_poll_failure_kind();
-    match failure.filter(|_| signals.store_poll_failures() > 0) {
+    match failure.filter(|_| signals.counted_poll_failures() > 0) {
         Some(kind) => poll_reason(kind),
         None if signals.store_start_was_given_up() => Reason::LoopStopped,
         None if signals.catalog_read_refusal().is_some() => Reason::Installing,
@@ -368,7 +371,7 @@ fn evaluate(signals: &Signals, now_ms: i64) -> (HealthReport, Vec<Reason>, Cause
     // the last poll failed and says why not.
     let fault_reason = if read_gate {
         Reason::Installing
-    } else if signals.store_poll_failures() > 0 {
+    } else if signals.counted_poll_failures() > 0 {
         unchecked_reason(signals)
     } else {
         Reason::Reinstalled
@@ -463,6 +466,20 @@ fn evaluate(signals: &Signals, now_ms: i64) -> (HealthReport, Vec<Reason>, Cause
         });
         reasons.push(Reason::ClockBehind);
     }
+    // The models and prices of now are there, and nobody has to do anything. So this is
+    // a note too, or every setup behind a slow or filtered network would end with a
+    // problem. A failure that has to do with the served catalog was counted above.
+    if let Some(error) = signals.history_failure().filter(|_| !reads_refused) {
+        report.detail = Some(match report.detail.take() {
+            // The last poll failed with the same error.
+            Some(detail) if detail.contains(error.as_str()) => detail,
+            Some(detail) => {
+                format!("{detail}; also, the price history could not be downloaded: {error}")
+            }
+            None => format!("the price history could not be downloaded: {error}"),
+        });
+        reasons.push(Reason::HistoryDelayed);
+    }
     if signals.restore_ack_pending() {
         let reason = Reason::RestoreNotConfirmed;
         let note = reason.summary();
@@ -552,7 +569,7 @@ fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reaso
     // The published head counts as checked only after the replay, which can take
     // minutes. Each verified release shows meanwhile that it goes on. A replay that
     // failed before is judged like every other failure, also while it is tried again.
-    if replays_curation(signals) && signals.store_poll_failures() == 0 {
+    if replays_curation(signals) && signals.counted_poll_failures() == 0 {
         let age = signals.store_replay_progress_age_ms(now_ms).unwrap_or(0);
         return if age > STORE_HEAD_STALE_AFTER_MS {
             let minutes = age / 60_000;
@@ -577,7 +594,7 @@ fn serving_report(signals: &Signals, now_ms: i64) -> (HealthReport, Option<Reaso
         let progress = signals.store_replay_progress_age_ms(now_ms);
         checked_age = checked_age.map(|age| progress.map_or(age, |progress| progress.min(age)));
     }
-    let failures = signals.store_poll_failures();
+    let failures = signals.counted_poll_failures();
     let cadence = if failures == 0 {
         signals.store_poll_interval_ms()
     } else {
@@ -740,6 +757,17 @@ mod tests {
         s
     }
 
+    const NO_HISTORY_FILE: &str =
+        "v1/history/base.json: download failed after 0 decoded bytes: connection refused";
+
+    /// A new computer that serves the current catalog.
+    fn loading_history() -> Signals {
+        let signals = open_store();
+        signals.record_store_applied_release(7);
+        signals.set_history_loading(true);
+        signals
+    }
+
     fn failing(error: &str, times: u64) -> Signals {
         let signals = open_store();
         for _ in 0..times {
@@ -874,6 +902,11 @@ mod tests {
                 signals.bus_reconnecting(BUS_UNREACHABLE_AFTER);
                 signals
             }
+            Reason::HistoryDelayed => {
+                let signals = loading_history();
+                signals.history_poll_failure(NO_HISTORY_FILE.into());
+                signals
+            }
         };
         (signals, 0)
     }
@@ -928,7 +961,7 @@ mod tests {
                     | Reason::ClosedDamaged
                     | Reason::ClosedForGood
                     | Reason::Opening => HealthStatus::Failing,
-                    Reason::ClockBehind => HealthStatus::Ok,
+                    Reason::ClockBehind | Reason::HistoryDelayed => HealthStatus::Ok,
                     _ => HealthStatus::Degraded,
                 },
                 "{reason:?}: {report:?}"
@@ -1297,6 +1330,60 @@ mod tests {
         assert!(ok.detail.unwrap().contains(HISTORY_LOADING_DETAIL));
         let stuck = report(&signals, 2 * now);
         assert_eq!(stuck.status, HealthStatus::Degraded);
+    }
+
+    #[test]
+    fn a_history_that_cannot_be_downloaded_is_a_note_until_it_is_there() {
+        let signals = loading_history();
+        let state = |signals: &Signals| {
+            let report = report(signals, 0);
+            (report.status, report.summary)
+        };
+        let ok = (HealthStatus::Ok, None);
+        let note = Some(Reason::HistoryDelayed.summary().to_owned());
+        let delayed = (HealthStatus::Ok, note);
+        assert_eq!(state(&signals), ok, "nothing failed yet");
+        for _ in 0..3 * FAILURE_STREAK_DEGRADED {
+            signals.history_poll_failure(NO_HISTORY_FILE.into());
+            assert_eq!(state(&signals), delayed);
+        }
+        let causes = causes(&signals, 0).unwrap();
+        assert_eq!(causes.as_slice().len(), 1);
+        assert_eq!(causes.first().code, "price_history_delayed");
+
+        // Another release was taken over, and the head was checked. The history is still
+        // missing, and the reason stays in the detail.
+        signals.store_poll_result(None);
+        signals.store_head_checked(0);
+        assert_eq!(state(&signals), delayed);
+        let detail = report(&signals, 0).detail.unwrap();
+        assert!(detail.contains(NO_HISTORY_FILE), "{detail}");
+
+        // The failures of the history don't count for the head, which can fail for a moment.
+        signals.history_poll_failure(NO_HISTORY_FILE.into());
+        for failure in 1..=FAILURE_STREAK_DEGRADED {
+            assert_eq!(state(&signals), delayed, "{failure}");
+            signals.store_poll_result(Some("v1/head: HTTP 503".into()));
+        }
+        let head = Some(Reason::WrongAnswer.summary().to_owned());
+        assert_eq!(state(&signals), (HealthStatus::Degraded, head));
+        // The head could be reached again before the history failed again.
+        signals.history_poll_failure(NO_HISTORY_FILE.into());
+        assert_eq!(state(&signals), delayed);
+
+        // With another problem, that one is named first.
+        signals.catalog_write_failed();
+        let backup = Some(Reason::NoBackup.summary().to_owned());
+        assert_eq!(state(&signals), (HealthStatus::Degraded, backup));
+
+        let signals = only(Reason::HistoryDelayed).0;
+        signals.set_catalog_read_refusal(Some("withdrawn".into()));
+        assert_ne!(state(&signals), delayed, "nothing is served");
+        signals.set_catalog_read_refusal(None);
+        assert_eq!(state(&signals), delayed);
+        signals.set_history_loading(false);
+        signals.store_poll_result(None);
+        assert_eq!(state(&signals), ok, "the history is there");
     }
 
     #[test]

@@ -79,8 +79,12 @@ A new computer serves the current models and prices after a few seconds. The pri
 history needs a minute or more, and longer on a slow computer. Until it is there:
 
 - `ck models status` says that the history is still loading, and so does
-  `ck health fusiform --verbose`. Health stays `ok`. After four failed attempts it is
-  `degraded` and says what to do, with a signing-key list after the first one.
+  `ck health fusiform --verbose`. Health stays `ok`. If the network or the
+  server keeps the history from arriving, health also says that only the history is
+  missing and that Model Catalog keeps trying. For every other reason, such as a full
+  disk or a history that fails its checks, it is `degraded` after four failed attempts
+  and says what to do, with a signing-key list after the first one. The same goes for
+  failed checks of the published head.
 - Reads with `--at`, histories, the past grades and marks of one model, and all writes
   answer `unavailable`. So does a model or provider that the current catalog doesn't
   have, because only the history knows whether it was withdrawn. After four failed

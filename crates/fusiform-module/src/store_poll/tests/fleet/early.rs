@@ -86,6 +86,17 @@ impl Module {
         assert_eq!(self.status_reply().await["history_loading"], true);
     }
 
+    fn cause(&self) -> Option<String> {
+        super::super::health_cause(&self.signals)
+    }
+
+    fn assert_only_history_is_missing(&self, at: &str) {
+        let (status, detail) = self.health();
+        assert_eq!(status, HealthStatus::Ok, "{at}: {detail}");
+        let cause = self.cause();
+        assert_eq!(cause.as_deref(), Some("price_history_delayed"), "{at}");
+    }
+
     async fn assert_withdrawn_because(&self, why: &str) -> CatalogTrust {
         let trust = self.assert(Withdrawn, true, Reads::Withdrawn).await;
         assert!(trust.reason.contains(why), "{}", trust.reason);
@@ -526,14 +537,20 @@ async fn fleet_early_catalog_goes_on_while_the_history_cannot_be_loaded() {
     module.assert_early(3).await;
     let trust = module.public();
     let (status, detail) = module.health();
-    assert_eq!(status, HealthStatus::Degraded);
+    assert_eq!(status, HealthStatus::Ok);
     assert!(detail.contains("base.json"), "{detail}");
+    module.assert_only_history_is_missing("the first failure");
+    // The next try is not due yet.
+    assert!(!module.tick().await);
+    module.assert_only_history_is_missing("a poll without a try");
 
     module.fixture.next(KID, None);
     module.fixture.head(2, KID);
     assert!(module.quick().await, "{}", module.issue());
+    module.assert_only_history_is_missing("a newer catalog arrived");
     assert!(!module.tick().await);
     module.assert_early(4).await;
+    module.assert_only_history_is_missing("the next failure");
 
     // The day gets its own snapshot, and its releases are only in its file then.
     module.fixture.next(KID, None);
@@ -954,6 +971,36 @@ async fn fleet_health_is_degraded_while_the_catalog_is_withdrawn() {
     let (status, detail) = module.health();
     assert_eq!(status, HealthStatus::Degraded, "{detail}");
     assert!(detail.contains(&trust.reason), "{detail}");
+}
+
+/// Only a history that can't be downloaded is no problem.
+#[tokio::test]
+async fn fleet_health_of_an_early_catalog_is_degraded_by_everything_else() {
+    let (mut module, _) = early().await;
+    module.assert_only_history_is_missing("the first failure");
+    module.machine.set_free(0);
+    assert!(!module.tick().await);
+    assert_eq!(module.health().0, HealthStatus::Degraded);
+    assert_eq!(module.cause().as_deref(), Some("disk_full"));
+    module.machine.set_free(u64::MAX);
+
+    // Nothing answers, so nobody knows either whether the catalog is still the current one.
+    let replies = module.go_offline();
+    assert!(!module.quick().await);
+    assert!(!module.tick().await);
+    assert_eq!(module.health().0, HealthStatus::Degraded);
+    let cause = module.cause();
+    assert_eq!(cause.as_deref(), Some("server_answer_unusable"));
+
+    module.go_online(replies);
+    module.machine.pass(60);
+    assert!(module.quick().await, "{}", module.issue());
+    assert!(module.tick().await, "{}", module.issue());
+    assert!(module.is_complete());
+    assert_eq!(
+        (module.health().0, module.cause()),
+        (HealthStatus::Ok, None)
+    );
 }
 
 /// The current catalog alone says nothing about the size of the history.

@@ -80,6 +80,27 @@ impl PollFailure {
     }
 }
 
+/// Whether the network or the server kept a file of the history from arriving here. What
+/// arrived and is wrong, or finds no room, is another problem.
+pub(super) fn keeps_history_away(error: &str) -> bool {
+    match PollFailure::of(error, false) {
+        PollFailure::Certificate
+        | PollFailure::CertificateDate
+        | PollFailure::Proxy
+        | PollFailure::HttpStatus
+        | PollFailure::Timeout
+        | PollFailure::Connection => true,
+        // These files are read only after their hash was found right. So one that can't
+        // be read did arrive, and only another build can read it.
+        PollFailure::Unreadable => !error.contains("v1/history/"),
+        PollFailure::DiskFull
+        | PollFailure::Signature
+        | PollFailure::KeyList
+        | PollFailure::Vault
+        | PollFailure::Other => false,
+    }
+}
+
 /// The kinds that were logged since the last success. A network that fails now in one
 /// way and now in another would otherwise fill the log with a line a minute.
 #[derive(Default)]

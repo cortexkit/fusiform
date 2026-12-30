@@ -298,6 +298,10 @@ impl Computer {
         (report.status, report.detail.unwrap_or_default())
     }
 
+    fn cause(&self) -> Option<String> {
+        super::health_cause(&self.signals)
+    }
+
     /// Every kind of reply about now, without the versions and times of this process.
     async fn replies(&self) -> Vec<Value> {
         let mut replies = Vec::new();
@@ -699,6 +703,8 @@ async fn first_start_keeps_serving_new_releases_while_the_history_fails() {
     let base = published.take("/v1/history/base.json");
     let mut computer = Computer::start(&published, super::folder());
     let mut served = 0;
+    assert!(computer.current().await);
+    assert_eq!(computer.cause(), None, "nothing failed yet");
     for tick in 1..=4 {
         assert!(computer.current().await);
         assert!(!computer.history().await);
@@ -706,9 +712,9 @@ async fn first_start_keeps_serving_new_releases_while_the_history_fails() {
         served = computer.versions().0;
         assert_eq!(computer.name().await, format!("Mini {}", 4 + tick));
         let (status, detail) = computer.health();
-        let expected = [HealthStatus::Ok, HealthStatus::Degraded][usize::from(tick == 4)];
-        assert_eq!(status, expected, "after {tick} failures: {detail}");
+        assert_eq!(status, HealthStatus::Ok, "after {tick} failures: {detail}");
         assert!(detail.contains("base.json"), "{detail}");
+        assert_eq!(computer.cause().as_deref(), Some("price_history_delayed"));
         published.release();
     }
     // The next day has its own snapshot. The releases before it are only in days now.
@@ -741,8 +747,50 @@ async fn first_start_keeps_serving_new_releases_while_the_history_fails() {
     published.put("/v1/history/base.json", base);
     assert!(computer.current().await);
     assert!(computer.history().await, "{:?}", computer.error());
+    assert_eq!(computer.cause(), None, "the history is there");
     let replies = computer.replies().await;
     assert_eq!(replies, published.plain().await.replies().await);
+
+    // From here on, a head that can't be reached is a problem like on any computer.
+    published.take("/v1/head");
+    for _ in 0..4 {
+        assert!(!computer.history().await);
+    }
+    assert_eq!(computer.health().0, HealthStatus::Degraded);
+    let cause = computer.cause();
+    assert_eq!(cause.as_deref(), Some("server_answer_unusable"));
+}
+
+/// Only a missing download is no problem. Without room, a person has to do something.
+#[tokio::test]
+async fn first_start_health_is_degraded_without_room_or_a_right_history() {
+    let published = Published::new();
+    let mut computer = Computer::start(&published, super::folder());
+    assert!(computer.current().await);
+    let base = published.take("/v1/history/base.json");
+    assert!(!computer.history().await);
+    assert_eq!(computer.cause().as_deref(), Some("price_history_delayed"));
+
+    published.put("/v1/history/base.json", base);
+    computer.poller.machine.free_space = Arc::new(|_| Some(0));
+    for _ in 0..4 {
+        assert!(!computer.history().await);
+    }
+    assert!(!computer.complete());
+    let (status, detail) = computer.health();
+    assert_eq!(status, HealthStatus::Degraded, "{detail}");
+    assert_eq!(computer.cause().as_deref(), Some("disk_full"), "{detail}");
+
+    // The file arrives, and it isn't the one that was signed.
+    computer.poller.machine.free_space = Arc::new(|_| None);
+    published.put("/v1/history/base.json", b"{}".to_vec());
+    for _ in 0..4 {
+        assert!(!computer.history().await);
+    }
+    let (status, detail) = computer.health();
+    assert_eq!(status, HealthStatus::Degraded, "{detail}");
+    let cause = computer.cause();
+    assert_eq!(cause.as_deref(), Some("catalog_update_unusable"));
 }
 
 /// A cache can return an older head for a moment.
