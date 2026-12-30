@@ -149,7 +149,7 @@ reasons! {
         Cause::new("catalog_withdrawn", Group::OTHER);
     VaultLocked => "The Credential Vault is locked, so Model Catalog can't check its catalog and offers no models. Please sign in at this computer or unlock the vault. The models then come back by themselves.",
         Cause::new("vault_locked", Group::VAULT_LOCKED);
-    VaultNotAnswering => "Model Catalog is waiting for the Credential Vault. The models are there as soon as it answers. If this lasts, run `ck module restart claustrum`, or restart the computer.",
+    VaultNotAnswering => "Model Catalog is waiting for the Credential Vault. The models are there as soon as it answers. If this lasts, run `ck module restart claustrum`",
         Cause::new("vault_not_answering", Group::WAIT);
     /// A rebuild needs the internet, so it comes after everything about the network.
     Damaged => "Model Catalog's data may be damaged. Stop it, move its store.db files to another folder and start it again. Only your own grades, marks and corrections then have to come from a backup.",
