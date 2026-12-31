@@ -56,8 +56,9 @@ computer without any stored models has them after 7 to 9 seconds.
 
 ## Change the state
 
-Run these while everything is running. **The module looks once a minute, so each change
-takes up to 60 seconds to arrive.** In the order `nothing`, `verified`, `replaced`,
+Run these while everything is running. **While all is well, the module looks every ten
+minutes, so a change from `verified` takes up to ten minutes to arrive.** In any other state
+it looks once a minute. `ck module restart fusiform` makes it look at once. In the order `nothing`, `verified`, `replaced`,
 `withdrawn` you see all four without starting over. Wait for each one to show first.
 
 | Command | What it means |
@@ -277,7 +278,7 @@ good line. The price history follows (`docs/operations.md`, "The first start").
 
 **Without internet from the first start on.** It stays that way: the same `unavailable` and
 `first_release_pending`, for as long as there is no internet. The module tries once a
-minute, without longer pauses (`POLL_INTERVAL_MS` in
+minute, without longer pauses (`RETRY_INTERVAL_MS` in
 `crates/fusiform-module/src/store_poll.rs`; four tries in 200 seconds when measured), so the
 models come within about a minute after the internet is there. Readers may use a table of
 their own until then (`docs/wire-contract.md`, "Catalog trust file and read envelopes").
