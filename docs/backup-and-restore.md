@@ -257,11 +257,18 @@ for 900 MB when no catalog is stored, before it downloads anything.
 | --- | --- |
 | a record of another storage version (an update of the module) | `unavailable` |
 | no record | `unavailable`, except on a new computer or a qualifying first start with a key list (see below). If the list names a compromised model key, or one closed without a cutoff, the module may report `catalog_withdrawn` |
+| rows that do not match the record, with a higher reader revision in `catalog-reader-revision` | `unavailable`; the mismatch is not reported as a fault |
 | rows that are not the recorded ones (changed, damaged, from a backup) | `unavailable`, and health reports it until the next restart |
 | the vault does not answer | `unavailable` until it does; nothing is installed for that |
 | a key list older than the recorded one | `unavailable` until that list or a newer one arrives |
 | the key list refuses the stored releases | `catalog_withdrawn` |
 | the store has a newer daily snapshot | served as before, and the installation runs beside it |
+
+Undoing a module update can restore the old vault record but leave `store.db` as the
+newer build wrote it. The reader revision beside the store helps distinguish that case
+from an unexpected change to the rows. It never lets unproven rows be served or skips
+the installation. As with other installations, the module carries over personal rows
+and reports any it cannot carry over.
 
 **A new computer** doesn't wait for the whole installation. It serves the newest snapshot
 and the releases after it within seconds, and the history is installed behind that

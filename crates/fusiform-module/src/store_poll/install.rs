@@ -23,7 +23,34 @@ use super::{
     vault::{Record, Vault},
     Progress, ProgressEvent,
 };
-use crate::files;
+use crate::{doctor::open_regular, files};
+
+pub(super) const READER_REVISION_FILE: &str = "catalog-reader-revision";
+
+pub(super) fn written_reader_revision(store: &Path) -> Option<u32> {
+    // A u32 and the newline fit comfortably. Don't read an arbitrary file into memory.
+    let mut bytes = Vec::new();
+    open_regular(&store.with_file_name(READER_REVISION_FILE))
+        .ok()?
+        .take(16)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() == 16 {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn write_reader_revision(store: &Path, revision: u32) {
+    // An unavailable hint must not prevent a catalog write, including a repair.
+    let _ = files::replace_json(&store.with_file_name(READER_REVISION_FILE), &revision);
+}
+
+fn raise_reader_revision(store: &Path, revision: u32) {
+    if written_reader_revision(store).is_none_or(|written| revision > written) {
+        write_reader_revision(store, revision);
+    }
+}
 
 /// Free space that an installation needs in the data folder at its peak, for each byte
 /// of the stored database. In December 2026 it was 460 MB for a database of 158 MB,
@@ -96,6 +123,7 @@ impl Schedule {
 /// What one write to the store is about.
 pub(super) struct Commit {
     pub(super) store: Arc<CatalogStore>,
+    pub(super) reader_revision: u32,
     pub(super) vault: Arc<Mutex<Vault>>,
     /// The record of the rows that are stored now.
     pub(super) record: Record,
@@ -143,7 +171,9 @@ impl Commit {
     /// Add releases to the proven rows.
     pub(super) fn append(self, spool: impl Read, proven: SignedFingerprint) -> Committed<()> {
         let head = self.chain.release();
+        let revision = self.reader_revision;
         self.write(|store, confirm| {
+            raise_reader_revision(store.path(), revision);
             let proven = ProvenRows {
                 fingerprint: proven,
                 confirm: &mut |fingerprint| confirm(fingerprint, None),
@@ -165,6 +195,7 @@ impl Commit {
         compare_through: Option<(usize, u64)>,
     ) -> Committed<(Replaced, Vec<fusiform_store::AnswerDifference>)> {
         let head = self.chain.release();
+        let revision = self.reader_revision;
         self.write(|store, confirm| {
             let scratch = Scratch::beside(store.path())?;
             let (rows, differences) = match compare_through {
@@ -198,10 +229,15 @@ impl Commit {
                 free_space: (machine.free_space)(store.path()),
                 progress: &|_| progress(ProgressEvent::Verified),
             };
+            raise_reader_revision(store.path(), revision);
             let (replaced, fingerprint) =
                 store.replace_with(&scratch.store, rows, &options, &mut |fingerprint| {
                     confirm(fingerprint, replacement_id.clone())
                 })?;
+            // An append can leave rows from a newer reader. A full install replaces them.
+            if written_reader_revision(store.path()) != Some(revision) {
+                write_reader_revision(store.path(), revision);
+            }
             Ok((fingerprint, (replaced, differences)))
         })
     }

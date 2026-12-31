@@ -29,7 +29,7 @@ use super::{
     daemon_list::{DaemonLists, KeyListRoute},
     early::{Conditions, Early, PinnedStart, MISUSED},
     failure::keeps_history_away,
-    install::{needed_room, Commit, Schedule, Scratch},
+    install::{needed_room, written_reader_revision, Commit, Schedule, Scratch},
     key_list::{Lists, Reader, Taken},
     model_keys::ModelKeys,
     pinned_start::{self, Document},
@@ -62,7 +62,7 @@ struct Proof {
 /// Why there is no proof of the stored rows.
 struct Misfit {
     reason: String,
-    /// Something changed the rows. Every other reason is an ordinary one.
+    /// The mismatch should be reported as a fault, not just repaired.
     fault: bool,
 }
 
@@ -986,6 +986,7 @@ impl StorePoller {
     /// Compare the stored rows with what the vault says they are.
     async fn prove(&mut self, store: &Arc<CatalogStore>) {
         let record = self.fleet_ref().record.clone().flatten();
+        let revision = self.rules.revision();
         let store = Arc::clone(store);
         let found = self.worker.run("check the stored catalog", move || {
             let ordinary = Misfit::ordinary;
@@ -1028,8 +1029,14 @@ impl StorePoller {
                     Err(row) => why = row,
                 }
             }
+            let reason = format!("the stored catalog is not the one recorded in the vault: {why}");
+            if written_reader_revision(store.path()).is_some_and(|written| written > revision) {
+                // Someone who can write the data folder can forge the revision. It
+                // only suppresses the fault report: the unproven rows are still replaced.
+                return Ok(Err(ordinary(&reason)));
+            }
             Ok(Err(Misfit {
-                reason: format!("the stored catalog is not the one recorded in the vault: {why}"),
+                reason,
                 fault: true,
             }))
         });
@@ -1452,6 +1459,7 @@ impl StorePoller {
         let vault = fleet.vault.clone();
         Ok(Commit {
             store: Arc::clone(store),
+            reader_revision: self.rules.revision(),
             vault: vault.expect("the vault was read"),
             record: Record {
                 applied: fleet.proof.as_ref().map(|proof| proof.entry.clone()),

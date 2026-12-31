@@ -18,7 +18,10 @@ use crate::{
 };
 
 use super::{
-    super::super::{KeyListError, KeyListReply, KeyListRoute},
+    super::super::{
+        install::{written_reader_revision, READER_REVISION_FILE},
+        KeyListError, KeyListReply, KeyListRoute,
+    },
     damaged::Backup,
     module::{change_price, number, price, Outage, READ, STATE, STORE, TRUST},
     *,
@@ -537,6 +540,84 @@ async fn fleet_restart_replaces_rows_that_were_changed_and_reports_it() {
         module.assert_served(2).await;
         assert!(module.fault().is_none(), "{change}");
         assert_eq!(module.installations(), 0);
+    }
+}
+
+#[tokio::test]
+async fn fleet_restart_after_undoing_a_reader_upgrade_reinstalls_without_a_fault() {
+    let skipped_key = "capability.preserved_reasoning";
+    let newer = ReaderRules::default().revision();
+    for hint in [Some(newer), None, Some(0)] {
+        let mut fixture = Fixture::new(KID, KID);
+        let mut files = BTreeMap::new();
+        add_unknown_override(&mut files, &mut fixture.snapshot, &signer(KID));
+        for (path, body) in files {
+            fixture.object(&path, body);
+        }
+        fixture.list(1, false, None);
+        let release = fixture.snapshot.envelope.release;
+        let mut module = Module::start(fixture, super::module::folder());
+        module.poller.rules.unknown_override = Some(skipped_key);
+        let older = module.poller.rules.revision();
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(release).await;
+        assert!(module.store.curation_skip_state().unwrap().is_some());
+        let (old_vault, old_entry) = (module.vault.bytes(), module.vault.entry());
+        assert_eq!(written_reader_revision(module.store.path()), Some(older));
+
+        let grade = fusiform_store::QualityGrade::Chat {
+            elo: 1200.into(),
+            eq: 91.into(),
+        };
+        module
+            .store
+            .append_override_grade("zeta/mini", None, Some(&grade), "my grade", 7, None)
+            .unwrap();
+
+        let mut module = module.restart(|_| {});
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(release).await;
+        assert_eq!(module.installations(), 1);
+        assert!(module.store.curation_skip_state().unwrap().is_none());
+        assert_ne!(module.vault.entry(), old_entry);
+        assert_eq!(written_reader_revision(module.store.path()), Some(newer));
+
+        let vault = Arc::clone(&module.vault);
+        let mut module = module.restart(|dir| {
+            vault.set(old_vault);
+            let path = dir.join(READER_REVISION_FILE);
+            match hint {
+                Some(revision) if revision == newer => {}
+                Some(revision) => std::fs::write(path, revision.to_string()).unwrap(),
+                None => std::fs::remove_file(path).unwrap(),
+            }
+        });
+        module.poller.rules.unknown_override = Some(skipped_key);
+        assert!(module.tick().await, "{}", module.issue());
+        module.assert_served(release).await;
+        assert_eq!(module.installations(), 1);
+        assert!(module.store.curation_skip_state().unwrap().is_some());
+        assert_eq!(module.vault.entry(), old_entry);
+        assert_eq!(written_reader_revision(module.store.path()), Some(older));
+        assert_eq!(
+            number(
+                module.store.path(),
+                "SELECT count(*) FROM override_grade_era WHERE reason = 'my grade'",
+            ),
+            1
+        );
+        let health = health::report(&module.signals, crate::route::now_ms());
+        if hint == Some(newer) {
+            assert!(module.fault().is_none(), "{:?}", module.fault());
+            assert_eq!(health.status, HealthStatus::Ok, "{health:?}");
+        } else {
+            let fault = module.fault().expect("a reported fault");
+            assert!(
+                fault.contains("not the one recorded in the vault"),
+                "{fault}"
+            );
+            assert_eq!(health.status, HealthStatus::Degraded, "{health:?}");
+        }
     }
 }
 
