@@ -130,11 +130,12 @@ the module, delete its data and its record in the vault, and start it again:
 ```sh
 ck module stop fusiform
 rm -r ~/.local/share/cortexkit/fusiform
-ck auth module-secret delete --module fusiform --name applied-catalog
+ck auth module-secret delete --module fusiform --name applied-catalog --confirm fusiform:applied-catalog
 ck module start fusiform
 ```
 
-The deletion of the record asks for its name: type `fusiform:applied-catalog:`.
+`--confirm` names the record again. Without it the command asks you to type the name, and
+without a terminal it refuses, so the ordinary program stays withdrawn.
 This also deletes your own grades and corrections on this computer.
 
 ### The event on the message bus
@@ -201,12 +202,11 @@ ck module stop fusiform
 ./trial-relay reset
 rm ~/.local/share/cortexkit/fusiform/catalog-state.json
 rm ~/.local/share/cortexkit/fusiform/catalog-trust.json
-ck auth module-secret delete --module fusiform --name applied-catalog
+ck auth module-secret delete --module fusiform --name applied-catalog --confirm fusiform:applied-catalog
 ck module start fusiform
 ```
 
-The deletion asks for the name of the record: type `fusiform:applied-catalog:`, with the
-colon at the end. Anything else deletes nothing. `ck auth module-secret list --module fusiform` shows
+`ck auth module-secret list --module fusiform` shows
 whether the record is still in the vault. The models are
 back after 51 to 73 seconds, with a new `id`.
 
@@ -222,7 +222,7 @@ install -m 755 ck-fusiform-ordinary ~/.local/share/cortexkit/bin/ck-fusiform
 rm -f ~/.local/share/cortexkit/fusiform/catalog-trust.json
 rm -f ~/.local/share/cortexkit/fusiform/catalog-trust-record.json
 rm -f ~/.local/share/cortexkit/fusiform/catalog-state.json
-ck auth module-secret delete --module fusiform --name applied-catalog
+ck auth module-secret delete --module fusiform --name applied-catalog --confirm fusiform:applied-catalog
 ck module start fusiform
 ~/.local/share/cortexkit/bin/ck-fusiform --version
 ```
