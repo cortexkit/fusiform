@@ -87,7 +87,12 @@ fn search_rows_serve_sourced_request_rates_on_named_provider_and_whole_reads() {
                 || key == "limit.context"));
             let disclosure = response.curated.iter().find(|row| row.model == id).unwrap();
             assert_eq!(disclosure.auth_methods, ["apikey"]);
-            assert_eq!(disclosure.review_by_ms, 1803945600000);
+            // Kimi's search row hasn't been re-checked yet.
+            let review_by = match provider {
+                "kimi-for-coding" => 1_799_884_800_000,
+                _ => 1_803_945_600_000,
+            };
+            assert_eq!(disclosure.review_by_ms, review_by, "{id}");
         }
         let api = get(
             &store,
