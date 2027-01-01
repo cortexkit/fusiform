@@ -6,7 +6,6 @@ use fusiform_store::ingest::plan_ingest;
 use fusiform_store::{CatalogStore, NewObservation};
 use serde_json::{json, Value};
 
-
 #[test]
 fn temperature_corrections_cover_exactly_the_seed_google_gemini_36_and_newer_rows() {
     let rows: Vec<_> = fusiform_module::fact_overrides::overrides()
