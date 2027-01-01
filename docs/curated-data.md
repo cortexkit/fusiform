@@ -33,7 +33,7 @@ signed document or era rows when a read is served.
 | `cache-lifetimes.json` | first-party OpenAI, Anthropic and Moonshot prompt-cache lifetimes and exact write-price multipliers | stored `cache_lifetime_era` rules written by signed releases, on current and point-in-time reads |
 | `temperature-ranges.json` | documented provider-level sampling temperature bounds | current reads of the provider's own rows only, never aliases or rows with `capability.temperature: false` |
 | `input-audio-per-token.json` | providers with sourced per-token audio pricing, less excluded models, and optional documented audio tokens per second | at publisher ingest: lets an eligible upstream `cost.input_audio` with no conditional audio price be stored as `rate.input_audio`; at read time: from the signed document, joins `limit.audio_tokens_per_second` onto current rows serving that rate (§8) |
-| `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional excluded models | at publisher ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
+| `output-audio-per-token.json` | providers with separately sourced output-audio token units and optional included or excluded models | at publisher ingest: lets eligible unconditional `cost.output_audio` become `rate.output_audio`; conditional audio remains unpriced. The signed rate facts are served directly; the publisher reads the unit document. |
 | `plan-prices.json` | subscription list prices, quota values and plan-wide and model-specific speed tiers | stored in `plan_price_era` by signed releases; model groups served at the top level of `plan.prices`; `unit_policy` and `tier_vocabulary` come from the compiled copy |
 | `quota-pools.json` | sourced model membership of subscription quota windows | signed document history in `store_document_era`; `plan.prices` serves the document in force at the read instant |
 | `charge-basis.json` | dated per-use or subscription-included claims keyed by provider and sign-in method | signed document history; `plan.prices` cuts the latest document's timeline at the read instant |
@@ -351,6 +351,12 @@ target row. Antigravity Carbon, Hydrogen and Neon each serve 65,536. Carbon's
 disclosure identifies the public target as the source of the correction to the
 upstream value of 32,768. Hydrogen and Neon have no `limit.output` disclosure
 because their targets already publish 65,536.
+
+For Carbon, [Google's Gemini API guide](https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#long-decode)
+distinguishes the 65,536-token synchronous maximum for a streaming foreground
+hop from the 32,768-token maximum for a non-streaming foreground hop. The
+alias inherits the target fact; neither limit is an independent measurement of
+the Antigravity route.
 
 Antigravity Neon replaces the target's 1,048,576-token context window with
 524,288 tokens, the 512K window in [Google's Antigravity documentation](https://antigravity.google/docs/models#gemini-4-neon).

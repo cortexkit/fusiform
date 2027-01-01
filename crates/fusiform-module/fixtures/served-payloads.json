@@ -189,18 +189,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "deepseek/deepseek-flash",
           "model_id": "deepseek-flash",
-          "notes": "Your First API Call says the API model name deepseek-flash is now served by DeepSeek-V4.1-Flash-1017; the default-effort sentence covers the documented API models. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+          "notes": "Models & Pricing says deepseek-flash is now served by DeepSeek-V4.1-Flash-1214. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "deepseek",
-          "quote": "Thinking Mode: \"Thinking mode is enabled by default, with the default effort being `high`.\"",
+          "quote": "Chat Completions API: \"ID of the model to use. Use `deepseek-flash` or `deepseek-v4-pro`.\" For reasoning effort: \"The default effort is `high`.\" The Thinking Mode guide says thinking mode is enabled by default.",
           "reason": "models.dev publishes no default reasoning effort. DeepSeek documents that thinking mode is on by default with effort high, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://api-docs.deepseek.com/guides/thinking_mode (accessed 2026-11-18); https://api-docs.deepseek.com/guides/reasoning_model (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://api-docs.deepseek.com/guides/thinking_mode (accessed 2027-01-01); https://api-docs.deepseek.com/api/create-chat-completion (accessed 2027-01-01); https://api-docs.deepseek.com/quick_start/pricing (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "high"
@@ -1501,8 +1501,8 @@
         "auth_method": "gateway",
         "kind": "upstream",
         "provider_id": "anthropic",
-        "review_by_ms": 1799539200000,
-        "source_ref": "https://platform.claude.com/docs/en/about-claude/pricing"
+        "review_by_ms": 1803945600000,
+        "source_ref": "https://code.claude.com/docs/en/llm-gateway#subscriptions-and-gateways; https://code.claude.com/docs/en/llm-gateway-protocol#api-formats; https://platform.claude.com/docs/en/about-claude/pricing"
       },
       "quality_scores": {
         "graded_at_ms": 1794404263242,
@@ -1564,7 +1564,7 @@
         },
         {
           "model": "google/antigravity-gemini-4-carbon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-carbon",
           "target_provider_id": "google"
         },
@@ -1599,7 +1599,7 @@
           ],
           "model": "google/antigravity-gemini-4-carbon",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         },
         {
           "auth_methods": [
@@ -4319,7 +4319,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-hydrogen",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 (native routes), #L323-L337 (public model), #L635-L648 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json (native xhigh request); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/; https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 and #L635-L648; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-hydrogen",
           "target_provider_id": "google"
         }
@@ -4332,7 +4332,7 @@
           ],
           "model": "google/antigravity-gemini-4-hydrogen",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 (native routes), #L323-L337 (public model), #L635-L648 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json (native xhigh request); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/; https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 and #L635-L648; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -4512,7 +4512,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-carbon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-carbon",
           "target_provider_id": "google"
         }
@@ -4535,18 +4535,18 @@
           "value": false
         },
         {
-          "established_at_ms": 1794355200000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
-          "notes": "The same statement and the same models.dev value as gemini-4-argon. The Antigravity route google/antigravity-gemini-4-carbon, a curated alias of this row (model-aliases.json), serves the same value because alias entries are built from the target's served facts; the plugin declares that route's output as 262,144 in https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts, which is not served because Google states no such limit. Up to 1,048,576 needs Google's long-decode mode, which is a different request.",
+          "notes": "The catalog serves the model's synchronous maximum, not a guarantee for every request mode. Up to 1,048,576 requires long decode. The Antigravity alias inherits this target fact; neither the Gemini API cap nor the plugin's 262,144 declaration independently establishes the Antigravity route's actual output limit.",
           "provider_id": "google",
-          "quote": "Model page: \"Context window (unified input and output token limit) 1,048,576 Max output 65,536 (default synchronous) / up to 1,048,576 (with long decode)\"",
-          "reason": "Google's model page states a default synchronous maximum of 65,536 output tokens. models.dev records 32,768, so a consumer that caps output at the catalog value stops a long answer at half its length, and a high-effort request can spend the whole 32,768 on thinking before it answers.",
+          "quote": "Model page: \"65,536 (default synchronous) / up to 1,048,576 (with long decode)\". What's new in Gemini Carbon: \"The default `max_output_tokens` cap is 65,536 tokens (a single foreground hop is capped at 65,536 tokens for streaming and 32,768 tokens for non-streaming).\"",
+          "reason": "Google documents 65,536 as Gemini Carbon's synchronous output maximum and streaming cap. The 32,768 value that models.dev records is the cap for a single non-streaming foreground hop, not the model's synchronous maximum.",
           "replaces": 32768,
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2026-11-11)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#long-decode (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking#token-limits (accessed 2027-01-01)",
           "value": 65536
         },
         {
@@ -4574,7 +4574,7 @@
           ],
           "model": "google/antigravity-gemini-4-carbon",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -5795,7 +5795,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-carbon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-carbon",
           "target_provider_id": "google"
         }
@@ -5803,18 +5803,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794355200000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
-          "notes": "The same statement and the same models.dev value as gemini-4-argon. The Antigravity route google/antigravity-gemini-4-carbon, a curated alias of this row (model-aliases.json), serves the same value because alias entries are built from the target's served facts; the plugin declares that route's output as 262,144 in https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts, which is not served because Google states no such limit. Up to 1,048,576 needs Google's long-decode mode, which is a different request.",
+          "notes": "The catalog serves the model's synchronous maximum, not a guarantee for every request mode. Up to 1,048,576 requires long decode. The Antigravity alias inherits this target fact; neither the Gemini API cap nor the plugin's 262,144 declaration independently establishes the Antigravity route's actual output limit.",
           "provider_id": "google",
-          "quote": "Model page: \"Context window (unified input and output token limit) 1,048,576 Max output 65,536 (default synchronous) / up to 1,048,576 (with long decode)\"",
-          "reason": "Google's model page states a default synchronous maximum of 65,536 output tokens. models.dev records 32,768, so a consumer that caps output at the catalog value stops a long answer at half its length, and a high-effort request can spend the whole 32,768 on thinking before it answers.",
+          "quote": "Model page: \"65,536 (default synchronous) / up to 1,048,576 (with long decode)\". What's new in Gemini Carbon: \"The default `max_output_tokens` cap is 65,536 tokens (a single foreground hop is capped at 65,536 tokens for streaming and 32,768 tokens for non-streaming).\"",
+          "reason": "Google documents 65,536 as Gemini Carbon's synchronous output maximum and streaming cap. The 32,768 value that models.dev records is the cap for a single non-streaming foreground hop, not the model's synchronous maximum.",
           "replaces": 32768,
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2026-11-11)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#long-decode (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking#token-limits (accessed 2027-01-01)",
           "value": 65536
         }
       ],
@@ -5825,7 +5825,7 @@
           ],
           "model": "google/antigravity-gemini-4-carbon",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -5851,7 +5851,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-carbon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-carbon",
           "target_provider_id": "google"
         }
@@ -5874,18 +5874,18 @@
           "value": false
         },
         {
-          "established_at_ms": 1794355200000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
-          "notes": "The same statement and the same models.dev value as gemini-4-argon. The Antigravity route google/antigravity-gemini-4-carbon, a curated alias of this row (model-aliases.json), serves the same value because alias entries are built from the target's served facts; the plugin declares that route's output as 262,144 in https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts, which is not served because Google states no such limit. Up to 1,048,576 needs Google's long-decode mode, which is a different request.",
+          "notes": "The catalog serves the model's synchronous maximum, not a guarantee for every request mode. Up to 1,048,576 requires long decode. The Antigravity alias inherits this target fact; neither the Gemini API cap nor the plugin's 262,144 declaration independently establishes the Antigravity route's actual output limit.",
           "provider_id": "google",
-          "quote": "Model page: \"Context window (unified input and output token limit) 1,048,576 Max output 65,536 (default synchronous) / up to 1,048,576 (with long decode)\"",
-          "reason": "Google's model page states a default synchronous maximum of 65,536 output tokens. models.dev records 32,768, so a consumer that caps output at the catalog value stops a long answer at half its length, and a high-effort request can spend the whole 32,768 on thinking before it answers.",
+          "quote": "Model page: \"65,536 (default synchronous) / up to 1,048,576 (with long decode)\". What's new in Gemini Carbon: \"The default `max_output_tokens` cap is 65,536 tokens (a single foreground hop is capped at 65,536 tokens for streaming and 32,768 tokens for non-streaming).\"",
+          "reason": "Google documents 65,536 as Gemini Carbon's synchronous output maximum and streaming cap. The 32,768 value that models.dev records is the cap for a single non-streaming foreground hop, not the model's synchronous maximum.",
           "replaces": 32768,
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2026-11-11)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#long-decode (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking#token-limits (accessed 2027-01-01)",
           "value": 65536
         },
         {
@@ -5913,7 +5913,7 @@
           ],
           "model": "google/antigravity-gemini-4-carbon",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -6280,8 +6280,8 @@
             "chatgpt"
           ],
           "model": "openai/gpt-6.1-sol",
-          "review_by_ms": 1799712000000,
-          "source_ref": "https://developers.openai.com/codex/models"
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/codex/models#additional-models; https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; https://developers.openai.com/api/docs/pricing#standard-pricing-data"
         }
       ],
       "models": {
@@ -6416,7 +6416,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-carbon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-carbon",
           "target_provider_id": "google"
         }
@@ -6424,18 +6424,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794355200000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
-          "notes": "The same statement and the same models.dev value as gemini-4-argon. The Antigravity route google/antigravity-gemini-4-carbon, a curated alias of this row (model-aliases.json), serves the same value because alias entries are built from the target's served facts; the plugin declares that route's output as 262,144 in https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts, which is not served because Google states no such limit. Up to 1,048,576 needs Google's long-decode mode, which is a different request.",
+          "notes": "The catalog serves the model's synchronous maximum, not a guarantee for every request mode. Up to 1,048,576 requires long decode. The Antigravity alias inherits this target fact; neither the Gemini API cap nor the plugin's 262,144 declaration independently establishes the Antigravity route's actual output limit.",
           "provider_id": "google",
-          "quote": "Model page: \"Context window (unified input and output token limit) 1,048,576 Max output 65,536 (default synchronous) / up to 1,048,576 (with long decode)\"",
-          "reason": "Google's model page states a default synchronous maximum of 65,536 output tokens. models.dev records 32,768, so a consumer that caps output at the catalog value stops a long answer at half its length, and a high-effort request can spend the whole 32,768 on thinking before it answers.",
+          "quote": "Model page: \"65,536 (default synchronous) / up to 1,048,576 (with long decode)\". What's new in Gemini Carbon: \"The default `max_output_tokens` cap is 65,536 tokens (a single foreground hop is capped at 65,536 tokens for streaming and 32,768 tokens for non-streaming).\"",
+          "reason": "Google documents 65,536 as Gemini Carbon's synchronous output maximum and streaming cap. The 32,768 value that models.dev records is the cap for a single non-streaming foreground hop, not the model's synchronous maximum.",
           "replaces": 32768,
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2026-11-11)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#long-decode (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking#token-limits (accessed 2027-01-01)",
           "value": 65536
         }
       ],
@@ -6446,7 +6446,7 @@
           ],
           "model": "google/antigravity-gemini-4-carbon",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -8539,8 +8539,8 @@
             "chatgpt"
           ],
           "model": "openai/gpt-6.1-sol",
-          "review_by_ms": 1799712000000,
-          "source_ref": "https://developers.openai.com/codex/models"
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/codex/models#additional-models; https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; https://developers.openai.com/api/docs/pricing#standard-pricing-data"
         }
       ],
       "models": {
@@ -11932,8 +11932,8 @@
               "apikey"
             ],
             "model": "kimi-for-coding/search",
-            "review_by_ms": 1799884800000,
-            "source_ref": "Read 2026-11-15. https://www.kimi.com/code/docs/kimi-code/membership.html: \"Kimi Code 是 Kimi 会员权益 中面向开发者的智能编程服务，随 Kimi 会员订阅一同提供，与 Kimi 会员共享同一套额度。CLI、VS Code、桌面端及第三方工具发起的请求，均计入该额度。\" \"所有登录设备和 API Key 共享同一套配额；超过 30 天未活跃的设备会自动解绑，重新 `/login` 即可恢复。\" Kimi Code membership requests share the membership quota. No per-search price is published for this endpoint, so no rate is served. The provider id matches the API-key identity `apikey:kimi-for-coding`."
+            "review_by_ms": 1803945600000,
+            "source_ref": "Read 2027-01-01. https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files.html: \"`services` configures two built-in services: web search (`moonshot_search`) and web fetch (`moonshot_fetch`).\" Its complete example sets `base_url` to `https://api.kimi.com/coding/v1/search` under `[services.moonshot_search]`, and the service accepts an `api_key`. https://www.kimi.com/code/docs/kimi-code/membership.html says \"所有登录设备和 API Key 共享同一套配额\" (all signed-in devices and API keys share one quota). Neither page publishes a per-search price for the Kimi Code endpoint, so no rate is served. The catalog uses the vault identity `apikey:kimi-for-coding`."
           }
         ],
         "models": {
@@ -13932,8 +13932,8 @@
             "chatgpt"
           ],
           "model": "openai/gpt-6.1-sol",
-          "review_by_ms": 1799712000000,
-          "source_ref": "https://developers.openai.com/codex/models"
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/codex/models#additional-models; https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; https://developers.openai.com/api/docs/pricing#standard-pricing-data"
         }
       ],
       "models": {
@@ -16922,7 +16922,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-carbon",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-carbon",
           "target_provider_id": "google"
         }
@@ -16952,7 +16952,7 @@
           ],
           "model": "google/antigravity-gemini-4-carbon",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -17021,7 +17021,7 @@
       "aliased": [
         {
           "model": "google/antigravity-gemini-4-hydrogen",
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 (native routes), #L323-L337 (public model), #L635-L648 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json (native xhigh request); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/; https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 and #L635-L648; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
           "target_model_id": "gemini-4-hydrogen",
           "target_provider_id": "google"
         }
@@ -17034,7 +17034,7 @@
           ],
           "model": "google/antigravity-gemini-4-hydrogen",
           "review_by_ms": 1800835200000,
-          "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 (native routes), #L323-L337 (public model), #L635-L648 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json (native xhigh request); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope"
+          "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/; https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 and #L635-L648; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)"
         }
       ],
       "models": {
@@ -18267,8 +18267,8 @@
             "chatgpt"
           ],
           "model": "openai/gpt-6.1-sol",
-          "review_by_ms": 1799712000000,
-          "source_ref": "https://developers.openai.com/codex/models"
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/codex/models#additional-models; https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; https://developers.openai.com/api/docs/pricing#standard-pricing-data"
         }
       ],
       "models": {

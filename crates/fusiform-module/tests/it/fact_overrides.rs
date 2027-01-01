@@ -1053,7 +1053,7 @@ fn assert_overridden(response: &CatalogGetResponse, model: &str, label: &str) {
         (
             "gemini-4-carbon",
             "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon",
-            "Max output 65,536 (default synchronous)",
+            "65,536 tokens for streaming and 32,768 tokens for non-streaming",
         )
     } else {
         (

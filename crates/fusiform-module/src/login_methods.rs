@@ -90,10 +90,8 @@ mod tests {
 
     #[test]
     fn planted_overdue_login_methods_require_reverification_or_removal() {
-        let rows = load_reporting_rejects(DOCUMENT).0;
+        let mut rows = load_reporting_rejects(DOCUMENT).0;
         let deadline = 1_799_712_000_000;
-        assert!(overdue_at(&rows, deadline).is_empty());
-        let overdue = overdue_at(&rows, deadline + 1);
         let expected = [
             "gpt-6.1-sol",
             "gpt-6-luna",
@@ -102,6 +100,15 @@ mod tests {
             "gpt-5.2",
             "gpt-5.3-codex",
         ];
+        // Plant an earlier deadline so re-verifying the shipped rows cannot
+        // move the boundary this test exercises.
+        for model in expected {
+            let row = rows.get_mut(&("openai".into(), model.into())).unwrap();
+            row.established_at_ms = deadline - 60 * 86_400_000;
+            row.review_by_ms = deadline;
+        }
+        assert!(overdue_at(&rows, deadline).is_empty());
+        let overdue = overdue_at(&rows, deadline + 1);
         assert_eq!(overdue.len(), expected.len());
         for model in expected {
             assert!(overdue

@@ -54,10 +54,10 @@
         "provider_id": "google",
         "model_id": "gemini-4-carbon"
       },
-      "basis": "The resolver recognises the id as Carbon (isGeminiCarbonModel) and resolves every tier through getGeminiCarbonAntigravityModel: low, medium and high go to gemini-4-carbon-low, -medium and -high, and a missing or unknown tier defaults to gemini-4-carbon-medium. RESOLVER_ALIASES maps each of those back to gemini-4-carbon, so the suffix spells a reasoning level and every request reaches Google's gemini-4-carbon.",
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
-      "established_at_ms": 1794355200000,
-      "review_by_ms": 1799539200000,
+      "basis": "Read 2027-01-01. Google lists Gemini 4 Carbon in both AI Studio (`gemini-4-carbon`) and Google Antigravity. The plugin maps low, medium and high to gemini-4-carbon-low, -medium and -high; the registry sets `defaultModel: 'gemini-4-carbon-medium'` and maps all three wire IDs back to gemini-4-carbon in RESOLVER_ALIASES. This identifies the catalog target and the plugin's wire selectors; it does not measure Antigravity-specific limits or verify backend routing.",
+      "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000,
       "reasoning_wire_ids": {
         "low": "gemini-4-carbon-low",
         "medium": "gemini-4-carbon-medium",
@@ -74,10 +74,10 @@
         "provider_id": "google",
         "model_id": "gemini-4-hydrogen"
       },
-      "basis": "The plugin resolves low, medium, high and xhigh to the corresponding gemini-4-hydrogen wire ids, defaulting to high. OpenCode 1 lists only low, medium and high because its Google library cannot carry xhigh (antigravity-auth commits 2fa058f3 and 5b186315); the native client sends xhigh as thinkingLevel number 100.",
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 (native routes), #L323-L337 (public model), #L635-L648 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json (native xhigh request); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000,
+      "basis": "Read 2027-01-01. Google lists Gemini 4 Hydrogen in both AI Studio (`gemini-4-hydrogen`) and Google Antigravity and documents low, medium, high and xhigh. The plugin maps those choices to the corresponding suffixed wire IDs and sets `defaultModel: 'gemini-4-hydrogen-high'`. That is the plugin route default; Google's Antigravity announcement says medium is the default when selecting Hydrogen directly. The captured native xhigh request got HTTP 429, so it does not establish server acceptance of the request.",
+      "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/; https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 and #L635-L648; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000,
       "reasoning_wire_ids": {
         "low": "gemini-4-hydrogen-low",
         "medium": "gemini-4-hydrogen-medium",

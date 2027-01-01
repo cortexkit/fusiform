@@ -3,10 +3,22 @@
   "providers": [
     {
       "provider_id": "google",
+      "included_models": [
+        "gemini-2.5-flash-native-audio-preview-12-2025",
+        "gemini-3.1-flash-live-preview",
+        "gemini-3.5-live-translate-preview",
+        "gemini-3.8-flash-lite-tts",
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-live",
+        "gemini-3.8-live-extended-thinking",
+        "gemini-4-live",
+        "gemini-4-live-translate",
+        "gemini-live-1"
+      ],
       "source_ref": "https://ai.google.dev/gemini-api/docs/pricing",
-      "quote": "Gemini 3.8 Live, Gemini 3.8 Live Extended Thinking, and Gemini 3.1 Flash Live Preview: \"Paid Tier, per 1M tokens in USD\"; \"Output price (including thinking tokens)\": \"$4.50 (text)\" and \"$12.00 or $0.018/min (audio)\". The time-based expression is an equivalent alongside the token-denominated audio price.",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "quote": "Read 2027-01-01. In the \"Paid Tier, per 1M tokens in USD\" tables, audio output is \"$12.00 or $0.018/min (audio)\" for Gemini Live 1, Gemini 4 Live, Gemini 3.8 Live, Gemini 3.8 Live Extended Thinking and Gemini 3.1 Flash Live Preview; Gemini 2.5 Flash Native Audio (Live API) lists \"$12.00 (audio)\". Gemini 4 Live Translate and Gemini 3.5 Live Translate list \"$21.00 or $0.0315/min* (audio)\" and say \"Billing is based on total input and output audio token consumption\". Standard TTS audio output is \"$18.00 (audio) starting January 1, 2027.\" for Gemini 3.8 Flash TTS and \"$12.00 (audio) starting January 1, 2027.\" for Gemini 3.8 Flash-Lite TTS. Gemini 3.1 Flash TTS Preview, Gemini 2.5 Pro Preview TTS and Gemini 2.5 Flash Preview TTS have token prices on the vendor page, but no output-audio prices in the seed, so are not selected here. Duplex bills session time and text thinking tokens; Genie and Omni list video output prices, not separate audio token prices; Lyria is per request.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",

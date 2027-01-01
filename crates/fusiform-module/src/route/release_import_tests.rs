@@ -364,7 +364,7 @@ fn dated_store_release_keeps_era_facts_but_not_current_layers() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source.db");
     let source = open(&path);
-    let published_at = 1_795_000_000_000_i64;
+    let published_at = 1_798_848_000_000_i64; // 2027-01-02, after Carbon's override was established.
     const CARBON: &str = "google/gemini-4-carbon";
     const ALIAS: &str = "google/antigravity-gemini-4-carbon";
     const SONNET: &str = "anthropic/claude-sonnet-5-5";

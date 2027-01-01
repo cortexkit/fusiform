@@ -34,37 +34,37 @@
       "provider_id": "openai",
       "model_id": "gpt-6.1-sol",
       "auth_methods": ["apikey", "chatgpt"],
-      "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "On Plus, Pro, Business, Enterprise, and Edu plans, choose GPT-6.1 Sol (`gpt-6.1-sol`) when available.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://developers.openai.com/codex/models#additional-models; https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; https://developers.openai.com/api/docs/pricing#standard-pricing-data",
+      "quote": "Read 2027-01-01. Codex lists `codex -m gpt-6.1-sol`; OpenAI says \"There’s no additional long-context surcharge for GPT-6.1 Sol usage covered by your subscription’s included allowance.\" The API pricing table separately lists `gpt-6.1-sol` under Standard pricing.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_id": "gpt-6-luna",
       "auth_methods": ["apikey", "chatgpt"],
-      "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "On Free and Go plans, choose GPT-6 Luna (`gpt-6-luna`) in the desktop app when available.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://developers.openai.com/codex/models#additional-models; https://developers.openai.com/codex/pricing#included-usage; https://developers.openai.com/api/docs/pricing#standard-pricing-data",
+      "quote": "Read 2027-01-01. Codex lists `codex -m gpt-6-luna` and includes GPT-6 Luna in its subscription usage table. OpenAI's API pricing table separately lists `gpt-6-luna` under Standard pricing.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_id": "gpt-6-astra",
       "auth_methods": ["apikey", "chatgpt"],
-      "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "codex -m gpt-6-astra",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://developers.openai.com/codex/models#additional-models; https://developers.openai.com/codex/pricing#included-usage; https://developers.openai.com/api/docs/pricing#standard-pricing-data",
+      "quote": "Read 2027-01-01. Codex lists `codex -m gpt-6-astra` and includes GPT-6 Astra in its subscription usage table. OpenAI's API pricing table separately lists `gpt-6-astra` under Standard pricing.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_id": "gpt-6.1-terra",
       "auth_methods": ["apikey", "chatgpt"],
-      "source_ref": "https://developers.openai.com/codex/pricing",
-      "quote": "GPT-6.1 Terra is available in Work and Codex on Plus, Pro, Business, Enterprise, and Edu plans. It does not support UAE inference residency. It isn’t available in Chat. Access requires the corresponding surface; Enterprise access also depends on workspace availability and administrator controls. Overall Work and Codex plan limits are unchanged.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://developers.openai.com/codex/models#additional-models; https://developers.openai.com/codex/pricing#included-usage; https://developers.openai.com/api/docs/pricing#standard-pricing-data",
+      "quote": "Read 2027-01-01. Codex lists `codex -m gpt-6.1-terra` and includes GPT-6.1 Terra in its subscription usage table. OpenAI's API pricing table separately lists `gpt-6.1-terra` under Standard pricing.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
@@ -133,19 +133,19 @@
       "provider_id": "openai",
       "model_id": "gpt-5.2",
       "auth_methods": ["apikey"],
-      "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "The `gpt-5.2` and `gpt-5.3-codex` models are already deprecated in Codex when you sign in with ChatGPT. Update scripts, configuration files, and `codex exec --model` commands that still reference those models.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://developers.openai.com/codex/models#deprecated-codex-models; https://developers.openai.com/codex/changelog; https://developers.openai.com/api/docs/models/gpt-5.2#endpoints",
+      "quote": "Read 2027-01-01. The Codex changelog says \"GPT-5.3-Codex and GPT-5.2 are now deprecated as user-selectable models in Codex for users signed in with ChatGPT. API-key workflows aren’t affected.\" The GPT-5.2 API model page lists the Responses and Chat Completions endpoints as supported.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_id": "gpt-5.3-codex",
       "auth_methods": ["apikey"],
-      "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "The `gpt-5.2` and `gpt-5.3-codex` models are already deprecated in Codex when you sign in with ChatGPT. Update scripts, configuration files, and `codex exec --model` commands that still reference those models.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://developers.openai.com/codex/models#deprecated-codex-models; https://developers.openai.com/codex/changelog; https://developers.openai.com/api/docs/models/gpt-5.3-codex#endpoints; https://developers.openai.com/api/docs/deprecations#2026-10-01-gpt-53-codex-gpt-51-gpt-54-nano",
+      "quote": "Read 2027-01-01. The Codex changelog says \"GPT-5.3-Codex and GPT-5.2 are now deprecated as user-selectable models in Codex for users signed in with ChatGPT. API-key workflows aren’t affected.\" The GPT-5.3-Codex API page lists Responses as supported; OpenAI lists April 1, 2027 as the API shutdown date.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "google",
@@ -169,7 +169,7 @@
       "provider_id": "google",
       "model_id": "antigravity-gemini-4-carbon",
       "auth_methods": ["antigravity"],
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts (ALL_MODEL_DEFINITIONS antigravity-gemini-4-carbon, RESOLVER_ALIASES, isGeminiCarbonModel, getGeminiCarbonAntigravityModel), pinned by packages/core/src/carbon-model.test.ts at the same commit; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+      "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/#getting-started-with-gemini-4-carbon; https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts#L371-L374 and #L573-L592; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
       "quote": "The plugin lists 'antigravity-gemini-4-carbon' as a model reachable through Antigravity sign-in.",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000
@@ -178,7 +178,7 @@
       "provider_id": "google",
       "model_id": "antigravity-gemini-4-hydrogen",
       "auth_methods": ["antigravity"],
-      "source_ref": "https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 (native routes), #L323-L337 (public model), #L635-L648 (tier mapping); https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json (native xhigh request); protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 constructs /v1internal:${rawAction}?alt=sse; #L2373-L2393 serializes the Antigravity project/request/model envelope",
+      "source_ref": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/; https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/packages/core/src/model-registry.ts#L107-L135 and #L635-L648; https://github.com/cortexkit/antigravity-auth/blob/6fa3a18b/test-fixtures/agy-cli-1.5.5/hydrogen-evidence.json; protocol: https://github.com/cortexkit/antigravity-auth/blob/44eb8fa0ddd93e236942b9b36f9bb10fa2abde6d/packages/opencode/src/plugin/request.ts#L1387-L1390 (internal route) and #L2373-L2393 (request envelope)",
       "quote": "The plugin lists 'antigravity-gemini-4-hydrogen' as a model reachable through Antigravity sign-in.",
       "established_at_ms": 1795651200000,
       "review_by_ms": 1800835200000

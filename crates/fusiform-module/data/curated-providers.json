@@ -187,10 +187,10 @@
       "id": "kimi-for-coding",
       "name": "Kimi Code",
       "doc": "https://www.kimi.com/code/docs/kimi-code/membership.html",
-      "source_ref": "Read 2026-11-15. https://www.kimi.com/code/docs/kimi-code/membership.html: \"Kimi Code 是 Kimi 会员权益 中面向开发者的智能编程服务，随 Kimi 会员订阅一同提供，与 Kimi 会员共享同一套额度。CLI、VS Code、桌面端及第三方工具发起的请求，均计入该额度。\" The search endpoint shares the Kimi Code membership quota; the provider id matches `apikey:kimi-for-coding`.",
+      "source_ref": "Read 2027-01-01. https://www.kimi.com/code/docs/kimi-code/membership.html describes Kimi Code as a membership service and says \"所有登录设备和 API Key 共享同一套配额\" (all signed-in devices and API keys share one quota). https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files.html calls `moonshot_search` a built-in web search service and lists `https://api.kimi.com/coding/v1/search` as its `base_url` in the complete example. The catalog provider id matches the vault identity `apikey:kimi-for-coding`.",
       "kind": "web_search",
-      "established_at_ms": 1794700800000,
-      "review_by_ms": 1799884800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "kiro",
@@ -544,9 +544,9 @@
       "id": "yolo-auto",
       "name": "Yolo-Auto",
       "doc": "https://yolo-auto.com/docs",
-      "source_ref": "https://yolo-auto.com/docs",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://yolo-auto.com/docs: \"The Yolo-Auto API is offline, including for existing keys.\" The provider entry identifies Yolo-Auto; it does not indicate API availability.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     }
   ]
 }

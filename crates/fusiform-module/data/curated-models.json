@@ -83,9 +83,9 @@
         "model.name": "Kimi Code Search",
         "model.type": "search"
       },
-      "source_ref": "Read 2026-11-15. https://www.kimi.com/code/docs/kimi-code/membership.html: \"Kimi Code 是 Kimi 会员权益 中面向开发者的智能编程服务，随 Kimi 会员订阅一同提供，与 Kimi 会员共享同一套额度。CLI、VS Code、桌面端及第三方工具发起的请求，均计入该额度。\" \"所有登录设备和 API Key 共享同一套配额；超过 30 天未活跃的设备会自动解绑，重新 `/login` 即可恢复。\" Kimi Code membership requests share the membership quota. No per-search price is published for this endpoint, so no rate is served. The provider id matches the API-key identity `apikey:kimi-for-coding`.",
-      "established_at_ms": 1794700800000,
-      "review_by_ms": 1799884800000
+      "source_ref": "Read 2027-01-01. https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files.html: \"`services` configures two built-in services: web search (`moonshot_search`) and web fetch (`moonshot_fetch`).\" Its complete example sets `base_url` to `https://api.kimi.com/coding/v1/search` under `[services.moonshot_search]`, and the service accepts an `api_key`. https://www.kimi.com/code/docs/kimi-code/membership.html says \"所有登录设备和 API Key 共享同一套配额\" (all signed-in devices and API keys share one quota). Neither page publishes a per-search price for the Kimi Code endpoint, so no rate is served. The catalog uses the vault identity `apikey:kimi-for-coding`.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "ollama-cloud",

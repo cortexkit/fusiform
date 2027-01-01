@@ -85,16 +85,25 @@ fn chatgpt_login_allowlist_discloses_and_refuses_only_established_rows() {
         ["openai/gpt-6.1-sol", "openai/gpt-5.5", "openai/gpt-4o"]
             .contains(&row["model"].as_str().unwrap())
     }));
-    for (id, methods) in [
-        ("openai/gpt-6.1-sol", json!(["apikey", "chatgpt"])),
-        ("openai/gpt-5.5", json!(["apikey"])),
+    for (id, methods, source) in [
+        (
+            "openai/gpt-6.1-sol",
+            json!(["apikey", "chatgpt"]),
+            concat!(
+                "https://developers.openai.com/codex/models#additional-models; ",
+                "https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; ",
+                "https://developers.openai.com/api/docs/pricing#standard-pricing-data"
+            ),
+        ),
+        (
+            "openai/gpt-5.5",
+            json!(["apikey"]),
+            "https://developers.openai.com/codex/models",
+        ),
     ] {
         let row = rows.iter().find(|row| row["model"] == id).unwrap();
         assert_eq!(row["auth_methods"], methods);
-        assert_eq!(
-            row["source_ref"],
-            "https://developers.openai.com/codex/models"
-        );
+        assert_eq!(row["source_ref"], source);
         assert!(row["review_by_ms"].as_i64().unwrap() > 0);
         assert_eq!(row.as_object().unwrap().len(), 4);
     }

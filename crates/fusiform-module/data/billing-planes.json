@@ -66,11 +66,11 @@
       "auth_method": "gateway",
       "kind": "upstream",
       "wire_family": "anthropic.messages",
-      "source_ref": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "source_ref": "https://code.claude.com/docs/en/llm-gateway#subscriptions-and-gateways; https://code.claude.com/docs/en/llm-gateway-protocol#api-formats; https://platform.claude.com/docs/en/about-claude/pricing",
       "established_by": "fusiform",
-      "established_at_ms": 1794355200000,
-      "review_by_ms": 1799539200000,
-      "note": "Anthropic's pricing page lists 'Base input tokens', '5m cache writes', '1h cache writes', 'Cache hits and refreshes', and 'Output tokens' as prices per million tokens for Claude models. Basis: a company's gateway forwards Anthropic Messages requests using the company's own Anthropic API key, so these calls bill at Anthropic's published API card, not subscription quota weights. Negotiated discounts are not modelled. Rates, context tiers, fast mode and cache lifetimes are served unchanged from the ordinary Anthropic API card, without an inherited_from marker. A gateway's address belongs to the credential; the catalog serves no wire.api on gateway reads. wire.npm and wire.family remain available.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000,
+      "note": "Read 2027-01-01. Anthropic says gateway traffic with a separate gateway credential \"is billed per token to whoever owns the credential the gateway forwards, such as your organization's Anthropic Console account\". The gateway protocol lists Anthropic Messages at /v1/messages, selected by ANTHROPIC_BASE_URL. This plane models a gateway forwarding to the Anthropic API with the organization's API credential, not one forwarding a saved Claude subscription login or routing to a cloud provider. The catalog serves Anthropic's published API rates, context tiers, fast mode and cache lifetimes unchanged, without an inherited_from marker. Negotiated discounts are not modelled. The gateway address belongs to the credential, so the catalog serves no wire.api on gateway reads; wire.npm and wire.family remain available.",
       "rules": []
     },
     {

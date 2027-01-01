@@ -270,7 +270,7 @@ fn every_page_of_a_current_read_describes_the_instant_of_page_one() {
 
 #[test]
 fn dated_pages_read_the_curation_once_for_any_number_of_providers() {
-    const AT: i64 = 1_795_000_000_000;
+    const AT: i64 = 1_798_848_000_000; // 2027-01-02, after the curation was established.
     let reads = |providers: usize| {
         let (store, _dir) = empty_store_in_mode(true);
         let tables = crate::curation::embedded();

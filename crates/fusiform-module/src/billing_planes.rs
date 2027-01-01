@@ -232,11 +232,15 @@ mod tests {
         assert_eq!(p.rates_from_provider, None);
         assert_eq!(
             p.source_ref,
-            "https://platform.claude.com/docs/en/about-claude/pricing"
+            concat!(
+                "https://code.claude.com/docs/en/llm-gateway#subscriptions-and-gateways; ",
+                "https://code.claude.com/docs/en/llm-gateway-protocol#api-formats; ",
+                "https://platform.claude.com/docs/en/about-claude/pricing"
+            )
         );
         assert_eq!(p.established_by, "fusiform");
-        assert_eq!(p.established_at_ms, 1_794_355_200_000);
-        assert_eq!(p.review_by_ms, 1_799_539_200_000);
+        assert_eq!(p.established_at_ms, 1_798_761_600_000);
+        assert_eq!(p.review_by_ms, 1_803_945_600_000);
         assert_eq!(p.review_by_ms - p.established_at_ms, 60 * 86_400_000);
         assert!(p.rules.is_empty());
         assert!(!planes().contains_key(&("anthropic".into(), "apikey".into())));

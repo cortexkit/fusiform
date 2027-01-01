@@ -440,7 +440,7 @@ fn a_retired_target_serves_nothing() {
 #[test]
 fn a_point_in_time_read_never_aliases() {
     // The bundled alias is recognized starting on its establishment date, even if the target was available earlier.
-    const ESTABLISHED_AT_MS: i64 = 1_794_355_200_000;
+    const ESTABLISHED_AT_MS: i64 = 1_798_761_600_000;
     let (store, _d) = temp_store_with_curation();
     seed_model(&store, "gemini-4-carbon", 1);
 

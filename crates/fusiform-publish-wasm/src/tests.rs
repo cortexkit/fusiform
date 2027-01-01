@@ -41,6 +41,32 @@ fn both_evidence_documents_authorize_audio_token_prices() {
 }
 
 #[test]
+fn google_duplex_output_does_not_inherit_audio_token_evidence() {
+    let index = index_from_snapshot(SNAPSHOT).unwrap();
+    // Duplex is billed by session time, even if an upstream feed puts a
+    // number in the output-audio token price field.
+    let audio = br#"{"google":{"models":{"gemini-live-duplex-1":{
+        "type":"chat", "capabilities":{}, "api":{},
+        "cost":{"text":{"input":{"price":1}},"audio":{"output":{"price":12}}}
+    }}}}"#;
+    let (summary, _) = publish_step(audio, &index, EVIDENCE, 0).unwrap();
+    let summary: Value = serde_json::from_slice(&summary).unwrap();
+    let ops = summary["ops"].as_array().unwrap();
+    assert!(
+        ops.iter()
+            .any(|op| op["op"] == "set" && op["fact"] == "rate.input")
+    );
+    let output_audio = ops
+        .iter()
+        .find(|op| op["op"] == "set" && op["fact"] == "rate.output_audio")
+        .expect("an audio cost with no established unit should be unpriced");
+    assert_eq!(
+        output_audio["value"],
+        json!({"state": "unpriced", "reason": "unknown_charge_basis"})
+    );
+}
+
+#[test]
 fn publish_index_and_replayed_index_agree_by_hash() {
     let snapshot: Snapshot = serde_json::from_slice(SNAPSHOT).unwrap();
     let prior = index_from_snapshot(SNAPSHOT).unwrap();

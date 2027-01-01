@@ -274,13 +274,13 @@
       "fact_key": "limit.output",
       "value": 65536,
       "replaces": 32768,
-      "reason": "Google's model page states a default synchronous maximum of 65,536 output tokens. models.dev records 32,768, so a consumer that caps output at the catalog value stops a long answer at half its length, and a high-effort request can spend the whole 32,768 on thinking before it answers.",
-      "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2026-11-11)",
-      "quote": "Model page: \"Context window (unified input and output token limit) 1,048,576 Max output 65,536 (default synchronous) / up to 1,048,576 (with long decode)\"",
-      "notes": "The same statement and the same models.dev value as gemini-4-argon. The Antigravity route google/antigravity-gemini-4-carbon, a curated alias of this row (model-aliases.json), serves the same value because alias entries are built from the target's served facts; the plugin declares that route's output as 262,144 in https://github.com/cortexkit/antigravity-auth/blob/cb40633d96e87ad2ad958e4940c71fa2a685df94/packages/core/src/model-registry.ts, which is not served because Google states no such limit. Up to 1,048,576 needs Google's long-decode mode, which is a different request.",
+      "reason": "Google documents 65,536 as Gemini Carbon's synchronous output maximum and streaming cap. The 32,768 value that models.dev records is the cap for a single non-streaming foreground hop, not the model's synchronous maximum.",
+      "source_ref": "https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#long-decode (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking#token-limits (accessed 2027-01-01)",
+      "quote": "Model page: \"65,536 (default synchronous) / up to 1,048,576 (with long decode)\". What's new in Gemini Carbon: \"The default `max_output_tokens` cap is 65,536 tokens (a single foreground hop is capped at 65,536 tokens for streaming and 32,768 tokens for non-streaming).\"",
+      "notes": "The catalog serves the model's synchronous maximum, not a guarantee for every request mode. Up to 1,048,576 requires long decode. The Antigravity alias inherits this target fact; neither the Gemini API cap nor the plugin's 262,144 declaration independently establishes the Antigravity route's actual output limit.",
       "established_by": "fusiform",
-      "established_at_ms": 1794355200000,
-      "review_by_ms": 1799539200000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "anthropic",
@@ -1178,12 +1178,12 @@
       "value": {"type": "effort", "value": "high"},
       "replaces": null,
       "reason": "models.dev publishes no default reasoning effort. DeepSeek documents that thinking mode is on by default with effort high, so a runner can send it explicitly.",
-      "source_ref": "https://api-docs.deepseek.com/guides/thinking_mode (accessed 2026-11-18); https://api-docs.deepseek.com/guides/reasoning_model (accessed 2026-11-18)",
-      "quote": "Thinking Mode: \"Thinking mode is enabled by default, with the default effort being `high`.\"",
-      "notes": "Your First API Call says the API model name deepseek-flash is now served by DeepSeek-V4.1-Flash-1017; the default-effort sentence covers the documented API models. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "source_ref": "https://api-docs.deepseek.com/guides/thinking_mode (accessed 2027-01-01); https://api-docs.deepseek.com/api/create-chat-completion (accessed 2027-01-01); https://api-docs.deepseek.com/quick_start/pricing (accessed 2027-01-01)",
+      "quote": "Chat Completions API: \"ID of the model to use. Use `deepseek-flash` or `deepseek-v4-pro`.\" For reasoning effort: \"The default effort is `high`.\" The Thinking Mode guide says thinking mode is enabled by default.",
+      "notes": "Models & Pricing says deepseek-flash is now served by DeepSeek-V4.1-Flash-1214. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
       "established_by": "fusiform",
-      "established_at_ms": 1794960000000,
-      "review_by_ms": 1800144000000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "deepseek",
@@ -1192,12 +1192,12 @@
       "value": {"type": "effort", "value": "high"},
       "replaces": null,
       "reason": "models.dev publishes no default reasoning effort. DeepSeek documents that thinking mode is on by default with effort high, so a runner can send it explicitly.",
-      "source_ref": "https://api-docs.deepseek.com/guides/thinking_mode (accessed 2026-11-18); https://api-docs.deepseek.com/guides/reasoning_model (accessed 2026-11-18)",
-      "quote": "Thinking Mode: \"Thinking mode is enabled by default, with the default effort being `high`.\"",
-      "notes": "Your First API Call names deepseek-v4-pro as the API model name for DeepSeek V4 Pro; the default-effort sentence covers the documented API models. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
+      "source_ref": "https://api-docs.deepseek.com/guides/thinking_mode (accessed 2027-01-01); https://api-docs.deepseek.com/api/create-chat-completion (accessed 2027-01-01); https://api-docs.deepseek.com/quick_start/pricing (accessed 2027-01-01)",
+      "quote": "Chat Completions API: \"ID of the model to use. Use `deepseek-flash` or `deepseek-v4-pro`.\" For reasoning effort: \"The default effort is `high`.\" The Thinking Mode guide says thinking mode is enabled by default.",
+      "notes": "Models & Pricing lists DeepSeek-V4-Pro-0813 behind the deepseek-v4-pro API ID. Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
       "established_by": "fusiform",
-      "established_at_ms": 1794960000000,
-      "review_by_ms": 1800144000000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "meta",

@@ -1083,7 +1083,7 @@ fn current_cache_lifetime_models_match_their_pinned_golden_bytes() {
         ),
         (
             "openai/gpt-6.1-sol",
-            "1109ee4c5f0f52bcab6687143e641317ac29247d32e009cf087c6b3d958c30b6",
+            "fb2e6b34ffff4fdc2eb7c29b2386658856f4aa45df714ca76d866ec915eadfcc",
         ),
     ] {
         let label = format!("catalog.get — cache lifetimes {identity}");
@@ -5294,7 +5294,11 @@ fn anthropic_gateway_preserves_every_api_card_except_the_credential_endpoint() {
     assert_eq!(gateway["plane"]["kind"], "upstream");
     assert_eq!(
         gateway["plane"]["source_ref"],
-        "https://platform.claude.com/docs/en/about-claude/pricing"
+        concat!(
+            "https://code.claude.com/docs/en/llm-gateway#subscriptions-and-gateways; ",
+            "https://code.claude.com/docs/en/llm-gateway-protocol#api-formats; ",
+            "https://platform.claude.com/docs/en/about-claude/pricing"
+        )
     );
     assert!(gateway.get("billing_rules").is_none());
     assert!(gateway.get("wire_corrections").is_none());
