@@ -222,11 +222,13 @@ fn temperature_ranges_are_current_first_party_and_guarded_before_prefix_filterin
 fn temperature_google_correction_is_dated_and_stops_when_upstream_moves() {
     let document =
         |temperature| json!({"google":{"models":{"gemini-4-carbon":model(Some(temperature))}}});
+    // The instant the override file gives the Carbon correction.
+    const CORRECTED: i64 = 1_798_761_600_000;
     let (store, _dir) = store(document(true));
     fusiform_module::fact_overrides::apply_to_store(
         &store,
         fusiform_module::fact_overrides::overrides(),
-        ESTABLISHED,
+        CORRECTED,
     )
     .unwrap();
     let args = json!({"provider_id":"google","model_id":"gemini-4-carbon"});
@@ -244,20 +246,20 @@ fn temperature_google_correction_is_dated_and_stops_when_upstream_moves() {
         .iter()
         .any(|row| row["fact_key"] == "capability.temperature"));
     let mut historical = args.clone();
-    historical["at_ms"] = json!(ESTABLISHED - 1);
+    historical["at_ms"] = json!(CORRECTED - 1);
     assert_eq!(
         get(&store, historical.clone())["models"]["google/gemini-4-carbon"]
             ["capability.temperature"],
         true
     );
-    historical["at_ms"] = json!(ESTABLISHED);
+    historical["at_ms"] = json!(CORRECTED);
     assert_eq!(
         get(&store, historical.clone())["models"]["google/gemini-4-carbon"]
             ["capability.temperature"],
         false
     );
-    ingest(&store, document(false), ESTABLISHED + 1);
-    historical["at_ms"] = json!(ESTABLISHED + 1);
+    ingest(&store, document(false), CORRECTED + 1);
+    historical["at_ms"] = json!(CORRECTED + 1);
     for response in [get(&store, args), get(&store, historical)] {
         assert!(!response["fact_overrides"]
             .as_array()

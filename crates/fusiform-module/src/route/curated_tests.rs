@@ -87,7 +87,7 @@ fn search_rows_serve_sourced_request_rates_on_named_provider_and_whole_reads() {
                 || key == "limit.context"));
             let disclosure = response.curated.iter().find(|row| row.model == id).unwrap();
             assert_eq!(disclosure.auth_methods, ["apikey"]);
-            assert_eq!(disclosure.review_by_ms, 1799884800000);
+            assert_eq!(disclosure.review_by_ms, 1803945600000);
         }
         let api = get(
             &store,
@@ -236,7 +236,7 @@ fn every_served_curated_row_discloses_its_allowlist_and_source() {
         assert_eq!(row.auth_methods, ["oauth"]);
         assert!(row.source_ref.contains("https://models.dev/models.json"));
         assert!(row.source_ref.contains("Output limit 131072"));
-        assert_eq!(row.review_by_ms, 1798761600000);
+        assert_eq!(row.review_by_ms, 1803945600000);
     }
 }
 
