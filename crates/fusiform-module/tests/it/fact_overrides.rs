@@ -1917,7 +1917,7 @@ fn hydrogen_antigravity_alias_serves_the_targets_output_limit() {
 }
 
 const REASONING_DEFAULT: &str = "capability.reasoning_default";
-const REASONING_DEFAULT_ESTABLISHED: i64 = 1_794_960_000_000;
+const REASONING_DEFAULT_ESTABLISHED: i64 = 1_798_761_600_000;
 const GPT_55: &str = "openai/gpt-5.5";
 const GPT_62_SOL: &str = "openai/gpt-6.2-sol";
 const AZURE_GPT_55: &str = "azure/gpt-5.5";

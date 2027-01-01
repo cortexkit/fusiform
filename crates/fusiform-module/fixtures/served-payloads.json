@@ -526,7 +526,7 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-5.6-luna",
@@ -534,10 +534,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
           "quote": "Model page: \"Reasoning.effort supports: none, low, medium (default), high, xhigh, and max.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -1242,18 +1242,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "anthropic",
-          "quote": "\"Claude Opus 5.5 supports all five effort levels, and `medium` is the default.\" \"With no value, the model's default level applies.\"",
-          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "quote": "\"The following models default to `medium`: […] Claude Opus 5.5 […] Claude Haiku 5.5\"",
+          "reason": "Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -2917,7 +2917,7 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "google/gemini-4-hydrogen",
@@ -2925,10 +2925,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "google",
           "quote": "What's new in Gemini 4 Hydrogen: \"The model defaults to `high` and introduces `xhigh`.\" The thinking guide's Default Thinking table lists `gemini-4-hydrogen` as \"On (high)\".",
-          "reason": "models.dev publishes no default reasoning effort. Google documents the thinking_level the Gemini API applies to this model when a request omits it, so a runner can send it explicitly.",
+          "reason": "Google documents the thinking_level the Gemini API applies to this model when a request omits it, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen (accessed 2026-11-18); https://ai.google.dev/gemini-api/docs/thinking (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "high"
@@ -3439,7 +3439,7 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794268800000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output_audio_tokens_per_second",
           "model": "google/gemini-3.8-flash-tts",
@@ -3448,8 +3448,8 @@
           "quote": "Audio tokens correspond to 25 tokens per second of audio.",
           "reason": "models.dev does not publish the conversion from synthesized audio duration to output tokens.",
           "replaces": null,
-          "review_by_ms": 1799452800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2026-11-10)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2027-01-01)",
           "value": 25
         }
       ],
@@ -3927,7 +3927,7 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794614400000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.aspect_ratios",
           "model": "google/gemini-omni-1.2-flash",
@@ -3936,15 +3936,15 @@
           "quote": "Supported values: \"9:16\", \"16:9\"",
           "reason": "models.dev does not publish supported aspect ratios.",
           "replaces": null,
-          "review_by_ms": 1799798400000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/omni (accessed 2026-11-14)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/omni (accessed 2027-01-01)",
           "value": [
             "9:16",
             "16:9"
           ]
         },
         {
-          "established_at_ms": 1794614400000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.output_audio",
           "model": "google/gemini-omni-1.2-flash",
@@ -3953,12 +3953,12 @@
           "quote": "By default the model will try to generate an appropriate audio track for a video.",
           "reason": "Audio accompanies the generated video; this is not a standalone audio output modality.",
           "replaces": null,
-          "review_by_ms": 1799798400000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/omni; https://ai.google.dev/gemini-api/docs/models/gemini-omni-flash (accessed 2026-11-14)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/omni; https://ai.google.dev/gemini-api/docs/models/gemini-omni-flash (accessed 2027-01-01)",
           "value": true
         },
         {
-          "established_at_ms": 1794614400000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output_duration_ms",
           "model": "google/gemini-omni-1.2-flash",
@@ -3967,12 +3967,12 @@
           "quote": "Setting a duration over 15 seconds returns an invalid argument error.",
           "reason": "The documented maximum is for one generated clip, not an extended video.",
           "replaces": null,
-          "review_by_ms": 1799798400000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/omni (accessed 2026-11-14)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/omni (accessed 2027-01-01)",
           "value": 15000
         },
         {
-          "established_at_ms": 1794268800000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output_video_tokens_per_second.resolution.1080p",
           "model": "google/gemini-omni-1.2-flash",
@@ -3981,12 +3981,12 @@
           "quote": "8,688 tokens/s",
           "reason": "The 1080p token conversion includes upsampling.",
           "replaces": null,
-          "review_by_ms": 1799452800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2026-11-10)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2027-01-01)",
           "value": 8688
         },
         {
-          "established_at_ms": 1794268800000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output_video_tokens_per_second.resolution.360p",
           "model": "google/gemini-omni-1.2-flash",
@@ -3995,12 +3995,12 @@
           "quote": "1,931 tokens/s",
           "reason": "This converts 360p output duration to video tokens, not to a time-billed price.",
           "replaces": null,
-          "review_by_ms": 1799452800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2026-11-10)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2027-01-01)",
           "value": 1931
         },
         {
-          "established_at_ms": 1794268800000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output_video_tokens_per_second.resolution.4k",
           "model": "google/gemini-omni-1.2-flash",
@@ -4009,12 +4009,12 @@
           "quote": "17,376 tokens/s",
           "reason": "The 4K token conversion includes upsampling.",
           "replaces": null,
-          "review_by_ms": 1799452800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2026-11-10)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2027-01-01)",
           "value": 17376
         },
         {
-          "established_at_ms": 1794268800000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "limit.output_video_tokens_per_second.resolution.720p",
           "model": "google/gemini-omni-1.2-flash",
@@ -4023,8 +4023,8 @@
           "quote": "calculated at a rate of 5,792 tokens per second of 720p video",
           "reason": "This converts 720p output duration to video tokens, not to a time-billed price.",
           "replaces": null,
-          "review_by_ms": 1799452800000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2026-11-10)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/pricing (accessed 2027-01-01)",
           "value": 5792
         },
         {
@@ -4520,18 +4520,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794441600000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.temperature",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
           "notes": "This is a Gemini 4 row named by the text-generation guide. The replacement applies only while models.dev publishes true.",
           "provider_id": "google",
-          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 4 and Gemini 3.6+ models ignore custom values for `temperature`, `top_p`, and `top_k` and return deprecation warning headers. Remove these sampling parameters from your requests.\"",
+          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 3.5 Flash, Gemini 3.5 Flash-Lite, Gemini 3.6 Flash, Gemini 3.7 Flash, Gemini 3.8 Flash, all Gemini 4 models, and future releases deprecate `temperature`, `top_p`, and `top_k`. These models silently ignore in-range custom values with HTTP `200` and no warning (on the Interactions API, `top_k` returns `400`).\"",
           "reason": "Google documents that Gemini 4 models ignore custom temperature. Omit the parameter rather than implying a caller can control sampling.",
           "replaces": true,
-          "review_by_ms": 1799625600000,
-          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2026-11-12); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2026-11-12)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2027-01-01)",
           "value": false
         },
         {
@@ -5859,18 +5859,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794441600000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.temperature",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
           "notes": "This is a Gemini 4 row named by the text-generation guide. The replacement applies only while models.dev publishes true.",
           "provider_id": "google",
-          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 4 and Gemini 3.6+ models ignore custom values for `temperature`, `top_p`, and `top_k` and return deprecation warning headers. Remove these sampling parameters from your requests.\"",
+          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 3.5 Flash, Gemini 3.5 Flash-Lite, Gemini 3.6 Flash, Gemini 3.7 Flash, Gemini 3.8 Flash, all Gemini 4 models, and future releases deprecate `temperature`, `top_p`, and `top_k`. These models silently ignore in-range custom values with HTTP `200` and no warning (on the Interactions API, `top_k` returns `400`).\"",
           "reason": "Google documents that Gemini 4 models ignore custom temperature. Omit the parameter rather than implying a caller can control sampling.",
           "replaces": true,
-          "review_by_ms": 1799625600000,
-          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2026-11-12); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2026-11-12)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2027-01-01)",
           "value": false
         },
         {
@@ -6892,18 +6892,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "anthropic",
-          "quote": "\"Claude Opus 5.5 supports all five effort levels, and `medium` is the default.\" \"With no value, the model's default level applies.\"",
-          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "quote": "\"The following models default to `medium`: […] Claude Opus 5.5 […] Claude Haiku 5.5\"",
+          "reason": "Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -8497,18 +8497,18 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-6.1-sol",
           "model_id": "gpt-6.1-sol",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
-          "quote": "Reasoning guide: \"GPT-6.1 Sol, GPT-6 Sol, and GPT-6 Luna also default to `medium` reasoning effort.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "quote": "Reasoning guide: \"GPT-6.1 Sol does not support `none` or `minimal` and defaults to `medium`.\"",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://platform.openai.com/docs/guides/reasoning?api-mode=responses (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://platform.openai.com/docs/guides/reasoning?api-mode=responses (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -13601,7 +13601,7 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "google/gemini-4-carbon",
@@ -13609,10 +13609,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "google",
           "quote": "What's new in Gemini 4 Carbon: \"`medium` (default)  Balanced  Recommended for most tasks, including complex code and agentic use cases.\" The thinking guide's Default Thinking table lists `gemini-4-carbon` as \"On (medium)\".",
-          "reason": "models.dev publishes no default reasoning effort. Google documents the thinking_level the Gemini API applies to this model when a request omits it, so a runner can send it explicitly.",
+          "reason": "Google documents the thinking_level the Gemini API applies to this model when a request omits it, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon (accessed 2026-11-18); https://ai.google.dev/gemini-api/docs/thinking (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/thinking (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -13673,18 +13673,18 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "anthropic/claude-opus-5",
           "model_id": "claude-opus-5",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "anthropic",
-          "quote": "\"Claude Opus 5 supports all five effort levels. Start with `high`, the default.\" \"With no value, the model's default level applies.\"",
-          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "quote": "\"Every other model that supports effort defaults to `high`.\" The Claude API availability table lists this model.",
+          "reason": "Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "high"
@@ -13804,18 +13804,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "anthropic",
-          "quote": "\"Claude Opus 5.5 supports all five effort levels, and `medium` is the default.\" \"With no value, the model's default level applies.\"",
-          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "quote": "\"The following models default to `medium`: […] Claude Opus 5.5 […] Claude Haiku 5.5\"",
+          "reason": "Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -13890,18 +13890,18 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-6.1-sol",
           "model_id": "gpt-6.1-sol",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
-          "quote": "Reasoning guide: \"GPT-6.1 Sol, GPT-6 Sol, and GPT-6 Luna also default to `medium` reasoning effort.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "quote": "Reasoning guide: \"GPT-6.1 Sol does not support `none` or `minimal` and defaults to `medium`.\"",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://platform.openai.com/docs/guides/reasoning?api-mode=responses (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://platform.openai.com/docs/guides/reasoning?api-mode=responses (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -15032,18 +15032,18 @@
           "value": true
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "anthropic/claude-opus-5-5",
           "model_id": "claude-opus-5-5",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "anthropic",
-          "quote": "\"Claude Opus 5.5 supports all five effort levels, and `medium` is the default.\" \"With no value, the model's default level applies.\"",
-          "reason": "models.dev publishes no default reasoning effort. Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
+          "quote": "\"The following models default to `medium`: […] Claude Opus 5.5 […] Claude Haiku 5.5\"",
+          "reason": "Anthropic documents the effort level the Claude API applies to this model when a request omits output_config.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://docs.anthropic.com/en/docs/build-with-claude/effort (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -16210,18 +16210,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "moonshotai/kimi-k3.1-pro",
           "model_id": "kimi-k3.1-pro",
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "moonshotai",
-          "quote": "Reasoning Effort guide: \"Kimi K3.1 Pro always reasons and configures reasoning effort with the top-level `reasoning_effort` request field. It supports `\"low\"`, `\"high\"`, and `\"max\"`, with `\"max\"` as the default.\"",
-          "reason": "models.dev publishes no default reasoning effort. Moonshot documents the reasoning_effort its API applies to this model when a request omits it, so a runner can send it explicitly.",
+          "quote": "Reasoning Effort guide: \"Thinking models that support `reasoning_effort` configure reasoning effort with the top-level `reasoning_effort` request field, which defaults to `\"max\"` for all of them: `kimi-k3`, `kimi-k3.1-pro`, and `kimi-k3.1-pro-highspeed` support `\"low\"` / `\"high\"` / `\"max\"`\"",
+          "reason": "Moonshot documents the reasoning_effort its API applies to this model when a request omits it, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://platform.moonshot.ai/docs/guide/use-reasoning-effort (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://platform.moonshot.ai/docs/guide/use-reasoning-effort (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "max"
@@ -16857,18 +16857,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794441600000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.temperature",
           "model": "google/gemini-4-carbon",
           "model_id": "gemini-4-carbon",
           "notes": "This is a Gemini 4 row named by the text-generation guide. The replacement applies only while models.dev publishes true.",
           "provider_id": "google",
-          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 4 and Gemini 3.6+ models ignore custom values for `temperature`, `top_p`, and `top_k` and return deprecation warning headers. Remove these sampling parameters from your requests.\"",
+          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 3.5 Flash, Gemini 3.5 Flash-Lite, Gemini 3.6 Flash, Gemini 3.7 Flash, Gemini 3.8 Flash, all Gemini 4 models, and future releases deprecate `temperature`, `top_p`, and `top_k`. These models silently ignore in-range custom values with HTTP `200` and no warning (on the Interactions API, `top_k` returns `400`).\"",
           "reason": "Google documents that Gemini 4 models ignore custom temperature. Omit the parameter rather than implying a caller can control sampling.",
           "replaces": true,
-          "review_by_ms": 1799625600000,
-          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2026-11-12); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2026-11-12)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2027-01-01)",
           "value": false
         }
       ],
@@ -16930,18 +16930,18 @@
       "catalog_version": 0,
       "fact_overrides": [
         {
-          "established_at_ms": 1794441600000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.temperature",
           "model": "google/antigravity-gemini-4-carbon",
           "model_id": "gemini-4-carbon",
           "notes": "This is a Gemini 4 row named by the text-generation guide. The replacement applies only while models.dev publishes true.",
           "provider_id": "google",
-          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 4 and Gemini 3.6+ models ignore custom values for `temperature`, `top_p`, and `top_k` and return deprecation warning headers. Remove these sampling parameters from your requests.\"",
+          "quote": "GenerateContent reference: \"Values can range from [0.0, 2.0]. This field is no longer supported and is silently ignored on Gemini 3.6 Flash and newer models.\" Text-generation guide: \"Gemini 3.5 Flash, Gemini 3.5 Flash-Lite, Gemini 3.6 Flash, Gemini 3.7 Flash, Gemini 3.8 Flash, all Gemini 4 models, and future releases deprecate `temperature`, `top_p`, and `top_k`. These models silently ignore in-range custom values with HTTP `200` and no warning (on the Interactions API, `top_k` returns `400`).\"",
           "reason": "Google documents that Gemini 4 models ignore custom temperature. Omit the parameter rather than implying a caller can control sampling.",
           "replaces": true,
-          "review_by_ms": 1799625600000,
-          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2026-11-12); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2026-11-12)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://ai.google.dev/api/rest/v1beta/models/generateContent (accessed 2027-01-01); https://ai.google.dev/gemini-api/docs/text-generation (accessed 2027-01-01)",
           "value": false
         }
       ],
@@ -21039,7 +21039,7 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-5.6-luna",
@@ -21047,10 +21047,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
           "quote": "Model page: \"Reasoning.effort supports: none, low, medium (default), high, xhigh, and max.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -21534,7 +21534,7 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-5.6-luna",
@@ -21542,10 +21542,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
           "quote": "Model page: \"Reasoning.effort supports: none, low, medium (default), high, xhigh, and max.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -22069,7 +22069,7 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-5.6-luna",
@@ -22077,10 +22077,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
           "quote": "Model page: \"Reasoning.effort supports: none, low, medium (default), high, xhigh, and max.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
@@ -22584,7 +22584,7 @@
           "value": false
         },
         {
-          "established_at_ms": 1794960000000,
+          "established_at_ms": 1798761600000,
           "established_by": "fusiform",
           "fact_key": "capability.reasoning_default",
           "model": "openai/gpt-5.6-luna",
@@ -22592,10 +22592,10 @@
           "notes": "Served only on this first-party row: resellers and alias routes reaching the model another way may apply a different default.",
           "provider_id": "openai",
           "quote": "Model page: \"Reasoning.effort supports: none, low, medium (default), high, xhigh, and max.\"",
-          "reason": "models.dev publishes no default reasoning effort. OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
+          "reason": "OpenAI documents the effort its API applies to this model when a request omits reasoning.effort, so a runner can send it explicitly.",
           "replaces": null,
-          "review_by_ms": 1800144000000,
-          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2026-11-18)",
+          "review_by_ms": 1803945600000,
+          "source_ref": "https://developers.openai.com/api/docs/models/gpt-5.6-luna (accessed 2027-01-01)",
           "value": {
             "type": "effort",
             "value": "medium"
