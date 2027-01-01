@@ -91,9 +91,23 @@ mod tests {
     #[test]
     fn planted_overdue_login_methods_require_reverification_or_removal() {
         let rows = load_reporting_rejects(DOCUMENT).0;
-        let first_deadline = rows.values().map(|row| row.review_by_ms).min().unwrap();
-        assert!(overdue_at(&rows, first_deadline).is_empty());
-        assert_eq!(overdue_at(&rows, first_deadline + 1).len(), 10);
+        let deadline = 1_799_712_000_000;
+        assert!(overdue_at(&rows, deadline).is_empty());
+        let overdue = overdue_at(&rows, deadline + 1);
+        let expected = [
+            "gpt-6.1-sol",
+            "gpt-6-luna",
+            "gpt-6-astra",
+            "gpt-6.1-terra",
+            "gpt-5.2",
+            "gpt-5.3-codex",
+        ];
+        assert_eq!(overdue.len(), expected.len());
+        for model in expected {
+            assert!(overdue
+                .iter()
+                .any(|message| message.starts_with(&format!("openai/{model}:"))));
+        }
         let last_deadline = rows.values().map(|row| row.review_by_ms).max().unwrap();
         let overdue = overdue_at(&rows, last_deadline + 1);
         assert_eq!(overdue.len(), rows.len());

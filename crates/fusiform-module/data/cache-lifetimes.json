@@ -44,18 +44,18 @@
       "model_ids": ["gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-4.1"],
       "lifetimes": ["in_memory", "24h"],
       "source_ref": "https://developers.openai.com/api/docs/guides/prompt-caching",
-      "quote": "Earlier models: \"Use `prompt_cache_retention`, with supported values that depend on the model\". Values are `in_memory` and `24h`. The named extended-retention models are gpt-5.5, gpt-5.5-pro, gpt-5.4, gpt-5.2, gpt-5.1-codex-max, gpt-5.1, gpt-5.1-codex, gpt-5.1-codex-mini, gpt-5.1-chat-latest, gpt-5, gpt-5-codex and gpt-4.1. Earlier models have \"No additional cache-write charge\". Only the listed rows present in the seed are curated here; no TTL write prices are claimed for them.",
-      "established_at_ms": 1794009600000,
-      "review_by_ms": 1799193600000
+      "quote": "Read 2027-01-01. Earlier models: \"Use `prompt_cache_retention`, with supported values that depend on the model\". Values are `in_memory` and `24h`. The named extended-retention models are gpt-5.5, gpt-5.5-pro, gpt-5.4, gpt-5.2, gpt-5.1-codex-max, gpt-5.1, gpt-5.1-codex, gpt-5.1-codex-mini, gpt-5.1-chat-latest, gpt-5, gpt-5-codex and gpt-4.1. Earlier models have \"No additional cache-write charge\". Only the listed rows present in the seed are curated here; no TTL write prices are claimed for them.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_ids": ["gpt-5.5", "gpt-5.5-pro"],
       "lifetimes": ["24h"],
       "source_ref": "https://developers.openai.com/api/docs/guides/prompt-caching",
-      "quote": "\"GPT-5.5 and GPT-5.5 Pro support `24h` only\". Earlier models have \"No additional cache-write charge\". These retention-only rows have no TTL write-price claim.",
-      "established_at_ms": 1794009600000,
-      "review_by_ms": 1799193600000
+      "quote": "Read 2027-01-01. The comparison table lists `24h` as the only supported retention value for GPT-5.5 and GPT-5.5 Pro. Earlier models have \"No additional cache-write charge\". These retention-only rows have no TTL write-price claim.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "anthropic",

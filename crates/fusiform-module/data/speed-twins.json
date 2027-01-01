@@ -18,10 +18,10 @@
       "mode": "fast",
       "label": "Highspeed",
       "api_card": "moonshotai/kimi-k3.1-pro-highspeed",
-      "source_ref": "https://platform.moonshot.ai/docs/guide/kimi-k3-1-pro-quickstart ; https://www.kimi.com/code/docs/en/kimi-code/models.html ; https://www.kimi.com/code/docs/en/kimi-code/membership.html ; https://www.kimi.ai/resources/kimi-k3-1-pro-pricing",
-      "quote": "We are also releasing Kimi K3.1 Pro Highspeed, which delivers 2-3× the speed of K3.1 Pro for more responsive interactions. | identical model capabilities | approximately 2–3× speed, 2× quota usage | Pro and above | HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above | Highspeed doubles the listed regular-input, output, and cache-write rates. Its cached-input rate stays at $0.20 per million tokens",
-      "established_at_ms": 1794700800000,
-      "review_by_ms": 1799884800000
+      "source_ref": "Read 2027-01-01. https://platform.moonshot.ai/docs/guide/kimi-k3-1-pro-quickstart ; https://www.kimi.com/code/docs/en/kimi-code/models.html ; https://www.kimi.com/code/docs/en/kimi-code/membership.html ; https://www.kimi.ai/resources/kimi-k3-1-pro-pricing",
+      "quote": "We are also releasing Kimi K3.1 Pro Highspeed, which delivers 2-3× the speed of K3.1 Pro for more responsive interactions. | The high-speed version of K3.1 Pro, with the same capabilities, faster output | ~2–3× speed | 2× quota usage | Pro and above | HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above | Highspeed doubles the listed regular-input, output, and cache-write rates. Its cached-input rate stays at $0.20 per million tokens",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "moonshotai",
@@ -30,10 +30,10 @@
       "mode": "fast",
       "label": "Highspeed",
       "api_card": "moonshotai/kimi-k3.1-pro-highspeed",
-      "source_ref": "https://platform.moonshot.ai/docs/guide/kimi-k3-1-pro-quickstart ; https://www.kimi.ai/resources/kimi-k3-1-pro-pricing",
+      "source_ref": "Read 2027-01-01. https://platform.moonshot.ai/docs/guide/kimi-k3-1-pro-quickstart ; https://www.kimi.ai/resources/kimi-k3-1-pro-pricing",
       "quote": "We are also releasing Kimi K3.1 Pro Highspeed, which delivers 2-3× the speed of K3.1 Pro for more responsive interactions. | Choose kimi-k3.1-pro-highspeed when faster output matters | Highspeed doubles the listed regular-input, output, and cache-write rates. Its cached-input rate stays at $0.20 per million tokens",
-      "established_at_ms": 1794700800000,
-      "review_by_ms": 1799884800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     }
   ]
 }

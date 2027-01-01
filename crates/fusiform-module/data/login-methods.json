@@ -70,10 +70,10 @@
       "provider_id": "openai",
       "model_id": "gpt-6-sol",
       "auth_methods": ["apikey", "chatgpt"],
-      "source_ref": "https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex",
-      "quote": "GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Sol and GPT-6 Luna are models for ChatGPT Work and Codex. They are not available in regular ChatGPT conversations. GPT-6.1 Sol is rolling out for eligible paid plans. Availability depends on your plan, workspace settings and rollout access.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "source_ref": "https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex; https://developers.openai.com/api/docs/pricing",
+      "quote": "Read 2027-01-01. The Help Center says GPT-6 Sol may appear in ChatGPT or Codex depending on plan and workspace settings; the separate Chat picker lists GPT-6 Sol as GPT-6. The API pricing table lists `gpt-6-sol`.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
@@ -107,27 +107,27 @@
       "model_id": "gpt-5.5",
       "auth_methods": ["apikey"],
       "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "Effective October 14, 2026, at noon PDT (19:00 UTC), GPT-5.5 retires from Codex for users signed in with ChatGPT. The OpenAI API and Codex sessions authenticated with an API key aren’t affected.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "quote": "Read 2027-01-01. On October 14, 2026, at noon PDT (19:00 UTC), GPT-5.5 retired from Codex for users signed in with ChatGPT. The OpenAI API and Codex sessions authenticated with an API key aren’t affected.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_id": "gpt-5.4",
       "auth_methods": ["apikey"],
       "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "The `gpt-5.4` and `gpt-5.4-mini` models retired from Codex with ChatGPT sign-in on August 31, 2026. Replace `gpt-5.4` with `gpt-6-sol` and `gpt-5.4-mini` with `gpt-6-luna` when available to your plan and client.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "quote": "Read 2027-01-01. The `gpt-5.4` and `gpt-5.4-mini` models retired from Codex with ChatGPT sign-in on August 31, 2026. Replace `gpt-5.4` with `gpt-6-sol` and `gpt-5.4-mini` with `gpt-6-luna` when available to your plan and client. In Enterprise and Edu, an administrator must enable Luna first. The OpenAI API and Codex authenticated with an API key are not affected by the GPT-5.4 retirement.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",
       "model_id": "gpt-5.4-mini",
       "auth_methods": ["apikey"],
       "source_ref": "https://developers.openai.com/codex/models",
-      "quote": "The `gpt-5.4` and `gpt-5.4-mini` models retired from Codex with ChatGPT sign-in on August 31, 2026. Replace `gpt-5.4` with `gpt-6-sol` and `gpt-5.4-mini` with `gpt-6-luna` when available to your plan and client.",
-      "established_at_ms": 1794528000000,
-      "review_by_ms": 1799712000000
+      "quote": "Read 2027-01-01. The `gpt-5.4` and `gpt-5.4-mini` models retired from Codex with ChatGPT sign-in on August 31, 2026. Replace `gpt-5.4` with `gpt-6-sol` and `gpt-5.4-mini` with `gpt-6-luna` when available to your plan and client. In Enterprise and Edu, an administrator must enable Luna first. The OpenAI API and Codex authenticated with an API key are not affected by the GPT-5.4 retirement.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider_id": "openai",

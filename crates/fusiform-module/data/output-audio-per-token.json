@@ -11,10 +11,10 @@
     {
       "provider_id": "openai",
       "included_models": ["gpt-realtime-2.1"],
-      "source_ref": "https://platform.openai.com/docs/pricing",
-      "quote": "\"Prices per 1M tokens unless noted.\" Audio, Realtime & Audio, columns Model / Type / Input / Output / Cached Input: \"gpt-realtime-2.1 | Audio | $32.00 | $64.00 | $0.40\". The separately priced GPT-Live voice-session product is billed by time, not this output-audio token rate.",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "https://platform.openai.com/docs/pricing; https://developers.openai.com/api/docs/models/gpt-realtime-2.1#pricing",
+      "quote": "Read 2027-01-01. GPT-Realtime, columns Model / Modality / Input / Output / Cached input: \"gpt-realtime-2.1 | Audio | $32.00 | $64.00 | $0.40\" per 1M tokens. The separately priced GPT-Live product bills sessions per second, not at this output-audio token rate.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     }
   ]
 }

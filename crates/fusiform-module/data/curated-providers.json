@@ -30,10 +30,10 @@
       "id": "brave",
       "name": "Brave Search",
       "doc": "https://api-dashboard.search.brave.com/documentation",
-      "source_ref": "https://api-dashboard.search.brave.com/documentation",
+      "source_ref": "Read 2027-01-01. https://api-dashboard.search.brave.com/documentation: Brave Search API provides web, news, image and video search.",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "bria",
@@ -71,10 +71,10 @@
       "id": "exa",
       "name": "Exa",
       "doc": "https://exa.ai/docs/search/quickstart",
-      "source_ref": "https://exa.ai/docs/search/quickstart",
+      "source_ref": "Read 2027-01-01. https://exa.ai/docs/search/quickstart: \"Exa Search is a web search API that returns ranked web results with clean page content.\"",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "fal",
@@ -88,18 +88,18 @@
       "id": "firecrawl",
       "name": "Firecrawl",
       "doc": "https://docs.firecrawl.dev/api-reference/v2-introduction",
-      "source_ref": "https://firecrawl.dev/",
+      "source_ref": "Read 2027-01-01. https://firecrawl.dev/: \"Search the web and get full page content for each result in one call.\"",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "fireworks-fire-pass",
       "name": "Fire Pass",
       "doc": "https://docs.fireworks.ai/firepass",
-      "source_ref": "https://docs.fireworks.ai/firepass.md",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://docs.fireworks.ai/firepass.md: Fire Pass provides access to selected open-weight model routers for personal, non-production agentic coding. It is not currently open to new subscriptions.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "fish-audio",
@@ -169,19 +169,19 @@
       "id": "jina",
       "name": "Jina AI",
       "doc": "https://docs.jina.ai/",
-      "source_ref": "https://docs.jina.ai/",
+      "source_ref": "Read 2027-01-01. https://docs.jina.ai/: the Search API searches the web and returns results.",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "kagi",
       "name": "Kagi",
       "doc": "https://kagi.com/api/docs",
-      "source_ref": "https://help.kagi.com/kagi/api/search.html",
+      "source_ref": "Read 2027-01-01. https://help.kagi.com/kagi/api/search.html: \"The Search API gives programmable access to Kagi’s premium search results.\"",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "kimi-for-coding",
@@ -196,9 +196,9 @@
       "id": "kiro",
       "name": "Kiro",
       "doc": "https://kiro.dev/docs/",
-      "source_ref": "https://kiro.dev/docs/",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://kiro.dev/docs/: Kiro is an AI-powered development environment.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "krea",
@@ -260,10 +260,10 @@
       "id": "parallel",
       "name": "Parallel",
       "doc": "https://docs.parallel.ai/search/search-quickstart",
-      "source_ref": "https://docs.parallel.ai/search/search-quickstart.md",
+      "source_ref": "Read 2027-01-01. https://docs.parallel.ai/search/search-quickstart.md documents an API-key authenticated Search API.",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "photoroom",
@@ -293,17 +293,17 @@
       "id": "qianfan",
       "name": "Baidu Qianfan",
       "doc": "https://cloud.baidu.com/doc/qianfan/index.html",
-      "source_ref": "https://intl.cloud.baidu.com/en/product/qianfan.html",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://intl.cloud.baidu.com/en/product/qianfan.html describes the Qianfan model platform and OpenAI-compatible REST APIs.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "qwen-portal",
       "name": "Qwen OAuth",
       "doc": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
-      "source_ref": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/ describes Qwen OAuth for Qwen Code and Agent subscriptions.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "recraft",
@@ -373,10 +373,10 @@
       "id": "searxng",
       "name": "SearXNG",
       "doc": "https://docs.searxng.org/",
-      "source_ref": "https://docs.searxng.org/",
+      "source_ref": "Read 2027-01-01. https://docs.searxng.org/: \"a free internet metasearch engine which aggregates results from up to 262 search services\".",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "segmind",
@@ -390,17 +390,17 @@
       "id": "singularityapi",
       "name": "SingularityAPI",
       "doc": "https://docs.singularityapi.dev/get-started/quickstart",
-      "source_ref": "https://singularityapi.dev",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://singularityapi.dev: \"One OpenAI-compatible endpoint for every model\".",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "singularityapi-reserved",
       "name": "Singularity API reserved lane",
       "doc": "https://singularityapi.tech/how-it-works",
-      "source_ref": "https://singularityapi.tech/terms",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "source_ref": "Read 2027-01-01. https://singularityapi.tech/terms describes the Singularity API reserved lane and dedicated inference capacity.",
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "soniox",
@@ -470,10 +470,10 @@
       "id": "tavily",
       "name": "Tavily",
       "doc": "https://docs.tavily.com/documentation/api-reference/endpoint/search",
-      "source_ref": "https://docs.tavily.com/documentation/api-reference/endpoint/search",
+      "source_ref": "Read 2027-01-01. https://docs.tavily.com/documentation/api-reference/endpoint/search documents Tavily Search, POST /search.",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "tavus",
@@ -495,10 +495,10 @@
       "id": "tinyfish",
       "name": "TinyFish",
       "doc": "https://docs.tinyfish.ai/",
-      "source_ref": "https://docs.tinyfish.ai/faq",
+      "source_ref": "Read 2027-01-01. https://docs.tinyfish.ai/ lists TinySearch for structured ranked web results; https://docs.tinyfish.ai/faq describes TinyFish Web Agent.",
       "kind": "web_search",
-      "established_at_ms": 1794268800000,
-      "review_by_ms": 1799452800000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "id": "topaz",

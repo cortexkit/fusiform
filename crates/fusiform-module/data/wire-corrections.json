@@ -92,13 +92,13 @@
       "withheld": false,
       "source_ref": {
         "repo": "https://inference-docs.cerebras.ai",
-        "commit": "accessed 2026-11-11",
+        "commit": "accessed 2027-01-01",
         "file": "https://inference-docs.cerebras.ai/resources/openai.md"
       },
       "quote": "| Base URL | `https://api.cerebras.ai/v1` |",
       "established_by": "fusiform",
-      "established_at_ms": 1794355200000,
-      "review_by_ms": 1799539200000
+      "established_at_ms": 1798761600000,
+      "review_by_ms": 1803945600000
     },
     {
       "provider": "fal",
