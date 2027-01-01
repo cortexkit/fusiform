@@ -3136,10 +3136,10 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
             .find(|r| r.provider_id == provider && r.tier == tier)
             .unwrap()
     };
-    for (provider, tier, low_units, high_units) in [
-        ("openai", "pro_200", 227, 512),
-        ("openai", "pro_500", 521, 601),
-        ("kimi-code-plan-global", "allegro", 125, 134),
+    for (provider, tier, low_units, high_units, read_date) in [
+        ("openai", "pro_200", 227, 512, "2026-12-21"),
+        ("openai", "pro_500", 521, 601, "2027-01-01"),
+        ("xai", "premium", 192, 203, "2027-01-01"),
     ] {
         let Some(QuotaValueWire::Measured {
             low,
@@ -3154,9 +3154,14 @@ fn plan_prices_joins_quota_values_and_omits_them_for_tombstones() {
         assert_eq!((*low, *high), (decimal(low_units), decimal(high_units)));
         assert_eq!(
             source_ref,
-            "CortexKit spending tracker, plan value report, read 2026-12-21"
+            &format!("CortexKit spending tracker, plan value report, read {read_date}")
         );
     }
+    assert!(matches!(
+        &find("kimi-code-plan-global", "allegro").quota_value,
+        Some(QuotaValueWire::NotEstablished { refusal_reason, .. })
+            if refusal_reason == "The earlier figure was for a weekly limit; since late December only a monthly limit is measured, not yet reliably."
+    ));
     for tier in ["max_5x", "max_20x"] {
         assert!(
             matches!(&find("anthropic", tier).quota_value, Some(QuotaValueWire::NotEstablished { refusal_reason, .. }) if !refusal_reason.trim().is_empty())

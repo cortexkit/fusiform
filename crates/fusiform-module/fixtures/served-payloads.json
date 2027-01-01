@@ -25230,7 +25230,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -25282,7 +25282,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -25375,7 +25375,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -25386,8 +25386,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -25831,7 +25831,7 @@
             "period": "month"
           },
           "provider_id": "ollama-cloud",
-          "review_by_ms": 1799798400000,
+          "review_by_ms": 1803945600000,
           "source_ref": "https://ollama.com/blog/transparent-pricing",
           "tier": "free"
         },
@@ -25877,7 +25877,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -25970,7 +25970,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -25981,8 +25981,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -26165,9 +26165,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_100"
         },
         {
@@ -26230,9 +26230,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_200"
         },
         {
@@ -26315,9 +26315,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_500"
         },
         {
@@ -26471,7 +26471,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -26523,7 +26523,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -26616,7 +26616,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -26627,8 +26627,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -28126,7 +28126,7 @@
           "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -28149,7 +28149,7 @@
           "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -28415,28 +28415,16 @@
           },
           "provider_id": "kimi-code-plan-global",
           "quota_value": {
-            "as_of_ms": 1797811200000,
-            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
-            "established_by": "CortexKit spending tracker",
-            "high": {
-              "exponent": 1,
-              "units": 134
-            },
-            "low": {
-              "exponent": 1,
-              "units": 125
-            },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
-            "state": "measured",
-            "token_mix": "Agentic coding through Kimi Code."
+            "refusal_reason": "The earlier figure was for a weekly limit; since late December only a monthly limit is measured, not yet reliably.",
+            "review_by_ms": 1801353600000,
+            "state": "not_established"
           },
           "review_by_ms": 1805587200000,
           "service_tiers": {
             "established_at_ms": 1794700800000,
             "established_by": "fusiform",
-            "review_by_ms": 1799884800000,
-            "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'identical model capabilities' and 'approximately 2–3× speed, 2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+            "review_by_ms": 1803945600000,
+            "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'the same capabilities, faster output, and about twice the quota usage of the regular version'; the table says '2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated. Live sources rechecked 2027-01-01.",
             "state": "established",
             "tiers": [
               {
@@ -28728,7 +28716,7 @@
           "provider_id": "meta",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -28760,10 +28748,10 @@
           "provider_id": "ollama-cloud",
           "quota_value": {
             "refusal_reason": "A free plan has no fee to value usage against.",
-            "review_by_ms": 1799798400000,
+            "review_by_ms": 1803945600000,
             "state": "not_established"
           },
-          "review_by_ms": 1799798400000,
+          "review_by_ms": 1803945600000,
           "source_ref": "https://ollama.com/blog/transparent-pricing",
           "tier": "free"
         },
@@ -28962,7 +28950,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -29015,7 +29003,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -29110,7 +29098,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -29121,8 +29109,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -29318,9 +29306,21 @@
           },
           "provider_id": "xai",
           "quota_value": {
-            "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1800662400000,
-            "state": "not_established"
+            "as_of_ms": 1798675200000,
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
+            "high": {
+              "exponent": 1,
+              "units": 203
+            },
+            "low": {
+              "exponent": 1,
+              "units": 192
+            },
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
+            "state": "measured",
+            "token_mix": "Agentic coding, mostly grok-4.7."
           },
           "review_by_ms": 1800662400000,
           "source_ref": "https://docs.x.ai/x-subscription/pricing",
@@ -29553,9 +29553,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "plus"
         },
         {
@@ -29618,9 +29618,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_100"
         },
         {
@@ -29683,9 +29683,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_200"
         },
         {
@@ -29768,9 +29768,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_500"
         },
         {
@@ -31401,7 +31401,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -31454,7 +31454,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -31549,7 +31549,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -31560,8 +31560,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -31640,9 +31640,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "plus"
         },
         {
@@ -31705,9 +31705,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_100"
         },
         {
@@ -31770,9 +31770,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_200"
         },
         {
@@ -31855,9 +31855,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_500"
         },
         {
@@ -33405,7 +33405,7 @@
           "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -33428,7 +33428,7 @@
           "provider_name": "Anthropic",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -33694,28 +33694,16 @@
           },
           "provider_id": "kimi-code-plan-global",
           "quota_value": {
-            "as_of_ms": 1797811200000,
-            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
-            "established_by": "CortexKit spending tracker",
-            "high": {
-              "exponent": 1,
-              "units": 134
-            },
-            "low": {
-              "exponent": 1,
-              "units": 125
-            },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
-            "state": "measured",
-            "token_mix": "Agentic coding through Kimi Code."
+            "refusal_reason": "The earlier figure was for a weekly limit; since late December only a monthly limit is measured, not yet reliably.",
+            "review_by_ms": 1801353600000,
+            "state": "not_established"
           },
           "review_by_ms": 1805587200000,
           "service_tiers": {
             "established_at_ms": 1794700800000,
             "established_by": "fusiform",
-            "review_by_ms": 1799884800000,
-            "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'identical model capabilities' and 'approximately 2–3× speed, 2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated.",
+            "review_by_ms": 1803945600000,
+            "source_ref": "https://www.kimi.com/code/docs/en/kimi-code/models.html: K3.1 Pro Highspeed has 'the same capabilities, faster output, and about twice the quota usage of the regular version'; the table says '2× quota usage'. https://www.kimi.com/code/docs/en/kimi-code/membership.html: 'HighSpeed access (including K3.1 Pro Highspeed and K2.7 Code HighSpeed) | Allegretto and above | Pro and above'. https://www.kimi.com/zh-hans/resources/kimi-k2-7-code-pricing: recorded first-party row 'Monthly price | Moderato: $19/month | Allegretto: $39/month | Allegro: $99/month | Vivace: $199/month'. https://www.kimi.com/en/help/membership/membership-pricing: 'Andante, Moderato, Allegretto, and Allegro are legacy plans.' Allegro's ordering above Allegretto rests on the recorded price row because the live pricing page now shows only the new plans. The fast entitlement and 2× quota usage apply to K3.1 Pro Highspeed; no purchased-credit rate is stated. Live sources rechecked 2027-01-01.",
             "state": "established",
             "tiers": [
               {
@@ -34007,7 +33995,7 @@
           "provider_id": "meta",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -34039,10 +34027,10 @@
           "provider_id": "ollama-cloud",
           "quota_value": {
             "refusal_reason": "A free plan has no fee to value usage against.",
-            "review_by_ms": 1799798400000,
+            "review_by_ms": 1803945600000,
             "state": "not_established"
           },
-          "review_by_ms": 1799798400000,
+          "review_by_ms": 1803945600000,
           "source_ref": "https://ollama.com/blog/transparent-pricing",
           "tier": "free"
         },
@@ -34241,7 +34229,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -34294,7 +34282,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -34389,7 +34377,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -34400,8 +34388,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -34597,9 +34585,21 @@
           },
           "provider_id": "xai",
           "quota_value": {
-            "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1800662400000,
-            "state": "not_established"
+            "as_of_ms": 1798675200000,
+            "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
+            "established_by": "CortexKit spending tracker",
+            "high": {
+              "exponent": 1,
+              "units": 203
+            },
+            "low": {
+              "exponent": 1,
+              "units": 192
+            },
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
+            "state": "measured",
+            "token_mix": "Agentic coding, mostly grok-4.7."
           },
           "review_by_ms": 1800662400000,
           "source_ref": "https://docs.x.ai/x-subscription/pricing",
@@ -34832,9 +34832,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "plus"
         },
         {
@@ -34897,9 +34897,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_100"
         },
         {
@@ -34962,9 +34962,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_200"
         },
         {
@@ -35047,9 +35047,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_500"
         },
         {
@@ -35316,7 +35316,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -35409,7 +35409,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -35420,8 +35420,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -35478,9 +35478,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_100"
         },
         {
@@ -35543,9 +35543,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_200"
         },
         {
@@ -35628,9 +35628,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_500"
         },
         {
@@ -35868,7 +35868,7 @@
           "provider_name": "OpenAI",
           "quota_value": {
             "refusal_reason": "Not measured yet.",
-            "review_by_ms": 1799107200000,
+            "review_by_ms": 1803168000000,
             "state": "not_established"
           },
           "review_by_ms": 1804291200000,
@@ -35961,7 +35961,7 @@
           "provider_id": "openai",
           "provider_name": "OpenAI",
           "quota_value": {
-            "as_of_ms": 1797638400000,
+            "as_of_ms": 1798675200000,
             "basis": "List-price value of the tokens used, divided by the fee share of the weekly allowance they consumed (monthly price x 7/30). Measured by CortexKit's spending tracker over trailing 7-day periods, leaving out days when the allowance ran out or the estimate was unstable. The value depends on the mix of models.",
             "established_by": "CortexKit spending tracker",
             "high": {
@@ -35972,8 +35972,8 @@
               "exponent": 1,
               "units": 521
             },
-            "review_by_ms": 1800403200000,
-            "source_ref": "CortexKit spending tracker, plan value report, read 2026-12-21",
+            "review_by_ms": 1801353600000,
+            "source_ref": "CortexKit spending tracker, plan value report, read 2027-01-01",
             "state": "measured",
             "token_mix": "Agentic coding through Codex, mostly gpt-6.3-astra."
           },
@@ -36030,9 +36030,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_100"
         },
         {
@@ -36095,9 +36095,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_200"
         },
         {
@@ -36180,9 +36180,9 @@
             "openai/gpt-6.3-astra"
           ],
           "provider_id": "openai",
-          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT Work on the web, mobile, and desktop, and in the Codex app and CLI.\nYou can use Fast mode with GPT-6.3 Astra and GPT-6.2 Sol.",
-          "review_by_ms": 1799539200000,
-          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode",
+          "quote": "GPT-6.3 Astra | 2x | 2x\nGPT-6.3 Astra and GPT-6.2 Sol are available on Plus, Pro, Business, Enterprise, and Edu in ChatGPT on the web, mobile, and desktop, and in the Codex app and CLI.\nFast mode is available with GPT-6.3 Astra, GPT-6.2 Sol in Codex, and GPT-6.2 Sol Work in ChatGPT.",
+          "review_by_ms": 1801353600000,
+          "source_ref": "https://developers.openai.com/codex/pricing#speed-multipliers; https://developers.openai.com/codex/pricing#feature-availability; https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode (read 2027-01-01)",
           "tier": "pro_500"
         },
         {
