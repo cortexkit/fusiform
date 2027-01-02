@@ -164,7 +164,9 @@ fn finish_output(result: io::Result<()>) -> ExitCode {
     }
 }
 
-#[tokio::main]
+// Store reads and release replay run off the runtime. Its workers mainly
+// drive the connection, network I/O, and timers.
+#[tokio::main(worker_threads = 2)]
 async fn run_daemon() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let process_start = Instant::now();
@@ -1119,6 +1121,68 @@ mod store_boot_tests {
             "a timer of the runtime waited for the store"
         );
         assert!(module.store.lock().unwrap().is_some());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn health_answers_while_a_catalog_page_waits_for_sqlite() {
+        use std::{future::ready, sync::mpsc, thread, time::Duration};
+
+        let dir = tempfile::tempdir().unwrap();
+        fusiform_store::test_support::skip_fsync_in(dir.path());
+        let store = Arc::new(CatalogStore::open(&store_descriptor(dir.path())).unwrap());
+        fusiform_module::seed::seed_if_empty(&store).unwrap();
+        let module = Fusiform::new(Source::default(), Instant::now());
+        module.signals.record_store_applied_release(1);
+        *module.store.lock().unwrap() = Some(Arc::clone(&store));
+
+        let (held, readers_held) = mpsc::channel();
+        let mut release_readers = Vec::new();
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let store = Arc::clone(&store);
+                let held = held.clone();
+                let (release, until) = mpsc::channel::<()>();
+                release_readers.push(release);
+                thread::spawn(move || {
+                    store
+                        .with_read_snapshot(|| {
+                            held.send(()).unwrap();
+                            let _ = until.recv();
+                        })
+                        .unwrap();
+                })
+            })
+            .collect();
+        for _ in &readers {
+            readers_held.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+
+        // A watchdog off the runtime releases the SQLite readers even if an
+        // inline catalog read stalls the only runtime worker.
+        let (answered, health_done) = mpsc::channel();
+        let watchdog = thread::spawn(move || {
+            let responsive = health_done.recv_timeout(Duration::from_secs(5)).is_ok();
+            drop(release_readers);
+            responsive
+        });
+        let page = read_reply(
+            &module,
+            br#"{"name":"catalog.get","arguments":{"paged":true}}"#,
+        );
+        tokio::pin!(page);
+        tokio::select! {
+            biased;
+            reply = &mut page => panic!("catalog read finished while SQLite readers were held: {reply:?}"),
+            () = ready(()) => {}
+        }
+        let health = module.health().await;
+        assert_eq!(health.metrics.unwrap()["store_applied_release"], 1);
+        let _ = answered.send(());
+        assert!(watchdog.join().unwrap(), "health did not answer in time");
+        for reader in readers {
+            reader.join().unwrap();
+        }
+        assert!(page.await["next_page_token"].is_string());
     }
 
     const ARCHIVE: &str = "store.models-dev-20231114T221320Z.db";
