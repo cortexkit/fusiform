@@ -297,8 +297,12 @@ fn every_served_rate_decodes_with_the_protocol_type() {
                          did not decode it: {raw}"
                     );
                 }
-                assert!(
-                    amount.units > 0,
+                // A person's own "costs nothing" row states a priced zero, so the
+                // check is that the decode keeps the units, not that they are
+                // positive. Published zeros are `stated_zero` (ingest tests).
+                assert_eq!(
+                    Some(amount.units),
+                    raw["units"].as_i64(),
                     "a priced rate must carry its units through the decode: {raw}"
                 );
                 // Absent from the wire today, so it must arrive as the state

@@ -13228,6 +13228,7 @@
           "model.canonical_id": "anthropic/claude-sonnet-4-5",
           "model.lineage": "claude",
           "model.name": "gateway",
+          "model.type": "chat",
           "provider.name": "Private catalog fixture",
           "rate.cache_read": {
             "currency": "USD",
@@ -13303,6 +13304,7 @@
           "limit.output": 8000,
           "limit.output_is_default": true,
           "model.name": "local",
+          "model.type": "chat",
           "provider.name": "Private catalog fixture",
           "rate.cache_read": {
             "currency": "USD",

@@ -3211,6 +3211,29 @@ fn allow_sourced_reasoning(response: &mut serde_json::Value) {
     }
 }
 
+/// A person's own row serves `billed_as` for the cache writes and reasoning
+/// that they didn't price themselves, so those pointers are not a leaked plane.
+fn allow_own_row_pointers(response: &mut serde_json::Value) {
+    let Some(models) = response
+        .get_mut("models")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    for (model, facts) in models {
+        if !model.starts_with("own-") {
+            continue;
+        }
+        for key in ["rate.cache_write", "rate.reasoning"] {
+            if let Some(rate) = facts.get_mut(key).and_then(|rate| rate.as_object_mut()) {
+                if rate.get("state").is_some_and(|state| state == "billed_as") {
+                    rate.remove("state");
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn non_plane_leaks(doc: &serde_json::Value) -> (usize, Vec<String>) {
     let mut checked = 0;
     let mut leaks = Vec::new();
@@ -3224,6 +3247,7 @@ pub(super) fn non_plane_leaks(doc: &serde_json::Value) -> (usize, Vec<String>) {
         collect_keys(response, &mut keys);
         let mut scanned = response.clone();
         allow_sourced_reasoning(&mut scanned);
+        allow_own_row_pointers(&mut scanned);
         // plan.prices legitimately uses state "not_established" for quota
         // values nobody has measured. Exempt only that state field from this
         // billing-data leak check, not a rate's reason "not_established" or the
@@ -3316,6 +3340,7 @@ fn every_non_plane_golden_case_has_no_plane_bytes() {
             cases().len()
                 + plain_plane_cases
                 + individually_inserted_cases
+                + render_own_models().len()
                 + trust_cases.len()
                 + curated_media.len()
                 + upstream_gemini_live.len()
