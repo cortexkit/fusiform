@@ -212,7 +212,7 @@ mod tests {
     fn shipped_overrides_load_without_rejects() {
         let (rows, rejects) = load_reporting_rejects(DOCUMENT);
         assert!(rejects.is_empty(), "{rejects:?}");
-        assert_eq!(rows.len(), 219);
+        assert_eq!(rows.len(), 222);
         let row = argon();
         assert_eq!(row.value, json!(65_536));
         assert_eq!(row.replaces, json!(32_768));
@@ -221,6 +221,31 @@ mod tests {
         assert!(row.notes.as_ref().unwrap().contains(
             "cortexkit/antigravity-auth/blob/48919aa7ae9378ea19af17e7d9da5b986395f00a/packages/core/src/model-registry.ts"
         ));
+    }
+
+    /// A model with a permitted fallback needs an answer to whether the API can
+    /// fall back by itself: consumers read a missing answer as "no", and then a
+    /// refused request stays refused.
+    #[test]
+    fn every_model_with_a_permitted_fallback_answers_server_side_fallback() {
+        let mut with_fallbacks = 0;
+        let unanswered: Vec<_> = overrides()
+            .iter()
+            .filter(|((_, _, fact, _), row)| {
+                fact == "capability.allowed_fallback_models"
+                    && row
+                        .value
+                        .as_array()
+                        .is_some_and(|models| !models.is_empty())
+            })
+            .inspect(|_| with_fallbacks += 1)
+            .filter(|((provider, model, _, _), _)| {
+                provider != "anthropic" || fallback(model).is_none()
+            })
+            .map(|((provider, model, _, _), _)| format!("{provider}/{model}"))
+            .collect();
+        assert!(with_fallbacks >= 8, "only {with_fallbacks} rows checked");
+        assert!(unanswered.is_empty(), "{unanswered:?}");
     }
 
     #[test]
@@ -384,6 +409,9 @@ mod tests {
             "claude-fable-5-2",
             "claude-opus-5",
             "claude-opus-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
         ] {
             let row = fallback(model).unwrap_or_else(|| panic!("{model} has a row"));
             assert_eq!(row.value, json!(true), "{model}");
@@ -410,8 +438,6 @@ mod tests {
         assert!(haiku
             .quote
             .contains("Claude Haiku 5.5 has no server-side fallback and no fallback credit."));
-        // The catalog has no server-side fallback claim for Sonnet 5.5.
-        assert!(fallback("claude-sonnet-5-5").is_none());
     }
 
     #[test]

@@ -7267,6 +7267,21 @@
           }
         },
         {
+          "established_at_ms": 1798848000000,
+          "established_by": "fusiform",
+          "fact_key": "capability.server_side_fallback",
+          "model": "anthropic/claude-opus-5-6",
+          "model_id": "claude-opus-5-6",
+          "notes": "The fact is scoped to the Claude API model id; it is not projected onto alias routes that reach the model another way.",
+          "provider_id": "anthropic",
+          "quote": "Server-side fallback is in beta on select models. Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5; required beta headers: `server-side-fallback-2026-07-01` or `server-side-fallback-2026-06-01`",
+          "reason": "models.dev publishes no server-side fallback field. Anthropic lists Claude Opus 5.6 in the server-side fallback page's Messages API availability.",
+          "replaces": null,
+          "review_by_ms": 1804032000000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback#feature-availability (accessed 2027-01-02)",
+          "value": true
+        },
+        {
           "established_at_ms": 1795564800000,
           "established_by": "fusiform",
           "fact_key": "rate.reasoning",
@@ -7335,6 +7350,7 @@
               ]
             }
           ],
+          "capability.server_side_fallback": true,
           "capability.structured_output": true,
           "capability.temperature": false,
           "capability.tool_call": true,
@@ -7542,6 +7558,21 @@
           }
         },
         {
+          "established_at_ms": 1798848000000,
+          "established_by": "fusiform",
+          "fact_key": "capability.server_side_fallback",
+          "model": "anthropic/claude-sonnet-5-6",
+          "model_id": "claude-sonnet-5-6",
+          "notes": "The fact is scoped to the Claude API model id; it is not projected onto alias routes that reach the model another way.",
+          "provider_id": "anthropic",
+          "quote": "Server-side fallback is in beta on select models. Messages API | Beta | Claude Fable 5.2, Claude Mythos 5.2, Claude Fable 5.1, Claude Mythos 5.1, Claude Fable 5, Claude Opus 5.6, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.6, Claude Sonnet 5.5; required beta headers: `server-side-fallback-2026-07-01` or `server-side-fallback-2026-06-01`",
+          "reason": "models.dev publishes no server-side fallback field. Anthropic lists Claude Sonnet 5.6 in the server-side fallback page's Messages API availability.",
+          "replaces": null,
+          "review_by_ms": 1804032000000,
+          "source_ref": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback#feature-availability (accessed 2027-01-02)",
+          "value": true
+        },
+        {
           "established_at_ms": 1795564800000,
           "established_by": "fusiform",
           "fact_key": "rate.reasoning",
@@ -7609,6 +7640,7 @@
               ]
             }
           ],
+          "capability.server_side_fallback": true,
           "capability.structured_output": true,
           "capability.temperature": false,
           "capability.tool_call": true,

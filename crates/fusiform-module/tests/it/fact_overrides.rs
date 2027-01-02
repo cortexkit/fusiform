@@ -1438,14 +1438,14 @@ fn a_current_read_serves_the_documented_server_side_fallback() {
                 "{label}"
             );
         }
-        // Sonnet 5.5 has no fallback row, so no fallback value or disclosure.
         if let Some(facts) = response.models.get(SONNET) {
-            assert!(!facts.contains_key(FALLBACK), "{label}");
+            assert_eq!(facts[FALLBACK], json!(true), "{label}");
+            assert_eq!(
+                disclosed_fact(&response, SONNET, FALLBACK).len(),
+                1,
+                "{label}"
+            );
         }
-        assert!(
-            disclosed_fact(&response, SONNET, FALLBACK).is_empty(),
-            "{label}"
-        );
         for row in &response.fact_overrides {
             assert_eq!(
                 response.models[&row.model][&row.fact_key], row.value,
