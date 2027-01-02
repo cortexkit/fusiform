@@ -2402,7 +2402,19 @@ async fn store_poll_keeps_one_state_and_refuses_tampered_bytes() {
     )
     .unwrap();
     assert_eq!(poller.poll(&store).await.unwrap(), 2);
-    let bytes_at_bootstrap = poller.verified.as_ref().unwrap().encoded_len();
+    let retained = poller.verified.as_ref().unwrap();
+    let bytes_at_bootstrap = retained.encoded_len();
+    let unpacked = retained.decode_for_test();
+    let json_bytes = serde_json::to_vec(&unpacked.curation).unwrap().len()
+        + unpacked
+            .upstream
+            .values()
+            .map(|provider| serde_json::to_vec(provider).unwrap().len())
+            .sum::<usize>();
+    assert!(
+        bytes_at_bootstrap * 3 < json_bytes * 2,
+        "retained blobs hold {bytes_at_bootstrap} bytes for {json_bytes} JSON bytes"
+    );
     let publish = |snapshot: &mut Snapshot, number| {
         let release = next_named_release(snapshot, &key);
         assert_eq!(release.envelope.release, number);
@@ -2416,10 +2428,10 @@ async fn store_poll_keeps_one_state_and_refuses_tampered_bytes() {
     for number in 3..=32 {
         publish(&mut snapshot, number);
         assert_eq!(poller.poll(&store).await.unwrap(), number);
-        assert_eq!(
-            poller.verified.as_ref().unwrap().encoded_len(),
-            bytes_at_bootstrap
-        );
+        let held = poller.verified.as_ref().unwrap().encoded_len();
+        // Each release changes one digit in a model name. Its compressed size
+        // may vary slightly, but the poller must not keep earlier versions.
+        assert!(held <= bytes_at_bootstrap + 32, "release {number}: {held}");
     }
 
     assert_eq!(poller.poll(&store).await.unwrap(), 32);

@@ -71,6 +71,9 @@ pub use curated::{
 pub use fact_overrides::{FactOverrideEra, NewFactOverride};
 pub use quality::{ModelMarkEra, QualityGrade, QualityGradeEra};
 
+/// Each long-lived catalog connection has its own SQLite page cache.
+const CATALOG_CACHE_KIB: i64 = 512;
+
 /// The page cache of a scratch store, in KiB. Filling one touches the pages of the
 /// large indexes in no order. What doesn't fit is written, read again and written
 /// again: with SQLite's usual 2 MB, six times the size of the database.
@@ -398,6 +401,8 @@ impl CatalogStore {
                     "a scratch store stayed in journal mode {mode:?}"
                 )));
             }
+        } else {
+            inner.with_conn(|conn| conn.pragma_update(None, "cache_size", -CATALOG_CACHE_KIB))?;
         }
         // Test-only opt-in (enabled via dev-dependencies): drop the per-commit fsync
         // for stores under registered test folders. Writer pragmas are per connection,
@@ -464,7 +469,7 @@ impl CatalogStore {
             StorageBackend::Sqlite { path } => path,
             other => return Err(StoreError::UnsupportedBackend(other.label().to_string()).into()),
         };
-        let readers = readers::ReadPool::open(path)?;
+        let readers = readers::ReadPool::open(path, (!scratch).then_some(CATALOG_CACHE_KIB))?;
         let store = Self {
             inner,
             readers,

@@ -1,5 +1,6 @@
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, io::Write, sync::Arc};
 
+use flate2::{write::DeflateEncoder, Compression, Decompress, FlushDecompress, Status};
 use fusiform_release::{
     sha256, ChangeOp, Hash, ProviderFacts, ProviderHashInput, ReceivedCuration, ReleaseEnvelope,
     Signatures, Snapshot, Upstream, UpstreamHasher,
@@ -23,29 +24,43 @@ use super::{
 #[derive(Clone)]
 struct Blob {
     bytes: Arc<[u8]>,
+    json_len: usize,
     digest: Hash,
 }
 
 impl Blob {
     fn encode(value: &impl Serialize) -> Result<Self, String> {
-        let bytes = step("encode verified store state", serde_json::to_vec(value))?;
+        let json = step("encode verified store state", serde_json::to_vec(value))?;
+        // Raw DEFLATE needs no second checksum: the compressed bytes are
+        // checked against SHA-256 before they are passed to the inflater.
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
+        step("compress verified store state", encoder.write_all(&json))?;
+        let bytes = step("compress verified store state", encoder.finish())?;
         let digest = sha256(&bytes);
         Ok(Self {
             bytes: bytes.into(),
+            json_len: json.len(),
             digest,
         })
     }
 
     fn decode<T: de::DeserializeOwned>(&self) -> Result<T, String> {
-        // Check the bytes before a changed provider or curation can replace
-        // them. The projected curation cannot be hashed as signed raw JSON.
+        // Check the compressed bytes before decoding. A release can overwrite
+        // a corrupted fact before the signed state hash would notice it.
         if sha256(&self.bytes) != self.digest {
             return Err("decode verified store state: retained blob digest mismatch".into());
         }
-        step(
-            "decode verified store state",
-            serde_json::from_slice(&self.bytes),
-        )
+        // The size is known, so inflate directly into the JSON buffer in one
+        // pass rather than staging the output through a streaming reader.
+        let mut json = Vec::with_capacity(self.json_len);
+        let status = step(
+            "decompress verified store state",
+            Decompress::new(false).decompress_vec(&self.bytes, &mut json, FlushDecompress::Finish),
+        )?;
+        if status != Status::StreamEnd || json.len() != self.json_len {
+            return Err("decompress verified store state: invalid retained blob length".into());
+        }
+        step("decode verified store state", serde_json::from_slice(&json))
     }
 }
 
@@ -94,7 +109,9 @@ impl Retained {
         let blob = self.providers.get_mut(id).unwrap();
         let mut row = blob.decode().unwrap();
         change(&mut row);
-        blob.bytes = serde_json::to_vec(&row).unwrap().into();
+        let replacement = Blob::encode(&row).unwrap();
+        blob.bytes = replacement.bytes;
+        blob.json_len = replacement.json_len;
     }
 
     pub(super) fn decode_for_test(&self) -> Verified {

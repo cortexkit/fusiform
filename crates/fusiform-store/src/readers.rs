@@ -23,7 +23,7 @@ pub(crate) struct ReadPool {
 }
 
 impl ReadPool {
-    pub(crate) fn open(path: &str) -> Result<Self, StoreError> {
+    pub(crate) fn open(path: &str, cache_kib: Option<i64>) -> Result<Self, StoreError> {
         let mut connections = Vec::with_capacity(4);
         for _ in 0..4 {
             let conn = Connection::open_with_flags(
@@ -35,6 +35,10 @@ impl ReadPool {
             // still read the last commit while a writer transaction is open.
             conn.busy_timeout(Duration::from_secs(5))
                 .map_err(|e| StoreError::Backend(e.to_string()))?;
+            if let Some(kib) = cache_kib {
+                conn.pragma_update(None, "cache_size", -kib)
+                    .map_err(|e| StoreError::Backend(e.to_string()))?;
+            }
             connections.push(conn);
         }
         Ok(Self {

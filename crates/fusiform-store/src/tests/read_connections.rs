@@ -11,6 +11,17 @@ const READ_DEADLINE: Duration = Duration::from_secs(2);
 const HOLD_DEADLINE: Duration = Duration::from_secs(10);
 
 #[test]
+fn catalog_writer_and_readers_have_small_page_caches() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    let cache_size = |conn: &rusqlite::Connection| -> rusqlite::Result<i64> {
+        conn.pragma_query_value(None, "cache_size", |row| row.get(0))
+    };
+    assert_eq!(store.inner.with_conn(cache_size).unwrap(), -512);
+    assert_eq!(store.raw_conn(cache_size).unwrap(), -512);
+}
+
+#[test]
 fn checkpoint_waits_for_a_committed_rates_version_to_be_published() {
     use fusiform_core::Timestamp;
 
