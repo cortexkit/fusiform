@@ -7,7 +7,7 @@ use fusiform_core::ChargeUnitEvidence;
 use fusiform_curate::input_audio::{
     add_output_evidence, evidence_from, load_for_schema, load_reporting_rejects,
 };
-use fusiform_publish::{FactIndex, ReplayRefusal};
+use fusiform_publish::{FactIndex, PublishRefusal, PublishStep, ReplayRefusal};
 use fusiform_release::{Change, ReleaseEnvelope, Signatures, canonical_json, write_canonical_json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue};
@@ -48,6 +48,20 @@ fn publish_step(
     evidence: &[u8],
     upstream_observed_at_ms: i64,
 ) -> Result<PublishResult, Failure> {
+    publish_step_with(
+        index,
+        evidence,
+        upstream_observed_at_ms,
+        |previous, evidence, at| fusiform_publish::publish_step(models_dev, previous, evidence, at),
+    )
+}
+
+fn publish_step_with(
+    index: &[u8],
+    evidence: &[u8],
+    upstream_observed_at_ms: i64,
+    publish: impl FnOnce(&FactIndex, &ChargeUnitEvidence, i64) -> Result<PublishStep, PublishRefusal>,
+) -> Result<PublishResult, Failure> {
     if index.is_empty() {
         return Ok(refuse(Failure::new(
             "empty_index",
@@ -57,12 +71,7 @@ fn publish_step(
     let previous = decode_index(index)?;
     let base_upstream_hash = previous.upstream_hash();
     let evidence = decode_evidence(evidence)?;
-    let step = match fusiform_publish::publish_step(
-        models_dev,
-        &previous,
-        &evidence,
-        upstream_observed_at_ms,
-    ) {
+    let step = match publish(&previous, &evidence, upstream_observed_at_ms) {
         Ok(step) => step,
         Err(err) => return Ok(refuse(Failure::new(err.class(), err))),
     };

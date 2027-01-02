@@ -4,11 +4,14 @@ mod inventory;
 mod rates;
 mod raw;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::io::Read;
+use std::marker::PhantomData;
+use std::ops::Deref;
 
 use serde::de::{self, DeserializeOwned, MapAccess, Visitor};
-use serde::Deserializer;
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, value::RawValue, Value};
 
 use super::{
@@ -121,31 +124,88 @@ pub(super) fn normalize_models_dev_at(
     evidence: &ChargeUnitEvidence,
     observed_at: Timestamp,
 ) -> Result<NormalizeV2Outcome, NormalizeError> {
-    let document_parse = |error: serde_json::Error| NormalizeError::DocumentParse {
-        diagnostic: error.to_string(),
-    };
-    let first = bytes
-        .iter()
-        .copied()
-        .find(|byte| !matches!(byte, b' ' | b'\n' | b'\r' | b'\t'));
-    if first != Some(b'{') {
+    if !starts_with_object(bytes.iter().copied()) {
         serde_json::from_slice::<de::IgnoredAny>(bytes).map_err(document_parse)?;
         return Err(NormalizeError::NotAProviderMap);
     }
     let mut decoder = serde_json::Deserializer::from_slice(bytes);
+    normalize_provider_map::<&RawValue, _>(&mut decoder, evidence, observed_at)
+}
+
+/// Normalize a v2 provider map from ordered body chunks, releasing each chunk
+/// as it is read instead of assembling a contiguous copy of the input.
+pub fn normalize_models_dev_chunks_at(
+    chunks: VecDeque<Vec<u8>>,
+    evidence: &ChargeUnitEvidence,
+    observed_at: Timestamp,
+) -> Result<NormalizeV2Outcome, NormalizeError> {
+    let is_map = starts_with_object(chunks.iter().flatten().copied());
+    let reader = BodyChunks { chunks, offset: 0 };
+    if !is_map {
+        serde_json::from_reader::<_, de::IgnoredAny>(reader).map_err(document_parse)?;
+        return Err(NormalizeError::NotAProviderMap);
+    }
+    let mut decoder = serde_json::Deserializer::from_reader(reader);
+    normalize_provider_map::<Box<RawValue>, _>(&mut decoder, evidence, observed_at)
+}
+
+fn starts_with_object(mut bytes: impl Iterator<Item = u8>) -> bool {
+    bytes.find(|byte| !matches!(byte, b' ' | b'\n' | b'\r' | b'\t')) == Some(b'{')
+}
+
+fn document_parse(error: serde_json::Error) -> NormalizeError {
+    NormalizeError::DocumentParse {
+        diagnostic: error.to_string(),
+    }
+}
+
+fn normalize_provider_map<'de, R, Input>(
+    decoder: &mut serde_json::Deserializer<Input>,
+    evidence: &ChargeUnitEvidence,
+    observed_at: Timestamp,
+) -> Result<NormalizeV2Outcome, NormalizeError>
+where
+    R: Deserialize<'de> + Deref<Target = RawValue>,
+    Input: serde_json::de::Read<'de>,
+{
     let outcome = decoder
-        .deserialize_map(ProviderMap {
+        .deserialize_map(ProviderMap::<R> {
             evidence,
             observed_at,
+            raw: PhantomData,
         })
         .map_err(document_parse)?;
     decoder.end().map_err(document_parse)?;
     Ok(outcome)
 }
 
-struct ProviderMap<'a> {
+struct BodyChunks {
+    chunks: VecDeque<Vec<u8>>,
+    offset: usize,
+}
+
+impl Read for BodyChunks {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        while let Some(chunk) = self.chunks.front() {
+            let count = out.len().min(chunk.len() - self.offset);
+            out[..count].copy_from_slice(&chunk[self.offset..self.offset + count]);
+            self.offset += count;
+            if self.offset == chunk.len() {
+                self.chunks.pop_front();
+                self.offset = 0;
+            }
+            if count > 0 || out.is_empty() {
+                return Ok(count);
+            }
+        }
+        Ok(0)
+    }
+}
+
+struct ProviderMap<'a, R> {
     evidence: &'a ChargeUnitEvidence,
     observed_at: Timestamp,
+    raw: PhantomData<R>,
 }
 
 struct DateBoundaries {
@@ -168,7 +228,7 @@ struct Context<'a> {
     dates: DateBoundaries,
 }
 
-impl<'de> Visitor<'de> for ProviderMap<'_> {
+impl<'de, R: Deserialize<'de> + Deref<Target = RawValue>> Visitor<'de> for ProviderMap<'_, R> {
     type Value = NormalizeV2Outcome;
 
     fn expecting(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -188,15 +248,15 @@ impl<'de> Visitor<'de> for ProviderMap<'_> {
             },
         };
         let mut model_count = 0;
-        // Borrow each provider's JSON directly. Keeping its raw fields out of
-        // the rest of the loop bounds temporary allocations to one provider.
-        while let Some((id, raw)) = map.next_entry::<String, &RawValue>()? {
+        // The slice reader borrows raw JSON; the chunk reader owns it. In
+        // either case only the current provider's raw fields are needed here.
+        while let Some((id, raw)) = map.next_entry::<String, R>()? {
             if id.starts_with("own-") {
                 ctx.findings
                     .add(FindingKey::RefusedProvider { provider_id: id }, None);
                 continue;
             }
-            let provider = ProviderObject::parse(raw)
+            let provider = ProviderObject::parse(&raw)
                 .map_err(|error| M::Error::custom(format_args!("provider {id:?}: {error}")))?;
             let provider = normalize_provider(&id, provider, &mut ctx).map_err(M::Error::custom)?;
             model_count += provider.models.len();

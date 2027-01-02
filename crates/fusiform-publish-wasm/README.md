@@ -15,10 +15,17 @@ modules and initialize the glue once per isolate:
 
 ```js
 import module from './fusiform_publish_wasm_bg.wasm';
-import { initSync, publish_step } from './fusiform_publish_wasm.js';
+import { __wbg_reset_state, initSync, publish_begin } from './fusiform_publish_wasm.js';
 
 initSync({ module });
 ```
+
+After initialization, call `__wbg_reset_state()` between operations to create
+a fresh instance of the same compiled module. `initSync` alone reuses the
+current instance. Let go of old instance exports and any views of its memory
+so the runtime can reclaim it. Finish or free every live upload before resetting;
+its Wasm handle cannot be used on the new instance. Byte results returned by
+the API are independent of Wasm memory and remain usable after a reset.
 
 ## Byte API
 
@@ -28,6 +35,7 @@ Release numbers and millisecond timestamps passed as arguments are `bigint`.
 | Export | Inputs | Result |
 | --- | --- | --- |
 | `publish_step` | Complete models.dev v2 response, persisted index, audio evidence, `upstream_observed_at_ms` (`bigint`) | `[summaryBytes, newIndexBytes]` on success; `[summaryBytes, null]` on a refusal |
+| `publish_begin` | None | Upload with `push(chunk)`, `finish(index, evidence, upstream_observed_at_ms)` and `free()` |
 | `build_release` | `summary`, raw curation set, parent envelope (zero bytes for release 1), release number, publication time in ms, upstream observation time in ms, optional key list | Canonical unsigned `{envelope, change}` or an in-band refusal |
 | `snapshot_bytes` | models.dev, audio evidence, envelope, raw curation set, release signatures, history file list, history signatures, `release_public_key` | Canonical signed snapshot or an in-band refusal |
 | `snapshot_bytes_from_state` | Full `state.json`, envelope, release signatures, history file list, history signatures, `release_public_key` | Canonical signed snapshot from an imported state or an in-band refusal |
@@ -41,6 +49,25 @@ Release numbers and millisecond timestamps passed as arguments are `bigint`.
 | `envelope_signing_bytes` | Bare release `envelope` object | Exact Ed25519 message bytes checked by Rust `verify_envelope` |
 | `head_signing_bytes` | Bare `head` body | Exact Ed25519 message bytes checked by Rust `verify_head` |
 | `history_attestation_signing_bytes` | Bare history attestation body | Exact Ed25519 message bytes checked by Rust `verify_history_attestation` |
+
+To publish from an HTTP response stream, push each chunk in order without
+collecting a complete copy on the JavaScript side:
+
+```js
+const upload = publish_begin();
+try {
+  for await (const chunk of response.body) upload.push(chunk);
+} catch (error) {
+  upload.free();
+  throw error;
+}
+const [summary, nextIndex] = upload.finish(index, evidence, observedAt);
+```
+
+`push` copies the chunk into Wasm; it does not parse the body. `finish` consumes
+the upload even on refusal or error. It parses and releases chunks as they are
+read, without assembling another complete body, and returns the same bytes
+and refusals as `publish_step`. To abandon an unfinished upload, use `free()`.
 
 The publish summary is canonical JSON. Success has `ops`, `base_upstream_hash`,
 `upstream_hash`, `model_count`, `conflicts`, `findings`, `held_fact_count`, `held_facts` and

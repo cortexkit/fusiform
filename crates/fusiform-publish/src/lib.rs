@@ -8,11 +8,11 @@ mod snapshot;
 mod snapshot_keys;
 mod snapshot_reader;
 
-use std::fmt;
+use std::{collections::VecDeque, fmt};
 
 use fusiform_core::normalize::{
     NormalizedModel,
-    v2::{Finding, FindingKey},
+    v2::{Finding, FindingKey, normalize_models_dev_chunks_at},
 };
 use fusiform_core::shrink_guard::implausible_shrink;
 use fusiform_core::upstream_facts::{Existence, FactConflict, FactKey, ModelFacts, facts_of};
@@ -106,11 +106,33 @@ pub fn publish_step(
     evidence: &ChargeUnitEvidence,
     upstream_observed_at_ms: i64,
 ) -> Result<PublishStep, PublishRefusal> {
+    let outcome = parse_catalog(models_dev, evidence, upstream_observed_at_ms)?;
+    diff_catalog(outcome, previous)
+}
+
+/// Like [`publish_step`], but consumes and releases the input chunks as it
+/// parses the response instead of requiring a contiguous body.
+pub fn publish_step_chunks(
+    chunks: VecDeque<Vec<u8>>,
+    previous: &FactIndex,
+    evidence: &ChargeUnitEvidence,
+    upstream_observed_at_ms: i64,
+) -> Result<PublishStep, PublishRefusal> {
+    let outcome =
+        normalize_models_dev_chunks_at(chunks, evidence, Timestamp(upstream_observed_at_ms))
+            .map_err(|err| PublishRefusal::Parse(err.to_string()))?;
+    diff_catalog(filter_catalog(outcome)?, previous)
+}
+
+fn diff_catalog(
+    outcome: NormalizeV2Outcome,
+    previous: &FactIndex,
+) -> Result<PublishStep, PublishRefusal> {
     let NormalizeV2Outcome {
         catalog,
         next_date_boundary_ms,
         findings,
-    } = parse_catalog(models_dev, evidence, upstream_observed_at_ms)?;
+    } = outcome;
     let model_count = catalog.model_count();
     if let Some(reason) = implausible_shrink(previous.model_count(), model_count) {
         return Err(PublishRefusal::Implausible(reason));
@@ -203,9 +225,13 @@ fn parse_catalog(
     evidence: &ChargeUnitEvidence,
     upstream_observed_at_ms: i64,
 ) -> Result<NormalizeV2Outcome, PublishRefusal> {
-    let mut outcome =
+    let outcome =
         normalize_models_dev_with(models_dev, evidence, Timestamp(upstream_observed_at_ms))
             .map_err(|err| PublishRefusal::Parse(err.to_string()))?;
+    filter_catalog(outcome)
+}
+
+fn filter_catalog(mut outcome: NormalizeV2Outcome) -> Result<NormalizeV2Outcome, PublishRefusal> {
     let findings = &mut outcome.findings;
     outcome.catalog.providers.retain(|provider| {
         // Replies name a model `provider/model`, and only the model may hold a

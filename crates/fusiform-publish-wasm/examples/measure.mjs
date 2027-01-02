@@ -3,15 +3,16 @@
 // so retained linear-memory pages from recovery cannot affect publish results.
 import assert from 'node:assert/strict';
 import { createHash, webcrypto } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-  history_attestation_signing_bytes, initSync, index_from_snapshot, publish_step, snapshot_bytes,
+  history_attestation_signing_bytes, initSync, index_from_snapshot, publish_begin, publish_step, snapshot_bytes,
 } from '../../../dist/publish-wasm/fusiform_publish_wasm.js';
 
 const [workDir, mode] = process.argv.slice(2);
-assert.ok(workDir && ['recovery', 'publish', 'snapshot'].includes(mode), 'expected work-dir and recovery, publish or snapshot');
+assert.ok(workDir && ['recovery', 'publish', 'publish-chunks', 'snapshot'].includes(mode),
+  'expected work-dir and recovery, publish, publish-chunks or snapshot');
 const read = (name) => readFileSync(join(workDir, name));
 const wasm = readFileSync(new URL('../../../dist/publish-wasm/fusiform_publish_wasm_bg.wasm', import.meta.url));
 const { memory } = initSync({ module: new WebAssembly.Module(wasm) });
@@ -24,21 +25,44 @@ const evidence = Buffer.concat([
 ]);
 
 function measure(label, call) {
+  const before = memory.buffer.byteLength;
   const start = performance.now();
   const result = call();
   const wallMs = performance.now() - start;
-  console.log(`${label}: wall_ms=${wallMs.toFixed(1)} wasm_peak_bytes=${memory.buffer.byteLength} node_peak_rss_kib=${process.resourceUsage().maxRSS}`);
+  console.log(`${label}: wall_ms=${wallMs.toFixed(1)} wasm_before_bytes=${before} wasm_peak_bytes=${memory.buffer.byteLength} node_peak_rss_kib=${process.resourceUsage().maxRSS}`);
   return result;
+}
+
+function publishChunks(path, index, at) {
+  const upload = publish_begin();
+  try {
+    const fd = openSync(path, 'r');
+    try {
+      const buffer = Buffer.alloc(64 * 1024);
+      for (let n; (n = readSync(fd, buffer)) !== 0;) upload.push(buffer.subarray(0, n));
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    upload.free();
+    throw error;
+  }
+  console.log(`wasm_after_push_bytes=${memory.buffer.byteLength}`);
+  return upload.finish(index, evidence, at);
 }
 
 if (mode === 'recovery') {
   const input = read('snapshot.json');
   const recovered = measure('index_from_snapshot', () => index_from_snapshot(input));
   assert.deepEqual(Buffer.from(recovered), read('index'));
-} else if (mode === 'publish') {
+} else if (mode === 'publish' || mode === 'publish-chunks') {
   const index = read('index');
-  const input = read('one.json');
-  const [wire, next] = measure('publish_step', () => publish_step(input, index, evidence, BigInt(upstream_observed_at_ms)));
+  const at = BigInt(upstream_observed_at_ms);
+  const path = join(workDir, 'one.json');
+  console.log(`publish_input_bytes=${statSync(path).size} index_bytes=${index.length}`);
+  const [wire, next] = mode === 'publish'
+    ? measure('publish_step', () => publish_step(readFileSync(path), index, evidence, at))
+    : measure('publish_chunks', () => publishChunks(path, index, at));
   const summary = JSON.parse(Buffer.from(wire));
   assert.equal(summary.ops.length, 1);
   assert.equal(summary.ops[0].fact, 'model.name');

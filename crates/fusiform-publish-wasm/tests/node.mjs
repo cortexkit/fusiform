@@ -19,7 +19,8 @@ const start = 1795046400000n;
 const day = Buffer.from('2026-11-19');
 const curation = read('../fixtures/curation.json');
 
-initSync({ module: new WebAssembly.Module(read('../../../dist/publish-wasm/fusiform_publish_wasm_bg.wasm')) });
+const module = new WebAssembly.Module(read('../../../dist/publish-wasm/fusiform_publish_wasm_bg.wasm'));
+initSync({ module });
 const snapshot = releaseFixture('snapshot.json');
 const { envelope } = JSON.parse(snapshot);
 const observedAt = BigInt(envelope.upstream_observed_at_ms);
@@ -28,12 +29,23 @@ const { head } = JSON.parse(releaseFixture('head.json'));
 const evidence = read('../fixtures/evidence.json');
 const models = read('../fixtures/models-dev.json');
 
+function publishChunks(body, prior, at = observedAt, inputEvidence = evidence) {
+  const upload = wasm.publish_begin();
+  upload.push(new Uint8Array());
+  // Split inside keys, escapes, numbers and UTF-8 rather than at JSON boundaries.
+  for (let offset = 0; offset < body.length; offset++) {
+    upload.push(body.subarray(offset, offset + 1));
+  }
+  return upload.finish(prior, inputEvidence, at);
+}
+
 test('recover from the release snapshot, publish and replay the new change', () => {
   const prior = index_from_snapshot(snapshot);
   assert.ok(prior instanceof Uint8Array);
   assert.equal(upstream_hash(prior), envelope.upstream_hash);
 
   const [wire, next] = publish_step(models, prior, evidence, observedAt);
+  assert.deepEqual(publishChunks(models, prior), [wire, next]);
   assert.ok(wire instanceof Uint8Array);
   assert.ok(next instanceof Uint8Array);
   const summary = JSON.parse(Buffer.from(wire));
@@ -52,6 +64,51 @@ test('recover from the release snapshot, publish and replay the new change', () 
   assert.notEqual(summary.upstream_hash, envelope.upstream_hash);
   const [repeat] = publish_step(models, next, evidence, observedAt);
   assert.deepEqual(JSON.parse(Buffer.from(repeat)).ops, []);
+});
+
+test('reset initializes a fresh Worker-style instance and keeps publish bytes unchanged', () => {
+  const original = initSync({ module });
+  const prior = index_from_snapshot(snapshot);
+  const expected = publishChunks(models, prior);
+  const stale = wasm.publish_begin();
+  stale.push(models.subarray(0, 5));
+  original.memory.grow(8);
+  assert.equal(initSync({ module }), original);
+
+  wasm.__wbg_reset_state();
+  const fresh = initSync({ module });
+  assert.notEqual(fresh.memory, original.memory);
+  assert.ok(fresh.memory.buffer.byteLength < original.memory.buffer.byteLength);
+  assert.throws(() => stale.push(models.subarray(5)), /stale object/);
+  assert.deepEqual(index_from_snapshot(snapshot), prior);
+  assert.deepEqual(publish_step(models, prior, evidence, observedAt), expected);
+  assert.deepEqual(publishChunks(models, prior), expected);
+});
+
+test('chunked ingest preserves diagnostics and exact bytes across JSON boundaries', () => {
+  const prior = index_from_snapshot(snapshot);
+  const varied = bytes({ ...JSON.parse(models), 'z/脱': { models: {} },
+    'one🙂': { name: 'nested\\"\n', models: { 'abc': { type: 'chat', api: {}, capabilities: {} } } } });
+  const model = '{"type":"chat","api":{},"capabilities":{}}';
+  const provider = `{"models":{"x":${model}}}`;
+  const bodies = [
+    varied, Buffer.alloc(0), Buffer.from(' \r\n'), Buffer.from(' [1e500] '), Buffer.from('[1,'),
+    Buffer.from('{}'), Buffer.from('{"alpha": []}'),
+    Buffer.from(`{"alpha":${provider},"\\u0061lpha":${provider}}`),
+    Buffer.from(`{"alpha":{"models":{"x":${model},"x":${model}}}}`),
+    Buffer.concat([varied, Buffer.from('\n{}')]),
+    Buffer.concat([Buffer.from('{"alpha":{"name":"'), Buffer.of(0xff), Buffer.from('"}}')]),
+    ...Array.from({ length: 32 }, (_, i) => varied.subarray(0, Math.floor(varied.length * i / 32))),
+  ];
+  for (const body of bodies) {
+    assert.deepEqual(publishChunks(body, prior), publish_step(body, prior, evidence, observedAt),
+      `body ending in ${JSON.stringify(body.subarray(-60).toString())}`);
+  }
+  const malformed = Buffer.from('{');
+  assert.deepEqual(publishChunks(malformed, Buffer.alloc(0)),
+    publish_step(malformed, Buffer.alloc(0), evidence, observedAt));
+  assertError(() => publishChunks(malformed, malformed), 'invalid_index');
+  assertError(() => publishChunks(malformed, prior, observedAt, bytes({})), 'invalid_evidence');
 });
 
 function assertRefusal(result, reason) {
@@ -254,9 +311,14 @@ test('build and sign the live v2 release chain, history and snapshot for the Rus
   const renamed = JSON.parse(models);
   renamed.zeta.models.mini.name = 'Mini 2';
   const changedModels = bytes(renamed);
-  const [genesis, after1] = publish_step(models, emptyIndex(), evidence, start - 2n);
-  const [changed, after2] = publish_step(changedModels, after1, evidence, start - 1n);
-  const [unchanged] = publish_step(changedModels, after2, evidence, start + 86399998n);
+  function comparePaths(body, prior, at) {
+    const chunked = publishChunks(body, prior, at);
+    assert.deepEqual(chunked, publish_step(body, prior, evidence, at));
+    return chunked;
+  }
+  const [genesis, after1] = comparePaths(models, emptyIndex(), start - 2n);
+  const [changed, after2] = comparePaths(changedModels, after1, start - 1n);
+  const [unchanged] = comparePaths(changedModels, after2, start + 86399998n);
   const newCuration = Buffer.from(curation.toString().replace('"version":1', '"version":2'));
   const r1 = await signedRelease(sign, genesis, curation, Buffer.alloc(0), 1n, start - 1n, start - 2n);
   const r2 = await signedRelease(sign, changed, curation, r1.env, 2n, start, start - 1n);
@@ -332,7 +394,8 @@ test('snapshot replay keeps held values, applies set and remove ops, and verifie
   first.zeta.models.mini.name = 'Renamed';
   delete first.alpha.models['-'].cost;
   const raw2 = bytes(first);
-  const [summary] = publish_step(raw2, after1, evidence, start - 1n);
+  const [summary, after2] = publish_step(raw2, after1, evidence, start - 1n);
+  assert.deepEqual(publishChunks(raw2, after1, start - 1n), [summary, after2]);
   const summaryBody = JSON.parse(Buffer.from(summary));
   assert.equal(summaryBody.held_fact_count, 1);
   assert.deepEqual(summaryBody.held_facts, [{ provider: 'zeta', model: 'mini', fact: 'limit.context' }]);

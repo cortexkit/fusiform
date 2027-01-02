@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { initSync, publish_step } from '../../../dist/publish-wasm/fusiform_publish_wasm.js';
+import { __wbg_reset_state, initSync, publish_begin, publish_step } from '../../../dist/publish-wasm/fusiform_publish_wasm.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url));
 const data = (name) => JSON.parse(read(`../../fusiform-module/data/${name}.json`));
@@ -16,7 +16,10 @@ const evidence = bytes({
   'input-audio-per-token': data('input-audio-per-token'),
   'output-audio-per-token': data('output-audio-per-token'),
 });
-const { memory } = initSync({ module: new WebAssembly.Module(read('../../../dist/publish-wasm/fusiform_publish_wasm_bg.wasm')) });
+const module = new WebAssembly.Module(read('../../../dist/publish-wasm/fusiform_publish_wasm_bg.wasm'));
+const { memory } = initSync({ module });
+const size = (memory) => memory.buffer.byteLength;
+const mib = (bytes) => `${bytes} bytes (${(bytes / 1024 ** 2).toFixed(2)} MiB)`;
 
 if (process.argv[2] === 'prepare') {
   const empty = Buffer.concat([Buffer.from('CKFI\x01'), createHash('sha256').digest(), Buffer.alloc(8)]);
@@ -41,7 +44,9 @@ if (process.argv[2] === 'prepare') {
         clones.set(clone, false);
       }
     }
-    const [summary, index] = publish_step(bytes(models), prepare.stdout, evidence, observedAt);
+    const body = bytes(models);
+    const started = size(memory);
+    const [summary, index] = publish_step(body, prepare.stdout, evidence, observedAt);
     const decoded = JSON.parse(Buffer.from(summary));
     assert.ok(index instanceof Uint8Array, JSON.stringify(decoded.refusal));
     assert.equal(decoded.model_count, 2 * seedMeta.model_count);
@@ -60,11 +65,25 @@ if (process.argv[2] === 'prepare') {
         assert.ok(added, `missing existence set for ${provider}/${model}`);
       }
     }
-    t.diagnostic(`growth poll: ${memory.buffer.byteLength} bytes (${(memory.buffer.byteLength / 1024 ** 2).toFixed(2)} MiB), ${decoded.ops.length} ops`);
+    t.diagnostic(`growth poll: ${mib(size(memory))}, ${decoded.ops.length} ops`);
     // This threshold detects a regression toward the full-tree encoder, which used
     // 15,800 bytes per model. It grows with the catalog, and it does not claim the poll
     // fits within a Worker's memory budget.
-    assert.ok(memory.buffer.byteLength < 12_600 * decoded.model_count,
-      `growth poll used ${memory.buffer.byteLength} bytes of Wasm linear memory`);
+    assert.ok(size(memory) < 12_600 * decoded.model_count,
+      `growth poll used ${size(memory)} bytes of Wasm linear memory`);
+
+    __wbg_reset_state();
+    const { memory: chunkedMemory } = initSync({ module });
+    const fresh = size(chunkedMemory);
+    const upload = publish_begin();
+    const chunkSize = 64 * 1024;
+    for (let offset = 0; offset < body.length; offset += chunkSize) {
+      upload.push(body.subarray(offset, offset + chunkSize));
+    }
+    const afterPush = size(chunkedMemory);
+    const result = upload.finish(prepare.stdout, evidence, observedAt);
+    assert.deepEqual(result, [summary, index]);
+    t.diagnostic(`body: ${mib(body.length)}; whole: ${mib(started)} -> ${mib(size(memory))}; ` +
+      `chunked: ${mib(fresh)} -> ${mib(afterPush)} after pushes -> ${mib(size(chunkedMemory))} after finish`);
   });
 }

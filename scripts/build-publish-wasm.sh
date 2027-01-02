@@ -47,7 +47,7 @@ cargo build --locked -p fusiform-publish-wasm --target "$target" --profile "$pro
     --target-dir "$target_dir"
 mkdir -p "$out"
 rm -f "$out/SHA256SUMS"
-wasm-bindgen --target web --no-typescript --out-dir "$out" \
+wasm-bindgen --target web --no-typescript --experimental-reset-state-function --out-dir "$out" \
     "$target_dir/$target/$profile/fusiform_publish_wasm.wasm"
 
 wasm-opt -Oz --all-features --strip-debug --strip-producers \

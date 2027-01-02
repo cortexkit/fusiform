@@ -1,9 +1,16 @@
+use std::collections::VecDeque;
+
 use fusiform_publish::SnapshotKeys;
 use fusiform_release::Jumps;
 use js_sys::{Array, Uint8Array};
 use wasm_bindgen::prelude::*;
 
-use super::{Failure, artifacts};
+use super::{Failure, PublishResult, artifacts};
+
+// The generated reset function calls the start export, even for a module
+// that has nothing to initialize.
+#[wasm_bindgen(start)]
+pub fn start() {}
 
 fn js_error(failure: Failure) -> JsError {
     JsError::new(&serde_json::to_string(&failure).expect("failure fields are strings"))
@@ -16,9 +23,51 @@ pub fn publish_step(
     evidence: &[u8],
     upstream_observed_at_ms: i64,
 ) -> Result<Array, JsError> {
-    let (summary, index) =
-        super::publish_step(models_dev, index, evidence, upstream_observed_at_ms)
-            .map_err(js_error)?;
+    super::publish_step(models_dev, index, evidence, upstream_observed_at_ms)
+        .map(publish_result)
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn publish_begin() -> PublishUpload {
+    PublishUpload {
+        chunks: VecDeque::new(),
+    }
+}
+
+#[wasm_bindgen]
+pub struct PublishUpload {
+    chunks: VecDeque<Vec<u8>>,
+}
+
+#[wasm_bindgen]
+impl PublishUpload {
+    pub fn push(&mut self, chunk: Vec<u8>) {
+        if !chunk.is_empty() {
+            self.chunks.push_back(chunk);
+        }
+    }
+
+    pub fn finish(
+        self,
+        index: &[u8],
+        evidence: &[u8],
+        upstream_observed_at_ms: i64,
+    ) -> Result<Array, JsError> {
+        super::publish_step_with(
+            index,
+            evidence,
+            upstream_observed_at_ms,
+            |previous, evidence, at| {
+                fusiform_publish::publish_step_chunks(self.chunks, previous, evidence, at)
+            },
+        )
+        .map(publish_result)
+        .map_err(js_error)
+    }
+}
+
+fn publish_result((summary, index): PublishResult) -> Array {
     let result = Array::new_with_length(2);
     result.set(0, Uint8Array::from(summary.as_slice()).into());
     result.set(
@@ -27,7 +76,7 @@ pub fn publish_step(
             Uint8Array::from(bytes.as_slice()).into()
         }),
     );
-    Ok(result)
+    result
 }
 
 #[wasm_bindgen]
