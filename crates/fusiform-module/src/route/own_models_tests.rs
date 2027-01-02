@@ -73,6 +73,20 @@ fn fixture() -> (CatalogStore, tempfile::TempDir) {
             .catalog;
     let plan = plan_ingest(&store, &catalog, Timestamp(1000), BoundaryKind::Seed, None).unwrap();
     store.append_eras(&plan.eras).unwrap();
+    // The maker charges more for long contexts; a linked row takes the base price only.
+    store
+        .append_eras(&[NewEra {
+            source: SourceId::ModelsDev,
+            provider_id: "zai".into(),
+            model_id: "glm-fixture".into(),
+            fact_key: FactKey::from_stored("rate.input.above_context.64000".into()),
+            value_json: r#"{"state":"priced","units":2000000000,"exponent":9,"currency":"USD"}"#
+                .into(),
+            boundary_at: Timestamp(1000),
+            boundary_kind: BoundaryKind::Seed,
+            observation_id: None,
+        }])
+        .unwrap();
     clock(2000);
     plant_own_provider_id([0; 8]);
     let local = call(&store, "catalog.own_save", json!({"name":"Local Workstation","wire_family":"openai.chat_completions",
@@ -120,7 +134,32 @@ fn own_models_vectors() {
             let request = json!({"provider_id":provider,"model_id":model,"fact_key":"rate.input","served":true});
             json!({"request":request,"response":call(&store, "catalog.history", request.clone()).unwrap()})
         }).collect();
+    let rates = json!({"provider_id":GATEWAY,"model_id":MAKER,"fact_prefix":"rate.","served":true});
+    let mut history = history;
+    history.push(
+        json!({"request":rates,"response":call(&store, "catalog.history", rates.clone()).unwrap()}),
+    );
+    // A day after the entry, and one before the provider was first saved.
+    let dated: Vec<_> = [2600, 1500]
+        .into_iter()
+        .map(|at| {
+            let request = json!({"provider_id":GATEWAY,"at_ms":at,"fact_prefixes":["rate."]});
+            match call(&store, "catalog.get", request.clone()) {
+                Ok(response) => json!({"request":request,"response":response}),
+                Err(refused) => json!({"request":request,"refused":{
+                    "code":refused.code,"message":refused.message}}),
+            }
+        })
+        .collect();
+    assert_eq!(dated[1]["refused"]["code"], "no_coverage");
+    for found in pages.iter().map(|page| &page["response"]) {
+        if let Some(row) = found["models"].get(format!("{GATEWAY}/{MAKER}")) {
+            assert_eq!(row["model.type"], "chat");
+            assert!(row.get("rate.input.above_context.64000").is_none(), "{row}");
+        }
+    }
     for (name, value) in [
+        ("dated.json", json!(dated)),
         ("paged.json", json!(pages)),
         ("provider.json", provider),
         ("history.json", json!(history)),
@@ -559,6 +598,34 @@ fn own_models_recognize_only_makers_and_never_own_servers() {
         .unwrap()
         .iter()
         .all(|m| m["kind"] == "none" && m.get("candidate").is_none()));
+}
+
+/// What is offered for a recognized model must be what the catalog serves for it,
+/// not the upstream value a correction replaces.
+#[test]
+fn own_models_recognition_offers_the_corrected_maker_facts() {
+    let (store, _dir) = empty_store();
+    let data = json!({"google":{"id":"google","name":"Google","models":{"gemini-4-argon":{
+        "id":"gemini-4-argon","name":"Argon","family":"gemini","type":"chat",
+        "canonical_id":"google/gemini-4-argon","capabilities":{"tool_call":true},"api":{},
+        "limit":{"context":1000000,"output":32768}
+    }}}});
+    let catalog =
+        fusiform_core::normalize::normalize_models_dev(&serde_json::to_vec(&data).unwrap())
+            .unwrap()
+            .catalog;
+    let plan = plan_ingest(&store, &catalog, Timestamp(1000), BoundaryKind::Seed, None).unwrap();
+    store.append_eras(&plan.eras).unwrap();
+    let tables = crate::curation::embedded();
+    crate::fact_overrides::apply_to_store(&store, tables.fact_overrides, 1500).unwrap();
+    clock(2000);
+    let recognized = call(
+        &store,
+        "catalog.recognize",
+        json!({"ids":["google/gemini-4-argon"],"own_server":false}),
+    )
+    .unwrap();
+    assert_eq!(recognized["matches"][0]["candidate"]["output"], 65536);
 }
 
 #[test]

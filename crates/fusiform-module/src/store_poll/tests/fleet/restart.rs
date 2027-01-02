@@ -1327,10 +1327,16 @@ async fn pinned_key_poller_never_calls_the_vault_or_writes_a_state_file() {
 /// releases. If the last digest changes, releases become other rows: raise
 /// `STORAGE_VERSION` and add a line. Never edit an existing line, because
 /// installed modules compare their rows with a record written by that version.
-const ROWS_BY_STORAGE_VERSION: &[(u32, &str)] = &[(
-    1,
-    "8fa745b060237a612409afdbe13b05f406eafc6f77310f9347157c0338f2cabd",
-)];
+const ROWS_BY_STORAGE_VERSION: &[(u32, &str)] = &[
+    (
+        1,
+        "8fa745b060237a612409afdbe13b05f406eafc6f77310f9347157c0338f2cabd",
+    ),
+    (
+        2,
+        "3c8df244acfa04ca2102f84b28a7c59d2c6da48efc76f4ff8b1057fe54fc3306",
+    ),
+];
 
 #[tokio::test]
 async fn fixed_releases_become_the_same_rows_until_the_storage_version_changes() {

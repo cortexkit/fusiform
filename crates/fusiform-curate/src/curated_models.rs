@@ -182,6 +182,9 @@ fn invalid_facts(row: &CuratedModel) -> Option<String> {
                 "a row admitting a subscription login must not carry a list price: {key}"
             ));
         }
+        if fusiform_protocol::OWN_ROW_FACTS.contains(&key.as_str()) {
+            return Some(format!("{key} is stated only by a person's own row"));
+        }
         let unit_billed = UNIT_BILLED_RATE_KEYS.contains(&key.as_str());
         let unselected_unit_rate = unit_billed
             && key

@@ -14,7 +14,7 @@ use crate::{CatalogError, CatalogStore};
 /// the same releases produce other rows, columns or tables, so that a build
 /// never compares its rows with a digest of the previous build's. A change to
 /// what this file digests needs a new version for the same reason.
-pub const STORAGE_VERSION: u32 = 1;
+pub const STORAGE_VERSION: u32 = 2;
 
 /// The last row id of the signed history base in each table that also holds
 /// rows this computer adds. Up to that id every row is signed. After it, the

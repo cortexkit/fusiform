@@ -3,6 +3,13 @@ use serde_json::Number;
 
 use crate::default_true;
 
+/// Facts only a person's own row states. No published or curated row carries them.
+pub const OWN_ROW_FACTS: &[&str] = &[
+    "billing.costs_nothing",
+    "billing.price_from",
+    "limit.output_is_default",
+];
+
 /// Replace the complete model set at a private provider. A missing provider id
 /// asks the catalog to mint one; no address or credentials belong here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

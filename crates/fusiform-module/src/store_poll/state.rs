@@ -547,7 +547,11 @@ mod tests {
         }
         // A list can grow by a name that no case could foresee.
         let documents = fusiform_release::VendorDocument::ALL.iter();
-        let facts = fusiform_protocol::SERVED_FACTS.iter().map(|fact| fact.key);
+        // Own-row facts are never read from a release, so no loader learns them.
+        let facts = fusiform_protocol::SERVED_FACTS
+            .iter()
+            .map(|fact| fact.key)
+            .filter(|key| !fusiform_protocol::OWN_ROW_FACTS.contains(key));
         let names = documents
             .map(|(_, name)| *name)
             .chain(facts.filter(|key| !key.contains('<')))
