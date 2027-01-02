@@ -1661,6 +1661,53 @@
       "established_by": "fusiform",
       "established_at_ms": 1797897600000,
       "review_by_ms": 1803081600000
+    },
+    {
+      "provider_id": "netra",
+      "model_id": "deepseek/deepseek-v4.1-flash",
+      "auth_methods": ["apikey"],
+      "facts": {
+        "existence": "present",
+        "provider.name": "Netra",
+        "model.name": "DeepSeek V4.1 Flash",
+        "model.type": "chat",
+        "limit.context": 1048576,
+        "limit.output": 131072,
+        "capability.attachment": true,
+        "capability.input_modalities": ["image", "text"],
+        "capability.output_modalities": ["text"],
+        "capability.reasoning": true,
+        "capability.reasoning_options": [{"type": "effort", "values": ["none", "low", "high", "max"]}],
+        "capability.structured_output": true,
+        "capability.temperature": true,
+        "capability.tool_call": true,
+        "wire.api": {"value": "https://api.netraruntime.com/v1", "from": "curated"},
+        "wire.family": "openai.chat_completions",
+        "rate.input": {
+          "state": "priced",
+          "units": 300000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        },
+        "rate.cache_read": {
+          "state": "priced",
+          "units": 50000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        },
+        "rate.output": {
+          "state": "priced",
+          "units": 1200000000,
+          "exponent": 9,
+          "currency": "USD",
+          "unit_provenance": {"kind": "stated"}
+        }
+      },
+      "source_ref": "Read 2027-01-02. https://netra.sh/docs/models.md: \"Netra offers **DeepSeek V4.1 Flash** (`deepseek/deepseek-v4.1-flash`).\" Netra does not state the exact served snapshot, so no canonical identity is claimed. https://netra.sh/llms.txt: \"$0.30 per 1M new input tokens, $0.05 per 1M cached input tokens, $1.20 per 1M output tokens. USD. 1,048,576-token context, up to 131,072 output tokens, text and image input.\" \"Auth: `Authorization: Bearer <NETRA_API_KEY>` (Messages also accepts `x-api-key`).\" Public GET https://api.netraruntime.com/v1/models, exact model: \"context_length\":1048576, \"max_completion_tokens\":131072, \"input_modalities\":[\"text\",\"image\"], \"output_modalities\":[\"text\"], \"supported_parameters\":[\"max_tokens\",\"temperature\",\"top_p\",\"stop\",\"reasoning\",\"include_reasoning\",\"tools\",\"tool_choice\"], \"pricing\":{\"completion\":\"0.000001200\",\"input_cache_read\":\"0.000000050\",\"prompt\":\"0.000000300\"}. https://netra.sh/docs/reference.md: \"use `https://api.netraruntime.com/v1` as the OpenAI-compatible base URL and call Chat Completions.\" \"DeepSeek V4.1 Flash supports `none` (thinking off), `low`, `medium`, `high`, and `max`. `medium` is an alias for `high`; other models may differ.\" \"Automatic tool choice (`tool_choice: \"auto\"`), forced tool calls, tool-result continuation, and strict JSON schema output are supported for DeepSeek V4.1 Flash.\" The wire facts select Chat Completions; Netra also documents Responses and Messages for the same model.",
+      "established_at_ms": 1798848000000,
+      "review_by_ms": 1804032000000
     }
   ],
   "held": []

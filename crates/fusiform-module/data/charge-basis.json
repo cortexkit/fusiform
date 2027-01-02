@@ -455,6 +455,18 @@
       }
     },
     {
+      "provider_id": "netra",
+      "auth_method": "apikey",
+      "basis": "metered_api",
+      "established_at_ms": 1798848000000,
+      "review_by_ms": 1804032000000,
+      "source": {
+        "ref": "https://netra.sh/llms.txt",
+        "quote": "OpenAI-compatible LLM inference API hosted in Indonesia, billed from prepaid credit in USD.",
+        "note": "The same page states: 'No subscription, no minimum monthly spend.' DeepSeek V4.1 Flash calls draw down prepaid credit at the published token rates."
+      }
+    },
+    {
       "provider_id": "openai",
       "auth_method": "apikey",
       "basis": "metered_api",

@@ -209,9 +209,9 @@ balance. A `gitlab` key can also pay per use from usage credits.
 Hand-kept curated providers and search engines without an `apikey` entry are
 compared against `curated-models.json` as well. They carry `metered_api` where
 the vendor's own pricing page bills by use and no flat plan's included
-allowance pays first: `fish-audio`, `inworld`, `moonshotai`, `rime`,
-`speechmatics` and `tinyfish`. On those providers an optional subscription at
-most converts its fee into dollar credits (or discounted credits) on an
+allowance pays first: `fish-audio`, `inworld`, `moonshotai`, `netra`, `rime`,
+`speechmatics` and `tinyfish`. Where those providers offer an optional subscription,
+it at most converts its fee into dollar credits (or discounted credits) on an
 ordinary pay-per-use balance, so metered billing is recorded even when a free
 tier or promotional pass also exists: counting too much is the safe side for a
 spending limit. A provider is left without an `apikey` entry when a flat plan

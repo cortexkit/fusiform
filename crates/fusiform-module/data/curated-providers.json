@@ -257,6 +257,14 @@
       "review_by_ms": 1802217600000
     },
     {
+      "id": "netra",
+      "name": "Netra",
+      "doc": "https://netra.sh/docs/",
+      "source_ref": "Read 2027-01-02. https://netra.sh/llms.txt: \"OpenAI-compatible LLM inference API hosted in Indonesia, billed from prepaid credit in USD.\" https://netra.sh/docs/models.md: \"Netra offers **DeepSeek V4.1 Flash** (`deepseek/deepseek-v4.1-flash`).\"",
+      "established_at_ms": 1798848000000,
+      "review_by_ms": 1804032000000
+    },
+    {
       "id": "parallel",
       "name": "Parallel",
       "doc": "https://docs.parallel.ai/search/search-quickstart",

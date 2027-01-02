@@ -4346,6 +4346,94 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — Netra DeepSeek V4.1 Flash": {
+    "request": {
+      "arguments": {
+        "provider_id": "netra"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 0,
+      "curated": [
+        {
+          "auth_methods": [
+            "apikey"
+          ],
+          "model": "netra/deepseek/deepseek-v4.1-flash",
+          "review_by_ms": 1804032000000,
+          "source_ref": "Read 2027-01-02. https://netra.sh/docs/models.md: \"Netra offers **DeepSeek V4.1 Flash** (`deepseek/deepseek-v4.1-flash`).\" Netra does not state the exact served snapshot, so no canonical identity is claimed. https://netra.sh/llms.txt: \"$0.30 per 1M new input tokens, $0.05 per 1M cached input tokens, $1.20 per 1M output tokens. USD. 1,048,576-token context, up to 131,072 output tokens, text and image input.\" \"Auth: `Authorization: Bearer <NETRA_API_KEY>` (Messages also accepts `x-api-key`).\" Public GET https://api.netraruntime.com/v1/models, exact model: \"context_length\":1048576, \"max_completion_tokens\":131072, \"input_modalities\":[\"text\",\"image\"], \"output_modalities\":[\"text\"], \"supported_parameters\":[\"max_tokens\",\"temperature\",\"top_p\",\"stop\",\"reasoning\",\"include_reasoning\",\"tools\",\"tool_choice\"], \"pricing\":{\"completion\":\"0.000001200\",\"input_cache_read\":\"0.000000050\",\"prompt\":\"0.000000300\"}. https://netra.sh/docs/reference.md: \"use `https://api.netraruntime.com/v1` as the OpenAI-compatible base URL and call Chat Completions.\" \"DeepSeek V4.1 Flash supports `none` (thinking off), `low`, `medium`, `high`, and `max`. `medium` is an alias for `high`; other models may differ.\" \"Automatic tool choice (`tool_choice: \"auto\"`), forced tool calls, tool-result continuation, and strict JSON schema output are supported for DeepSeek V4.1 Flash.\" The wire facts select Chat Completions; Netra also documents Responses and Messages for the same model."
+        }
+      ],
+      "models": {
+        "netra/deepseek/deepseek-v4.1-flash": {
+          "capability.attachment": true,
+          "capability.input_modalities": [
+            "image",
+            "text"
+          ],
+          "capability.output_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "type": "effort",
+              "values": [
+                "none",
+                "low",
+                "high",
+                "max"
+              ]
+            }
+          ],
+          "capability.structured_output": true,
+          "capability.temperature": true,
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 1048576,
+          "limit.output": 131072,
+          "model.name": "DeepSeek V4.1 Flash",
+          "model.type": "chat",
+          "provider.name": "Netra",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 50000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 300000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 1200000000
+          },
+          "wire.api": {
+            "from": "curated",
+            "value": "https://api.netraruntime.com/v1"
+          },
+          "wire.family": "openai.chat_completions"
+        }
+      },
+      "resolved_at_ms": -1,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — OpenAI context band in a named mode": {
     "request": {
       "arguments": {
@@ -27212,6 +27300,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1798848000000,
+          "provider_id": "netra",
+          "review_by_ms": 1804032000000,
+          "source": {
+            "note": "The same page states: 'No subscription, no minimum monthly spend.' DeepSeek V4.1 Flash calls draw down prepaid credit at the published token rates.",
+            "quote": "OpenAI-compatible LLM inference API hosted in Indonesia, billed from prepaid credit in USD.",
+            "ref": "https://netra.sh/llms.txt"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "openai",
           "review_by_ms": 1802390400000,
@@ -30406,6 +30506,18 @@
         {
           "auth_method": "apikey",
           "basis": "metered_api",
+          "established_at_ms": 1798848000000,
+          "provider_id": "netra",
+          "review_by_ms": 1804032000000,
+          "source": {
+            "note": "The same page states: 'No subscription, no minimum monthly spend.' DeepSeek V4.1 Flash calls draw down prepaid credit at the published token rates.",
+            "quote": "OpenAI-compatible LLM inference API hosted in Indonesia, billed from prepaid credit in USD.",
+            "ref": "https://netra.sh/llms.txt"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
           "established_at_ms": 1797206400000,
           "provider_id": "openai",
           "review_by_ms": 1802390400000,
@@ -32486,6 +32598,18 @@
             "note": "Follows from the list prices at https://models.dev/providers/nebius/; a person can set another basis for their key.",
             "quote": "Cost per million input tokens (USD)",
             "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1798848000000,
+          "provider_id": "netra",
+          "review_by_ms": 1804032000000,
+          "source": {
+            "note": "The same page states: 'No subscription, no minimum monthly spend.' DeepSeek V4.1 Flash calls draw down prepaid credit at the published token rates.",
+            "quote": "OpenAI-compatible LLM inference API hosted in Indonesia, billed from prepaid credit in USD.",
+            "ref": "https://netra.sh/llms.txt"
           }
         },
         {
@@ -36813,6 +36937,18 @@
             "note": "Follows from the list prices at https://models.dev/providers/nebius/; a person can set another basis for their key.",
             "quote": "Cost per million input tokens (USD)",
             "ref": "https://github.com/anomalyco/models.dev/blob/dev/README.md#api-reference"
+          }
+        },
+        {
+          "auth_method": "apikey",
+          "basis": "metered_api",
+          "established_at_ms": 1798848000000,
+          "provider_id": "netra",
+          "review_by_ms": 1804032000000,
+          "source": {
+            "note": "The same page states: 'No subscription, no minimum monthly spend.' DeepSeek V4.1 Flash calls draw down prepaid credit at the published token rates.",
+            "quote": "OpenAI-compatible LLM inference API hosted in Indonesia, billed from prepaid credit in USD.",
+            "ref": "https://netra.sh/llms.txt"
           }
         },
         {

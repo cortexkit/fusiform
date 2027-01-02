@@ -4428,6 +4428,10 @@ fn cases() -> Vec<(&'static str, String)> {
             r#"{"name":"catalog.get","arguments":{"provider_id":"exa"}}"#.to_string(),
         ),
         (
+            "catalog.get — Netra DeepSeek V4.1 Flash",
+            r#"{"name":"catalog.get","arguments":{"provider_id":"netra"}}"#.to_string(),
+        ),
+        (
             // A retired-inclusive read of the same provider. While a curated
             // row is held this pins its absent identity; with none held it
             // pins that the served row is unchanged by include_retired.

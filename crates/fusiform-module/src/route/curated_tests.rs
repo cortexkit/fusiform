@@ -24,6 +24,28 @@ fn get(store: &CatalogStore, args: Value) -> CatalogGetResponse {
 }
 
 #[test]
+fn netra_api_key_serves_only_standard_flash_with_chat_completions() {
+    let (store, _dir) = temp_store_with_curation();
+    let reply = get(
+        &store,
+        json!({"provider_id": "netra", "auth_method": "apikey"}),
+    );
+    assert_eq!(reply.models.len(), 1);
+    let id = "netra/deepseek/deepseek-v4.1-flash";
+    let facts = &reply.models[id];
+    assert!(!facts.contains_key("model.canonical_id"));
+    assert!(!facts.keys().any(|key| key.starts_with("quality.")));
+    assert_eq!(facts["wire.family"], "openai.chat_completions");
+    assert_eq!(
+        facts["wire.api"],
+        json!({"value": "https://api.netraruntime.com/v1", "from": "curated"})
+    );
+    assert_eq!(reply.curated.len(), 1);
+    assert_eq!(reply.curated[0].model, id);
+    assert_eq!(reply.curated[0].auth_methods, ["apikey"]);
+}
+
+#[test]
 fn a_free_search_row_serves_its_zero_with_the_quantity_it_covers() {
     let (store, _dir) = temp_store_with_curation();
     for args in [

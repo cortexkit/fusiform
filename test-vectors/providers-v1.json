@@ -2701,6 +2701,16 @@
       ]
     },
     {
+      "id": "netra",
+      "name": "Netra",
+      "doc": "https://netra.sh/docs/",
+      "source": "hand_kept",
+      "env": [],
+      "output_modalities": [
+        "text"
+      ]
+    },
+    {
       "id": "neuralwatt",
       "name": "Neuralwatt",
       "doc": "https://portal.neuralwatt.com/docs",

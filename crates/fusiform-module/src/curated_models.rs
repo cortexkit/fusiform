@@ -201,6 +201,7 @@ mod tests {
         ("meta", "muse-wonder-full-1.0"),
         ("moonshotai", "kimi-k3.2-flash"),
         ("murf", "falcon-2.1"),
+        ("netra", "deepseek/deepseek-v4.1-flash"),
         ("ollama-cloud", "web-search"),
         ("openai", "gpt-6-luna-decisions"),
         ("parallel", "search"),
