@@ -33,7 +33,7 @@ subc-transport = { workspace = true }
 tokio = { workspace = true, features = ["net", "process", "time"] }
 
 [build-dependencies]
-cortexkit-windows-program-info = "0.1"
+cortexkit-windows-program-info = "0.1.2"
 
 [target.'cfg(windows)'.dev-dependencies]
-cortexkit-windows-program-info = "0.1"
+cortexkit-windows-program-info = "0.1.2"
