@@ -731,6 +731,57 @@ pub fn manifest() -> ModuleManifest {
                 }),
             },
             Tool {
+                name: fusiform_protocol::TOOL_OWN_SAVE.into(),
+                description: Some("Replace a private provider's full model set. Omitted models retire. Previews unless dry_run is false.".into()),
+                execution_mode: ExecutionMode::Mutating,
+                schema: serde_json::json!({
+                    "type":"object", "additionalProperties":false,
+                    "required":["name","wire_family","models"],
+                    "properties":{
+                        "provider_id":{"type":"string"}, "name":{"type":"string","minLength":1},
+                        "wire_family":{"type":"string","minLength":1},
+                        "costs_nothing":{"type":"boolean","default":false},
+                        "dry_run":{"type":"boolean","default":true},
+                        "models":{"type":"array","items":{
+                            "type":"object","additionalProperties":false,
+                            "required":["id","context","tool_call"],
+                            "properties":{
+                                "id":{"type":"string","minLength":1}, "context":{"type":"integer","minimum":1},
+                                "output":{"type":"integer","minimum":1}, "tool_call":{"type":"boolean"},
+                                "input":{"type":"array","items":{"type":"string"}}, "canonical_id":{"type":"string"},
+                                "price":{"oneOf":[
+                                    {"type":"object","additionalProperties":false,"required":["mode"],
+                                     "properties":{"mode":{"const":"maker"}}},
+                                    {"type":"object","additionalProperties":false,"required":["mode","input","output"],
+                                     "properties":{"mode":{"const":"typed"},
+                                        "input":{"type":"number","minimum":0},"output":{"type":"number","minimum":0},
+                                        "cached_input":{"type":"number","minimum":0},"cache_write":{"type":"number","minimum":0},
+                                        "reasoning":{"type":"number","minimum":0}}}
+                                ]}
+                            }
+                        }}
+                    }
+                }),
+            },
+            Tool {
+                name: fusiform_protocol::TOOL_OWN_REMOVE.into(),
+                description: Some("Retire every model of a private provider. Previews unless dry_run is false.".into()),
+                execution_mode: ExecutionMode::Mutating,
+                schema: serde_json::json!({
+                    "type":"object","additionalProperties":false,"required":["provider_id"],
+                    "properties":{"provider_id":{"type":"string"},"dry_run":{"type":"boolean","default":true}}
+                }),
+            },
+            Tool {
+                name: fusiform_protocol::TOOL_RECOGNIZE.into(),
+                description: Some("Find published maker model candidates for server ids, without saving anything.".into()),
+                execution_mode: ExecutionMode::Pure,
+                schema: serde_json::json!({
+                    "type":"object","additionalProperties":false,"required":["ids","own_server"],
+                    "properties":{"ids":{"type":"array","items":{"type":"string"}},"own_server":{"type":"boolean"}}
+                }),
+            },
+            Tool {
                 name: fusiform_protocol::TOOL_QUALITY_WORKLOAD.to_string(),
                 description: Some("Set a workload's default and optional minimum effort, exclude the model from the workload, or withdraw the judgment. Previews unless dry_run is false.".into()),
                 execution_mode: ExecutionMode::Mutating,

@@ -107,6 +107,7 @@ pub const NOT_SIGNED: &[(&str, &str)] = &[
         "override_workload_effort_era",
         "effort choices set on this computer",
     ),
+    ("own_model_era", "private models saved on this computer"),
     ("catalog_version", "counts this database's own changes"),
 ];
 

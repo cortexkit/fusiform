@@ -199,6 +199,19 @@ impl PersonalRows {
     ) -> rusqlite::Result<Self> {
         let mut tables = Vec::new();
         for &name in LOCAL_TABLES {
+            // Older stores cannot have any private models to carry forward.
+            if name == "own_model_era"
+                && old
+                    .query_row(
+                        "SELECT COALESCE(MAX(version),0) FROM cortexkit_schema_version \
+                     WHERE namespace = 'catalog'",
+                        [],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .is_ok_and(|version| version < 18)
+            {
+                continue;
+            }
             let columns = columns(new, name)?;
             let sql = format!("SELECT {} FROM {name} ORDER BY id", columns.join(","));
             let rows = read_rows(old, name, &sql, lost)?;

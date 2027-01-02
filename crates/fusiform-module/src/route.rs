@@ -46,6 +46,9 @@ mod dated_model;
 mod history;
 mod local_overrides;
 mod near_models;
+mod own_models;
+#[cfg(test)]
+mod own_models_tests;
 mod page_plan;
 mod quality;
 mod quality_efforts;
@@ -86,6 +89,7 @@ pub use fusiform_protocol::{
     TOOL_QUALITY_GRADE, TOOL_QUALITY_GRADES, TOOL_QUALITY_WITHDRAW, TOOL_RETRACT_ARTIFACT,
     TOOL_STATUS,
 };
+use fusiform_protocol::{TOOL_OWN_REMOVE, TOOL_OWN_SAVE, TOOL_RECOGNIZE};
 pub use fusiform_protocol::{TOOL_QUALITY_DECOMMISSION, TOOL_QUALITY_MARKS, TOOL_QUALITY_RESTORE};
 
 /// Why a request could not be served.
@@ -171,6 +175,7 @@ pub(crate) fn is_catalog_data_call(body: &[u8]) -> bool {
                     | TOOL_PLAN_PRICES
                     | TOOL_QUALITY_GRADES
                     | TOOL_QUALITY_MARKS
+                    | TOOL_RECOGNIZE
             )
         })
 }
@@ -183,6 +188,7 @@ pub(crate) fn without_catalog(body: &[u8], response: &ToolResponse) -> Option<To
         ToolResponse::QualityWrite(reply) => !reply.dry_run,
         ToolResponse::WorkloadEffortWrite(reply) => !reply.dry_run,
         ToolResponse::QualityMarkWrite(reply) => !reply.dry_run,
+        ToolResponse::OwnWrite(reply) => !reply.dry_run,
         ToolResponse::MarkArtifact(reply) => reply.committed,
         ToolResponse::RetractArtifact(reply) => reply.committed,
         _ => false,
@@ -273,6 +279,7 @@ pub(crate) fn classify_request(body: &[u8]) -> (CatalogWork, RequestLabel) {
         {
             CatalogWork::Limited
         }
+        TOOL_RECOGNIZE => CatalogWork::Limited,
         _ => CatalogWork::OffReader,
     };
     // Unknown names come from the request body and must not be logged.
@@ -347,6 +354,11 @@ pub(crate) fn serve_tool_call_from(
 
     let args = encode_arguments(&call.arguments)?;
     let name = call.name.as_str();
+    // Private writes replace only private rows, regardless of the progress
+    // downloading published history.
+    if matches!(name, TOOL_OWN_SAVE | TOOL_OWN_REMOVE) {
+        return dispatch(store, name, &args, store_url);
+    }
     // Once the history is there, it stays.
     if has_history(store)? {
         return dispatch(store, name, &args, store_url);
@@ -377,7 +389,16 @@ fn has_history(store: &CatalogStore) -> Result<bool, RouteError> {
 fn needs_history(tool: &str, arguments: &serde_json::Value) -> bool {
     let has = |key| arguments.get(key).is_some_and(|value| !value.is_null());
     match tool {
+        TOOL_GET | TOOL_HISTORY
+            if arguments
+                .get("provider_id")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|id| id.starts_with("own-")) =>
+        {
+            false
+        }
         TOOL_GET | TOOL_PLAN_PRICES => has("at_ms"),
+        TOOL_RECOGNIZE => false,
         // With a model, these return every judgment there ever was.
         TOOL_QUALITY_GRADES | TOOL_QUALITY_MARKS => has("model"),
         TOOL_STATUS => false,
@@ -426,6 +447,9 @@ fn dispatch(
             quality::mark(store, args, false).map(ToolResponse::QualityMarkWrite)
         }
         TOOL_QUALITY_MARKS => quality::marks(store, args).map(ToolResponse::QualityMarks),
+        TOOL_OWN_SAVE => own_models::save(store, args).map(ToolResponse::OwnWrite),
+        TOOL_OWN_REMOVE => own_models::remove(store, args).map(ToolResponse::OwnWrite),
+        TOOL_RECOGNIZE => own_models::recognize(store, args).map(ToolResponse::Recognize),
         // Named explicitly rather than served anyway. A module that answers to
         // any tool name keeps answering after a consumer's typo, and the
         // consumer believes it called something else.
@@ -1334,6 +1358,59 @@ fn serve_catalog_get_snapshot(
     // The reads above began the snapshot, so nothing in it was written after this.
     let when = ReadTime::of(store, &request, taken)?;
     let range = page.map(|page| page.range);
+    let private_provider = request
+        .provider_id
+        .as_deref()
+        .is_some_and(|id| id.starts_with("own-"));
+    let local;
+    let own: &[fusiform_store::OwnModelEra] = if let Some(page) = page {
+        page.inputs.own
+    } else if request.provider_id.is_none() || private_provider {
+        local = store
+            .own_models_at(
+                request.provider_id.as_deref(),
+                request.model_id.as_deref(),
+                when.instant.0,
+            )
+            .map_err(|e| store_error(&e))?;
+        &local
+    } else {
+        &[]
+    };
+    if private_provider {
+        if own.is_empty()
+            && (request.model_id.is_some()
+                || !store
+                    .own_provider_known_at(
+                        request
+                            .provider_id
+                            .as_deref()
+                            .expect("private provider was selected"),
+                        when.instant.0,
+                    )
+                    .map_err(|e| store_error(&e))?)
+        {
+            return Err(RouteError::no_coverage(
+                "no own model coverage for the requested identity and instant",
+            ));
+        }
+        // There is no billing plane or published coverage bound for a private
+        // provider. Its own eras answer for any login method and instant.
+        let version = store.catalog_version().map_err(|e| store_error(&e))?;
+        let mut response =
+            curate::response_envelope(source, when.instant.0, version, Vec::new(), Vec::new());
+        own_models::append(
+            store,
+            &mut response,
+            source,
+            &request,
+            when,
+            tables,
+            own.iter(),
+            None,
+        )?;
+        return Ok(response);
+    }
     let plane = select_billing_plane(&request, tables.billing_planes)?;
     // Refusal size describes the served projection, not the support facts fetched below.
     let whole_key = if frame_limit == NOT_SENT {
@@ -1525,7 +1602,7 @@ fn serve_catalog_get_snapshot(
     // rather than merely absent.
     if let Some(prepared) = prepared {
         refuse_before_begin(prepared.begins, at)?;
-    } else {
+    } else if own.is_empty() {
         refuse_before_the_record(store, source, at)?;
     }
 
@@ -1568,7 +1645,7 @@ fn serve_catalog_get_snapshot(
     } else {
         // Skip what the read doesn't cover before asking the store about it.
         for ((provider, model), row) in &tables.curated_models.models {
-            if range.is_some_and(|r| !r.contains(provider)) {
+            if provider.starts_with("own-") || range.is_some_and(|r| !r.contains(provider)) {
                 continue;
             }
             if request
@@ -1617,7 +1694,7 @@ fn serve_catalog_get_snapshot(
             .values()
             .map(|row| (&row.provider_id, &row.model_id, row.held_since_ms, None));
         for (provider, model, retired_at_ms, successor) in retired_alias_ids.chain(held_ids) {
-            if range.is_some_and(|r| !r.contains(provider)) {
+            if provider.starts_with("own-") || range.is_some_and(|r| !r.contains(provider)) {
                 continue;
             }
             if request
@@ -1887,6 +1964,20 @@ fn serve_catalog_get_snapshot(
             named,
             requested_prefixes.as_ref(),
         );
+    }
+    if !own.is_empty() {
+        request.fact_prefixes = requested_prefixes;
+        own_models::append(
+            store,
+            &mut response,
+            source,
+            &request,
+            when,
+            tables,
+            own.iter()
+                .filter(|row| range.is_none_or(|r| r.contains(&row.provider))),
+            page.map(|p| p.inputs.judgments),
+        )?;
     }
     if !request.paged && request.provider_id.is_none() && frame_limit != NOT_SENT {
         // A whole-catalog reply too large for one frame is refused here, naming
@@ -3181,6 +3272,7 @@ fn render(
     let withheld = snapshot
         .withheld
         .iter()
+        .filter(|w| !w.provider_id.starts_with("own-"))
         .map(|w| WithheldFactWire {
             model: format!("{}/{}", w.provider_id, w.model_id),
             fact_key: w.fact_key.as_str().to_string(),
@@ -3201,6 +3293,7 @@ fn render(
     let uncertain = snapshot
         .uncertain
         .into_iter()
+        .filter(|u| !u.provider_id.starts_with("own-"))
         .map(|u| UncertainFactWire {
             provider_id: u.provider_id,
             model_id: u.model_id,
@@ -3219,6 +3312,9 @@ fn render(
     );
     for model in snapshot.models {
         let provider = model.provider_id.as_str();
+        if provider.starts_with("own-") {
+            continue;
+        }
         let model_id = model.model_id.as_str();
         let identity = format!("{provider}/{model_id}");
         let withheld: Vec<_> = snapshot
@@ -4178,7 +4274,8 @@ fn add_aliases_to_bulk(
     when: ReadTime,
 ) -> Result<(), RouteError> {
     for (provider_id, model_id) in aliases.keys() {
-        if provider_filter.is_some_and(|p| p != provider_id)
+        if provider_id.starts_with("own-")
+            || provider_filter.is_some_and(|p| p != provider_id)
             || range.is_some_and(|r| !r.contains(provider_id))
         {
             continue;

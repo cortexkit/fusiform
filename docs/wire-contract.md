@@ -1510,9 +1510,77 @@ weights or request formats.
 Aliases use their own exact override or their own served canonical identity,
 never a target's exact-model override or copied family. The fact is computed
 on current `catalog.get` reads, including billing-plane reads, before the final
-`fact_prefixes` filter (`model.lineage` and `model.` both select it). It is never
-stored, never present on `at_ms` reads, and adds no history or disclosure field.
+`fact_prefixes` filter (`model.lineage` and `model.` both select it). Published
+rows do not carry lineage on `at_ms` reads. Linked own rows resolve it at the
+requested instant. It is not stored as a model claim.
 See [curated data §12](curated-data.md#12-model-lineage-model-lineagejson).
+
+### Own models
+
+`catalog.own_save` takes `name`, `wire_family`, `models`, and optional
+`provider_id`, `costs_nothing`, and `dry_run`. Each model has the server's
+verbatim `id`, `context`, `tool_call`, optional `output` and `input` modalities,
+and optional `canonical_id` and `price`. The list replaces the provider's full
+model set: any omitted model retires. Use `dry_run: false` to save. With no
+`provider_id`, a committed save returns a fresh `own-` id (eight lowercase
+letters or digits after the prefix); a preview returns an unreserved example,
+not an id to use in a later save. Supply the returned id on updates. The
+catalog refuses unknown and removed providers. Published data cannot use the
+`own-` namespace.
+
+`catalog.own_remove` takes `provider_id` and optional `dry_run`. It retires the
+provider id and all its models only when `dry_run: false`. To add the server
+again, save without a provider id; the removed id is never minted again. Both
+write tools return `{provider_id, dry_run}`.
+
+`catalog.recognize` takes `ids` and `own_server`. It returns `matches` in input
+order with `id`, `kind` (`exact`, `similar`, or `none`), and a `candidate` when
+matched. A candidate carries `canonical_id`, `name`, available limits, tool and
+input capabilities, and current list prices when known. A maker's qualified
+id or a bare id used by exactly one maker matches exactly. A unique match
+after stripping a provider prefix and punctuation and lowercasing matches
+similarly. `own_server: true` always returns `none`.
+
+`catalog.get` serves private models in bulk, in provider-id order on pages,
+by provider, by provider and model, and at `at_ms`. Naming an `auth_method`
+does not change an own row. An omitted output limit serves
+`min(context/4, 8192)` with `limit.output_is_default: true`. Only a confirmed
+`model.canonical_id` joins the maker grade, lineage, reasoning capabilities,
+and temperature support and range for that instant. An image-input row also
+carries the maker's image formats and image limits. Claims the server or
+operator supplied take precedence. Maker endpoint features (wire settings,
+cache lifetimes, server fallback, and service modes) do not carry over. The row has no
+`wire.api` or login methods because the address and credential are in the
+vault, and it receives no published fact overrides, aliases, wire corrections,
+or automatic rate inheritance.
+
+A maker's decommission mark is not copied. To decommission an own model,
+mark that model's own `own-…/model` key with `quality.decommission`.
+
+- `costs_nothing: true` serves `billing.costs_nothing: true` and ordinary
+  `priced` rates of zero USD nanounits for input, output, cached input, cache
+  write, and reasoning. These are not `stated_zero` upstream claims.
+- `price: {"mode":"typed","input":2.25,"output":8,"cached_input":0.125}`
+  supplies exact USD per million tokens. `cached_input`, `cache_write`, and
+  `reasoning` are optional. Rates must
+  be nonnegative and exactly representable at exponent 9. They take effect
+  when saved and use the published `priced` shape with stated units.
+- `price: {"mode":"maker"}` requires `canonical_id`. It serves the maker's
+  priced rates at the requested instant and `billing.price_from` with
+  `{provider, model, confirmed: true}`. There is no `inherited_from` rate
+  marker, because the person chose this price to apply to their server.
+- With neither a price choice nor `costs_nothing`, there are no rate keys.
+  Unknown is not free.
+
+When input and output are priced and no more specific price is available,
+`rate.cache_read` is priced at the input amount, `rate.cache_write` is
+`{"state":"billed_as","key":"rate.input"}`, and `rate.reasoning` is
+`{"state":"billed_as","key":"rate.output"}`. For maker prices, the maker's
+published prices for these token roles take precedence over the fallbacks.
+
+A retired model is reported under `retired` on a named read, or as
+`existence: "absent"` with `include_retired`. It does not exist before its
+first save. See the [served examples](../test-vectors/own-models-v1/).
 
 ## 6. `catalog.history`
 
@@ -1526,6 +1594,12 @@ selectors or neither is `bad_request`.
 For `fact_key`, the response is `source`, `provider_id`, `model_id`, `fact_key`,
 `eras`, and the optional `last_changed_at_ms`, `inherited_from` and `curated`.
 Without `served: true`, this response is unchanged.
+
+For `own-` providers, `eras` reports changes to values from local saves and,
+for maker prices, the maker's published price history. Each value carries the
+instant it became effective; there is no value before the first save. With
+`served: true`, absent spans (including after retirement) carry no price.
+These local intervals do not claim an upstream source or observation window.
 
 With `served: true`, `served` is an ordered, contiguous, gap-free timeline from
 the same `history_begins_at_ms` reported by `catalog.status`. Each segment has
@@ -1607,14 +1681,18 @@ What fusiform has been doing. Request: optional `source`, optional `polls`
 | `bus_published_version` | last catalog version acknowledged by the bus in this process; null before the first acknowledgement |
 | `bus_publish_failures` | failed publication attempts during this process lifetime; starts at 0 |
 | `bus_last_error` | text from the last observed publication error, null before any error; retained after recovery |
-| `model_count` | stored upstream models present now (§3); curated rows and aliases are not counted |
+| `model_count` | stored upstream models present now (§3); curated rows, aliases, and own models are not counted |
 | `models_priced` | how many of those carry at least one rate (`route::status_reports_how_many_models_can_be_priced`) |
 | `served_facts` | the served vocabulary, whether or not any model carries a key; context-tier and mode rates are discovered on models under the listed base keys (§4.1) (`route::status_names_served_keys_no_model_in_this_store_carries`) |
 | `history_begins_at_ms` | the earliest instant a point-in-time read accepts; absent on an empty store and while `history_loading` is true |
 | `history_loading` | `true` while a new computer serves the current catalog before its price history is there; otherwise left out. See below |
-| `era_count` | total stored eras |
+| `era_count` | total stored upstream eras; own-model eras do not contribute |
 | `failures` | absent when no `failed` observation is stored; otherwise `ever`, `last_at_ms`, `polls_back` and `last_class` from stored `failed` observations (imported publisher history, not local signed-store poll failures) (`served_corrections::a_failure_older_than_the_poll_window_is_still_reported`) |
 | `recent_polls` | newest stored `observation` rows, newest first: publisher observations imported with the base (which can include 304s and failures) plus `changed` observations written by release replay. Local head checks never write rows here (`route::status_reports_quiet_polls_and_failures`) |
+
+Status counts and health describe the published release, not this computer's
+own model set. Own saves still advance `catalog_version` and, on price or
+price-link changes, `rates_version`.
 
 **While `history_loading` is true**, these calls answer `unavailable` with the message
 `Model Catalog is still loading its price history; try again shortly` (after four failed

@@ -596,6 +596,10 @@ fn render_all() -> String {
     ordinary
         .as_object_mut()
         .unwrap()
+        .extend(render_own_models());
+    ordinary
+        .as_object_mut()
+        .unwrap()
         .extend(render_cache_lifetimes());
     ordinary
         .as_object_mut()
@@ -788,6 +792,48 @@ fn render_all() -> String {
     let mut text = serde_json::to_string_pretty(&ordinary).unwrap();
     text.push('\n');
     text
+}
+
+pub(super) fn render_own_models() -> serde_json::Map<String, serde_json::Value> {
+    use fusiform_store::{OwnModelClaims, OwnModelPrice, OwnWriteOutcome};
+    use serde_json::json;
+    let (store, _dir) = store();
+    let at = 1_800_000_000_000_i64;
+    let local = OwnModelClaims {
+        provider_name: "Private catalog fixture".into(),
+        wire_family: "openai.chat_completions".into(),
+        costs_nothing: true,
+        context: 32000,
+        output: None,
+        tool_call: false,
+        input: Some(vec!["text".into()]),
+        canonical_id: None,
+        price: None,
+    };
+    let linked = OwnModelClaims {
+        costs_nothing: false,
+        canonical_id: Some("anthropic/claude-sonnet-4-5".into()),
+        price: Some(OwnModelPrice::Maker),
+        ..local.clone()
+    };
+    fusiform_store::plant_own_provider_id([0; 8]);
+    let OwnWriteOutcome::Provider(id) = store
+        .replace_own_models(
+            None,
+            Some(&[("local".into(), local), ("gateway".into(), linked)].into()),
+            at,
+            false,
+        )
+        .unwrap()
+    else {
+        panic!("a new own provider must be saved")
+    };
+    [("catalog.get — own confirmed maker price", "gateway"), ("catalog.get — own stated free tokens and default output", "local")]
+        .into_iter().map(|(label, model)| {
+            let request = json!({"name":"catalog.get","arguments":{"provider_id":id,"model_id":model,"at_ms":at}});
+            let response = serve_tool_call(&store, &serde_json::to_vec(&request).unwrap()).unwrap();
+            (label.into(), json!({"request":request,"response":response}))
+        }).collect()
 }
 
 /// models.dev lists Kimi K3.2 Flash on the coding plan but not at its maker,

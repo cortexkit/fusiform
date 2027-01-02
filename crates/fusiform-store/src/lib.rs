@@ -27,7 +27,11 @@ pub mod ingest;
 mod legacy;
 pub use legacy::{is_legacy_archive_name, move_aside_legacy_store, LegacyStoreArchive};
 mod local_overrides;
+mod own_models;
 pub use local_overrides::{LocalMark, LocalOverrides};
+#[cfg(feature = "test-support")]
+pub use own_models::plant_own_provider_id;
+pub use own_models::{OwnModelClaims, OwnModelEra, OwnModelPrice, OwnWriteOutcome};
 mod priced_providers;
 pub use priced_providers::{PricedProviders, PricedSpan, PROVIDER_PRICES_SQL};
 mod quality;

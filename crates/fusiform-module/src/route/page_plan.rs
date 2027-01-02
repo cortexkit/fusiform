@@ -20,6 +20,7 @@ pub(super) struct PageInputs<'a> {
     pub when: ReadTime,
     pub tables: &'a curate::CurationSet<'a>,
     pub judgments: &'a CatalogJudgments,
+    pub own: &'a [fusiform_store::OwnModelEra],
     /// Today's speed twins, which a dated read pairs rates by. Empty for a current
     /// read, which has them in `tables`, and for one without rates.
     pub current_twins: curate::speed_twins::SpeedTwins,
@@ -233,7 +234,6 @@ pub(super) fn serve_planned_page(
     (budget, frame_limit): (usize, usize),
     oversized: &Mutex<Option<OversizedCatalog>>,
 ) -> Result<CatalogGetResponse, RouteError> {
-    refuse_before_the_record(store, source, request.at_ms.map(Timestamp))?;
     let mut shape = request.clone();
     shape.paged = false;
     shape.page_token = None;
@@ -243,6 +243,12 @@ pub(super) fn serve_planned_page(
     // Every page of one read describes page one's instant, which the token carries.
     let taken = cursor.map(|c| Timestamp(c.resolved_at_ms));
     let when = ReadTime::of(store, &request, taken)?;
+    let own = store
+        .own_models_at(None, None, when.instant.0)
+        .map_err(|e| store_error(&e))?;
+    if own.is_empty() {
+        refuse_before_the_record(store, source, request.at_ms.map(Timestamp))?;
+    }
     let key = WholeCatalogKey::new(store, &shape, source, frame_limit, when.instant)?
         .expect("paging validation excludes named and plane requests");
     let judgments = CatalogJudgments::load(store, request.at_ms, request.fact_prefixes.as_deref())?;
@@ -257,6 +263,7 @@ pub(super) fn serve_planned_page(
         when,
         tables: &tables,
         judgments: &judgments,
+        own: &own,
         current_twins,
     };
     let after = cursor.map(|c| c.provider.as_str());
@@ -377,6 +384,7 @@ fn start_plan(
         .unwrap_or_default();
     upstream_providers.extend(changed.keys().cloned());
     let mut identities = upstream_providers.clone();
+    identities.extend(inputs.own.iter().map(|row| row.provider.clone()));
     for (provider, _) in tables
         .aliases
         .keys()
@@ -390,12 +398,18 @@ fn start_plan(
     for row in tables.curated_models.held.values() {
         identities.insert(row.provider_id.clone());
     }
-    // An unpriced open-weight row can inherit a creator's rates from a
-    // different provider. A creator change can resize any reseller's rows.
+    // A changed maker can resize reseller rows or private rows linked to it.
     let creator_changed = tables
         .creators
         .values()
-        .any(|creator| changed.contains_key(creator));
+        .any(|creator| changed.contains_key(creator))
+        || inputs.own.iter().any(|row| {
+            row.claims
+                .canonical_id
+                .as_deref()
+                .and_then(own_models::maker_identity)
+                .is_some_and(|(provider, _)| changed.contains_key(provider))
+        });
     // Marks, judgments (including overrides), and curation can change shared
     // disclosures or joins, so a change to any of them invalidates all sizes.
     let reusable = previous.filter(|p| {

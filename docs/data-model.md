@@ -17,7 +17,7 @@ Tables, as shipped: `observation`, `era`, `catalog_version`,
 `quality_grade_era`, `model_mark_era`, `fact_override_era`, `cache_lifetime_era`,
 `effort_grade_era`, `workload_effort_era`, `override_grade_era`,
 `override_effort_grade_era`, `override_workload_effort_era`, `override_mark_era`,
-`store_release`, `store_document_era`,
+`store_release`, `store_document_era`, `own_model_era`,
 `cortexkit_schema_version`, `cortexkit_fence`, `cortexkit_owner`.
 
 - `observation`, `era`, `catalog_version`, `observation_artifact_event`,
@@ -58,6 +58,7 @@ does not create.
 | 15 | `decision` kind in `quality_grade_era` and `override_grade_era`, with all existing grade rows and ids preserved |
 | 16 | nullable `store_release.curation_skips_json` for replaying curation after a reader upgrade |
 | 17 | nullable `plan_price_era.name` for dated display names; existing rows keep no name |
+| 18 | `own_model_era`, private provider and model eras; no change to existing tables |
 
 A store whose recorded schema version is newer than the running binary's chain
 is refused at open, and the error names the store's version. To roll back to a
@@ -714,6 +715,28 @@ changes by `catalog.history`.
   `boot_at_ms` clamped to the key's newest boundary (a key's first stored rule
   with an `effective_at_ms` starts at `min(effective_at_ms, boot_at_ms)`).
   Billing-plane views remain current-only.
+
+## 7e. Own model history
+
+`own_model_era` is a local append-only table. It holds `id`, `provider_id`,
+`model_id`, `row_json`, `removed`, and `recorded_at_ms`. The newest row by
+`(recorded_at_ms, id)` at or before the read instant is in force. A provider
+marker has no model id or model claims. Its removal marker permanently retires
+the provider id; saving an empty model set retires the models but not the
+provider id. Model removals carry forward the last claims in storage but serve
+only absence.
+
+Model claims store the supplied name, limits, tool and input capabilities,
+wire family, whether it costs nothing, any confirmed canonical id, and price
+choice. Typed prices are exact USD nanodollars per million tokens. A maker
+price is a link, not a copy: the catalog uses the maker's published price at
+the requested instant. Addresses, credentials, and the way the person pays
+are vault data, not catalog rows.
+
+Own eras are never published. A restore carries them with the other local
+rows, including the provider markers and retired models. A save advances the
+catalog version in the same transaction as the rows; a change to prices or a
+maker link also advances the rate cursor.
 
 ## 8. What is not stored
 

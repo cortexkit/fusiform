@@ -104,6 +104,18 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 17,
         statements: "ALTER TABLE plan_price_era ADD COLUMN name TEXT;",
     },
+    Migration {
+        version: 18,
+        statements: "CREATE TABLE own_model_era (
+            id INTEGER PRIMARY KEY,
+            provider_id TEXT NOT NULL,
+            model_id TEXT,
+            row_json TEXT NOT NULL CHECK (json_valid(row_json)
+                AND json_type(row_json) = CASE WHEN model_id IS NULL THEN 'null' ELSE 'object' END),
+            removed INTEGER NOT NULL CHECK (removed IN (0, 1)),
+            recorded_at_ms INTEGER NOT NULL
+        ) STRICT;",
+    },
 ];
 
 pub(crate) fn migrations_without_embedded_data() -> Vec<Migration> {

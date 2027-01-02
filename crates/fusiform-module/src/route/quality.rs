@@ -247,6 +247,9 @@ pub(super) fn mark(
         .models
         .iter()
         .filter_map(|(id, facts)| {
+            if model_provider(id).starts_with("own-") {
+                return (id == &request.model).then(|| id.clone());
+            }
             let canonical = facts
                 .get("model.canonical_id")
                 .and_then(serde_json::Value::as_str);

@@ -1,0 +1,256 @@
+[
+  {
+    "request": {
+      "include_retired": true,
+      "page_token": null,
+      "paged": true
+    },
+    "response": {
+      "catalog_version": 2500,
+      "models": {
+        "own-aaaaaaaa/llama3.3:70b": {
+          "billing.costs_nothing": true,
+          "capability.input_modalities": [
+            "text"
+          ],
+          "capability.tool_call": false,
+          "existence": "present",
+          "limit.context": 32000,
+          "limit.output": 4096,
+          "model.name": "llama3.3:70b",
+          "provider.name": "Local Workstation",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.reasoning": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "wire.family": "openai.chat_completions"
+        }
+      },
+      "next_page_token": "v1:2500:3500:own-aaaaaaaa",
+      "resolved_at_ms": 3500,
+      "source": "models.dev"
+    }
+  },
+  {
+    "request": {
+      "include_retired": true,
+      "page_token": "v1:2500:3500:own-aaaaaaaa",
+      "paged": true
+    },
+    "response": {
+      "catalog_version": 2500,
+      "models": {
+        "own-bbbbbbbb/old": {
+          "existence": "absent"
+        },
+        "own-bbbbbbbb/typed": {
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 32000,
+          "limit.output": 4096,
+          "model.name": "typed",
+          "provider.name": "Example Gateway",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 125000000
+          },
+          "rate.cache_write": {
+            "key": "rate.input",
+            "state": "billed_as"
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 4250000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 8000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.family": "openai.chat_completions"
+        },
+        "own-bbbbbbbb/unknown": {
+          "capability.tool_call": false,
+          "existence": "present",
+          "limit.context": 64000,
+          "limit.output": 8192,
+          "limit.output_is_default": true,
+          "model.name": "unknown",
+          "provider.name": "Example Gateway",
+          "wire.family": "openai.chat_completions"
+        },
+        "own-bbbbbbbb/zai/glm-fixture": {
+          "billing.price_from": {
+            "confirmed": true,
+            "model": "glm-fixture",
+            "provider": "zai"
+          },
+          "capability.input_modalities": [
+            "text",
+            "image"
+          ],
+          "capability.tool_call": true,
+          "existence": "present",
+          "limit.context": 128000,
+          "limit.output": 12000,
+          "model.canonical_id": "zai/glm-fixture",
+          "model.name": "zai/glm-fixture",
+          "provider.name": "Example Gateway",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1750000000
+          },
+          "rate.cache_write": {
+            "key": "rate.input",
+            "state": "billed_as"
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1750000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.family": "openai.chat_completions"
+        }
+      },
+      "next_page_token": "v1:2500:3500:own-bbbbbbbb",
+      "resolved_at_ms": 3500,
+      "source": "models.dev"
+    }
+  },
+  {
+    "request": {
+      "include_retired": true,
+      "page_token": "v1:2500:3500:own-bbbbbbbb",
+      "paged": true
+    },
+    "response": {
+      "catalog_version": 2500,
+      "models": {
+        "zai/glm-fixture": {
+          "capability.attachment": null,
+          "capability.input_modalities": null,
+          "capability.output_modalities": null,
+          "capability.reasoning": null,
+          "capability.reasoning_options": null,
+          "capability.tool_call": null,
+          "existence": "present",
+          "limit.context": 128000,
+          "limit.output": 16000,
+          "model.canonical_id": "zai/glm-fixture",
+          "model.family": "glm",
+          "model.name": "GLM Fixture",
+          "model.open_weights": null,
+          "model.status": null,
+          "model.type": "chat",
+          "provider.name": "Maker",
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1750000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          }
+        }
+      },
+      "resolved_at_ms": 3500,
+      "source": "models.dev"
+    }
+  }
+]

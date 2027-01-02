@@ -750,6 +750,8 @@ fn release_import_classifies_every_store_table() {
         "override_mark_era",
         "override_effort_grade_era",
         "override_workload_effort_era",
+        // Private provider and model eras never leave this computer's store.
+        "own_model_era",
         // Consumers track applied releases and install documents from snapshots.
         "store_release",
         "store_document_era",

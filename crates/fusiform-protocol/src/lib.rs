@@ -34,6 +34,8 @@ use std::collections::BTreeMap;
 pub mod catalog_trust;
 pub mod credit_billing;
 pub mod money;
+mod own_models;
+pub use own_models::*;
 pub mod refusal;
 
 pub use catalog_trust::{
@@ -95,6 +97,9 @@ pub const TOOL_QUALITY_GRADES: &str = "quality.grades";
 pub const TOOL_QUALITY_DECOMMISSION: &str = "quality.decommission";
 pub const TOOL_QUALITY_RESTORE: &str = "quality.restore";
 pub const TOOL_QUALITY_MARKS: &str = "quality.marks";
+pub const TOOL_OWN_SAVE: &str = "catalog.own_save";
+pub const TOOL_OWN_REMOVE: &str = "catalog.own_remove";
+pub const TOOL_RECOGNIZE: &str = "catalog.recognize";
 pub const TOOL_QUALITY_WORKLOAD: &str = "quality.workload";
 
 /// Every tool name, so a dispatch and a manifest cannot disagree about which
@@ -143,6 +148,9 @@ pub const TOOLS: &[&str] = &[
     TOOL_QUALITY_DECOMMISSION,
     TOOL_QUALITY_RESTORE,
     TOOL_QUALITY_MARKS,
+    TOOL_OWN_SAVE,
+    TOOL_OWN_REMOVE,
+    TOOL_RECOGNIZE,
     TOOL_QUALITY_WORKLOAD,
 ];
 
@@ -1438,6 +1446,21 @@ pub const WORKLOADS: &[&str] = &["reason", "code", "synthesize", "lookup", "quic
 
 pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
+        key: "limit.output_is_default",
+        class: FactClass::Advisory,
+        note: "true when an own model has no supplied output limit; limit.output is min(context/4, 8192).",
+    },
+    ServedFact {
+        key: "billing.costs_nothing",
+        class: FactClass::Advisory,
+        note: "true when the operator says an own provider costs nothing; its stated token rates are priced at zero.",
+    },
+    ServedFact {
+        key: "billing.price_from",
+        class: FactClass::Advisory,
+        note: "{provider, model, confirmed: true} identifies the maker an own model's operator chose to price it; the rates are chargeable, not inherited estimates.",
+    },
+    ServedFact {
         key: "model.mode_of",
         class: FactClass::Advisory,
         note: "curated {model_id, mode} on a separately served model, with the level required. Routing pickers omit this row and select the service level on its base. Twin-id calls keep the twin's own prices. Current reads only.",
@@ -1536,12 +1559,12 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "model.lineage",
         class: FactClass::Advisory,
-        note: "curated routing diversity and cost-fallback group; current reads only, never stored. One of claude, gpt, gemini, grok, qwen, kimi, glm, deepseek, minimax, mistral, llama. Absence means unclassified, never the string other.",
+        note: "curated routing diversity and cost-fallback group; current published reads and linked own rows, never stored as a model claim. One of claude, gpt, gemini, grok, qwen, kimi, glm, deepseek, minimax, mistral, llama. Absence means unclassified, never the string other.",
     },
     ServedFact {
         key: "provider.name",
         class: FactClass::Advisory,
-        note: "human display label of the row's provider, verbatim upstream or sourced curation for an unlisted provider. Absent when missing or empty. Consumer display only, not the model's creator.",
+        note: "human display label of the row's provider, verbatim upstream, sourced curation, or the operator's name for an own provider. Absent when missing or empty. Consumer display only, not the model's creator.",
     },
     ServedFact {
         key: "route.reasoning_wire_ids",
@@ -1561,7 +1584,7 @@ pub const SERVED_FACTS: &[ServedFact] = &[
     ServedFact {
         key: "wire.family",
         class: FactClass::ByteAffecting,
-        note: "verified request protocol token; selects the request grammar, not runner support. Derived only on current upstream reads; curated rows may declare their own sourced token in their recorded claim. Absent means the request protocol is not verified. wire.api is a URL, not this token.",
+        note: "request protocol token; selects the request grammar, not runner support. Published rows use upstream or sourced claims; own rows use the supplied token. Absence does not establish a protocol. wire.api is a URL, not this token.",
     },
     ServedFact {
         key: "wire.npm",
@@ -2594,6 +2617,8 @@ pub enum ToolResponse {
     QualityMarkWrite(QualityMarkWriteResponse),
     QualityMarks(QualityMarksResponse),
     WorkloadEffortWrite(WorkloadEffortWriteResponse),
+    OwnWrite(OwnWriteReply),
+    Recognize(RecognizeReply),
 }
 
 /// Upstream eras and, optionally, the dated-read timeline for a fact or prefix.

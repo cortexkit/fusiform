@@ -698,6 +698,7 @@ fn an_unknown_tool_is_refused() {
 #[test]
 fn every_tool_schema_names_exactly_its_request_fields() {
     const PROTOCOL: &str = include_str!("../../../fusiform-protocol/src/lib.rs");
+    const OWN_MODELS: &str = include_str!("../../../fusiform-protocol/src/own_models.rs");
     let pairs = [
         ("catalog.get", "CatalogGetRequest"),
         ("catalog.history", "HistoryRequest"),
@@ -713,6 +714,9 @@ fn every_tool_schema_names_exactly_its_request_fields() {
         ("quality.restore", "QualityMarkRequest"),
         ("quality.marks", "QualityMarksRequest"),
         ("quality.workload", "WorkloadEffortRequest"),
+        ("catalog.own_save", "OwnSaveRequest"),
+        ("catalog.own_remove", "OwnRemoveRequest"),
+        ("catalog.recognize", "RecognizeRequest"),
     ];
     let manifest = fusiform_module::manifest();
     let tools: Vec<_> = manifest
@@ -740,11 +744,33 @@ fn every_tool_schema_names_exactly_its_request_fields() {
             .keys()
             .cloned()
             .collect();
-        let fields = request_fields(PROTOCOL, request);
+        let fields = request_fields(
+            if matches!(
+                tool,
+                "catalog.own_save" | "catalog.own_remove" | "catalog.recognize"
+            ) {
+                OWN_MODELS
+            } else {
+                PROTOCOL
+            },
+            request,
+        );
         assert_eq!(
             declared, fields,
             "{tool}: the manifest schema and {request} disagree about which arguments exist"
         );
+        if tool == "catalog.own_save" {
+            let model = schema["properties"]["models"]["items"]["properties"]
+                .as_object()
+                .unwrap();
+            assert_eq!(
+                model
+                    .keys()
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>(),
+                request_fields(OWN_MODELS, "OwnModelInput")
+            );
+        }
         if tool == "quality.workload" {
             assert_eq!(
                 schema["properties"]["exclude"],
@@ -917,6 +943,13 @@ fn the_manifest_and_the_dispatch_agree_on_which_tools_exist() {
                 "observation_id": 999_999,
                 "reason": "reachability check"
             }),
+            "catalog.own_save" => serde_json::json!({
+                "name": "Private test provider",
+                "wire_family": "openai.chat_completions",
+                "models": [{"id": "model", "context": 32000, "tool_call": false}]
+            }),
+            "catalog.own_remove" => serde_json::json!({"provider_id": "own-unknown0"}),
+            "catalog.recognize" => serde_json::json!({"ids": ["model"], "own_server": true}),
             _ => serde_json::json!({}),
         };
         let body = serde_json::to_vec(&serde_json::json!({

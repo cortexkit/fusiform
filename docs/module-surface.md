@@ -20,7 +20,8 @@ Integration test names below are libtest paths in the module crate's
 Tools, as served: `catalog.get`, `catalog.history`, `catalog.status`,
 `catalog.correct`, `catalog.mark_artifact`, `catalog.retract_artifact`,
 `plan.prices`, `quality.grade`, `quality.withdraw`, `quality.grades`,
-`quality.decommission`, `quality.restore`, `quality.marks`, `quality.workload`.
+`quality.decommission`, `quality.restore`, `quality.marks`, `catalog.own_save`,
+`catalog.own_remove`, `catalog.recognize`, `quality.workload`.
 
 | Tool | Execution mode | What it does |
 | --- | --- | --- |
@@ -30,6 +31,9 @@ Tools, as served: `catalog.get`, `catalog.history`, `catalog.status`,
 | `catalog.correct` | mutating | record that fusiform's record was wrong over a window |
 | `catalog.mark_artifact` | mutating | mark one poll as a representation change of fusiform's own |
 | `catalog.retract_artifact` | mutating | take a mark back |
+| `catalog.own_save` | mutating | preview or replace the full model set at a private provider; mint a provider id on first save |
+| `catalog.own_remove` | mutating | preview or retire a private provider and all of its models |
+| `catalog.recognize` | pure | match server model ids against models listed by their original makers, without saving anything |
 | `plan.prices` | pure | curated subscription list prices |
 | `quality.grade` | mutating | preview or commit operator ELO/EQ, its measured effort, derived grades at another effort, or per-kind media, search and decision grades |
 | `quality.withdraw` | mutating | preview or commit a grade withdrawal, retaining history |
@@ -46,6 +50,12 @@ using the built-in `models-1` release verification key. There are no user
 settings. The daemon's settings declaration accepts the old `source` key in
 `fusiform.jsonc` as a hidden compatibility entry. The module ignores its value;
 no other keys are accepted.
+
+Own models are stored on this computer and read through `catalog.get` and
+`catalog.history`. The vault holds the connection information; the catalog
+only holds model facts. The own-model tools are served separately from
+`tool.catalog`, which advertises only `catalog.get`. Flow-scoped routes still
+refuse calls other than that read.
 
 If startup recognizes history from direct models.dev polling, it records the
 archive name and catalog version in `store.db.archive-pending` before renaming

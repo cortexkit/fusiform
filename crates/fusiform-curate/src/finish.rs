@@ -499,10 +499,29 @@ pub fn takes_chat_scores(facts: &Facts) -> bool {
         .is_none_or(|kind| kind == "chat")
 }
 
+/// A private row takes grades from its maker, but a mark belongs to the
+/// actual row being routed, not the maker it is linked to.
+pub fn apply_own_quality_scores(
+    quality: &Quality,
+    response: &mut CatalogGetResponse,
+    requested_prefixes: Option<&Vec<String>>,
+) {
+    apply_scores(quality, response, requested_prefixes, true);
+}
+
 fn apply_quality_scores(
     quality: &Quality,
     response: &mut CatalogGetResponse,
     requested_prefixes: Option<&Vec<String>>,
+) {
+    apply_scores(quality, response, requested_prefixes, false);
+}
+
+fn apply_scores(
+    quality: &Quality,
+    response: &mut CatalogGetResponse,
+    requested_prefixes: Option<&Vec<String>>,
+    own: bool,
 ) {
     let requested = |key: &str| {
         requested_prefixes.is_none_or(|prefixes| prefixes.iter().any(|p| key.starts_with(p)))
@@ -530,10 +549,11 @@ fn apply_quality_scores(
         {
             continue;
         }
-        let key = canonical.unwrap_or(identity).to_owned();
+        let graded = canonical.unwrap_or(identity).to_owned();
+        let marked = if own { identity } else { &graded };
         if let Some(&marked_at_ms) = quality
             .marks
-            .get(&key)
+            .get(marked)
             .filter(|_| requested("quality.decommissioned"))
         {
             facts.insert(
@@ -542,7 +562,7 @@ fn apply_quality_scores(
             );
             newest = Some(newest.map_or(marked_at_ms, |n: i64| n.max(marked_at_ms)));
         }
-        let Some(rows) = scores.get(key.as_str()) else {
+        let Some(rows) = scores.get(graded.as_str()) else {
             continue;
         };
         for row in rows {

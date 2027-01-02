@@ -299,6 +299,7 @@ fn version_helper_callers_are_all_named_and_fenced() {
             "local_overrides.rs:append_override_mark".into(),
             "local_overrides.rs:append_override_effort".into(),
             "local_overrides.rs:append_override_workload".into(),
+            "own_models.rs:replace_own_models".into(),
         ])
     );
 }
@@ -452,6 +453,7 @@ fn no_write_escapes_the_fence() {
     //   INSERT INTO override_mark_era        (local_overrides.rs: mark, restore or withdrawal)
     //   INSERT INTO override_effort_grade_era (local_overrides.rs: effort grade or withdrawal)
     //   INSERT INTO override_workload_effort_era (local_overrides.rs: workload or withdrawal)
+    //   INSERT INTO own_model_era               (own_models.rs: private model or retirement)
     //   INSERT INTO fact_override_era          (fact_overrides.rs: claim or tombstone)
     //   INSERT INTO cache_lifetime_era         (cache_lifetimes.rs: rule or tombstone)
     //   UPDATE era                             (store_consumer.rs: a late change behind a local correction)
@@ -483,8 +485,8 @@ fn no_write_escapes_the_fence() {
     // list that quietly became wrong, which is worse than no list — a reader
     // checking the guard against three sites concludes it is complete.
     assert_eq!(
-        writes_seen, 26,
-        "the write detector found {writes_seen} write sites; twenty-six are enumerated \
+        writes_seen, 27,
+        "the write detector found {writes_seen} write sites; twenty-seven are enumerated \
          above. If you ADDED a write, add it to that list and update this number \
          — the list is how the next reader checks this guard, and a stale list \
          is worse than none. If you added nothing, either WRITE_KEYWORDS has \

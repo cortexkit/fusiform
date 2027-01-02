@@ -48,6 +48,7 @@ pub(crate) const LOCAL_TABLES: &[&str] = &[
     "override_mark_era",
     "override_effort_grade_era",
     "override_workload_effort_era",
+    "own_model_era",
 ];
 
 /// Corrections made on this computer may not change what the catalog says.
@@ -443,6 +444,9 @@ fn write_upstream_eras(
     let mut rates_changed = false;
     // Withdrawn models come last. The digest of the stored rows covers their order.
     for (identity, facts) in present.into_iter().chain(absent) {
+        if writer.reserved_provider(&identity.0) {
+            continue;
+        }
         let plan = plan_release_ingest(
             writer.tx,
             identity,
@@ -475,6 +479,7 @@ struct RowWriter<'a> {
     tx: &'a Connection,
     insert: InsertRow<'a>,
     valid_columns: BTreeMap<&'static str, BTreeSet<String>>,
+    reserved_providers: BTreeSet<String>,
 }
 
 impl<'a> RowWriter<'a> {
@@ -483,7 +488,21 @@ impl<'a> RowWriter<'a> {
             tx,
             insert,
             valid_columns: BTreeMap::new(),
+            reserved_providers: BTreeSet::new(),
         }
+    }
+
+    fn reserved_provider(&mut self, provider: &str) -> bool {
+        if !provider.starts_with("own-") {
+            return false;
+        }
+        if self.reserved_providers.insert(provider.to_owned()) {
+            tracing::warn!(
+                provider,
+                "dropped a published provider whose id is reserved for private models"
+            );
+        }
+        true
     }
 
     fn write(
@@ -493,6 +512,15 @@ impl<'a> RowWriter<'a> {
         arrival: Option<&ReleaseArrival>,
     ) -> rusqlite::Result<()> {
         use rusqlite::types::Value as Sql;
+        // Published history stays verified as sent. Only its local catalog
+        // projection drops providers reserved for private rows.
+        if row
+            .get("provider_id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| self.reserved_provider(id))
+        {
+            return Ok(());
+        }
         let valid = match self.valid_columns.entry(table) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {

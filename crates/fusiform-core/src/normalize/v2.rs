@@ -191,6 +191,11 @@ impl<'de> Visitor<'de> for ProviderMap<'_> {
         // Borrow each provider's JSON directly. Keeping its raw fields out of
         // the rest of the loop bounds temporary allocations to one provider.
         while let Some((id, raw)) = map.next_entry::<String, &RawValue>()? {
+            if id.starts_with("own-") {
+                ctx.findings
+                    .add(FindingKey::RefusedProvider { provider_id: id }, None);
+                continue;
+            }
             let provider = ProviderObject::parse(raw)
                 .map_err(|error| M::Error::custom(format_args!("provider {id:?}: {error}")))?;
             let provider = normalize_provider(&id, provider, &mut ctx).map_err(M::Error::custom)?;

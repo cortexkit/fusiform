@@ -1,0 +1,198 @@
+[
+  {
+    "request": {
+      "fact_key": "rate.input",
+      "model_id": "llama3.3:70b",
+      "provider_id": "own-aaaaaaaa",
+      "served": true
+    },
+    "response": {
+      "eras": [
+        {
+          "boundary_at_ms": 2000,
+          "boundary_kind": "asserted",
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          }
+        }
+      ],
+      "fact_key": "rate.input",
+      "last_changed_at_ms": 2000,
+      "model_id": "llama3.3:70b",
+      "provider_id": "own-aaaaaaaa",
+      "served": [
+        {
+          "from_ms": 2000,
+          "state": "value",
+          "until_ms": null,
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          }
+        }
+      ],
+      "source": "models.dev"
+    }
+  },
+  {
+    "request": {
+      "fact_key": "rate.input",
+      "model_id": "zai/glm-fixture",
+      "provider_id": "own-bbbbbbbb",
+      "served": true
+    },
+    "response": {
+      "eras": [
+        {
+          "boundary_at_ms": 2100,
+          "boundary_kind": "asserted",
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1000000000
+          }
+        },
+        {
+          "boundary_at_ms": 3000,
+          "boundary_kind": "asserted",
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1750000000
+          }
+        }
+      ],
+      "fact_key": "rate.input",
+      "last_changed_at_ms": 3000,
+      "model_id": "zai/glm-fixture",
+      "provider_id": "own-bbbbbbbb",
+      "served": [
+        {
+          "from_ms": 2100,
+          "state": "value",
+          "until_ms": 3000,
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1000000000
+          }
+        },
+        {
+          "from_ms": 3000,
+          "state": "value",
+          "until_ms": null,
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 1750000000
+          }
+        }
+      ],
+      "source": "models.dev"
+    }
+  },
+  {
+    "request": {
+      "fact_key": "rate.input",
+      "model_id": "typed",
+      "provider_id": "own-bbbbbbbb",
+      "served": true
+    },
+    "response": {
+      "eras": [
+        {
+          "boundary_at_ms": 2100,
+          "boundary_kind": "asserted",
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 2250000000
+          }
+        },
+        {
+          "boundary_at_ms": 2500,
+          "boundary_kind": "asserted",
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 4250000000
+          }
+        }
+      ],
+      "fact_key": "rate.input",
+      "last_changed_at_ms": 2500,
+      "model_id": "typed",
+      "provider_id": "own-bbbbbbbb",
+      "served": [
+        {
+          "from_ms": 2100,
+          "state": "value",
+          "until_ms": 2500,
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 2250000000
+          }
+        },
+        {
+          "from_ms": 2500,
+          "state": "value",
+          "until_ms": null,
+          "value": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 4250000000
+          }
+        }
+      ],
+      "source": "models.dev"
+    }
+  }
+]

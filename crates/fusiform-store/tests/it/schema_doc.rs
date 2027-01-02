@@ -193,7 +193,7 @@ fn cache_lifetime_v12_backfills_populated_v11_and_reopen_preserves_history() {
         )
         .unwrap();
     assert!(outcome.store_ahead());
-    assert_eq!((outcome.recorded, outcome.chain_max), (17, 11));
+    assert_eq!((outcome.recorded, outcome.chain_max), (18, 11));
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn decommission_v11_import_on_populated_v10_and_reopen() {
         )
         .unwrap();
     assert!(outcome.store_ahead());
-    assert_eq!((outcome.recorded, outcome.chain_max), (17, 10));
+    assert_eq!((outcome.recorded, outcome.chain_max), (18, 10));
     let conn = rusqlite::Connection::open(dir.path().join("marks.db")).unwrap();
     for value in ["2", "-1", "'not-a-boolean'"] {
         assert!(conn.execute(&format!("INSERT INTO model_mark_era (model, decommissioned, marked_by, reason, recorded_at_ms) VALUES ('test/invalid', {value}, 'operator', 'invalid', 1)"), []).is_err());
@@ -457,7 +457,7 @@ fn quality_grade_v8_reopen_never_reimports_and_v7_reports_store_ahead() {
         outcome.store_ahead(),
         "the v7 binary's existing refusal guard must reject a newer store"
     );
-    assert_eq!(outcome.recorded, 17);
+    assert_eq!(outcome.recorded, 18);
     assert_eq!(outcome.chain_max, 7);
 }
 
@@ -544,7 +544,7 @@ fn fact_override_v9_migrates_populated_v8_and_older_binaries_refuse_it() {
         outcome.store_ahead(),
         "the existing v8 refusal guard must reject a newer store"
     );
-    assert_eq!((outcome.recorded, outcome.chain_max), (17, 8));
+    assert_eq!((outcome.recorded, outcome.chain_max), (18, 8));
     let outcome = old
         .migrate(
             fusiform_store::schema::NAMESPACE,
@@ -552,7 +552,7 @@ fn fact_override_v9_migrates_populated_v8_and_older_binaries_refuse_it() {
         )
         .unwrap();
     assert!(outcome.store_ahead(), "v9 must also refuse a newer store");
-    assert_eq!((outcome.recorded, outcome.chain_max), (17, 9));
+    assert_eq!((outcome.recorded, outcome.chain_max), (18, 9));
 }
 
 #[test]
@@ -1032,6 +1032,57 @@ fn plan_name_migration_keeps_legacy_plan_price_rows() {
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     ).unwrap();
     assert_eq!(row, (1000, 1000, None));
+}
+
+#[test]
+fn own_models_v18_rehearsal_and_rollback_preserve_existing_tables() {
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    let chain = fusiform_store::schema::MIGRATIONS;
+    for migration in chain.iter().filter(|migration| migration.version < 18) {
+        db.execute_batch(migration.statements).unwrap();
+    }
+    db.execute_batch(
+        "INSERT INTO override_mark_era (model,decommissioned,marked_by,reason,recorded_at_ms)
+        VALUES ('maker/model',1,'user','keep me',2000);",
+    )
+    .unwrap();
+    let objects = |conn: &rusqlite::Connection| -> Vec<(String, Option<String>)> {
+        conn.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before = objects(&db);
+    let v18 = chain
+        .iter()
+        .find(|migration| migration.version == 18)
+        .unwrap();
+    let tx = db.transaction().unwrap();
+    tx.execute_batch(v18.statements).unwrap();
+    assert_eq!(objects(&tx).len(), before.len() + 1);
+    tx.rollback().unwrap();
+    assert_eq!(objects(&db), before);
+    db.execute_batch(v18.statements).unwrap();
+    let after = objects(&db);
+    assert_eq!(
+        after
+            .iter()
+            .filter(|(name, _)| name != "own_model_era")
+            .cloned()
+            .collect::<Vec<_>>(),
+        before
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT reason FROM override_mark_era WHERE model='maker/model'",
+            [],
+            |row| row.get::<_, String>(0)
+        )
+        .unwrap(),
+        "keep me"
+    );
 }
 
 /// A store written by a newer binary is refused rather than served from.

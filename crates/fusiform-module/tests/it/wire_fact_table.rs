@@ -346,6 +346,17 @@ fn the_wire_fact_table_matches_what_the_producer_emits() {
             );
         }
     }
+    for case in super::golden_payload::render_own_models().values() {
+        for facts in case["response"]["models"].as_object().unwrap().values() {
+            for key in facts.as_object().unwrap().keys() {
+                assert!(
+                    tabled.contains(&key.as_str()),
+                    "untabled own-model fact: {key}"
+                );
+                curated.push(key.clone());
+            }
+        }
+    }
     let unproduced = unproduced_tabled_facts(&produced, &curated, &tabled);
     assert!(unproduced.is_empty(), "{}", unproduced.join("\n"));
 
@@ -867,6 +878,12 @@ const TEMPERATURE_ONLY: &[&str] = &["limit.temperature_min", "limit.temperature_
 /// the normalizer refuses the upstream's time-of-day multipliers.
 const WINDOW_ONLY: &[&str] = &["rate.<role>.window.<name>"];
 
+const OWN_ONLY: &[&str] = &[
+    "limit.output_is_default",
+    "billing.costs_nothing",
+    "billing.price_from",
+];
+
 #[test]
 fn workload_exclusion_family_only_matches_supported_workloads() {
     use fusiform_protocol::served_fact_key_matches;
@@ -915,7 +932,8 @@ fn image_count_selector_family_is_checked_in_both_vocabulary_directions() {
     assert!(!unproduced_tabled_facts(&[key], &[], &[family]).is_empty());
 }
 
-/// Tabled facts nothing emits, and curated-only facts the normalizer emits.
+/// Tabled facts nothing emits, and facts the normalizer emits despite belonging
+/// to curation or private rows.
 ///
 /// A tabled fact must come from the normalizer, or be declared curated-only,
 /// addition-only, quality-only, lineage-only, wire-only, cache-only, audio-only,
@@ -940,6 +958,7 @@ fn unproduced_tabled_facts(
             .chain(ATTACHMENT_ONLY)
             .chain(TEMPERATURE_ONLY)
             .chain(WINDOW_ONLY)
+            .chain(OWN_ONLY)
             .chain(std::iter::once(
                 &fusiform_module::attachment_limits::IMAGE_COUNT_FAMILY,
             ))
@@ -950,7 +969,7 @@ fn unproduced_tabled_facts(
             .any(|p| fusiform_protocol::served_fact_key_matches(key, p))
         {
             problems.push(format!(
-                "the normalizer emits {key:?}, which only curated rows may state"
+                "the normalizer emits {key:?}, which only a non-upstream source may state"
             ));
         }
     }
@@ -1049,7 +1068,7 @@ fn planted_unproduced_or_inferred_curated_only_fact_is_reported() {
             &strings(&["model.kind"]),
             &["model.kind"]
         ),
-        ["the normalizer emits \"model.kind\", which only curated rows may state"]
+        ["the normalizer emits \"model.kind\", which only a non-upstream source may state"]
     );
     assert!(
         unproduced_tabled_facts(&[], &strings(&["model.lineage"]), &["model.lineage"],).is_empty()
@@ -1064,7 +1083,7 @@ fn planted_unproduced_or_inferred_curated_only_fact_is_reported() {
             &strings(&["model.lineage"]),
             &["model.lineage"],
         ),
-        ["the normalizer emits \"model.lineage\", which only curated rows may state"]
+        ["the normalizer emits \"model.lineage\", which only a non-upstream source may state"]
     );
 }
 

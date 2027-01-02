@@ -23,6 +23,9 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
             "catalog.history does not include judgment facts; use quality.grades with a model to read grades and workload settings, or quality.marks for decommission marks",
         ));
     }
+    if request.provider_id.starts_with("own-") {
+        return own_history(store, &request);
+    }
     if request.fact_key.is_some() && request.served != Some(true) {
         return upstream_history(store, request);
     }
@@ -218,6 +221,110 @@ pub(super) fn serve(store: &CatalogStore, body: &[u8]) -> Result<HistoryResponse
         .into_iter()
         .filter(|era| windows.contains(&(era.window.clone(), era.established_at_ms)))
         .collect();
+    Ok(response)
+}
+
+fn own_history(
+    store: &CatalogStore,
+    request: &HistoryRequest,
+) -> Result<HistoryResponse, RouteError> {
+    let source = parse_source(request.source.as_deref())?;
+    let eras = store
+        .own_model_history(&request.provider_id, &request.model_id)
+        .map_err(|e| store_error(&e))?;
+    let Some(first) = eras.first() else {
+        return Err(RouteError::no_coverage(
+            "no own model history for the requested identity",
+        ));
+    };
+    let mut boundaries: BTreeSet<_> = eras.iter().map(|row| row.recorded_at_ms).collect();
+    let makers: BTreeSet<_> = eras
+        .iter()
+        .filter(|row| !row.removed)
+        .filter_map(|row| {
+            row.claims
+                .canonical_id
+                .as_deref()
+                .and_then(own_models::maker_identity)
+        })
+        .collect();
+    for (provider, model) in &makers {
+        boundaries.extend(
+            store
+                .model_history_boundaries(source, provider, model)
+                .map_err(|e| store_error(&e))?
+                .into_iter()
+                .filter(|at| *at >= first.recorded_at_ms),
+        );
+    }
+    if !makers.is_empty() {
+        for doc in ["model-lineage", "temperature-ranges", "attachment-limits"] {
+            boundaries.extend(
+                store
+                    .store_document_boundaries(doc)
+                    .map_err(|e| store_error(&e))?
+                    .into_iter()
+                    .filter(|at| *at >= first.recorded_at_ms),
+            );
+        }
+    }
+    let mut keys = BTreeSet::new();
+    let mut reads = Vec::new();
+    for at in boundaries {
+        let row = &eras[eras.partition_point(|row| row.recorded_at_ms <= at) - 1];
+        let published = crate::curation::PublishedCuration::load(store, Some(at))
+            .map_err(RouteError::unavailable)?;
+        let facts = own_models::row_facts(store, source, row, Timestamp(at), &published.tables())?;
+        let mut read = BTreeMap::new();
+        for (key, value) in facts {
+            if request.fact_key.as_ref().is_some_and(|exact| &key != exact)
+                || request
+                    .fact_prefix
+                    .as_ref()
+                    .is_some_and(|prefix| !key.starts_with(prefix))
+            {
+                continue;
+            }
+            keys.insert(key.clone());
+            let mut segment = default_segment(at, true);
+            segment.state = HistoryState::Value;
+            segment.value = Some(value);
+            read.insert(key, segment);
+        }
+        reads.push((at, Some(read)));
+    }
+    let mut response = envelope(request, source);
+    if let Some(key) = &request.fact_key {
+        let segments = timeline(key, &reads);
+        response.eras = segments
+            .iter()
+            .filter_map(|s| {
+                Some(HistoryEra {
+                    value: s.value.clone()?,
+                    boundary_at_ms: s.from_ms,
+                    boundary_kind: "asserted".into(),
+                    correction: None,
+                    window_from_ms: None,
+                })
+            })
+            .collect();
+        response.last_changed_at_ms = response
+            .eras
+            .last()
+            .and_then(|_| segments.last().map(|s| s.from_ms));
+        if request.served == Some(true) {
+            response.served = Some(segments);
+        }
+    } else {
+        if request.served == Some(true) {
+            response.served_by_key = Some(
+                keys.iter()
+                    .map(|key| (key.clone(), timeline(key, &reads)))
+                    .collect(),
+            );
+        }
+        response.fact_keys = Some(keys.into_iter().collect());
+    }
     Ok(response)
 }
 

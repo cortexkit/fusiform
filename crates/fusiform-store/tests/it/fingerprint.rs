@@ -44,6 +44,56 @@ fn arrival(release: u64, tables: &[(&str, Value)]) -> ReleaseArrival {
     }
 }
 
+#[test]
+fn published_own_provider_is_dropped_from_base_and_arrivals() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir.path().join("private-namespace.db"));
+    let base = rows(&[(
+        "era",
+        json!({
+            "id":1,"source":"models.dev","provider_id":"own-badbase0","model_id":"base-model",
+            "fact_key":"existence","value_json":"\"present\"","boundary_at_ms":1000,"boundary_kind":"seed"
+        }),
+    )]);
+    let mut next = arrival(2, &[]);
+    next.upstream = Some(fusiform_store::ReleaseObservation {
+        id: 2,
+        at: Timestamp(2000),
+        prior_at: Timestamp(1000),
+        models: [
+            (
+                ("own-badstep0".into(), "arrival-model".into()),
+                Some(Default::default()),
+            ),
+            (
+                ("public".into(), "arrival-model".into()),
+                Some(Default::default()),
+            ),
+        ]
+        .into(),
+    });
+    next.rows = rows(&[(
+        "observation",
+        json!({"id":2,"source":"models.dev","observed_at_ms":2000,"outcome":"changed"}),
+    )]);
+    store
+        .apply_store_releases(Some(&base), &[arrival(1, &[]), next])
+        .unwrap();
+    for (provider, model, expected) in [
+        ("own-badbase0", "base-model", false),
+        ("own-badstep0", "arrival-model", false),
+        ("public", "arrival-model", true),
+    ] {
+        assert_eq!(
+            store
+                .model_is_known(SourceId::ModelsDev, provider, model)
+                .unwrap(),
+            expected,
+            "{provider}"
+        );
+    }
+}
+
 /// One row in every table a release can fill.
 fn filled(path: &std::path::Path) -> CatalogStore {
     let store = open(path);

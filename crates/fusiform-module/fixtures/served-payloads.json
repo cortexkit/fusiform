@@ -13189,6 +13189,173 @@
       "source": "models.dev"
     }
   },
+  "catalog.get — own confirmed maker price": {
+    "request": {
+      "arguments": {
+        "at_ms": 1800000000000,
+        "model_id": "gateway",
+        "provider_id": "own-aaaaaaaa"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 1800000000000,
+      "models": {
+        "own-aaaaaaaa/gateway": {
+          "billing.price_from": {
+            "confirmed": true,
+            "model": "claude-sonnet-4-5",
+            "provider": "anthropic"
+          },
+          "capability.input_modalities": [
+            "text"
+          ],
+          "capability.reasoning": true,
+          "capability.reasoning_options": [
+            {
+              "min": 1024,
+              "type": "budget_tokens"
+            }
+          ],
+          "capability.temperature": true,
+          "capability.tool_call": false,
+          "existence": "present",
+          "limit.context": 32000,
+          "limit.output": 8000,
+          "limit.output_is_default": true,
+          "limit.temperature_max": 1.0,
+          "limit.temperature_min": 0.0,
+          "model.canonical_id": "anthropic/claude-sonnet-4-5",
+          "model.lineage": "claude",
+          "model.name": "gateway",
+          "provider.name": "Private catalog fixture",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 300000000
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3750000000
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 3000000000
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 15000000000
+          },
+          "rate.reasoning": {
+            "key": "rate.output",
+            "state": "billed_as"
+          },
+          "wire.family": "openai.chat_completions"
+        }
+      },
+      "resolved_at_ms": 1800000000000,
+      "source": "models.dev"
+    }
+  },
+  "catalog.get — own stated free tokens and default output": {
+    "request": {
+      "arguments": {
+        "at_ms": 1800000000000,
+        "model_id": "local",
+        "provider_id": "own-aaaaaaaa"
+      },
+      "name": "catalog.get"
+    },
+    "response": {
+      "catalog_version": 1800000000000,
+      "models": {
+        "own-aaaaaaaa/local": {
+          "billing.costs_nothing": true,
+          "capability.input_modalities": [
+            "text"
+          ],
+          "capability.tool_call": false,
+          "existence": "present",
+          "limit.context": 32000,
+          "limit.output": 8000,
+          "limit.output_is_default": true,
+          "model.name": "local",
+          "provider.name": "Private catalog fixture",
+          "rate.cache_read": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.cache_write": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.input": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.output": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "rate.reasoning": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "stated"
+            },
+            "units": 0
+          },
+          "wire.family": "openai.chat_completions"
+        }
+      },
+      "resolved_at_ms": 1800000000000,
+      "source": "models.dev"
+    }
+  },
   "catalog.get — per-model Go Anthropic endpoint (MiniMax M3)": {
     "request": {
       "arguments": {
@@ -20001,6 +20168,9 @@
         }
       ],
       "served_facts": [
+        "limit.output_is_default",
+        "billing.costs_nothing",
+        "billing.price_from",
         "model.mode_of",
         "model.variant_of",
         "route.mode_wire_ids",
@@ -20146,6 +20316,9 @@
       "rates_version": 0,
       "recent_polls": [],
       "served_facts": [
+        "limit.output_is_default",
+        "billing.costs_nothing",
+        "billing.price_from",
         "model.mode_of",
         "model.variant_of",
         "route.mode_wire_ids",
@@ -20305,6 +20478,9 @@
       "rates_version": 2000,
       "recent_polls": [],
       "served_facts": [
+        "limit.output_is_default",
+        "billing.costs_nothing",
+        "billing.price_from",
         "model.mode_of",
         "model.variant_of",
         "route.mode_wire_ids",
@@ -20477,6 +20653,9 @@
       "rates_version": 2000,
       "recent_polls": [],
       "served_facts": [
+        "limit.output_is_default",
+        "billing.costs_nothing",
+        "billing.price_from",
         "model.mode_of",
         "model.variant_of",
         "route.mode_wire_ids",
@@ -20639,6 +20818,9 @@
       "rates_version": 2000,
       "recent_polls": [],
       "served_facts": [
+        "limit.output_is_default",
+        "billing.costs_nothing",
+        "billing.price_from",
         "model.mode_of",
         "model.variant_of",
         "route.mode_wire_ids",
@@ -20800,6 +20982,9 @@
       "rates_version": 2000,
       "recent_polls": [],
       "served_facts": [
+        "limit.output_is_default",
+        "billing.costs_nothing",
+        "billing.price_from",
         "model.mode_of",
         "model.variant_of",
         "route.mode_wire_ids",

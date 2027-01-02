@@ -873,7 +873,8 @@ mod tests {
         let older = rusqlite::Connection::open(store_in(undo.path())).unwrap();
         older.execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
             ALTER TABLE plan_price_era DROP COLUMN name;
-            DELETE FROM cortexkit_schema_version WHERE namespace = 'catalog' AND version = 17;
+             DROP TABLE own_model_era;
+             DELETE FROM cortexkit_schema_version WHERE namespace = 'catalog' AND version >= 17;
             INSERT INTO override_grade_era(model,kind,grade,withdrawn,graded_by,reason,recorded_at_ms) VALUES
                 ('here-last','search','4',0,'user','here is newer',30),
                 ('backup-last','search','4',0,'user','here is older',10),
@@ -957,6 +958,71 @@ mod tests {
     }
 
     #[test]
+    fn restore_carries_private_model_dates_and_removed_provider_ids() {
+        use fusiform_store::{OwnModelClaims, OwnModelPrice, OwnWriteOutcome};
+        let undo = crate::test_tempdir();
+        let previous = create_store(undo.path());
+        let claims = |input| OwnModelClaims {
+            provider_name: "Private gateway".into(),
+            wire_family: "openai.chat_completions".into(),
+            costs_nothing: false,
+            context: 16_000,
+            output: None,
+            tool_call: true,
+            input: None,
+            canonical_id: None,
+            price: Some(OwnModelPrice::Typed {
+                input,
+                output: 100,
+                cached_input: None,
+                cache_write: None,
+                reasoning: None,
+            }),
+        };
+        let first = [("m".into(), claims(20))].into();
+        let OwnWriteOutcome::Provider(id) = previous
+            .replace_own_models(None, Some(&first), 1000, false)
+            .unwrap()
+        else {
+            panic!("initial save must mint an id")
+        };
+        let later = [("m".into(), claims(40))].into();
+        previous
+            .replace_own_models(Some(&id), Some(&later), 2000, false)
+            .unwrap();
+        previous
+            .replace_own_models(Some(&id), None, 3000, false)
+            .unwrap();
+        drop(previous);
+
+        let dir = crate::test_tempdir();
+        let target = create_store(dir.path());
+        notice_with_undo(dir.path(), undo.path());
+        let restore = Restore::prepare(target.path()).unwrap().unwrap();
+        restore.take_over(&target, &descriptor(dir.path())).unwrap();
+        let history = target.own_model_history(&id, "m").unwrap();
+        assert_eq!(
+            history
+                .iter()
+                .map(|row| row.recorded_at_ms)
+                .collect::<Vec<_>>(),
+            [1000, 2000, 3000]
+        );
+        let request = serde_json::json!({"provider_id":id,"model_id":"m","at_ms":1500});
+        let card = crate::route::serve_catalog_get(&target, &serde_json::to_vec(&request).unwrap())
+            .unwrap();
+        assert_eq!(card.models[&format!("{id}/m")]["rate.input"]["units"], 20);
+        assert!(history[2].removed);
+        assert!(matches!(
+            target
+                .replace_own_models(Some(&id), Some(&later), 4000, false)
+                .unwrap(),
+            OwnWriteOutcome::Removed
+        ));
+        assert!(restore.finish().is_none());
+    }
+
+    #[test]
     fn restore_passes_over_damaged_and_newer_undo_stores_without_touching_them() {
         for newer in [false, true] {
             let undo = crate::test_tempdir();
@@ -965,7 +1031,7 @@ mod tests {
             if newer {
                 drop(create_store(undo.path()));
                 let conn = rusqlite::Connection::open(store_in(undo.path())).unwrap();
-                conn.execute("UPDATE cortexkit_schema_version SET version = 10000 WHERE namespace = 'catalog' AND version = 17", []).unwrap();
+                conn.execute("UPDATE cortexkit_schema_version SET version = 10000 WHERE namespace = 'catalog' AND version = ?1", [fusiform_store::schema::MIGRATIONS.last().unwrap().version]).unwrap();
             } else {
                 fs::write(store_in(undo.path()), b"damaged store").unwrap();
             }

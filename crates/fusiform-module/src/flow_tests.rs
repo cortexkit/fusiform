@@ -259,6 +259,24 @@ refuses!(refuses_catalog_status, "catalog.status", json!({}), false);
 refuses!(refuses_plan_prices, "plan.prices", json!({}), false);
 refuses!(refuses_quality_grades, "quality.grades", json!({}), false);
 refuses!(refuses_quality_marks, "quality.marks", json!({}), false);
+refuses!(
+    refuses_own_save,
+    "catalog.own_save",
+    json!({"name":"Local","wire_family":"openai.chat_completions","models":[]}),
+    true
+);
+refuses!(
+    refuses_own_remove,
+    "catalog.own_remove",
+    json!({"provider_id":"own-aaaaaaaa"}),
+    true
+);
+refuses!(
+    refuses_recognize,
+    "catalog.recognize",
+    json!({"ids":[],"own_server":false}),
+    false
+);
 refuses!(refuses_role_describe, "role.describe", json!({}), false);
 refuses!(refuses_tool_catalog, "tool.catalog", json!({}), false);
 refuses!(
