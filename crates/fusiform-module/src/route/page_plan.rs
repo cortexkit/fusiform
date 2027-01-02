@@ -435,6 +435,8 @@ fn start_plan(
         for provider in &identities {
             if let Some(kept) = reusable.measured.get(provider).filter(|m| {
                 !changed.contains_key(provider)
+                    // A person's own rows change without a new era.
+                    && !provider.starts_with("own-")
                     && !changed_aliases.contains(provider)
                     && m.after.as_ref() == after
             }) {

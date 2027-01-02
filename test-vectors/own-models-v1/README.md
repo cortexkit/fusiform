@@ -6,6 +6,10 @@ maker-priced model, a typed price, a model with no price and a default output
 limit, and a retired id. The paged read walks provider boundaries. The history
 samples show when each price began, including an explicit zero and a change to
 the maker's published price without a matching write to the gateway.
+The last history sample asks for all rates at once (`served_by_key`).
+`dated.json` reads the rates at an instant after the entry and at one before
+it: before, there is nothing to price and the read refuses `no_coverage`, the
+same code as for any model before it existed. It is not worth retrying.
 
 Run `cargo test --locked -p fusiform-module --lib own_models_vectors` to check
 the replies. Set `UPDATE_OWN_MODELS_VECTORS=1` to regenerate them.

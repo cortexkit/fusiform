@@ -15,6 +15,7 @@
         "limit.context": 32000,
         "limit.output": 4096,
         "model.name": "typed",
+        "model.type": "chat",
         "provider.name": "Example Gateway",
         "rate.cache_read": {
           "currency": "USD",
@@ -60,6 +61,7 @@
         "limit.output": 8192,
         "limit.output_is_default": true,
         "model.name": "unknown",
+        "model.type": "chat",
         "provider.name": "Example Gateway",
         "wire.family": "openai.chat_completions"
       },
@@ -79,6 +81,7 @@
         "limit.output": 12000,
         "model.canonical_id": "zai/glm-fixture",
         "model.name": "zai/glm-fixture",
+        "model.type": "chat",
         "provider.name": "Example Gateway",
         "rate.cache_read": {
           "currency": "USD",

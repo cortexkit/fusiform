@@ -18,6 +18,7 @@
           "limit.context": 32000,
           "limit.output": 4096,
           "model.name": "llama3.3:70b",
+          "model.type": "chat",
           "provider.name": "Local Workstation",
           "rate.cache_read": {
             "currency": "USD",
@@ -90,6 +91,7 @@
           "limit.context": 32000,
           "limit.output": 4096,
           "model.name": "typed",
+          "model.type": "chat",
           "provider.name": "Example Gateway",
           "rate.cache_read": {
             "currency": "USD",
@@ -135,6 +137,7 @@
           "limit.output": 8192,
           "limit.output_is_default": true,
           "model.name": "unknown",
+          "model.type": "chat",
           "provider.name": "Example Gateway",
           "wire.family": "openai.chat_completions"
         },
@@ -154,6 +157,7 @@
           "limit.output": 12000,
           "model.canonical_id": "zai/glm-fixture",
           "model.name": "zai/glm-fixture",
+          "model.type": "chat",
           "provider.name": "Example Gateway",
           "rate.cache_read": {
             "currency": "USD",
@@ -236,6 +240,16 @@
               "policy": "models-dev-usd-v1"
             },
             "units": 1750000000
+          },
+          "rate.input.above_context.64000": {
+            "currency": "USD",
+            "exponent": 9,
+            "state": "priced",
+            "unit_provenance": {
+              "kind": "assumed_by_policy",
+              "policy": "models-dev-usd-v1"
+            },
+            "units": 2000000000
           },
           "rate.output": {
             "currency": "USD",

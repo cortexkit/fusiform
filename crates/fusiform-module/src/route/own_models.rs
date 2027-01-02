@@ -278,6 +278,7 @@ pub(super) fn row_facts(
         ("existence".into(), json!("present")),
         ("provider.name".into(), json!(claims.provider_name)),
         ("model.name".into(), json!(row.model)),
+        ("model.type".into(), json!("chat")),
         ("limit.context".into(), json!(claims.context)),
         (
             "limit.output".into(),
@@ -346,10 +347,11 @@ pub(super) fn row_facts(
             }
             Some(OwnModelPrice::Maker) => {
                 if let Some((provider, model, card)) = donor {
+                    // Only the base prices, which the person saw and confirmed: a
+                    // gateway need not follow its maker's long-context, speed or
+                    // time-of-day prices.
                     facts.extend(card.into_iter().filter_map(|(key, mut value)| {
-                        if !key.starts_with("rate.")
-                            || key.contains(".mode.")
-                            || key.contains(".window.")
+                        if ![INPUT, OUTPUT, CACHE, CACHE_WRITE, REASONING].contains(&key.as_str())
                             || value["state"] != "priced"
                         {
                             return None;
@@ -509,6 +511,13 @@ fn recognize_from_catalog(
             makers.insert(canonical, row.facts.clone());
         }
     }
+    // The offered facts are the ones the maker's row serves, corrections included.
+    let candidate_for = |canonical: &str| -> Result<RecognitionCandidate, RouteError> {
+        let (provider, model) =
+            maker_identity(canonical).expect("a maker row is keyed provider/model");
+        let facts = maker_facts(store, source, provider, model, at, &tables)?;
+        Ok(candidate(canonical, &facts))
+    };
     let matches = request
         .ids
         .into_iter()
@@ -531,15 +540,15 @@ fn recognize_from_catalog(
             } else if let Some(row) = exactly_one(&mut similar) {
                 (RecognitionKind::Similar, row)
             } else {
-                return unrecognized(id);
+                return Ok(unrecognized(id));
             };
-            Recognition {
+            Ok(Recognition {
                 id,
                 kind,
-                candidate: Some(candidate(row.0, row.1)),
-            }
+                candidate: Some(candidate_for(row.0)?),
+            })
         })
-        .collect();
+        .collect::<Result<_, RouteError>>()?;
     Ok(RecognizeReply { matches })
 }
 

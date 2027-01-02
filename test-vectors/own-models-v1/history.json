@@ -194,5 +194,132 @@
       ],
       "source": "models.dev"
     }
+  },
+  {
+    "request": {
+      "fact_prefix": "rate.",
+      "model_id": "zai/glm-fixture",
+      "provider_id": "own-bbbbbbbb",
+      "served": true
+    },
+    "response": {
+      "eras": [],
+      "fact_keys": [
+        "rate.cache_read",
+        "rate.cache_write",
+        "rate.input",
+        "rate.output",
+        "rate.reasoning"
+      ],
+      "fact_prefix": "rate.",
+      "model_id": "zai/glm-fixture",
+      "provider_id": "own-bbbbbbbb",
+      "served_by_key": {
+        "rate.cache_read": [
+          {
+            "from_ms": 2100,
+            "state": "value",
+            "until_ms": 3000,
+            "value": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 1000000000
+            }
+          },
+          {
+            "from_ms": 3000,
+            "state": "value",
+            "until_ms": null,
+            "value": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 1750000000
+            }
+          }
+        ],
+        "rate.cache_write": [
+          {
+            "from_ms": 2100,
+            "state": "value",
+            "until_ms": null,
+            "value": {
+              "key": "rate.input",
+              "state": "billed_as"
+            }
+          }
+        ],
+        "rate.input": [
+          {
+            "from_ms": 2100,
+            "state": "value",
+            "until_ms": 3000,
+            "value": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 1000000000
+            }
+          },
+          {
+            "from_ms": 3000,
+            "state": "value",
+            "until_ms": null,
+            "value": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 1750000000
+            }
+          }
+        ],
+        "rate.output": [
+          {
+            "from_ms": 2100,
+            "state": "value",
+            "until_ms": null,
+            "value": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 3000000000
+            }
+          }
+        ],
+        "rate.reasoning": [
+          {
+            "from_ms": 2100,
+            "state": "value",
+            "until_ms": null,
+            "value": {
+              "key": "rate.output",
+              "state": "billed_as"
+            }
+          }
+        ]
+      },
+      "source": "models.dev"
+    }
   }
 ]
