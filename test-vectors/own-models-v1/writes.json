@@ -1,0 +1,80 @@
+[
+  {
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "models": [
+          {
+            "context": 32000,
+            "id": "typed",
+            "name": "Custom Model",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": 2.5,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          },
+          {
+            "context": 16000,
+            "id": "old",
+            "tool_call": false
+          }
+        ],
+        "name": "Example Gateway",
+        "request_id": "add-gateway-1",
+        "wire_family": "openai.chat_completions"
+      },
+      "name": "catalog.own_save"
+    },
+    "response": {
+      "dry_run": false,
+      "provider_id": "own-cccccccc"
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "models": [
+          {
+            "context": 32000,
+            "id": "typed",
+            "name": "Custom Model",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": 2.5,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          }
+        ],
+        "name": "Example Gateway",
+        "provider_id": "own-cccccccc",
+        "wire_family": "openai.chat_completions"
+      },
+      "name": "catalog.own_save"
+    },
+    "response": {
+      "dry_run": false,
+      "provider_id": "own-cccccccc"
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "provider_id": "own-cccccccc"
+      },
+      "name": "catalog.own_remove"
+    },
+    "response": {
+      "dry_run": false,
+      "provider_id": "own-cccccccc"
+    }
+  }
+]

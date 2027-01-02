@@ -60,6 +60,9 @@ pub const CODE_CATALOG_CHANGED: &str = "catalog_changed";
 /// No catalog data was served because trust was withdrawn, not because of an outage.
 pub const CODE_CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
 
+/// A private provider named by an own-model write has already been removed.
+pub const CODE_PROVIDER_REMOVED: &str = "provider_removed";
+
 /// What a consumer should DO about a refusal.
 ///
 /// One kind per response, because a consumer that cannot tell two kinds apart
@@ -85,6 +88,9 @@ pub enum RefusalKind {
     /// `catalog.status` or the `catalog_trust` event); this is not an outage.
     /// A caller may poll with its own backoff; the producer names no retry time.
     RetryWhenTrusted,
+    /// The private provider no longer exists. To add it again, start a new
+    /// save without the removed provider id.
+    ProviderRemoved,
     /// A code this consumer's build does not recognise.
     ///
     /// Present so an added code NARROWS what a consumer may conclude rather
@@ -109,6 +115,7 @@ impl RefusalKind {
             CODE_REFUSED => RefusalKind::Declined,
             CODE_CATALOG_CHANGED => RefusalKind::RestartFromFirstPage,
             CODE_CATALOG_WITHDRAWN => RefusalKind::RetryWhenTrusted,
+            CODE_PROVIDER_REMOVED => RefusalKind::ProviderRemoved,
             _ => RefusalKind::Unrecognized,
         }
     }

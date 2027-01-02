@@ -503,6 +503,15 @@ pub fn manifest() -> ModuleManifest {
          with a source and a review date. US list, monthly-billed, \
          web subscription. A row with no price carries the reason \
          instead, which is a claim rather than a gap.";
+    let own_price_schema = serde_json::json!({"oneOf":[
+        {"type":"object","additionalProperties":false,"required":["mode"],
+         "properties":{"mode":{"const":"maker"}}},
+        {"type":"object","additionalProperties":false,"required":["mode","input","output"],
+         "properties":{"mode":{"const":"typed"},
+            "input":{"type":"number","minimum":0},"output":{"type":"number","minimum":0},
+            "cached_input":{"type":"number","minimum":0},"cache_write":{"type":"number","minimum":0},
+            "reasoning":{"type":"number","minimum":0}}}
+    ]});
     let provides = vec![ProviderRole::ToolProvider {
         tools: vec![
             catalog_get_tool(),
@@ -739,6 +748,8 @@ pub fn manifest() -> ModuleManifest {
                     "required":["name","wire_family","models"],
                     "properties":{
                         "provider_id":{"type":"string"}, "name":{"type":"string","minLength":1},
+                        "request_id":{"type":"string","minLength":1,
+                            "maxLength":fusiform_protocol::OWN_REQUEST_ID_MAX_LEN},
                         "wire_family":{"type":"string","minLength":1},
                         "costs_nothing":{"type":"boolean","default":false},
                         "dry_run":{"type":"boolean","default":true},
@@ -746,18 +757,11 @@ pub fn manifest() -> ModuleManifest {
                             "type":"object","additionalProperties":false,
                             "required":["id","context","tool_call"],
                             "properties":{
-                                "id":{"type":"string","minLength":1}, "context":{"type":"integer","minimum":1},
+                                "id":{"type":"string","minLength":1}, "name":{"type":"string"},
+                                "context":{"type":"integer","minimum":1},
                                 "output":{"type":"integer","minimum":1}, "tool_call":{"type":"boolean"},
                                 "input":{"type":"array","items":{"type":"string"}}, "canonical_id":{"type":"string"},
-                                "price":{"oneOf":[
-                                    {"type":"object","additionalProperties":false,"required":["mode"],
-                                     "properties":{"mode":{"const":"maker"}}},
-                                    {"type":"object","additionalProperties":false,"required":["mode","input","output"],
-                                     "properties":{"mode":{"const":"typed"},
-                                        "input":{"type":"number","minimum":0},"output":{"type":"number","minimum":0},
-                                        "cached_input":{"type":"number","minimum":0},"cache_write":{"type":"number","minimum":0},
-                                        "reasoning":{"type":"number","minimum":0}}}
-                                ]}
+                                "price":own_price_schema
                             }
                         }}
                     }
@@ -929,6 +933,7 @@ pub fn manifest() -> ModuleManifest {
                 subc_protocol::scope::FLOW_SCOPES_CAPABILITY.to_string(),
                 cortexkit_role_tool_provider::PROVIDES.to_string(),
                 "doctor/v1".to_string(),
+                "own-models/v1".to_string(),
             ],
             requires: Vec::new(),
             must_never_reach: Vec::new(),

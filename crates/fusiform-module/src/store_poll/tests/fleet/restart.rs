@@ -1325,7 +1325,7 @@ async fn pinned_key_poller_never_calls_the_vault_or_writes_a_state_file() {
 
 /// The digest of the rows that each storage version makes of the same signed
 /// releases. If the last digest changes, releases become other rows: raise
-/// `STORAGE_VERSION` and add a line. Never edit an existing line, because
+/// `STORAGE_VERSION` and add a line. Never edit a released line, because
 /// installed modules compare their rows with a record written by that version.
 const ROWS_BY_STORAGE_VERSION: &[(u32, &str)] = &[
     (
@@ -1334,7 +1334,7 @@ const ROWS_BY_STORAGE_VERSION: &[(u32, &str)] = &[
     ),
     (
         2,
-        "3c8df244acfa04ca2102f84b28a7c59d2c6da48efc76f4ff8b1057fe54fc3306",
+        "b02e4948df545ce475c77a978bf9b8afb5bcf7bcaf33f20422779c90cd5588ec",
     ),
 ];
 

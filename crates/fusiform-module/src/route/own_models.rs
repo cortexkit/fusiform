@@ -2,7 +2,7 @@ use super::*;
 use fusiform_protocol::{
     OwnModelInput, OwnPriceChoice, OwnPriceFrom, OwnRemoveRequest, OwnSaveRequest, OwnWriteReply,
     Recognition, RecognitionCandidate, RecognitionKind, RecognitionPrice, RecognizeReply,
-    RecognizeRequest,
+    RecognizeRequest, CODE_PROVIDER_REMOVED, OWN_REQUEST_ID_MAX_LEN,
 };
 use fusiform_store::{OwnModelClaims, OwnModelEra, OwnModelPrice, OwnWriteOutcome};
 use serde_json::{json, Number, Value};
@@ -15,6 +15,31 @@ const REASONING: &str = "rate.reasoning";
 
 pub(super) fn save(store: &CatalogStore, body: &[u8]) -> Result<OwnWriteReply, RouteError> {
     let request: OwnSaveRequest = parse(body)?;
+    if request.request_id.as_ref().is_some_and(|id| {
+        id.is_empty()
+            || id.chars().take(OWN_REQUEST_ID_MAX_LEN + 1).count() > OWN_REQUEST_ID_MAX_LEN
+    }) {
+        return Err(RouteError::bad_request(format!(
+            "request_id must have 1 to {OWN_REQUEST_ID_MAX_LEN} characters"
+        )));
+    }
+    let request_id = request
+        .request_id
+        .as_deref()
+        .filter(|_| request.provider_id.is_none());
+    if let Some(key) = request_id {
+        // A replay returns the first provider even if the new claims would
+        // otherwise be rejected. The writer also checks the key at commit.
+        if let Some(provider_id) = store
+            .own_provider_for_request(key)
+            .map_err(|e| store_error(&e))?
+        {
+            return Ok(OwnWriteReply {
+                provider_id,
+                dry_run: request.dry_run,
+            });
+        }
+    }
     if request.name.trim().is_empty() || request.wire_family.trim().is_empty() {
         return Err(RouteError::bad_request(
             "name and wire_family must not be empty",
@@ -30,6 +55,7 @@ pub(super) fn save(store: &CatalogStore, body: &[u8]) -> Result<OwnWriteReply, R
     replace(
         store,
         request.provider_id.as_deref(),
+        request_id,
         Some(&models),
         request.dry_run,
     )
@@ -37,7 +63,13 @@ pub(super) fn save(store: &CatalogStore, body: &[u8]) -> Result<OwnWriteReply, R
 
 pub(super) fn remove(store: &CatalogStore, body: &[u8]) -> Result<OwnWriteReply, RouteError> {
     let request: OwnRemoveRequest = parse(body)?;
-    replace(store, Some(&request.provider_id), None, request.dry_run)
+    replace(
+        store,
+        Some(&request.provider_id),
+        None,
+        None,
+        request.dry_run,
+    )
 }
 
 fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, RouteError> {
@@ -48,19 +80,21 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, RouteError> {
 fn replace(
     store: &CatalogStore,
     provider: Option<&str>,
+    request_id: Option<&str>,
     models: Option<&BTreeMap<String, OwnModelClaims>>,
     dry_run: bool,
 ) -> Result<OwnWriteReply, RouteError> {
     let provider_id = match store
-        .replace_own_models(provider, models, read_clock().0, dry_run)
+        .replace_own_models(provider, request_id, models, read_clock().0, dry_run)
         .map_err(|e| store_error(&e))?
     {
         OwnWriteOutcome::Provider(id) => id,
         OwnWriteOutcome::Unknown => return Err(RouteError::no_coverage("unknown own provider id")),
         OwnWriteOutcome::Removed => {
-            return Err(RouteError::no_coverage(
-                "this own provider was removed; save without provider_id to add a new one",
-            ))
+            return Err(RouteError {
+                code: CODE_PROVIDER_REMOVED,
+                message: "this own provider was removed; save without provider_id and with a new request_id (or none) to add a new one".into(),
+            });
         }
     };
     Ok(OwnWriteReply {
@@ -127,6 +161,7 @@ fn claims(request: &OwnSaveRequest, model: &OwnModelInput) -> Result<OwnModelCla
     };
     Ok(OwnModelClaims {
         provider_name: request.name.clone(),
+        model_name: model.name.clone(),
         wire_family: request.wire_family.clone(),
         costs_nothing: request.costs_nothing,
         context: model.context,
@@ -277,7 +312,10 @@ pub(super) fn row_facts(
     let mut facts = BTreeMap::from([
         ("existence".into(), json!("present")),
         ("provider.name".into(), json!(claims.provider_name)),
-        ("model.name".into(), json!(row.model)),
+        (
+            "model.name".into(),
+            json!(claims.model_name.as_deref().unwrap_or(&row.model)),
+        ),
         ("model.type".into(), json!("chat")),
         ("limit.context".into(), json!(claims.context)),
         (

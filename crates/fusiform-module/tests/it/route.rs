@@ -2472,11 +2472,12 @@ fn the_manifest_declares_what_is_true_and_omits_what_is_not() {
                 subc_protocol::scope::FLOW_SCOPES_CAPABILITY,
                 "tool-provider/v1",
                 "doctor/v1",
+                "own-models/v1",
             ],
             "requires": [],
             "must_never_reach": [],
         }),
-        "the manifest must declare project-free binds, flow-scoped routes, tool-provider discovery and doctor checks"
+        "the manifest must declare project-free binds, flow-scoped routes, tool-provider discovery, doctor checks and own models"
     );
 
     // identity_scope EMPTY, which is a claim and not an omission: the set of

@@ -1,0 +1,128 @@
+[
+  {
+    "refused": {
+      "code": "bad_request",
+      "message": "prices must be nonnegative USD per million tokens, exactly representable in integer nanodollars"
+    },
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "models": [
+          {
+            "context": 32000,
+            "id": "typed",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": 0.0000000001,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          }
+        ],
+        "name": "Example Gateway",
+        "wire_family": "openai.chat_completions"
+      },
+      "name": "catalog.own_save"
+    }
+  },
+  {
+    "refused": {
+      "code": "bad_request",
+      "message": "prices must be nonnegative USD per million tokens, exactly representable in integer nanodollars"
+    },
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "models": [
+          {
+            "context": 32000,
+            "id": "typed",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": -1,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          }
+        ],
+        "name": "Example Gateway",
+        "wire_family": "openai.chat_completions"
+      },
+      "name": "catalog.own_save"
+    }
+  },
+  {
+    "refused": {
+      "code": "bad_request",
+      "message": "models contains a duplicate id"
+    },
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "models": [
+          {
+            "context": 32000,
+            "id": "typed",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": 1,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          },
+          {
+            "context": 32000,
+            "id": "typed",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": 1,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          }
+        ],
+        "name": "Example Gateway",
+        "wire_family": "openai.chat_completions"
+      },
+      "name": "catalog.own_save"
+    }
+  },
+  {
+    "refused": {
+      "code": "provider_removed",
+      "message": "this own provider was removed; save without provider_id and with a new request_id (or none) to add a new one"
+    },
+    "request": {
+      "arguments": {
+        "dry_run": false,
+        "models": [
+          {
+            "context": 32000,
+            "id": "typed",
+            "name": "Custom Model",
+            "output": 4096,
+            "price": {
+              "cached_input": 0.125,
+              "input": 2.5,
+              "mode": "typed",
+              "output": 8
+            },
+            "tool_call": true
+          }
+        ],
+        "name": "Example Gateway",
+        "provider_id": "own-cccccccc",
+        "wire_family": "openai.chat_completions"
+      },
+      "name": "catalog.own_save"
+    }
+  }
+]

@@ -102,6 +102,7 @@ maps a code to what the consumer should do
 | `refused` | `declined` | fusiform declines the operation, such as a correction the planner rejects or an operation other than `catalog.get` on a flow-scoped route | no; reconsider the request |
 | `catalog_changed` | `restart_from_first_page` | a paged read's continuation arrived after the catalog changed since its first page | no; restart the paged read from page one |
 | `catalog_withdrawn` | `retry_when_trusted` | no catalog data was served because trust was withdrawn; not an outage | yes, with caller-owned backoff and no retry time; watch the trust file, `catalog.status`, or `catalog_trust` |
+| `provider_removed` | `provider_removed` | an own-model write names a private provider that was removed | no; start a new save if the server should be added again |
 | any other code | `unrecognized` | a code this build of the protocol crate does not know | no |
 
 When a tool refuses because the store is closed or the catalog is being
@@ -125,8 +126,8 @@ Guarantees:
    (`crates/fusiform-protocol/src/refusal.rs`: `an_unknown_code_is_not_retryable`).
 3. The module host can also return the code `internal` when a request panics
    or a response fails to serialize
-   (`request_serving::panicking_request_returns_internal_error`). It is not one
-   of the four protocol codes and classifies as `unrecognized`.
+   (`request_serving::panicking_request_returns_internal_error`). It classifies
+   as `unrecognized`.
 
 ## 3. Time and versions
 
@@ -1517,21 +1518,32 @@ See [curated data §12](curated-data.md#12-model-lineage-model-lineagejson).
 
 ### Own models
 
+The module advertises `own-models/v1` in the manifest's `capabilities.provides`.
 `catalog.own_save` takes `name`, `wire_family`, `models`, and optional
-`provider_id`, `costs_nothing`, and `dry_run`. Each model has the server's
-verbatim `id`, `context`, `tool_call`, optional `output` and `input` modalities,
-and optional `canonical_id` and `price`. The list replaces the provider's full
-model set: any omitted model retires. Use `dry_run: false` to save. With no
-`provider_id`, a committed save returns a fresh `own-` id (eight lowercase
-letters or digits after the prefix); a preview returns an unreserved example,
-not an id to use in a later save. Supply the returned id on updates. The
-catalog refuses unknown and removed providers. Published data cannot use the
-`own-` namespace.
+`provider_id`, `request_id`, `costs_nothing`, and `dry_run`. Each model has the
+server's verbatim `id`, `context`, `tool_call`, optional `name`, `output` and
+`input` modalities, and optional `canonical_id` and `price`. The catalog serves
+`name` as `model.name`, or uses the model id if no name is supplied. The list
+replaces the provider's full model set: any omitted model retires. Use
+`dry_run: false` to save. With no `provider_id`, a new committed save returns
+a fresh `own-` id (eight lowercase letters or digits after the prefix). Supply
+the returned id on updates. Published data cannot use the `own-` namespace.
+
+A caller can send a `request_id` of 1–128 characters when creating a provider
+to retry a save whose reply was lost. This id is remembered across restarts. A
+save without `provider_id` that reuses it returns the first provider id without
+changing the provider, even if the request contains different claims or the
+provider has since been removed. Updates that specify `provider_id` do not use
+or reserve the request id. A preview never reserves either id: if the request
+id is already known it returns that provider id; otherwise it returns an
+unreserved example, not an id to use in a later save.
 
 `catalog.own_remove` takes `provider_id` and optional `dry_run`. It retires the
-provider id and all its models only when `dry_run: false`. To add the server
-again, save without a provider id; the removed id is never minted again. Both
-write tools return `{provider_id, dry_run}`.
+provider id and all its models only when `dry_run: false`. Both write tools
+return `{provider_id, dry_run}` and refuse an unknown provider id with
+`no_coverage` or an already removed provider id with `provider_removed`. To add
+the server again, save without a provider id and use a new request id or none;
+the removed provider id is never minted again.
 
 `catalog.recognize` takes `ids` and `own_server`. It returns `matches` in input
 order with `id`, `kind` (`exact`, `similar`, or `none`), and a `candidate` when

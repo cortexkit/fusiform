@@ -964,6 +964,7 @@ mod tests {
         let previous = create_store(undo.path());
         let claims = |input| OwnModelClaims {
             provider_name: "Private gateway".into(),
+            model_name: None,
             wire_family: "openai.chat_completions".into(),
             costs_nothing: false,
             context: 16_000,
@@ -981,17 +982,17 @@ mod tests {
         };
         let first = [("m".into(), claims(20))].into();
         let OwnWriteOutcome::Provider(id) = previous
-            .replace_own_models(None, Some(&first), 1000, false)
+            .replace_own_models(None, Some("new-gateway"), Some(&first), 1000, false)
             .unwrap()
         else {
             panic!("initial save must mint an id")
         };
         let later = [("m".into(), claims(40))].into();
         previous
-            .replace_own_models(Some(&id), Some(&later), 2000, false)
+            .replace_own_models(Some(&id), None, Some(&later), 2000, false)
             .unwrap();
         previous
-            .replace_own_models(Some(&id), None, 3000, false)
+            .replace_own_models(Some(&id), None, None, 3000, false)
             .unwrap();
         drop(previous);
 
@@ -1013,9 +1014,13 @@ mod tests {
             .unwrap();
         assert_eq!(card.models[&format!("{id}/m")]["rate.input"]["units"], 20);
         assert!(history[2].removed);
+        assert_eq!(
+            target.own_provider_for_request("new-gateway").unwrap(),
+            Some(id.clone())
+        );
         assert!(matches!(
             target
-                .replace_own_models(Some(&id), Some(&later), 4000, false)
+                .replace_own_models(Some(&id), None, Some(&later), 4000, false)
                 .unwrap(),
             OwnWriteOutcome::Removed
         ));

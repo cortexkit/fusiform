@@ -5939,13 +5939,16 @@ mod unknown_model_refusal_tests {
 
         let message =
             "Model Catalog doesn't know model \"anthropic/claude-sonnet-5.6\". Did you mean \"anthropic/claude-sonnet-5-6\"?";
-        let body: subc_protocol::ErrorBody = serde_json::from_value(
-            json!({"code": fusiform_protocol::CODE_BAD_REQUEST, "message": message}),
-        )
-        .unwrap();
-        let failure = classify_call_error("quality.grade", subc_client_rs::CallError::Module(body));
-        assert!(matches!(failure, CallFailure::Other(_)));
-        assert!(failure.to_string().contains(message));
+        for (code, tool) in [
+            (fusiform_protocol::CODE_BAD_REQUEST, "quality.grade"),
+            ("provider_removed", "catalog.own_save"),
+        ] {
+            let body: subc_protocol::ErrorBody =
+                serde_json::from_value(json!({"code":code,"message":message})).unwrap();
+            let failure = classify_call_error(tool, subc_client_rs::CallError::Module(body));
+            assert!(matches!(failure, CallFailure::Other(_)));
+            assert!(failure.to_string().contains(message));
+        }
     }
 }
 

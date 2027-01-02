@@ -1,7 +1,7 @@
 use super::*;
 use cortexkit_store_types::{Isolation, StorageBackend, StorageDescriptor};
-use fusiform_core::BoundaryKind;
-use fusiform_store::{ingest::plan_ingest, plant_own_provider_id, NewEra};
+use fusiform_core::{BoundaryKind, ObservationOutcome};
+use fusiform_store::{ingest::plan_ingest, plant_own_provider_id, NewEra, NewObservation};
 use serde_json::{json, Value};
 
 const LOCAL: &str = "own-aaaaaaaa";
@@ -12,8 +12,7 @@ fn clock(at: i64) {
     TEST_CLOCK.set(Some(Timestamp(at)));
 }
 
-fn empty_store() -> (CatalogStore, tempfile::TempDir) {
-    let dir = crate::test_tempdir();
+fn open_store(dir: &tempfile::TempDir) -> CatalogStore {
     let descriptor = StorageDescriptor {
         module_id: "fusiform".into(),
         storage_namespace: "default".into(),
@@ -22,7 +21,12 @@ fn empty_store() -> (CatalogStore, tempfile::TempDir) {
             path: dir.path().join("own.db").to_string_lossy().into(),
         },
     };
-    (CatalogStore::open(&descriptor).unwrap(), dir)
+    CatalogStore::open(&descriptor).unwrap()
+}
+
+fn empty_store() -> (CatalogStore, tempfile::TempDir) {
+    let dir = crate::test_tempdir();
+    (open_store(&dir), dir)
 }
 
 fn call(store: &CatalogStore, name: &str, arguments: Value) -> Result<Value, RouteError> {
@@ -39,6 +43,11 @@ fn typed(input: Value) -> Value {
         "price":{"mode":"typed","input":input,"output":8,"cached_input":0.125}})
 }
 
+fn own_save(models: Vec<Value>) -> Value {
+    json!({"name":"Example Gateway","wire_family":"openai.chat_completions",
+        "models":models,"dry_run":false})
+}
+
 fn gateway(store: &CatalogStore, at: i64, initial: bool, input: Value) {
     clock(at);
     let mut models = vec![
@@ -52,7 +61,7 @@ fn gateway(store: &CatalogStore, at: i64, initial: bool, input: Value) {
     if initial {
         plant_own_provider_id([1; 8]);
     }
-    let mut arguments = json!({"name":"Example Gateway","wire_family":"openai.chat_completions","models":models,"dry_run":false});
+    let mut arguments = own_save(models);
     if !initial {
         arguments["provider_id"] = json!(GATEWAY);
     }
@@ -158,11 +167,15 @@ fn own_models_vectors() {
             assert!(row.get("rate.input.above_context.64000").is_none(), "{row}");
         }
     }
+    let (writes, refusals, recognize) = own_write_vectors(&store);
     for (name, value) in [
         ("dated.json", json!(dated)),
         ("paged.json", json!(pages)),
         ("provider.json", provider),
         ("history.json", json!(history)),
+        ("writes.json", writes),
+        ("refusals.json", refusals),
+        ("recognize.json", recognize),
     ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test-vectors/own-models-v1")
@@ -174,6 +187,61 @@ fn own_models_vectors() {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), bytes, "{name}");
         }
     }
+}
+
+fn record_call(store: &CatalogStore, name: &str, arguments: Value) -> Value {
+    let outcome = call(store, name, arguments.clone());
+    let request = json!({"name":name,"arguments":arguments});
+    match outcome {
+        Ok(response) => json!({"request":request,"response":response}),
+        Err(refusal) => json!({"request":request,
+            "refused":{"code":refusal.code,"message":refusal.message}}),
+    }
+}
+
+fn own_write_vectors(store: &CatalogStore) -> (Value, Value, Value) {
+    let mut named = typed(json!(2.5));
+    named["name"] = json!("Custom Model");
+    plant_own_provider_id([2; 8]);
+    let mut create = own_save(vec![
+        named.clone(),
+        json!({"id":"old","context":16000,"tool_call":false}),
+    ]);
+    create["request_id"] = json!("add-gateway-1");
+    let created = record_call(store, "catalog.own_save", create);
+    let provider = &created["response"]["provider_id"];
+    assert_eq!(provider, "own-cccccccc");
+    let mut edit = own_save(vec![named]);
+    edit["provider_id"] = provider.clone();
+    clock(3600);
+    let edited = record_call(store, "catalog.own_save", edit.clone());
+    assert_eq!(edited["response"]["provider_id"], *provider);
+    clock(3700);
+    let removed = record_call(
+        store,
+        "catalog.own_remove",
+        json!({"provider_id":provider,"dry_run":false}),
+    );
+    assert_eq!(removed["response"]["provider_id"], *provider);
+    let writes = json!([created, edited, removed]);
+
+    let precise = serde_json::from_str("0.0000000001").unwrap();
+    let duplicate = typed(json!(1));
+    let refusals = [
+        own_save(vec![typed(precise)]),
+        own_save(vec![typed(json!(-1))]),
+        own_save(vec![duplicate.clone(), duplicate]),
+        edit,
+    ]
+    .map(|request| record_call(store, "catalog.own_save", request));
+    assert_eq!(refusals[3]["refused"]["code"], "provider_removed");
+    let recognize = record_call(
+        store,
+        "catalog.recognize",
+        json!({"ids":[MAKER,"gateway/GLM.fixture","llama3.3:70b"],"own_server":false}),
+    );
+    assert_eq!(recognize["response"]["matches"][1]["kind"], "similar");
+    (writes, json!(refusals), recognize)
 }
 
 #[test]
@@ -214,6 +282,7 @@ fn own_models_reads_follow_saved_and_maker_eras() {
         json!({"provider":"zai","model":"glm-fixture","confirmed":true})
     );
     assert_eq!(current[&typed]["rate.input"]["units"], 4_250_000_000_u64);
+    assert_eq!(current[&typed]["model.name"], "typed");
     assert_eq!(current[&typed]["rate.cache_read"]["units"], 125_000_000);
     assert_eq!(current[&unknown]["limit.output"], 8192);
     assert_eq!(current[&unknown]["limit.output_is_default"], true);
@@ -391,6 +460,168 @@ fn own_models_preview_remove_versions_and_exact_input() {
     )
     .unwrap();
     assert_ne!(new["provider_id"], GATEWAY);
+}
+
+#[test]
+fn own_models_removed_provider_refuses_both_writes() {
+    let (store, _dir) = empty_store();
+    clock(1000);
+    let mut save = json!({"name":"Gateway","wire_family":"openai.chat_completions",
+        "models":[],"dry_run":false});
+    let reply = call(&store, "catalog.own_save", save.clone()).unwrap();
+    save["provider_id"] = reply["provider_id"].clone();
+    let remove = json!({"provider_id":reply["provider_id"],"dry_run":false});
+    call(&store, "catalog.own_remove", remove.clone()).unwrap();
+
+    for (tool, request) in [("catalog.own_save", save), ("catalog.own_remove", remove)] {
+        assert_eq!(
+            call(&store, tool, request).unwrap_err().code,
+            "provider_removed",
+            "{tool}"
+        );
+    }
+}
+
+#[test]
+fn own_models_request_id_replays_without_writing_after_reopen() {
+    let (store, dir) = empty_store();
+    clock(1000);
+    let mut request = own_save(vec![typed(json!(2))]);
+    request["request_id"] = json!("create-gateway");
+    for bad_id in [String::new(), "x".repeat(129)] {
+        let mut invalid = request.clone();
+        invalid["request_id"] = json!(bad_id);
+        assert_eq!(
+            call(&store, "catalog.own_save", invalid).unwrap_err().code,
+            "bad_request"
+        );
+    }
+    let mut preview = request.clone();
+    preview["dry_run"] = json!(true);
+    plant_own_provider_id([0; 8]);
+    assert_eq!(
+        call(&store, "catalog.own_save", preview).unwrap(),
+        json!({"provider_id":LOCAL,"dry_run":true})
+    );
+    plant_own_provider_id([1; 8]);
+    let created = call(&store, "catalog.own_save", request.clone()).unwrap();
+    assert_eq!(created, json!({"provider_id":GATEWAY,"dry_run":false}));
+
+    let mut edited = request.clone();
+    edited["provider_id"] = json!(GATEWAY);
+    edited["models"][0]["name"] = json!("Gateway model");
+    clock(1100);
+    assert_eq!(call(&store, "catalog.own_save", edited).unwrap(), created);
+
+    drop(store);
+    let store = open_store(&dir);
+    clock(1200);
+    let version = store.catalog_version().unwrap();
+    assert_eq!(
+        call(&store, "catalog.own_save", request.clone()).unwrap(),
+        created
+    );
+    request["models"] = json!([typed(json!(9))]);
+    assert_eq!(
+        call(&store, "catalog.own_save", request.clone()).unwrap(),
+        created
+    );
+    assert_eq!(store.catalog_version().unwrap(), version);
+    assert_eq!(store.own_models_at(None, None, 1200).unwrap().len(), 1);
+    let catalog = get(&store, json!({"provider_id":GATEWAY}));
+    let models = catalog["models"].as_object().unwrap();
+    assert_eq!(models.len(), 1, "{models:?}");
+    let original = &models[&format!("{GATEWAY}/typed")];
+    assert_eq!(original["model.name"], "Gateway model");
+    assert_eq!(original["rate.input"]["units"], 2_000_000_000);
+
+    call(
+        &store,
+        "catalog.own_remove",
+        json!({"provider_id":GATEWAY,"dry_run":false}),
+    )
+    .unwrap();
+    assert_eq!(call(&store, "catalog.own_save", request).unwrap(), created);
+    assert_eq!(
+        get(&store, json!({"provider_id":GATEWAY}))["models"],
+        json!({})
+    );
+}
+
+#[test]
+fn own_models_priced_changes_advance_catalog_status_rates_version() {
+    let (store, _dir) = fixture();
+    let version = || {
+        call(&store, "catalog.status", json!({})).unwrap()["rates_version"]
+            .as_u64()
+            .unwrap()
+    };
+    let before = version();
+    let mut save = own_save(vec![typed(json!(2))]);
+    let created = call(&store, "catalog.own_save", save.clone()).unwrap();
+    let added = version();
+    assert!(added > before);
+
+    save["provider_id"] = created["provider_id"].clone();
+    save["models"][0] = typed(json!(4));
+    clock(3600);
+    call(&store, "catalog.own_save", save.clone()).unwrap();
+    let repriced = version();
+    assert!(repriced > added);
+
+    save["name"] = json!("Renamed Gateway");
+    save["models"][0]["name"] = json!("Renamed Model");
+    save["models"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"unpriced","context":8,"tool_call":false}));
+    clock(3700);
+    call(&store, "catalog.own_save", save.clone()).unwrap();
+    assert_eq!(version(), repriced);
+
+    save["models"].as_array_mut().unwrap().remove(0);
+    clock(3800);
+    call(&store, "catalog.own_save", save).unwrap();
+    let removed = version();
+    assert!(removed > repriced);
+
+    let at = Timestamp(3900);
+    let observation = store
+        .record_observation(&NewObservation {
+            source: SourceId::ModelsDev,
+            observed_at: at,
+            outcome: ObservationOutcome::Changed { snapshot_seq: 1 },
+            normalized_hash: None,
+            raw_hash: None,
+            etag: None,
+            duration_ms: None,
+            detail: None,
+        })
+        .unwrap();
+    store
+        .append_poll_eras(
+            &[NewEra {
+                source: SourceId::ModelsDev,
+                provider_id: "zai".into(),
+                model_id: "glm-fixture".into(),
+                fact_key: FactKey::from_stored("rate.input".into()),
+                value_json:
+                    r#"{"state":"priced","units":3000000000,"exponent":9,"currency":"USD"}"#.into(),
+                boundary_at: at,
+                boundary_kind: BoundaryKind::Asserted,
+                observation_id: Some(observation),
+            }],
+            observation,
+            at,
+        )
+        .unwrap();
+    clock(at.0);
+    assert!(version() > removed);
+    let linked = get(&store, json!({"provider_id":GATEWAY, "model_id":MAKER}));
+    assert_eq!(
+        linked["models"][format!("{GATEWAY}/{MAKER}")]["rate.input"]["units"],
+        3_000_000_000_u64
+    );
 }
 
 #[test]

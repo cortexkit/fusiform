@@ -113,7 +113,8 @@ pub const MIGRATIONS: &[Migration] = &[
             row_json TEXT NOT NULL CHECK (json_valid(row_json)
                 AND json_type(row_json) = CASE WHEN model_id IS NULL THEN 'null' ELSE 'object' END),
             removed INTEGER NOT NULL CHECK (removed IN (0, 1)),
-            recorded_at_ms INTEGER NOT NULL
+            recorded_at_ms INTEGER NOT NULL,
+            request_id TEXT CHECK (request_id IS NULL OR (model_id IS NULL AND removed = 0))
         ) STRICT;",
     },
 ];

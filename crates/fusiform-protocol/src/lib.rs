@@ -46,7 +46,7 @@ pub use catalog_trust::{
 pub use credit_billing::{CreditRateKey, CreditUsage};
 pub use refusal::{
     RefusalKind, CODE_BAD_REQUEST, CODE_CATALOG_CHANGED, CODE_CATALOG_WITHDRAWN, CODE_NO_COVERAGE,
-    CODE_REFUSED, CODE_UNAVAILABLE,
+    CODE_PROVIDER_REMOVED, CODE_REFUSED, CODE_UNAVAILABLE,
 };
 
 pub use money::{

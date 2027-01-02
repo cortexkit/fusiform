@@ -801,6 +801,7 @@ pub(super) fn render_own_models() -> serde_json::Map<String, serde_json::Value> 
     let at = 1_800_000_000_000_i64;
     let local = OwnModelClaims {
         provider_name: "Private catalog fixture".into(),
+        model_name: None,
         wire_family: "openai.chat_completions".into(),
         costs_nothing: true,
         context: 32000,
@@ -819,6 +820,7 @@ pub(super) fn render_own_models() -> serde_json::Map<String, serde_json::Value> 
     fusiform_store::plant_own_provider_id([0; 8]);
     let OwnWriteOutcome::Provider(id) = store
         .replace_own_models(
+            None,
             None,
             Some(&[("local".into(), local), ("gateway".into(), linked)].into()),
             at,

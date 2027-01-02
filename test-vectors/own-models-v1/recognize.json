@@ -1,0 +1,85 @@
+{
+  "request": {
+    "arguments": {
+      "ids": [
+        "zai/glm-fixture",
+        "gateway/GLM.fixture",
+        "llama3.3:70b"
+      ],
+      "own_server": false
+    },
+    "name": "catalog.recognize"
+  },
+  "response": {
+    "matches": [
+      {
+        "candidate": {
+          "canonical_id": "zai/glm-fixture",
+          "context": 128000,
+          "name": "GLM Fixture",
+          "output": 16000,
+          "price": {
+            "input": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 1750000000
+            },
+            "output": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 3000000000
+            }
+          }
+        },
+        "id": "zai/glm-fixture",
+        "kind": "exact"
+      },
+      {
+        "candidate": {
+          "canonical_id": "zai/glm-fixture",
+          "context": 128000,
+          "name": "GLM Fixture",
+          "output": 16000,
+          "price": {
+            "input": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 1750000000
+            },
+            "output": {
+              "currency": "USD",
+              "exponent": 9,
+              "state": "priced",
+              "unit_provenance": {
+                "kind": "assumed_by_policy",
+                "policy": "models-dev-usd-v1"
+              },
+              "units": 3000000000
+            }
+          }
+        },
+        "id": "gateway/GLM.fixture",
+        "kind": "similar"
+      },
+      {
+        "id": "llama3.3:70b",
+        "kind": "none"
+      }
+    ]
+  }
+}

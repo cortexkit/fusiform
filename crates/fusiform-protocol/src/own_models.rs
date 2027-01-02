@@ -3,6 +3,9 @@ use serde_json::Number;
 
 use crate::default_true;
 
+/// Maximum length in Unicode characters of an own-provider creation request id.
+pub const OWN_REQUEST_ID_MAX_LEN: usize = 128;
+
 /// Facts only a person's own row states. No published or curated row carries them.
 pub const OWN_ROW_FACTS: &[&str] = &[
     "billing.costs_nothing",
@@ -17,6 +20,10 @@ pub const OWN_ROW_FACTS: &[&str] = &[
 pub struct OwnSaveRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_id: Option<String>,
+    /// For saves without a provider id, reuse the provider created by the first
+    /// committed save with this request id. A replay does not apply its models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
     pub name: String,
     pub wire_family: String,
     #[serde(default)]
@@ -30,6 +37,8 @@ pub struct OwnSaveRequest {
 #[serde(deny_unknown_fields)]
 pub struct OwnModelInput {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub context: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<u64>,

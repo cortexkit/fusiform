@@ -9,6 +9,8 @@ use crate::{advance_catalog_version_in, CatalogError, CatalogStore};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnModelClaims {
     pub provider_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_name: Option<String>,
     pub wire_family: String,
     pub costs_nothing: bool,
     pub context: u64,
@@ -141,22 +143,34 @@ fn provider_at(
     .optional()
 }
 
-fn target(
-    conn: &Connection,
-    provider: Option<&str>,
-    remove: bool,
-) -> rusqlite::Result<OwnWriteOutcome> {
+fn target(conn: &Connection, provider: Option<&str>) -> rusqlite::Result<OwnWriteOutcome> {
     Ok(match provider {
         None => OwnWriteOutcome::Provider(mint(conn)?),
         Some(id) => match provider_at(conn, id, i64::MAX)? {
             None => OwnWriteOutcome::Unknown,
-            Some((true, _)) if !remove => OwnWriteOutcome::Removed,
+            Some((true, _)) => OwnWriteOutcome::Removed,
             Some(_) => OwnWriteOutcome::Provider(id.to_string()),
         },
     })
 }
 
+fn provider_for_request(conn: &Connection, request_id: &str) -> rusqlite::Result<Option<String>> {
+    conn.prepare_cached(
+        "SELECT provider_id FROM own_model_era WHERE request_id=?1
+         ORDER BY recorded_at_ms,id LIMIT 1",
+    )?
+    .query_row([request_id], |row| row.get(0))
+    .optional()
+}
+
 impl CatalogStore {
+    pub fn own_provider_for_request(
+        &self,
+        request_id: &str,
+    ) -> Result<Option<String>, CatalogError> {
+        self.raw_conn(|conn| provider_for_request(conn, request_id))
+    }
+
     pub fn own_provider_known_at(&self, provider: &str, at: i64) -> Result<bool, CatalogError> {
         self.raw_conn(|conn| provider_at(conn, provider, at).map(|p| p.is_some()))
     }
@@ -190,23 +204,40 @@ impl CatalogStore {
     }
 
     /// Preview or replace a provider's full model set. An empty set retires
-    /// its live rows; None retires both the rows and the provider id.
+    /// its live rows; None retires both the rows and the provider id. When
+    /// creating a provider, its creation marker can remember a request id.
     pub fn replace_own_models(
         &self,
         provider: Option<&str>,
+        request_id: Option<&str>,
         replacement: Option<&BTreeMap<String, OwnModelClaims>>,
         at: i64,
         dry_run: bool,
     ) -> Result<OwnWriteOutcome, CatalogError> {
         let remove = replacement.is_none();
+        let request_id = request_id.filter(|_| provider.is_none() && !remove);
         if dry_run {
-            return self.raw_conn(|conn| target(conn, provider, remove));
+            return self.raw_conn(|conn| {
+                if let Some(key) = request_id {
+                    if let Some(id) = provider_for_request(conn, key)? {
+                        return Ok(OwnWriteOutcome::Provider(id));
+                    }
+                }
+                target(conn, provider)
+            });
         }
         let empty = BTreeMap::new();
         let models = replacement.unwrap_or(&empty);
         let _publication = self.publishing_rates();
         let (outcome, advance) = self.inner.with_conn_fenced(|tx| {
-            let outcome = target(tx, provider, remove)?;
+            // Look up and remember the key in the same transaction so two
+            // overlapping saves cannot both create a provider for it.
+            if let Some(key) = request_id {
+                if let Some(id) = provider_for_request(tx, key)? {
+                    return Ok((OwnWriteOutcome::Provider(id), None));
+                }
+            }
+            let outcome = target(tx, provider)?;
             let OwnWriteOutcome::Provider(id) = &outcome else { return Ok((outcome, None)) };
             let marker = provider_at(tx, id, i64::MAX)?;
             let latest: Vec<_> = tx.prepare_cached(CURRENT)?
@@ -239,8 +270,9 @@ impl CatalogStore {
             }
             for (model, claims, removed) in rows {
                 let json = serde_json::to_string(&claims).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-                tx.execute("INSERT INTO own_model_era (provider_id,model_id,row_json,removed,recorded_at_ms)
-                    VALUES (?1,?2,?3,?4,?5)", params![id, model, json, removed, at])?;
+                let key = request_id.filter(|_| model.is_none());
+                tx.execute("INSERT INTO own_model_era (provider_id,model_id,row_json,removed,recorded_at_ms,request_id)
+                    VALUES (?1,?2,?3,?4,?5,?6)", params![id, model, json, removed, at, key])?;
             }
             let issued = advance_catalog_version_in(tx, None, Timestamp(at))?;
             Ok((outcome, Some((issued, rates_changed))))

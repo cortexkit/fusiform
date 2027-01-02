@@ -9,7 +9,7 @@
 
 use fusiform_protocol::refusal::{
     RefusalKind, CODE_BAD_REQUEST, CODE_CATALOG_CHANGED, CODE_CATALOG_WITHDRAWN, CODE_NO_COVERAGE,
-    CODE_REFUSED, CODE_UNAVAILABLE,
+    CODE_PROVIDER_REMOVED, CODE_REFUSED, CODE_UNAVAILABLE,
 };
 
 #[test]
@@ -21,10 +21,12 @@ fn every_code_maps_to_its_own_kind() {
         (CODE_REFUSED, RefusalKind::Declined),
         (CODE_CATALOG_CHANGED, RefusalKind::RestartFromFirstPage),
         (CODE_CATALOG_WITHDRAWN, RefusalKind::RetryWhenTrusted),
+        (CODE_PROVIDER_REMOVED, RefusalKind::ProviderRemoved),
     ];
     // Restarting is not retrying: the same continuation is refused again.
     assert!(!RefusalKind::of(CODE_CATALOG_CHANGED).is_retryable());
     assert!(RefusalKind::of(CODE_CATALOG_WITHDRAWN).is_retryable());
+    assert!(!RefusalKind::of(CODE_PROVIDER_REMOVED).is_retryable());
     for (code, kind) in table {
         assert_eq!(RefusalKind::of(code), kind, "{code} maps to the wrong kind");
     }
