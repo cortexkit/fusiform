@@ -31,6 +31,9 @@ pub(crate) fn expected_curated_wire(model: &str) -> std::collections::BTreeMap<S
             ("https://api.elevenlabs.io/v1", "elevenlabs.text_to_speech")
         }
         "openai/gpt-image-2.6-flare" => ("https://api.openai.com/v1", "openai.images"),
+        "netra/deepseek/deepseek-v4.1-flash" => {
+            ("https://api.netraruntime.com/v1", "openai.chat_completions")
+        }
         "google/gemini-omni-1.2-flash" => (
             "https://generativelanguage.googleapis.com/v1beta",
             "google.interactions",
