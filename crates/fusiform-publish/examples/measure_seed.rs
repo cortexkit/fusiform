@@ -82,11 +82,21 @@ fn main() {
                 &edited,
                 &previous,
                 &evidence(),
-                if mode == "one" { 1 } else { 11_403 },
+                if mode == "one" {
+                    1
+                } else {
+                    large_ops(previous.model_count())
+                },
             );
         }
         _ => panic!("expected prepare, rebuild, rebuild-stream, one, large, or audit"),
     }
+}
+
+/// The large case renames every model and changes enough context limits to
+/// reach at least this many operations.
+fn large_ops(model_count: usize) -> usize {
+    model_count.max(11_403)
 }
 
 fn prepare(path: &Path) {
@@ -164,7 +174,7 @@ fn prepare(path: &Path) {
     *openai = to_raw_value(&provider).unwrap();
     write_json(path, "one.json", &edited);
 
-    let mut context_changes = 11_403 - model_count;
+    let mut context_changes = large_ops(model_count) - model_count;
     for raw in edited.values_mut() {
         let mut provider = raw_object(raw);
         let mut models = raw_object(&provider["models"]);
